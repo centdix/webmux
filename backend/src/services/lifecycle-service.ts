@@ -17,7 +17,7 @@ import {
   writeWorktreeMeta,
 } from "../adapters/fs";
 import { expandTemplate, getDefaultProfileName, isDockerProfile, type DockerProfileConfig } from "../adapters/config";
-import { type DockerGateway } from "../adapters/docker";
+import { hostSandboxUser, type DockerGateway } from "../adapters/docker";
 import {
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
@@ -1276,6 +1276,7 @@ export class LifecycleService {
                 containerName,
                 input.worktreePath,
                 input.initialized.paths.runtimeEnvPath,
+                hostSandboxUser(),
               ),
             }
           : {
