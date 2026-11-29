@@ -71,7 +71,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   startupEnvs: {},
   integrations: {
     github: { linkedRepos: [], autoRemoveOnMerge: false },
-    linear: { enabled: true, autoCreateWorktrees: false, createTicketOption: false },
+    linear: { enabled: true, autoCreateWorktrees: false },
   },
   lifecycleHooks: {},
   autoName: null,
@@ -371,10 +371,6 @@ function parseTeamKeyList(raw: unknown): string[] | undefined {
   return keys.length > 0 ? Array.from(new Set(keys)) : undefined;
 }
 
-/** Track whether the deprecation warning for `integrations.linear.teamId` has
- *  already been logged this process so config reloads don't spam the log. */
-let warnedLegacyLinearTeamId = false;
-
 function parseLinearIntegration(parsed: Record<string, unknown>): LinearIntegrationConfig {
   const defaults = DEFAULT_CONFIG.integrations.linear;
   const linear = isRecord(parsed.integrations) && isRecord(parsed.integrations.linear)
@@ -383,11 +379,6 @@ function parseLinearIntegration(parsed: Record<string, unknown>): LinearIntegrat
 
   if (!linear) return { ...defaults };
 
-  if (typeof linear.teamId === "string" && !warnedLegacyLinearTeamId) {
-    warnedLegacyLinearTeamId = true;
-    log.warn("[config] integrations.linear.teamId is no longer used — the ticket team is now picked at creation time in the dashboard");
-  }
-
   const watchTeams = parseTeamKeyList(linear.watchTeams);
 
   return {
@@ -395,9 +386,6 @@ function parseLinearIntegration(parsed: Record<string, unknown>): LinearIntegrat
     autoCreateWorktrees: typeof linear.autoCreateWorktrees === "boolean"
       ? linear.autoCreateWorktrees
       : defaults.autoCreateWorktrees,
-    createTicketOption: typeof linear.createTicketOption === "boolean"
-      ? linear.createTicketOption
-      : defaults.createTicketOption,
     ...(watchTeams ? { watchTeams } : {}),
   };
 }
@@ -410,7 +398,6 @@ function parseLocalLinearOverlay(parsed: Record<string, unknown>): Partial<Linea
   const overlay: Partial<LinearIntegrationConfig> = {};
   if (typeof linear.enabled === "boolean") overlay.enabled = linear.enabled;
   if (typeof linear.autoCreateWorktrees === "boolean") overlay.autoCreateWorktrees = linear.autoCreateWorktrees;
-  if (typeof linear.createTicketOption === "boolean") overlay.createTicketOption = linear.createTicketOption;
   const watchTeams = parseTeamKeyList(linear.watchTeams);
   if (watchTeams) overlay.watchTeams = watchTeams;
   return Object.keys(overlay).length > 0 ? overlay : null;

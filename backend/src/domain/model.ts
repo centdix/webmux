@@ -45,16 +45,11 @@ export interface WorktreeTab {
 
 export type WorktreeSource = "ui" | "oneshot";
 
-/** Linear post-back target embedded in oneshot meta. Re-exported from the
- *  contract so meta + wire shapes stay in lockstep. */
-export type OneshotPostTarget = import("@webmux/api-contract").PostWorktreeToLinearTarget;
-
 /** Per-worktree oneshot watch state. Persisted on disk; the server-side watcher
- *  reads it to decide when to auto-close / post back to Linear. Presence of this
+ *  reads it to decide when to auto-close. Presence of this
  *  field is the "armed" signal — any browser-originated interaction clears it. */
 export interface OneshotMeta {
   autoCloseOnDone: boolean;
-  postToLinearOnDone?: OneshotPostTarget;
 }
 
 export interface WorktreeMeta {

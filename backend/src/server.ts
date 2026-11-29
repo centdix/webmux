@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
 import type { BunRequest, Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { networkInterfaces } from "node:os";
-import pkg from "../../package.json";
 import {
   AgentIdParamsSchema,
   AgentsSendMessageRequestSchema,
@@ -15,8 +14,7 @@ import {
   NotificationIdParamsSchema,
   type OneshotConfig,
   OpenWorktreeRequestSchema,
-  PostWorktreeToLinearRequestSchema,
-  type PostWorktreeToLinearTarget,
+  PruneWorktreesRequestSchema,
   PullMainRequestSchema,
   RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
@@ -26,6 +24,7 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
+  type TmuxTarget,
   UpsertCustomAgentRequestSchema,
   WorktreeIdParamsSchema,
   WorktreeArtifactParamsSchema,
@@ -50,6 +49,7 @@ import {
   type TerminalAttachTarget,
 } from "./adapters/terminal";
 import { loadControlToken } from "./adapters/control-token";
+import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient, type CodexAppServerNotification } from "./adapters/codex-app-server";
@@ -85,25 +85,17 @@ import { validateCustomAgentInput } from "./services/agent-validation-service";
 import { getAgentDefinition, listAgentSummaries } from "./services/agent-registry";
 import { loadCustomAgentsStore, type CustomAgentsResult } from "./services/custom-agents-store";
 import {
-  attachToIssue,
   branchMatchesIssue,
   buildLinearIssuesResponse,
   buildLinearPickupMarkdown,
   createIssueComment,
-  createLinearIssue,
   fetchAssignedIssues,
-  fetchIssueWithAttachments,
-  fetchTeamByKey,
-  uploadAttachmentFile,
 } from "./services/linear-service";
-import { resolveLinearTicketTitle } from "./services/linear-title-service";
 import {
   buildSeedFromLinear,
   defaultSeedFromLinearDeps,
-  exportConversationToLinear,
-  type ExportConversationDependencies,
-  type ExportConversationInput,
-} from "./services/conversation-export-service";
+  applyFromLinearSeed,
+} from "./services/linear-seed-service";
 import { buildCreateWorktreeTargets, LifecycleError } from "./services/lifecycle-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "./services/native-terminal-service";
 import {
@@ -123,7 +115,11 @@ import {
 import { startOneshotWatcher } from "./services/oneshot-watcher-service";
 import { runAutoRemove, type AutoRemoveDependencies } from "./services/auto-remove-service";
 import { pullMainBranch, forcePullMainBranch, startAutoPullMonitor } from "./services/auto-pull-service";
-import { startSessionSnapshotMonitor } from "./services/session-restore-service";
+import {
+  readOpenSessionsSnapshot,
+  restoreOpenSessions,
+  startSessionSnapshotMonitor,
+} from "./services/session-restore-service";
 import {
   AgentsConversationStreamSession,
   readAgentsNotificationThreadId,
@@ -298,10 +294,9 @@ let stopAutoPullMonitor: (() => void) | null = null;
 let stopSessionSnapshot: (() => void) | null = null;
 
 /** Create a worktree in oneshot mode for the given Linear issue and arm the
- *  server-side watcher to post results back + close the session when done. Returns
- *  the resolved working branch — the seed may pick `attachmentPayload.branch ??
- *  pr.branch ?? issue.branchName`, so the caller (e.g. the pickup-comment poster)
- *  must use this value, not `issue.branchName`. */
+ *  server-side watcher to close the session when done. Returns the resolved
+ *  working branch — the seed may pick `pr.branch ?? issue.branchName`, so the
+ *  caller (e.g. the pickup-comment poster) must use this value, not `issue.branchName`. */
 async function runOneshotForIssue(issueId: string): Promise<{ branch: string }> {
   const seed = await buildSeedFromLinear({ issueId }, defaultSeedFromLinearDeps);
   if (!seed.ok) {
@@ -313,17 +308,14 @@ async function runOneshotForIssue(issueId: string): Promise<{ branch: string }> 
     throw new Error(`Linear seed for ${issueId} did not resolve to a branch`);
   }
   const mode = seed.data.source !== "none" ? "existing" : "new";
-  const prompt = seed.data.conversationMarkdown?.trim() ?? "";
+  const prompt = seed.data.conversationMarkdown.trim();
 
   await lifecycleService.createWorktree({
     mode,
     branch,
     ...(prompt ? { prompt } : {}),
     source: "oneshot",
-    oneshot: {
-      autoCloseOnDone: true,
-      postToLinearOnDone: { kind: "issue", issueId },
-    },
+    oneshot: { autoCloseOnDone: true },
   });
   return { branch };
 }
@@ -378,15 +370,12 @@ async function postLinearOneshotPickupComment(input: {
  *  `true` — callers must opt out explicitly. */
 function normalizeOneshotConfig(input: OneshotConfig | undefined): OneshotMeta | undefined {
   if (!input) return undefined;
-  return {
-    autoCloseOnDone: input.autoCloseOnDone ?? true,
-    ...(input.postToLinearOnDone ? { postToLinearOnDone: input.postToLinearOnDone } : {}),
-  };
+  return { autoCloseOnDone: input.autoCloseOnDone ?? true };
 }
 
 /** Clear the worktree's oneshot watch state, if armed. Called from every
  *  user-interaction endpoint so any browser action ("the human took over")
- *  short-circuits the server-side auto-close + Linear post-back. Also updates
+ *  short-circuits the server-side auto-close. Also updates
  *  the in-memory runtime state so the next snapshot reflects the disarm without
  *  waiting for a reconciliation pass — the CLI relies on that for its
  *  user-took-over exit path. */
@@ -426,7 +415,6 @@ function getFrontendConfig(): {
   defaultProfileName: string;
   defaultAgentId: ProjectConfig["workspace"]["defaultAgent"];
   autoName: boolean;
-  linearCreateTicketOption: boolean;
   startupEnvs: ProjectConfig["startupEnvs"];
   linkedRepos: Array<{ alias: string; dir?: string }>;
   linearAutoCreateWorktrees: boolean;
@@ -452,7 +440,6 @@ function getFrontendConfig(): {
     defaultProfileName,
     defaultAgentId: config.workspace.defaultAgent,
     autoName: config.autoName !== null,
-    linearCreateTicketOption: config.integrations.linear.enabled && config.integrations.linear.createTicketOption,
     startupEnvs: config.startupEnvs,
     linkedRepos: config.integrations.github.linkedRepos.map((lr) => ({
       alias: lr.alias,
@@ -1277,11 +1264,6 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   const profile = body.profile;
   const agent = body.agent;
   const agents = body.agents;
-  const createLinearTicket = body.createLinearTicket === true;
-  const linearTitle = body.linearTitle?.trim() ? body.linearTitle.trim() : undefined;
-  // CreateWorktreeRequestSchema already trims, uppercases, and validates the
-  // team key shape — body.linearTeamKey is either a valid key or undefined.
-  const linearTeamKey = body.linearTeamKey;
   const mode = body.mode;
   const selectedAgents = agents
     ? agents
@@ -1297,24 +1279,8 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     return errorResponse(`Worktree already exists: ${body.worktreeId}`, 409);
   }
 
-  if (createLinearTicket && mode === "existing") {
-    return errorResponse("Linear ticket creation is only supported for new branches", 400);
-  }
-
   if (baseBranch && mode === "existing") {
     return errorResponse("Base branch is only supported for new branches", 400);
-  }
-
-  if (createLinearTicket && !config.integrations.linear.enabled) {
-    return errorResponse("Linear integration is disabled", 400);
-  }
-
-  if (createLinearTicket && !config.integrations.linear.createTicketOption) {
-    return errorResponse("Linear ticket creation is not enabled for this project", 400);
-  }
-
-  if (createLinearTicket && !prompt) {
-    return errorResponse("Prompt is required when creating a Linear ticket", 400);
   }
 
   let resolvedBranch = branch;
@@ -1322,75 +1288,19 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   let resolvedMode = mode;
 
   if (body.fromLinear) {
-    if (createLinearTicket) {
-      return errorResponse("fromLinear cannot be combined with createLinearTicket", 400);
-    }
-    let conversationContext = body.fromLinear.conversationContext?.trim() ?? "";
-    let seedBranch: string | null = null;
-    if (!conversationContext || !resolvedBranch) {
-      // Fall back to fetching the seed server-side when the client didn't pre-resolve it.
-      // The CLI's `webmux oneshot --linear` path resolves the seed in-process before
-      // calling this endpoint and passes `conversationContext` + `branch` directly,
-      // so this fetch only fires for dashboard/REST callers (no double round-trip).
-      const seedResult = await buildSeedFromLinear(
-        { issueId: body.fromLinear.issueId },
-        defaultSeedFromLinearDeps,
-      );
-      if (!seedResult.ok) {
-        return errorResponse(`Linear seed lookup failed: ${seedResult.error}`, seedResult.status);
-      }
-      if (!conversationContext && seedResult.data.conversationMarkdown) {
-        conversationContext = seedResult.data.conversationMarkdown;
-      }
-      seedBranch = seedResult.data.branch;
-      if (!resolvedBranch && seedBranch) {
-        resolvedBranch = seedBranch;
-        // Use "existing" mode when the seed pointed to a real branch (avoids fresh-create).
-        if (seedResult.data.source !== "none") resolvedMode = "existing";
-      }
-    }
-    if (conversationContext) {
-      resolvedPrompt = resolvedPrompt
-        ? `${conversationContext}\n\n---\n\n${resolvedPrompt}`
-        : conversationContext;
-    }
-  }
-
-  if (createLinearTicket) {
-    const resolvedTitle = await resolveLinearTicketTitle({
-      explicitTitle: linearTitle,
-      prompt: prompt ?? "",
-      autoName: config.autoName,
-    });
-    if (!resolvedTitle) {
-      return errorResponse("Linear ticket title could not be derived from the prompt", 400);
-    }
-
-    if (!linearTeamKey) {
-      return errorResponse(
-        "Linear team is required to create a ticket. Provide `linearTeamKey` (e.g. \"ENG\").",
-        400,
-      );
-    }
-
-    const teamResult = await fetchTeamByKey(linearTeamKey);
-    if (!teamResult.ok) {
-      return errorResponse(teamResult.error, teamResult.status);
-    }
-
-    const linearResult = await createLinearIssue({
-      title: resolvedTitle.title,
-      description: resolvedPrompt ?? "",
-      teamId: teamResult.data.id,
-    });
-    if (!linearResult.ok) {
-      return errorResponse(linearResult.error, 502);
-    }
-
-    resolvedBranch = linearResult.data.branchName;
-    log.info(
-      `[linear] created ticket ${linearResult.data.identifier} branch=${linearResult.data.branchName} title="${linearResult.data.title.slice(0, 80)}" titleSource=${resolvedTitle.source}`,
+    // The issue header becomes the prompt context; a linked PR means the branch already exists,
+    // even when the caller named it.
+    const seedResult = await buildSeedFromLinear(
+      { issueId: body.fromLinear.issueId },
+      defaultSeedFromLinearDeps,
     );
+    if (!seedResult.ok) {
+      return errorResponse(`Linear seed lookup failed: ${seedResult.error}`, seedResult.status);
+    }
+    ({ branch: resolvedBranch, mode: resolvedMode, prompt: resolvedPrompt } = applyFromLinearSeed(
+      { branch: resolvedBranch, mode: resolvedMode, prompt: resolvedPrompt },
+      seedResult.data,
+    ));
   }
 
   if (resolvedBranch) {
@@ -1406,7 +1316,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
 
   const oneshot = normalizeOneshotConfig(body.oneshot);
   log.info(
-    `[worktree:add] mode=${mode ?? "new"}${resolvedBranch ? ` branch=${resolvedBranch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${createLinearTicket ? " linearTicket=true" : ""}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
+    `[worktree:add] mode=${mode ?? "new"}${resolvedBranch ? ` branch=${resolvedBranch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
   );
   const startedAt = Date.now();
   const result = await lifecycleService.createWorktrees({
@@ -1422,7 +1332,9 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
   });
   log.info(`[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`);
-  return jsonResponse({ worktrees: result.worktrees }, 201);
+  return jsonResponse({
+    worktrees: result.worktrees.map((worktree) => ({ ...worktree, tmux: buildWorktreeTmuxTarget(PROJECT_DIR, worktree.branch) })),
+  }, 201);
 }
 
 async function apiDeleteWorktree(id: string): Promise<Response> {
@@ -1446,12 +1358,52 @@ async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
   // Intentionally NOT disarming here: opening a closed session is "let me peek
   // at the agent's progress", not "I'm taking over". The actual interaction
   // (terminal input, chat send, upload, etc.) is what fires disarm.
-  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+  const tmuxTarget = await openGuardedWorktree(worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
+  return jsonResponse({ ok: true, tmux: tmuxTarget });
+}
+
+/** Open a worktree, 409 while it is busy; returns where its window is. */
+async function openGuardedWorktree(
+  worktreeId: string,
+  branch: string,
+  options: { prompt?: string; oneshot?: OneshotMeta } = {},
+): Promise<TmuxTarget> {
+  return await busyGuards.withMutatingTab(worktreeId, branch, async () => {
     const startedAt = Date.now();
-    const result = await lifecycleService.openWorktree(worktreeId, { prompt, ...(oneshot ? { oneshot } : {}) });
-    log.info(`[worktree:open] done branch=${branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`);
-    return jsonResponse({ ok: true });
+    const result = await lifecycleService.openWorktree(worktreeId, options);
+    log.info(`[worktree:open] done branch=${result.branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`);
+    return buildWorktreeTmuxTarget(PROJECT_DIR, result.branch);
   });
+}
+
+async function apiPruneWorktrees(req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, PruneWorktreesRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const dryRun = parsed.data.dryRun === true;
+  log.info(`[worktree:prune]${dryRun ? " dryRun=true" : ""}${parsed.data.branches ? ` confirmed=${parsed.data.branches.join(",")}` : ""}`);
+  const startedAt = Date.now();
+  const result = await lifecycleService.pruneWorktrees({
+    dryRun,
+    ...(parsed.data.branches ? { branches: parsed.data.branches } : {}),
+    skip: (worktreeId) => busyGuards.isBusy(worktreeId),
+    guardRemoval: (worktreeId, branch, remove) => busyGuards.withRemoving(worktreeId, branch, remove),
+  });
+  log.info(`[worktree:prune] done branches=${result.removedBranches.join(",")} skipped=${result.skipped.length} failed=${result.failed.length} ms=${Date.now() - startedAt}`);
+  return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
+}
+
+async function apiRestoreSessions(): Promise<Response> {
+  await reconciliationService.reconcile(PROJECT_DIR, { force: true });
+  const result = await restoreOpenSessions({
+    readSavedBranches: async () => (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
+    findWorktree: (branch) => {
+      const state = projectRuntime.getWorktreeByBranch(branch);
+      return state ? { worktreeId: state.worktreeId, open: state.session.exists } : null;
+    },
+    openWorktree: openGuardedWorktree,
+  });
+  log.info(`[sessions:restore] restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
+  return jsonResponse(result);
 }
 
 async function apiCloseWorktree(id: string): Promise<Response> {
@@ -1626,76 +1578,6 @@ async function apiPullMain(req: Request): Promise<Response> {
   return jsonResponse(result);
 }
 
-type WorktreePostToLinearOutcome =
-  | { ok: true; data: { issueId: string; issueUrl: string; commentUrl: string | null; attachmentUrl: string } }
-  | { ok: false; error: string; status: number };
-
-/** Shared between the HTTP handler and the server-side oneshot watcher. Resolves
- *  the worktree's conversation and exports it via `exportConversationToLinear`. */
-async function postWorktreeConversationToLinear(
-  worktreeId: string,
-  target: PostWorktreeToLinearTarget,
-): Promise<WorktreePostToLinearOutcome> {
-  if (!config.integrations.linear.enabled) {
-    return { ok: false, error: "Linear integration is disabled", status: 400 };
-  }
-  const apiKey = Bun.env.LINEAR_API_KEY;
-  if (!apiKey?.trim()) {
-    return { ok: false, error: "LINEAR_API_KEY not set", status: 503 };
-  }
-
-  const resolved = await resolveAgentsWorktree(worktreeId);
-  if (!resolved.ok) {
-    return { ok: false, error: `Worktree not found: ${worktreeId}`, status: 404 };
-  }
-
-  const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
-  if (!chatSupport.ok) return { ok: false, error: chatSupport.error, status: chatSupport.status };
-
-  const conversationResult = chatSupport.data.provider === "claude"
-    ? await claudeConversationService.readWorktreeConversation(resolved.worktree)
-    : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
-  if (!conversationResult.ok) return { ok: false, error: conversationResult.error, status: conversationResult.status };
-
-  const prUrl = resolved.worktree.prs.find((pr) => pr.state === "open" || pr.state === "merged")?.url ?? null;
-
-  const exportInput: ExportConversationInput = {
-    target,
-    branch: resolved.worktree.branch,
-    baseBranch: resolved.worktree.baseBranch ?? null,
-    agent: resolved.worktree.agentName ?? null,
-    prUrl,
-    conversation: conversationResult.data.conversation,
-    webmuxVersion: pkg.version,
-  };
-  const deps: ExportConversationDependencies = {
-    fetchIssueWithAttachments,
-    fetchTeamByKey,
-    createLinearIssue,
-    uploadAttachmentFile,
-    attachToIssue,
-    createIssueComment,
-  };
-  const result = await exportConversationToLinear(exportInput, deps);
-  if (!result.ok) return { ok: false, error: result.error, status: result.status };
-  return { ok: true, data: result.data };
-}
-
-async function apiPostWorktreeToLinear(id: string, req: Request): Promise<Response> {
-  const parsed = await parseJsonBody(req, PostWorktreeToLinearRequestSchema);
-  if (!parsed.ok) return parsed.response;
-  const { worktreeId } = await resolveRouteWorktree(id);
-  const outcome = await postWorktreeConversationToLinear(worktreeId, parsed.data.target);
-  if (!outcome.ok) return errorResponse(outcome.error, outcome.status);
-  return jsonResponse({
-    ok: true,
-    issueId: outcome.data.issueId,
-    issueUrl: outcome.data.issueUrl,
-    commentUrl: outcome.data.commentUrl,
-    attachmentUrl: outcome.data.attachmentUrl,
-  });
-}
-
 async function apiSyncWorktreePrs(id: string): Promise<Response> {
   const { worktreeId } = await resolveRouteWorktree(id);
   await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
@@ -1720,16 +1602,6 @@ async function apiGetLinearIssues(): Promise<Response> {
   });
   if (!result.ok) return errorResponse(result.error, 502);
   return jsonResponse(result.data);
-}
-
-function apiGetAutoNameConfig(): Response {
-  const apiKey = Bun.env.LINEAR_API_KEY;
-  const linearAvailability = !config.integrations.linear.enabled
-    ? "disabled"
-    : !apiKey?.trim()
-      ? "missing_api_key"
-      : "ready";
-  return jsonResponse({ autoName: config.autoName, linearAvailability });
 }
 
 const worktreePortApiDeps: WorktreePortApiDeps = {
@@ -1972,6 +1844,14 @@ function parseNotificationIdParam(params: Record<string, string>):
       POST: (req) => catching(routeLabel("POST", projectApiPaths.createWorktree), () => apiCreateWorktree(req)),
     },
 
+    [projectApiPaths.pruneWorktrees]: {
+      POST: (req) => catching(routeLabel("POST", projectApiPaths.pruneWorktrees), () => apiPruneWorktrees(req)),
+    },
+
+    [projectApiPaths.restoreSessions]: {
+      POST: () => catching(routeLabel("POST", projectApiPaths.restoreSessions), () => apiRestoreSessions()),
+    },
+
     [projectApiPaths.removeWorktree]: {
       DELETE: (req) => {
         const parsed = parseParams(req.params, WorktreeIdParamsSchema);
@@ -2023,15 +1903,6 @@ function parseNotificationIdParam(params: Record<string, string>):
         if (!parsed.ok) return parsed.response;
         const { id } = parsed.data;
         return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { id }), () => apiSetWorktreeArchived(id, req));
-      },
-    },
-
-    [projectApiPaths.postWorktreeToLinear]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.postWorktreeToLinear, { id }), () => apiPostWorktreeToLinear(id, req));
       },
     },
 
@@ -2186,9 +2057,6 @@ function parseNotificationIdParam(params: Record<string, string>):
       GET: () => catching(routeLabel("GET", projectApiPaths.fetchLinearIssues), () => apiGetLinearIssues()),
     },
 
-    [projectApiPaths.fetchAutoNameConfig]: {
-      GET: () => catching(routeLabel("GET", projectApiPaths.fetchAutoNameConfig), async () => apiGetAutoNameConfig()),
-    },
 
     [projectApiPaths.setLinearAutoCreate]: {
       PUT: (req) => catching(routeLabel("PUT", projectApiPaths.setLinearAutoCreate), () => apiSetLinearAutoCreate(req)),
@@ -2385,14 +2253,7 @@ function parseNotificationIdParam(params: Record<string, string>):
     if (linearAutoCreateEnabled) {
       startLinearAutoCreate();
     }
-    stopOneshotWatcher = startOneshotWatcher({
-      projectRuntime,
-      lifecycleService,
-      postToLinear: async (worktreeId, target) => {
-        const outcome = await postWorktreeConversationToLinear(worktreeId, target);
-        if (!outcome.ok) throw new Error(outcome.error);
-      },
-    });
+    stopOneshotWatcher = startOneshotWatcher({ projectRuntime, lifecycleService });
     if (config.workspace.autoPull.enabled) {
       stopAutoPullMonitor = startAutoPullMonitor(
         { git, projectRoot: PROJECT_DIR, mainBranch: config.workspace.mainBranch },

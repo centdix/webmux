@@ -38,8 +38,8 @@ export interface LinearAutoCreateDependencies {
   failedIssueIds: Set<string>;
   fetchIssues?: typeof fetchAssignedIssues;
   /** Optional handler for the `webmux_oneshot` label variant. Must return the actual
-   *  working branch — the oneshot seed may resolve to `attachmentPayload.branch ??
-   *  pr.branch ?? issue.branchName`, which is not always `issue.branchName`. When
+   *  working branch — the oneshot seed may resolve to `pr.branch ?? issue.branchName`,
+   *  which is not always `issue.branchName`. When
    *  omitted, oneshot triggering is skipped. */
   runOneshotForIssue?: (issueId: string) => Promise<{ branch: string }>;
   /** Restrict triggering to issues whose team.key is in this list (uppercase).

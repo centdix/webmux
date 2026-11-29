@@ -49,7 +49,6 @@ function createConfig(agents: AgentSummary[]): AppConfig {
     defaultProfileName: "default",
     defaultAgentId: "claude",
     autoName: false,
-    linearCreateTicketOption: false,
     startupEnvs: {},
     linkedRepos: [],
     linearAutoCreateWorktrees: false,

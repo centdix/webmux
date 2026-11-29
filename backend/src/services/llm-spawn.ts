@@ -91,7 +91,7 @@ export function buildLlmArgs(config: AutoNameConfig, systemPrompt: string, userP
   return args;
 }
 
-export type RunLlmResult =
+type RunLlmResult =
   | { ok: true; stdout: string; stderr: string; args: string[] }
   | { ok: false; kind: "timeout"; timeoutMs: number; args: string[] }
   | { ok: false; kind: "spawn_error"; error: unknown; args: string[] }

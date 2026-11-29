@@ -138,7 +138,6 @@ _webmux() {
     'artifact:Register, list, or unregister a file shown in the dashboard'
     'prune:Remove all closed (not open) worktrees in the current project'
     'restore:Re-open all worktree sessions that were open before'
-    'linear:Post a worktree conversation to a Linear issue/team'
     'project:List, add, or remove projects served by the dashboard'
     'completion:Generate shell completion script'
   )
@@ -168,19 +167,6 @@ _webmux() {
           '--all-projects:List worktrees of every registered project'
         )
         _describe 'option' opts
-      fi
-      ;;
-    linear)
-      if (( CURRENT == 3 )); then
-        local -a subs
-        subs=('post:Post a worktree conversation to a Linear issue or team')
-        _describe 'linear subcommand' subs
-      elif (( CURRENT == 4 )) && [[ "\${words[3]}" == "post" ]]; then
-        local -a branches
-        branches=(\${(f)"$(webmux --completions send 2>/dev/null)"})
-        if (( \${#branches} )); then
-          _describe 'worktree' branches
-        fi
       fi
       ;;
     port)
@@ -238,7 +224,7 @@ const BASH_SCRIPT = `_webmux() {
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
 
   if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send port artifact prune restore linear project completion" -- "\${cur}"))
+    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send port artifact prune restore project completion" -- "\${cur}"))
     return
   fi
 
@@ -253,15 +239,6 @@ const BASH_SCRIPT = `_webmux() {
     list)
       if [[ "\${prev}" != "--search" ]]; then
         COMPREPLY=($(compgen -W "--all --archived --search --all-projects" -- "\${cur}"))
-      fi
-      ;;
-    linear)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "post" -- "\${cur}"))
-      elif [[ \${COMP_CWORD} -eq 3 ]] && [[ "\${COMP_WORDS[2]}" == "post" ]]; then
-        local branches
-        branches=$(webmux --completions send 2>/dev/null)
-        COMPREPLY=($(compgen -W "\${branches}" -- "\${cur}"))
       fi
       ;;
     port)

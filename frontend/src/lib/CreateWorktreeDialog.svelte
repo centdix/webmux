@@ -5,10 +5,10 @@
     AvailableBranch,
     BuiltInAgentId,
     CreateWorktreeRequest,
+    LinearIssue,
     ProfileConfig,
     WorktreeCreateMode,
   } from "./types";
-  import { parseLinearTarget } from "@webmux/api-contract";
   import BaseDialog from "./BaseDialog.svelte";
   import BranchSelector from "./BranchSelector.svelte";
   import Btn from "./Btn.svelte";
@@ -21,8 +21,7 @@
     defaultProfileName = "",
     defaultAgentId = "claude",
     autoNameEnabled = false,
-    initialBranch = "",
-    initialPrompt = "",
+    linearIssue = null,
     availableBranches = [],
     availableBranchesLoading = false,
     availableBranchesError = null,
@@ -32,8 +31,6 @@
     lockedBaseBranch = null,
     includeRemoteBranches = $bindable(false),
     startupEnvs = {},
-    linearCreateTicketOption = false,
-    openedFromLinearIssue = false,
     oncreate,
     oncancel,
   }: {
@@ -42,8 +39,8 @@
     defaultProfileName?: string;
     defaultAgentId?: BuiltInAgentId;
     autoNameEnabled?: boolean;
-    initialBranch?: string;
-    initialPrompt?: string;
+    /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
+    linearIssue?: LinearIssue | null;
     availableBranches?: AvailableBranch[];
     availableBranchesLoading?: boolean;
     availableBranchesError?: string | null;
@@ -53,8 +50,6 @@
     lockedBaseBranch?: string | null;
     includeRemoteBranches: boolean;
     startupEnvs?: Record<string, string | boolean>;
-    linearCreateTicketOption?: boolean;
-    openedFromLinearIssue?: boolean;
     oncreate: (request: CreateWorktreeRequest) => void;
     oncancel: () => void;
   } = $props();
@@ -63,10 +58,8 @@
   const AGENT_STORAGE_KEY = "wt-default-agents";
   const MULTI_AGENT_STORAGE_KEY = "wt-default-multi-agents";
   const ENV_STORAGE_KEY = "wt-default-envs";
-  const LINEAR_TEAM_KEY_STORAGE_KEY = "wt-linear-team-key";
   const savedProfile = localStorage.getItem(STORAGE_KEY);
   const savedEnvs = localStorage.getItem(ENV_STORAGE_KEY);
-  const savedLinearTeamKey = localStorage.getItem(LINEAR_TEAM_KEY_STORAGE_KEY) ?? "";
 
   function sameAgentIds(left: AgentId[], right: AgentId[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -119,20 +112,14 @@
       : (availableAgentOptions[0]?.id ?? ""),
   );
   let mode = $state<WorktreeCreateMode>("new");
-  // svelte-ignore state_referenced_locally
-  let newBranchName = $state(initialBranch);
-  // svelte-ignore state_referenced_locally
-  let prompt = $state(initialPrompt);
+  let newBranchName = $state("");
+  let prompt = $state("");
   let selectedExistingBranch = $state("");
   // svelte-ignore state_referenced_locally
   let selectedBaseBranch = $state(lockedBaseBranch ?? "");
   let multiAgentMode = $state(savedMultiAgentMode);
   let selectedAgentIds = $state<AgentId[]>(savedAgentIds);
   let profile = $state(savedProfile ?? "");
-  let createLinearTicket = $state(false);
-  let linearTitle = $state("");
-  // svelte-ignore state_referenced_locally
-  let linearTeamKey = $state(savedLinearTeamKey);
   const hasSavedDefaults = savedProfile != null
     || localStorage.getItem(AGENT_STORAGE_KEY) != null
     || localStorage.getItem(MULTI_AGENT_STORAGE_KEY) != null
@@ -141,28 +128,18 @@
   // svelte-ignore state_referenced_locally
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
 
-  let showLinearTicketOption = $derived(
-    linearCreateTicketOption && !openedFromLinearIssue && mode === "new",
-  );
   let selectedAgents = $derived(
     availableAgentOptions.filter((agent) => selectedAgentIds.includes(agent.id)),
   );
   let creatingMultipleAgents = $derived(multiAgentMode && selectedAgentIds.length > 1);
-  let promptRequired = $derived(showLinearTicketOption && createLinearTicket);
-  let linearTeamKeyTrimmed = $derived(linearTeamKey.trim().toUpperCase());
-  let linearTeamKeyParsed = $derived(linearTeamKeyTrimmed ? parseLinearTarget(linearTeamKeyTrimmed) : null);
-  let linearTeamKeyLooksLikeIssue = $derived(linearTeamKeyParsed?.kind === "issue");
-  let linearTeamKeyValid = $derived(linearTeamKeyParsed?.kind === "team");
   let branchPreview = $derived(
-    mode === "new" && !createLinearTicket && creatingMultipleAgents && newBranchName.trim().length > 0
+    mode === "new" && creatingMultipleAgents && newBranchName.trim().length > 0
       ? selectedAgentIds.map((agentId) => `${agentId}-${newBranchName.trim()}`)
       : [],
   );
   let canSubmit = $derived(
     selectedAgentIds.length > 0
-      && (mode === "new" || selectedExistingBranch.length > 0)
-      && (!promptRequired || prompt.trim().length > 0)
-      && (!createLinearTicket || linearTeamKeyValid),
+      && (mode === "new" || selectedExistingBranch.length > 0),
   );
 
   $effect(() => {
@@ -181,13 +158,6 @@
 
     if (!sameAgentIds(selectedAgentIds, normalizedAgentIds)) {
       selectedAgentIds = normalizedAgentIds;
-    }
-  });
-
-  $effect(() => {
-    if (!showLinearTicketOption) {
-      createLinearTicket = false;
-      linearTitle = "";
     }
   });
 
@@ -226,8 +196,8 @@
 
   function openExistingBranchSelector(): void {
     mode = "existing";
-    if (!selectedExistingBranch && initialBranch.trim().length > 0) {
-      selectedExistingBranch = initialBranch.trim();
+    if (!selectedExistingBranch && linearIssue?.branchName) {
+      selectedExistingBranch = linearIssue.branchName;
     }
   }
 
@@ -262,34 +232,32 @@
       }
       const trimmedPrompt = prompt.trim();
       const branchName = mode === "existing" ? selectedExistingBranch : newBranchName.trim();
-      if (createLinearTicket && linearTeamKeyValid) {
-        localStorage.setItem(LINEAR_TEAM_KEY_STORAGE_KEY, linearTeamKeyTrimmed);
-      }
+      // Untouched Linear defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
+      const serverResolvesTarget = linearIssue !== null && mode === "new" && !branchName
+        && !selectedBaseBranch && !creatingMultipleAgents;
       oncreate({
-        mode,
-        ...(branchName && !(mode === "new" && createLinearTicket) ? { branch: branchName } : {}),
+        ...(serverResolvesTarget ? {} : { mode }),
+        ...(branchName ? { branch: branchName } : {}),
         ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
         profile,
         agents: [...selectedAgentIds],
         ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
         ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
-        ...(createLinearTicket ? { createLinearTicket: true, linearTeamKey: linearTeamKeyTrimmed } : {}),
-        ...(createLinearTicket && linearTitle.trim() ? { linearTitle: linearTitle.trim() } : {}),
       });
     }}
   >
     <h2 class="text-base mb-4">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
     <div class="mb-4">
       <label class="block text-xs text-muted mb-1.5" for="wt-prompt"
-        >Prompt <span class="opacity-60">({promptRequired ? "required" : "optional"})</span></label
+        >Prompt <span class="opacity-60">(optional)</span></label
       >
       <textarea
         id="wt-prompt"
         rows="4"
         use:focus
         class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y"
-        placeholder={createLinearTicket
-          ? "Describe the task for the agent. This will also be used as the Linear ticket description..."
+        placeholder={linearIssue
+          ? "Extra instructions; the issue title and description are included automatically"
           : "Describe the task for the agent..."}
         bind:value={prompt}
         onkeydown={(e) => {
@@ -309,19 +277,16 @@
           id="wt-name"
           type="text"
           class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-          placeholder={createLinearTicket
-            ? "Generated from the Linear ticket"
-            : autoNameEnabled
-              ? "generated from prompt if empty"
-              : "auto-generated if empty"}
-          disabled={createLinearTicket}
+          placeholder={linearIssue?.branchName
+            || (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
           bind:value={newBranchName}
         />
-        {#if createLinearTicket}
+        {#if linearIssue && !creatingMultipleAgents}
           <p class="mt-2 text-[11px] text-muted">
-            The worktree branch will use the Linear ticket branch name.
+            Leave empty to use the issue's linked PR branch, else the one shown.
           </p>
-        {:else if creatingMultipleAgents}
+        {/if}
+        {#if creatingMultipleAgents}
           <div class="mt-2 text-[11px] text-muted">
             <p>A separate prefixed branch will be created for each selected agent.</p>
             {#if branchPreview.length > 0}
@@ -470,52 +435,6 @@
       />
       Save as default
     </label>
-    {#if showLinearTicketOption}
-      <div class="mb-4 rounded-lg border border-edge bg-surface/40 p-3">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <p class="text-[13px] text-primary">Create Linear ticket</p>
-            <p class="mt-1 text-[11px] text-muted">
-              Creates the ticket first, uses the prompt as the ticket description, and uses the ticket branch name for the worktree.
-            </p>
-          </div>
-          <Toggle bind:checked={createLinearTicket} aria-label="Create Linear ticket" />
-        </div>
-        {#if createLinearTicket}
-          <div class="mt-3">
-            <label class="block text-xs text-muted mb-1.5" for="wt-linear-team-key">Team key</label>
-            <input
-              id="wt-linear-team-key"
-              type="text"
-              class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent font-mono uppercase"
-              placeholder="ENG"
-              value={linearTeamKey}
-              oninput={(e) => { linearTeamKey = e.currentTarget.value.toUpperCase(); }}
-              autocomplete="off"
-            />
-            {#if linearTeamKeyTrimmed && linearTeamKeyLooksLikeIssue}
-              <p class="mt-1 text-[11px] text-danger">
-                Looks like an issue id. Enter the team key only (e.g. ENG).
-              </p>
-            {:else if linearTeamKeyTrimmed && !linearTeamKeyValid}
-              <p class="mt-1 text-[11px] text-danger">Expected a team key like ENG (uppercase letters only).</p>
-            {/if}
-          </div>
-          <div class="mt-3">
-            <label class="block text-xs text-muted mb-1.5" for="wt-linear-title">
-              Linear ticket title <span class="opacity-60">(optional)</span>
-            </label>
-            <input
-              id="wt-linear-title"
-              type="text"
-              class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-              placeholder="Auto-generated from the prompt when left blank"
-              bind:value={linearTitle}
-            />
-          </div>
-        {/if}
-      </div>
-    {/if}
     <div class="flex justify-end gap-2">
       <Btn type="button" onclick={oncancel}>Cancel</Btn>
       <Btn

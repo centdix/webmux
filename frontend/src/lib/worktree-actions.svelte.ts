@@ -1,14 +1,13 @@
 import {
   createWorktreeTab,
   deleteWorktreeTab,
-  postWorktreeToLinear,
   projectApi,
   refreshWorktreeAgentTerminal,
   selectWorktreeTab,
   setWorktreeLabel,
   setWorktreeProfile,
 } from "./api";
-import type { PostWorktreeToLinearResponse, PostWorktreeToLinearTarget, ToastInput, WorktreeRef } from "./types";
+import type { ToastInput, WorktreeRef } from "./types";
 import { errorMessage } from "./utils";
 import { worktreeKey } from "./worktree-ref";
 import type { WorktreesStore } from "./worktrees-store.svelte";
@@ -140,23 +139,6 @@ export class WorktreeActions {
 
   deleteTab(ref: WorktreeRef, tabId: string): Promise<void> {
     return this.#tabAction("delete tab", () => deleteWorktreeTab(ref.project, ref.id, tabId));
-  }
-
-  /** Throws so the Linear post dialog can show the error. */
-  async postToLinear(ref: WorktreeRef, target: PostWorktreeToLinearTarget): Promise<PostWorktreeToLinearResponse> {
-    const response = await postWorktreeToLinear(ref.project, ref.id, target);
-    this.#deps.toast({ tone: "success", message: `Posted to Linear: ${response.issueUrl}` });
-    return response;
-  }
-
-  async postToLinkedIssue(ref: WorktreeRef, issueId: string): Promise<void> {
-    await this.#deps.store.postingLinear.during(ref, async () => {
-      try {
-        await this.postToLinear(ref, { kind: "issue", issueId });
-      } catch (err) {
-        this.#deps.toast({ tone: "error", message: `Failed to post to Linear: ${errorMessage(err)}` });
-      }
-    });
   }
 
   #bumpTerminal(ref: WorktreeRef): void {

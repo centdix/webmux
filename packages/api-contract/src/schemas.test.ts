@@ -1,5 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { AllProjectWorktreesResponseSchema, RegisterWorktreeArtifactRequestSchema, WorktreeArtifactSchema, CreateWorktreeResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
+import {
+  AllProjectWorktreesResponseSchema,
+  CreateWorktreeResponseSchema,
+  OpenWorktreeResponseSchema,
+  ProjectSnapshotSchema,
+  ProjectWorktreeSnapshotSchema,
+  PruneWorktreesRequestSchema,
+  PruneWorktreesResponseSchema,
+  RegisterWorktreeArtifactRequestSchema,
+  RestoreSessionsResponseSchema,
+  WorktreeArtifactSchema,
+} from "./schemas";
 
 const worktree = {
   id: "u-0123456789abcdef",
@@ -84,17 +95,35 @@ describe("pending creations", () => {
   });
 });
 
+const tmuxTarget = { session: "wm-webmux-1a2b3c4d", windowTarget: "wm-webmux-1a2b3c4d:=wm-feature/search" };
+
 describe("CreateWorktreeResponseSchema", () => {
   it("carries each created worktree's id with its branch, primary first", () => {
     const response = {
       worktrees: [
-        { worktreeId: "wt-claude", branch: "claude-feature/search" },
-        { worktreeId: "wt-codex", branch: "codex-feature/search" },
+        { worktreeId: "wt-claude", branch: "claude-feature/search", tmux: tmuxTarget },
+        { worktreeId: "wt-codex", branch: "codex-feature/search", tmux: tmuxTarget },
       ],
     };
     expect(CreateWorktreeResponseSchema.parse(response)).toEqual(response);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [] }).success).toBe(false);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ branch: "a" }] }).success).toBe(false);
+    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ worktreeId: "wt", branch: "a" }] }).success).toBe(false);
+  });
+});
+
+describe("tmux targets", () => {
+  it("are required on open and restore responses", () => {
+    expect(OpenWorktreeResponseSchema.parse({ ok: true, tmux: tmuxTarget })).toEqual({ ok: true, tmux: tmuxTarget });
+    expect(OpenWorktreeResponseSchema.safeParse({ ok: true }).success).toBe(false);
+
+    const restore = {
+      restored: [{ branch: "feature/a", tmux: tmuxTarget }],
+      skipped: [{ branch: "feature/b", reason: "already open" }],
+      failed: [{ branch: "feature/c", error: "boom" }],
+    };
+    expect(RestoreSessionsResponseSchema.parse(restore)).toEqual(restore);
+    expect(RestoreSessionsResponseSchema.safeParse({ ...restore, restored: [{ branch: "feature/a" }] }).success).toBe(false);
   });
 });
 
@@ -121,5 +150,22 @@ describe("worktree artifact schemas", () => {
     expect(WorktreeArtifactSchema.parse(artifact)).toEqual(artifact);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, kind: "pdf" }).success).toBe(false);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, size: undefined }).success).toBe(false);
+  });
+});
+
+describe("PruneWorktreesSchema", () => {
+  it("accepts the branches confirmed from a dry run", () => {
+    expect(PruneWorktreesRequestSchema.parse({ branches: ["feature/a"] })).toEqual({ branches: ["feature/a"] });
+    expect(PruneWorktreesRequestSchema.parse({ dryRun: true })).toEqual({ dryRun: true });
+  });
+
+  it("reports removed, skipped and failed branches", () => {
+    const response = {
+      branches: ["feature/a"],
+      skipped: [{ branch: "feature/b", reason: "reopened" }],
+      failed: [{ branch: "feature/c", error: "boom" }],
+    };
+    expect(PruneWorktreesResponseSchema.parse(response)).toEqual(response);
+    expect(PruneWorktreesResponseSchema.safeParse({ branches: [] }).success).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildProjectSessionName,
+  buildWorktreeTmuxTarget,
   buildWorktreeWindowName,
   chooseUtf8Locale,
   parseWindowSummaries,
@@ -154,6 +155,16 @@ describe("buildProjectSessionName", () => {
 describe("buildWorktreeWindowName", () => {
   it("uses the wm- prefix", () => {
     expect(buildWorktreeWindowName("feature/search")).toBe("wm-feature/search");
+  });
+});
+
+describe("buildWorktreeTmuxTarget", () => {
+  it("targets the worktree's window by exact name in the project session", () => {
+    const session = buildProjectSessionName("/tmp/project-a");
+    expect(buildWorktreeTmuxTarget("/tmp/project-a", "feature/search")).toEqual({
+      session,
+      windowTarget: `${session}:=wm-feature/search`,
+    });
   });
 });
 

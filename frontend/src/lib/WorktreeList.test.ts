@@ -84,7 +84,6 @@ function listProps(overrides: Partial<ListProps> = {}): ListProps {
     removing: new Set<string>(),
     initializing: new Set<string>(),
     archiving: new Set<string>(),
-    postingLinear: new Set<string>(),
     notified: new Set<string>(),
     favorites: new Set<string>(),
     onselect: vi.fn(),
@@ -300,19 +299,14 @@ describe("WorktreeList", () => {
   it("acts on the row's own project from the menu", async () => {
     const oncreatesubworktree = vi.fn();
     const oneditlabel = vi.fn();
-    const onposttolinear = vi.fn();
-    renderList({ rows: rowsOf([createWorktree("feature/sub-base", "images")]), oncreatesubworktree, oneditlabel, onposttolinear });
+    renderList({ rows: rowsOf([createWorktree("feature/sub-base", "images")]), oncreatesubworktree, oneditlabel });
 
     await fireEvent.click(within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Create sub-worktree" }));
     await fireEvent.click(within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Edit label…" }));
-    await fireEvent.click(
-      within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Post conversation to ENG-42" }),
-    );
 
     const ref = { project: "images", id: "wt-feature/sub-base" };
     expect(oncreatesubworktree).toHaveBeenCalledWith(ref);
     expect(oneditlabel).toHaveBeenCalledWith(ref);
-    expect(onposttolinear).toHaveBeenCalledWith(ref);
   });
 
   it("toggles favorites from the menu and marks favorite rows with a star", async () => {

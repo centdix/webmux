@@ -178,11 +178,16 @@ async function assertTmuxOk(args: string[], action: string): Promise<string> {
  *  Module-level because several BunTmuxGateway instances share one tmux server. */
 const serializeTmuxCreate = createKeyedSerializer();
 
+/** Whether tmux failed because no server is running (so there are no sessions or windows). */
+export function isTmuxNoServerError(message: string): boolean {
+  return message.includes("no server running")
+    || (message.includes("error connecting to") && message.includes("No such file or directory"));
+}
+
 function isIgnorableKillWindowError(stderr: string): boolean {
   return stderr.includes("can't find window")
     || stderr.includes("can't find session")
-    || stderr.includes("no server running")
-    || (stderr.includes("error connecting to") && stderr.includes("No such file or directory"));
+    || isTmuxNoServerError(stderr);
 }
 
 export function sanitizeTmuxNameSegment(value: string, maxLength = 24): string {
@@ -210,6 +215,12 @@ export function buildExactWindowTarget(sessionName: string, windowName: string):
 
 export function buildWorktreeWindowName(branch: string): string {
   return `wm-${branch}`;
+}
+
+/** Where the agent window of the worktree on `branch` lives, as webmux names it when it opens the worktree. */
+export function buildWorktreeTmuxTarget(projectRoot: string, branch: string): { session: string; windowTarget: string } {
+  const session = buildProjectSessionName(projectRoot);
+  return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
 }
 
 /** Hidden window that holds a worktree's parked (inactive) tab panes. */

@@ -26,49 +26,16 @@ export const IdeKindSchema = z.enum(["cursor", "vscode"]);
 export const WorktreeCreateModeSchema = z.enum(["new", "existing"]);
 
 export const LinearIssueIdSchema = z.string().regex(/^[A-Z]+-\d+$/, "Expected Linear issue id (e.g. ENG-123)");
-export const LinearTeamKeySchema = z.string().regex(/^[A-Z]+$/, "Expected Linear team key (e.g. ENG)");
-
-/** Distinguishes a Linear issue id (TEAM-123) from a team key (TEAM). */
-export type LinearTarget =
-  | { kind: "issue"; issueId: string }
-  | { kind: "team"; teamKey: string }
-  | { kind: "invalid"; raw: string };
-
-export function parseLinearTarget(raw: string): LinearTarget {
-  const trimmed = raw.trim();
-  if (LinearIssueIdSchema.safeParse(trimmed).success) return { kind: "issue", issueId: trimmed };
-  if (LinearTeamKeySchema.safeParse(trimmed).success) return { kind: "team", teamKey: trimmed };
-  return { kind: "invalid", raw: trimmed };
-}
-
-export const PostWorktreeToLinearTargetSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("issue"), issueId: LinearIssueIdSchema }),
-  z.object({ kind: z.literal("team"), teamKey: LinearTeamKeySchema, title: z.string().trim().min(1).optional() }),
-]);
-
-export const PostWorktreeToLinearRequestSchema = z.object({
-  target: PostWorktreeToLinearTargetSchema,
-});
-
-export const PostWorktreeToLinearResponseSchema = z.object({
-  ok: z.literal(true),
-  issueId: z.string(),
-  issueUrl: z.string(),
-  commentUrl: z.string().nullable(),
-  attachmentUrl: z.string(),
-});
 
 export const FromLinearInputSchema = z.object({
   issueId: LinearIssueIdSchema,
-  conversationContext: z.string().optional(),
 });
 
 /** Oneshot watch config carried on create/open requests. When present, the server-side
- *  oneshot watcher will auto-close the session (and optionally post to Linear) once the
- *  agent finishes. Any browser-originated interaction with the session disarms the watcher. */
+ *  oneshot watcher will auto-close the session once the agent finishes. Any
+ *  browser-originated interaction with the session disarms the watcher. */
 export const OneshotConfigSchema = z.object({
   autoCloseOnDone: z.boolean().optional(),
-  postToLinearOnDone: PostWorktreeToLinearTargetSchema.optional(),
 });
 
 export const AgentCapabilitiesSchema = z.object({
@@ -152,16 +119,6 @@ export const CreateWorktreeRequestSchema = z.object({
   agents: z.array(AgentIdSchema).min(1).optional(),
   prompt: z.string().optional(),
   envOverrides: z.record(z.string()).optional(),
-  createLinearTicket: z.literal(true).optional(),
-  linearTitle: z.string().optional(),
-  // Accept any case at the boundary, then normalize and validate against the
-  // team-key shape. Invalid inputs (e.g. "ENG-1") get a clear 400 instead of
-  // being forwarded to Linear for a vague 404.
-  linearTeamKey: z.string()
-    .trim()
-    .transform((value) => value.toUpperCase())
-    .pipe(LinearTeamKeySchema)
-    .optional(),
   fromLinear: FromLinearInputSchema.optional(),
   source: WorktreeSourceSchema.optional(),
   oneshot: OneshotConfigSchema.optional(),
@@ -174,9 +131,41 @@ export const OpenWorktreeRequestSchema = z.object({
   oneshot: OneshotConfigSchema.optional(),
 });
 
+/** Where a worktree's agent window lives in tmux. */
+export const TmuxTargetSchema = z.object({
+  session: z.string(),
+  /** Exact target for `tmux select-window -t`. */
+  windowTarget: z.string(),
+});
+
+export const OpenWorktreeResponseSchema = z.object({
+  ok: z.literal(true),
+  tmux: TmuxTargetSchema,
+});
+
 export const CreateWorktreeResponseSchema = z.object({
   /** The created worktrees, primary first. */
-  worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string() })).min(1),
+  worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string(), tmux: TmuxTargetSchema })).min(1),
+});
+
+export const PruneWorktreesRequestSchema = z.object({
+  dryRun: z.boolean().optional(),
+  /** The branches confirmed from a dry run; only those still closed are removed. */
+  branches: z.array(z.string()).optional(),
+});
+
+export const PruneWorktreesResponseSchema = z.object({
+  /** Closed worktrees removed, or with `dryRun` the ones that would be. */
+  branches: z.array(z.string()),
+  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
+  failed: z.array(z.object({ branch: z.string(), error: z.string() })),
+});
+
+export const RestoreSessionsResponseSchema = z.object({
+  restored: z.array(z.object({ branch: z.string(), tmux: TmuxTargetSchema })),
+  skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
+  failed: z.array(z.object({ branch: z.string(), error: z.string() })),
 });
 
 export const SetWorktreeArchivedRequestSchema = z.object({
@@ -321,17 +310,6 @@ export const LinearIssueAvailabilitySchema = z.enum(["disabled", "missing_api_ke
 export const LinearIssuesResponseSchema = z.object({
   availability: LinearIssueAvailabilitySchema,
   issues: z.array(LinearIssueSchema),
-});
-
-export const AutoNameProviderSchema = z.enum(["claude", "codex"]);
-
-export const AutoNameConfigResponseSchema = z.object({
-  autoName: z.object({
-    provider: AutoNameProviderSchema,
-    model: z.string().optional(),
-    systemPrompt: z.string().optional(),
-  }).nullable(),
-  linearAvailability: LinearIssueAvailabilitySchema,
 });
 
 export const WorktreeCreationStateSchema = z.object({
@@ -585,7 +563,6 @@ export const AppConfigSchema = z.object({
   defaultProfileName: z.string(),
   defaultAgentId: BuiltInAgentIdSchema,
   autoName: z.boolean(),
-  linearCreateTicketOption: z.boolean(),
   startupEnvs: z.record(z.union([z.string(), z.boolean()])),
   linkedRepos: z.array(LinkedRepoInfoSchema),
   linearAutoCreateWorktrees: z.boolean(),
@@ -780,10 +757,6 @@ export type AgentResponse = z.infer<typeof AgentResponseSchema>;
 export type ValidateCustomAgentResponse = z.infer<typeof ValidateCustomAgentResponseSchema>;
 export type WorktreeCreateMode = z.infer<typeof WorktreeCreateModeSchema>;
 export type LinearIssueId = z.infer<typeof LinearIssueIdSchema>;
-export type LinearTeamKey = z.infer<typeof LinearTeamKeySchema>;
-export type PostWorktreeToLinearTarget = z.infer<typeof PostWorktreeToLinearTargetSchema>;
-export type PostWorktreeToLinearRequest = z.infer<typeof PostWorktreeToLinearRequestSchema>;
-export type PostWorktreeToLinearResponse = z.infer<typeof PostWorktreeToLinearResponseSchema>;
 export type FromLinearInput = z.infer<typeof FromLinearInputSchema>;
 export type OneshotConfig = z.infer<typeof OneshotConfigSchema>;
 export type WorktreeCreationPhase = z.infer<typeof WorktreeCreationPhaseSchema>;
@@ -795,6 +768,11 @@ export type CreateWorktreeRequest = z.infer<typeof CreateWorktreeRequestSchema>;
 export type OpenWorktreeRequest = z.infer<typeof OpenWorktreeRequestSchema>;
 export type WorktreeSource = z.infer<typeof WorktreeSourceSchema>;
 export type CreateWorktreeResponse = z.infer<typeof CreateWorktreeResponseSchema>;
+export type TmuxTarget = z.infer<typeof TmuxTargetSchema>;
+export type OpenWorktreeResponse = z.infer<typeof OpenWorktreeResponseSchema>;
+export type PruneWorktreesRequest = z.infer<typeof PruneWorktreesRequestSchema>;
+export type PruneWorktreesResponse = z.infer<typeof PruneWorktreesResponseSchema>;
+export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSchema>;
 export type SetWorktreeArchivedRequest = z.infer<typeof SetWorktreeArchivedRequestSchema>;
 export type SetWorktreeArchivedResponse = z.infer<typeof SetWorktreeArchivedResponseSchema>;
 export type SetWorktreeLabelRequest = z.infer<typeof SetWorktreeLabelRequestSchema>;
@@ -816,7 +794,6 @@ export type LinkedLinearIssue = z.infer<typeof LinkedLinearIssueSchema>;
 export type LinearIssue = z.infer<typeof LinearIssueSchema>;
 export type LinearIssueAvailability = z.infer<typeof LinearIssueAvailabilitySchema>;
 export type LinearIssuesResponse = z.infer<typeof LinearIssuesResponseSchema>;
-export type AutoNameConfigResponse = z.infer<typeof AutoNameConfigResponseSchema>;
 export type WorktreeCreationState = z.infer<typeof WorktreeCreationStateSchema>;
 export type AppNotification = z.infer<typeof AppNotificationSchema>;
 export type NotificationDismissal = z.infer<typeof NotificationDismissalSchema>;

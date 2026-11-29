@@ -24,8 +24,6 @@ import type {
   FileUploadResult,
   InitialProject,
   NotificationDismissal,
-  PostWorktreeToLinearResponse,
-  PostWorktreeToLinearTarget,
   ProjectInitPhase,
   ProjectInitState,
   ProjectSummary,
@@ -131,17 +129,6 @@ export async function fetchWorktreeArtifactContent(project: string, worktreeId: 
     throw new Error(data.error || `HTTP ${res.status}`);
   }
   return { content: await res.text(), mtimeMs: Number(res.headers.get("X-Artifact-Mtime")) };
-}
-
-export function postWorktreeToLinear(
-  project: string,
-  worktreeId: string,
-  target: PostWorktreeToLinearTarget,
-): Promise<PostWorktreeToLinearResponse> {
-  return projectApi(project).postWorktreeToLinear({
-    params: { id: worktreeId },
-    body: { target },
-  });
 }
 
 /** Every project's worktrees in one hub call, in registry order — the

@@ -39,7 +39,6 @@ Usage:
   webmux artifact     Register, list, or unregister a file shown in the dashboard
   webmux prune        Remove all closed (not open) worktrees in the current project
   webmux restore      Re-open all worktree sessions that were open before
-  webmux linear       Post a worktree conversation to a Linear issue/team
   webmux project      List, add, or remove projects served by the dashboard
   webmux completion   Generate shell completion script (bash, zsh)
 
@@ -57,7 +56,7 @@ Environment:
 `);
 }
 
-type RootCommand = "serve" | "init" | "service" | "update" | "add" | "oneshot" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" | "linear" | "project" | "completion" | null;
+type RootCommand = "serve" | "init" | "service" | "update" | "add" | "oneshot" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" | "project" | "completion" | null;
 
 interface ParsedRootArgs {
   port: number;
@@ -94,7 +93,6 @@ function isRootCommand(value: string): value is NonNullable<RootCommand> {
     || value === "artifact"
     || value === "prune"
     || value === "restore"
-    || value === "linear"
     || value === "project"
     || value === "completion";
 }
@@ -293,8 +291,8 @@ function pipeWithPrefix(
 
 async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   // This CLI's own JS bundle, mounted into docker sandboxes so agents there can
-  // run `webmux`. Set in this process so both the `serve` backend (which
-  // inherits it) and in-process lifecycle commands (`add`, `open`) see it.
+  // run `webmux`. Set in this process so the `serve` backend (which inherits
+  // it) sees it.
   // Always the running bundle, never an inherited value from another install.
   // Absent when running from source (`bin/src/webmux.ts`).
   if (import.meta.path.endsWith(".js")) Bun.env.WEBMUX_CLI_ENTRY = import.meta.path;
@@ -390,12 +388,6 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (parsed.command === "oneshot") {
     const { runOneshotCommand } = await import("./oneshot.ts");
     const exitCode = await runOneshotCommand(parsed.commandArgs, effectivePort);
-    process.exit(exitCode);
-  }
-
-  if (parsed.command === "linear") {
-    const { runLinearCommand } = await import("./linear-commands.ts");
-    const exitCode = await runLinearCommand(parsed.commandArgs, effectivePort);
     process.exit(exitCode);
   }
 

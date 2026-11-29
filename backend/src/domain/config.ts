@@ -71,7 +71,6 @@ export interface GitHubIntegrationConfig {
 export interface LinearIntegrationConfig {
   enabled: boolean;
   autoCreateWorktrees: boolean;
-  createTicketOption: boolean;
   /** Restrict the auto-create watcher to issues from these team keys (e.g. ["ENG", "OPS"]).
    *  When unset, all teams the authenticated user is assigned in are watched. */
   watchTeams?: string[];

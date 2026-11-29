@@ -55,7 +55,6 @@ export class WorktreesStore {
   readonly removing = new WorktreeFlags();
   readonly opening = new WorktreeFlags();
   readonly archiving = new WorktreeFlags();
-  readonly postingLinear = new WorktreeFlags();
   readonly refreshingAgentTerminal = new WorktreeFlags();
   readonly hasCreating = $derived(
     this.projects.some((project) => project.pendingCreations.length > 0 || project.worktrees.some((w) => w.creating)),

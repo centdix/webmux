@@ -1,4 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { WorktreeBusyError } from "../services/lifecycle-service";
 import { WorktreeBusyGuards } from "../services/worktree-busy-guards";
 import { resolveRouteWorktree } from "../services/worktree-route-resolver";
 
@@ -183,5 +184,25 @@ describe("WorktreeBusyGuards", () => {
       throw new Error("boom");
     })).rejects.toThrow("boom");
     expect(guards.isRemoving("wt-a")).toBe(false);
+  });
+
+  it("reports a worktree busy while it is created, removed, or has its tabs updated", async () => {
+    const guards = new WorktreeBusyGuards((worktreeId) => worktreeId === "wt-new");
+
+    expect(guards.isBusy("wt-new")).toBe(true);
+    expect(guards.isBusy("wt-a")).toBe(false);
+    await guards.withRemoving("wt-a", "feature/a", async () => {
+      expect(guards.isBusy("wt-a")).toBe(true);
+    });
+    await guards.withMutatingTab("wt-a", "feature/a", async () => {
+      expect(guards.isBusy("wt-a")).toBe(true);
+    });
+    expect(guards.isBusy("wt-a")).toBe(false);
+  });
+
+  it("rejects a busy worktree with a WorktreeBusyError", async () => {
+    const guards = new WorktreeBusyGuards(() => true);
+
+    await expect(guards.withRemoving("wt-a", "feature/a", async () => {})).rejects.toBeInstanceOf(WorktreeBusyError);
   });
 });

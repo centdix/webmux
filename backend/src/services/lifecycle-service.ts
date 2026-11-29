@@ -22,12 +22,13 @@ import {
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
   buildWorktreeWindowName,
+  isTmuxNoServerError,
   type TmuxGateway,
   type TmuxWindowSummary,
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
-import { ROOT_TAB_ID, type ControlEnvMap, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
+import { ROOT_TAB_ID, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
 import {
   activeTabId as readActiveTabId,
   appendTab,
@@ -128,7 +129,7 @@ export function buildCreateWorktreeTargets<T extends { agent: AgentId }>(
 }
 
 /** The project's linked worktrees whose directory still exists (the main checkout and bare entries excluded). */
-export async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
+async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
   git: { listLiveWorktrees(cwd: string): Promise<T[]> },
   projectRoot: string,
 ): Promise<T[]> {
@@ -148,9 +149,7 @@ export type CreateWorktreeProgress = WorktreeCreationProgress;
 
 export interface LifecycleServiceDependencies {
   projectRoot: string;
-  /** Absent when control reporting isn't configured (e.g. a CLI runtime that
-   *  couldn't resolve the project's route prefix). No control.env is written. */
-  controlBaseUrl?: string;
+  controlBaseUrl: string;
   getControlToken: () => Promise<string>;
   config: ProjectConfig;
   /** The machine-wide custom agents, read live so edits apply to the next launch. */
@@ -181,14 +180,14 @@ export interface CreateLifecycleWorktreeInput {
   oneshot?: OneshotMeta;
 }
 
-export interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
+interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
   agents?: AgentId[];
   agent?: AgentId;
   /** Id of the primary worktree; generated when absent. */
   worktreeId?: string;
 }
 
-export interface CreateLifecycleWorktreesResult {
+interface CreateLifecycleWorktreesResult {
   /** The created worktrees, primary first. */
   worktrees: Array<{ branch: string; worktreeId: string }>;
 }
@@ -200,8 +199,25 @@ interface ResolvedCreateLifecycleWorktreeInput extends Omit<CreateLifecycleWorkt
   worktreeId: string;
 }
 
-export interface PruneWorktreesResult {
+type PruneRemoval = "removed" | "reopened";
+
+interface PruneWorktreesOptions {
+  /** Only list the closed worktrees that would be removed. */
+  dryRun?: boolean;
+  /** Only consider these branches (the set confirmed from a dry run). */
+  branches?: string[];
+  /** Worktrees to leave alone (e.g. busy with another request). */
+  skip?: (worktreeId: string) => boolean;
+  /** Runs each removal, so the caller can guard it. */
+  guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<PruneRemoval>) => Promise<PruneRemoval>;
+}
+
+interface PruneWorktreesResult {
+  /** Branches removed, or with `dryRun` the ones that would be. */
   removedBranches: string[];
+  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  skipped: Array<{ branch: string; reason: string }>;
+  failed: Array<{ branch: string; error: string }>;
 }
 
 export interface ListAvailableBranchesOptions {
@@ -219,6 +235,13 @@ export class LifecycleError extends Error {
     readonly status: number,
   ) {
     super(message);
+  }
+}
+
+/** 409 for a worktree busy with another in-flight operation. */
+export class WorktreeBusyError extends LifecycleError {
+  constructor(message: string) {
+    super(message, 409);
   }
 }
 
@@ -741,23 +764,45 @@ export class LifecycleService {
     }
   }
 
-  async pruneWorktrees(): Promise<PruneWorktreesResult> {
+  async pruneWorktrees(options: PruneWorktreesOptions = {}): Promise<PruneWorktreesResult> {
     try {
-      const resolvedWorktrees = await this.resolveAllWorktrees();
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
-      const windows = await this.listTmuxWindows();
-      const removedBranches: string[] = [];
+      const isClosed = (windows: TmuxWindowSummary[], resolved: ResolvedLifecycleWorktree): boolean =>
+        !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch);
+      const confirmed = options.branches ? new Set(options.branches) : null;
+      const windows = await this.listTmuxWindowsOrThrow();
+      const closed = (await this.resolveAllWorktrees()).filter((resolved) =>
+        isClosed(windows, resolved) && (!confirmed || confirmed.has(resolved.branch))
+      );
 
-      for (const resolved of resolvedWorktrees) {
-        const { branch } = resolved;
-        if (findWindow(windows, sessionName, resolved.worktreeId, branch)) {
+      const result: PruneWorktreesResult = { removedBranches: [], skipped: [], failed: [] };
+      const guardRemoval = options.guardRemoval ?? ((_worktreeId, _branch, remove) => remove());
+      for (const resolved of closed) {
+        const { worktreeId, branch } = resolved;
+        if (options.skip?.(worktreeId)) {
+          result.skipped.push({ branch, reason: "busy" });
           continue;
         }
-        await this.removeResolvedWorktree(resolved);
-        removedBranches.push(branch);
+        if (options.dryRun) {
+          result.removedBranches.push(branch);
+          continue;
+        }
+        try {
+          // The worktree may have been reopened since the windows were listed.
+          const removal = await guardRemoval(worktreeId, branch, async () => {
+            if (!isClosed(await this.listTmuxWindowsOrThrow(), resolved)) return "reopened";
+            await this.removeResolvedWorktree(resolved);
+            return "removed";
+          });
+          if (removal === "removed") result.removedBranches.push(branch);
+          else result.skipped.push({ branch, reason: "reopened" });
+        } catch (error) {
+          if (error instanceof WorktreeBusyError) result.skipped.push({ branch, reason: "busy" });
+          else result.failed.push({ branch, error: toErrorMessage(error) });
+        }
       }
 
-      return { removedBranches };
+      return result;
     } catch (error) {
       throw this.wrapOperationError(error);
     }
@@ -1096,17 +1141,13 @@ export class LifecycleService {
     }, dotenvValues);
     await writeRuntimeEnv(input.gitDir, runtimeEnv);
 
-    const controlUrl = this.controlUrl();
-    let controlEnv: ControlEnvMap | null = null;
-    if (controlUrl) {
-      controlEnv = buildControlEnvMap({
-        controlUrl,
-        controlToken: await this.deps.getControlToken(),
-        worktreeId: input.meta.worktreeId,
-        branch: input.meta.branch,
-      });
-      await writeControlEnv(input.gitDir, controlEnv);
-    }
+    const controlEnv = buildControlEnvMap({
+      controlUrl: this.controlUrl(),
+      controlToken: await this.deps.getControlToken(),
+      worktreeId: input.meta.worktreeId,
+      branch: input.meta.branch,
+    });
+    await writeControlEnv(input.gitDir, controlEnv);
 
     return {
       meta: input.meta,
@@ -1135,6 +1176,16 @@ export class LifecycleService {
       return await this.deps.tmux.listWindows();
     } catch {
       return [];
+    }
+  }
+
+  /** Like `listTmuxWindows`, but only a missing tmux server means no windows; other errors throw. */
+  private async listTmuxWindowsOrThrow(): Promise<TmuxWindowSummary[]> {
+    try {
+      return await this.deps.tmux.listWindows();
+    } catch (error) {
+      if (isTmuxNoServerError(toErrorMessage(error))) return [];
+      throw error;
     }
   }
 
@@ -1349,18 +1400,14 @@ export class LifecycleService {
 
   /** Same URL for host and docker runtimes: containers share the host network,
    *  so a loopback base URL reaches the server from inside them too. */
-  private controlUrl(): string | undefined {
-    if (!this.deps.controlBaseUrl) return undefined;
+  private controlUrl(): string {
     return `${trimTrailingSlashes(this.deps.controlBaseUrl)}${projectApiPaths.postRuntimeEvent}`;
   }
 
-  /** Control URL + token, paired so they're always both set or both absent
-   *  (initializeManagedWorktree rejects one without the other). Empty when
-   *  control reporting isn't configured. */
-  private async controlEnvFields(): Promise<{ controlUrl?: string; controlToken?: string }> {
-    const controlUrl = this.controlUrl();
-    if (!controlUrl) return {};
-    return { controlUrl, controlToken: await this.deps.getControlToken() };
+  /** Control URL + token, always set together (initializeManagedWorktree
+   *  rejects one without the other). */
+  private async controlEnvFields(): Promise<{ controlUrl: string; controlToken: string }> {
+    return { controlUrl: this.controlUrl(), controlToken: await this.deps.getControlToken() };
   }
 
   private async removeResolvedWorktree(

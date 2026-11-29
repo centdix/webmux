@@ -4,11 +4,11 @@ import { readWorktreeMeta } from "../adapters/fs";
 import { resolveWorktreeGitDir } from "../adapters/git";
 import type { ProjectRuntime } from "./project-runtime";
 import type { LifecycleService } from "./lifecycle-service";
-import type { OneshotPostTarget, WorktreeMeta } from "../domain/model";
+import type { WorktreeMeta } from "../domain/model";
 
 const POLL_INTERVAL_MS = 3_000;
 /** Idle/stopped/error can be transient (agent between tool calls). Wait this long
- *  with a terminal status before firing close + post-back. */
+ *  with a terminal status before firing the close. */
 const IDLE_GRACE_MS = 15_000;
 
 export interface OneshotWatcherDependencies {
@@ -16,7 +16,6 @@ export interface OneshotWatcherDependencies {
   /** Only the methods the watcher actually uses — narrowed so tests can mock
    *  precisely instead of casting through `unknown as LifecycleService`. */
   lifecycleService: Pick<LifecycleService, "closeWorktree" | "disarmOneshot">;
-  postToLinear: (worktreeId: string, target: OneshotPostTarget) => Promise<void>;
   /** Override for tests. Defaults to the real filesystem adapter. */
   readWorktreeMeta?: (path: string) => Promise<WorktreeMeta | null>;
   /** Override for tests. Defaults to {@link POLL_INTERVAL_MS}. */
@@ -80,7 +79,7 @@ async function processWorktree(
   // `stopped` / `error` are explicit terminal signals from the agent runtime —
   // fire immediately. `closed` is ambiguous: it's also the default lifecycle for
   // a freshly upserted worktree before the agent's first event arrives, so a 3s
-  // watcher cadence would otherwise close + post-back on an empty cold-start
+  // watcher cadence would otherwise close an empty cold-start
   // session. Treat it like `idle` (needs the grace window) — a real terminal
   // close stays `closed` past the grace; a cold-start resolves to running/idle
   // before the grace expires.
@@ -105,24 +104,7 @@ async function processWorktree(
           : "agent idle without opening a PR";
     log.info(`[oneshot-watcher] ${branch}: ${reason} — firing end-of-run actions`);
 
-    if (meta.oneshot.postToLinearOnDone) {
-      try {
-        await deps.postToLinear(worktreeId, meta.oneshot.postToLinearOnDone);
-        log.info(`[oneshot-watcher] ${branch}: posted conversation to Linear`);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        log.error(`[oneshot-watcher] ${branch}: post-to-Linear failed — ${msg}`);
-      }
-    }
-
     if (meta.oneshot.autoCloseOnDone) {
-      // Re-read meta immediately before closing: postToLinear above can take seconds,
-      // and a user interaction during that window must abort the close.
-      const fresh = await readMeta(path);
-      if (!fresh?.oneshot) {
-        log.info(`[oneshot-watcher] ${branch}: disarmed during post-to-Linear — skipping close`);
-        return;
-      }
       try {
         await deps.lifecycleService.closeWorktree(worktreeId);
         log.info(`[oneshot-watcher] ${branch}: closed session`);

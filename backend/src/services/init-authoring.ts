@@ -413,9 +413,6 @@ integrations:
     enabled: true
     # Auto-create worktrees for assigned issues labeled "webmux" or "webmux_oneshot".
     # autoCreateWorktrees: true
-    # Show a create-ticket action in the dashboard. The team to file into is
-    # picked in the dialog at creation time.
-    # createTicketOption: true
     # Restrict the auto-create watcher to issues from these teams. Useful when
     # the authenticated Linear user is in multiple teams or when running webmux
     # in several projects on the same machine that share a Linear account.

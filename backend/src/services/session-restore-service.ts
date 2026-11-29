@@ -1,3 +1,4 @@
+import type { RestoreSessionsResponse, TmuxTarget } from "@webmux/api-contract";
 import { basename, resolve } from "node:path";
 import type { GitGateway, GitWorktreeEntry } from "../adapters/git";
 import {
@@ -10,6 +11,7 @@ import { readOpenSessionsState, writeOpenSessionsState } from "../adapters/fs";
 import { OPEN_SESSIONS_STATE_VERSION, type OpenSessionsState } from "../domain/model";
 import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
+import { WorktreeBusyError } from "./lifecycle-service";
 
 /** The branch of a live worktree entry (mirrors the CLI/list convention of
  *  falling back to the directory name when git can't report a branch). */
@@ -114,4 +116,38 @@ export function startSessionSnapshotMonitor(
 /** Read the saved open-sessions snapshot for a project. */
 export async function readOpenSessionsSnapshot(gitDir: string): Promise<OpenSessionsState> {
   return await readOpenSessionsState(gitDir);
+}
+
+export interface RestoreSessionsDependencies {
+  /** Branches open when sessions were last saved. */
+  readSavedBranches: () => Promise<string[]>;
+  /** The live worktree on `branch`, or null when it no longer exists. */
+  findWorktree: (branch: string) => { worktreeId: string; open: boolean } | null;
+  /** Opens the worktree and returns where its window is. */
+  openWorktree: (worktreeId: string, branch: string) => Promise<TmuxTarget>;
+}
+
+/** Re-open every saved session that is closed, one at a time; a failure doesn't stop the others. */
+export async function restoreOpenSessions(
+  deps: RestoreSessionsDependencies,
+): Promise<RestoreSessionsResponse> {
+  const result: RestoreSessionsResponse = { restored: [], skipped: [], failed: [] };
+  for (const branch of await deps.readSavedBranches()) {
+    const worktree = deps.findWorktree(branch);
+    if (!worktree) {
+      result.skipped.push({ branch, reason: "worktree no longer exists" });
+      continue;
+    }
+    if (worktree.open) {
+      result.skipped.push({ branch, reason: "already open" });
+      continue;
+    }
+    try {
+      result.restored.push({ branch, tmux: await deps.openWorktree(worktree.worktreeId, branch) });
+    } catch (error) {
+      if (error instanceof WorktreeBusyError) result.skipped.push({ branch, reason: "busy" });
+      else result.failed.push({ branch, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return result;
 }

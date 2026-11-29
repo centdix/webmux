@@ -4,6 +4,7 @@ import type {
   AgentsUiWorktreeConversationResponse,
   AppConfig,
   CreateWorktreeResponse,
+  TmuxTarget,
   AppNotification,
   PendingCreationInfo,
   LinearIssue,
@@ -148,7 +149,6 @@ vi.mock("./lib/api", () => {
     sendWorktreeConversationMessage: vi.fn(),
     setWorktreeLabel: vi.fn(),
     setWorktreeProfile: vi.fn(),
-    postWorktreeToLinear: vi.fn(),
     subscribeNotifications: vi.fn(),
     terminalSocketUrl: vi.fn(() => "ws://localhost/ws"),
     uploadFiles: vi.fn(),
@@ -165,7 +165,6 @@ import {
   dismissNotification,
   fetchAllProjectWorktrees,
   fetchProjects,
-  postWorktreeToLinear,
   projectApi,
   refreshWorktreeAgentTerminal,
   removeProject,
@@ -281,7 +280,6 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     defaultProfileName: "default",
     defaultAgentId: "claude",
     autoName: false,
-    linearCreateTicketOption: false,
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
@@ -294,7 +292,11 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 
 /** A create response for the given branches; ids follow `createWorktree`'s `wt-<branch>`. */
 function createdResult(...branches: string[]): CreateWorktreeResponse {
-  return { worktrees: branches.map((branch) => ({ branch, worktreeId: `wt-${branch}` })) };
+  return { worktrees: branches.map((branch) => ({ branch, worktreeId: `wt-${branch}`, tmux: tmuxTarget(branch) })) };
+}
+
+function tmuxTarget(branch: string): TmuxTarget {
+  return { session: "wm-webmux", windowTarget: `wm-webmux:=wm-${branch}` };
 }
 
 function createWorktree(
@@ -543,7 +545,7 @@ describe("App create selection", () => {
       unpushedCommits: [],
     });
     vi.mocked(subscribeNotifications).mockReturnValue(() => {});
-    vi.mocked(api.openWorktree).mockResolvedValue({ ok: true });
+    vi.mocked(api.openWorktree).mockResolvedValue({ ok: true, tmux: tmuxTarget("feature/x") });
     vi.mocked(api.closeWorktree).mockResolvedValue({ ok: true });
     vi.mocked(api.removeWorktree).mockResolvedValue({ ok: true });
     vi.mocked(api.setWorktreeArchived).mockResolvedValue({ ok: true, archived: true });
@@ -555,13 +557,6 @@ describe("App create selection", () => {
     vi.mocked(refreshWorktreeAgentTerminal).mockResolvedValue(undefined);
     vi.mocked(setWorktreeLabel).mockResolvedValue(null);
     vi.mocked(setWorktreeProfile).mockResolvedValue({ profile: "full", restarted: true });
-    vi.mocked(postWorktreeToLinear).mockResolvedValue({
-      ok: true,
-      issueId: "ENG-42",
-      issueUrl: "https://linear.app/example/issue/ENG-42",
-      commentUrl: null,
-      attachmentUrl: "https://linear.app/attachment/x",
-    });
   });
 
   afterEach(() => {
@@ -1304,8 +1299,8 @@ describe("App create selection", () => {
     ]);
     createResult.resolve({
       worktrees: [
-        { branch: "claude-feature/new", worktreeId: primaryId },
-        { branch: "codex-feature/new", worktreeId: "wt-second" },
+        { branch: "claude-feature/new", worktreeId: primaryId, tmux: tmuxTarget("claude-feature/new") },
+        { branch: "codex-feature/new", worktreeId: "wt-second", tmux: tmuxTarget("codex-feature/new") },
       ],
     });
 
@@ -1961,6 +1956,55 @@ describe("App create selection", () => {
     expect(api.createWorktree).not.toHaveBeenCalled();
   });
 
+  /** Opens the create dialog from the Implement button of an issue with a description. */
+  async function implementLinearIssue(): Promise<void> {
+    vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse({
+      issues: [{ ...createLinearIssue("WEB-1", "Webmux issue"), description: "Issue details" }],
+    }));
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("web-1"));
+    renderApp();
+    await fireEvent.click(await screen.findByRole("button", { name: /^Linear \(1\) · webmux\b/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Implement" }));
+    await screen.findByText("New Worktree");
+  }
+
+  it("leaves the issue text, branch and mode of an untouched Linear Implement to the server", async () => {
+    await implementLinearIssue();
+
+    const prompt = screen.getByLabelText(/Prompt/i);
+    expect(prompt).toHaveValue("");
+    expect(prompt).toHaveAttribute("placeholder", expect.stringMatching(/title and description are included automatically/));
+    const branch = screen.getByLabelText(/Branch name/i);
+    expect(branch).toHaveValue("");
+    expect(branch).toHaveAttribute("placeholder", "web-1");
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body;
+    expect(body).toMatchObject({ fromLinear: { issueId: "WEB-1" } });
+    expect(body).not.toHaveProperty("mode");
+    expect(body).not.toHaveProperty("branch");
+    expect(body).not.toHaveProperty("prompt");
+  });
+
+  it("sends the branch and mode of a Linear Implement the user edited, with extra instructions", async () => {
+    await implementLinearIssue();
+
+    await fireEvent.input(screen.getByLabelText(/Prompt/i), { target: { value: "Add tests" } });
+    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "custom/web-1" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+    expect(api.createWorktree).toHaveBeenCalledWith({
+      body: expect.objectContaining({
+        fromLinear: { issueId: "WEB-1" },
+        mode: "new",
+        branch: "custom/web-1",
+        prompt: "Add tests",
+      }),
+    });
+  });
+
   it("shows the web chat UI on desktop when the local setting is enabled", async () => {
     const worktree = createWorktree("feature/chat", {
       mux: "✓",
@@ -1992,66 +2036,6 @@ describe("App create selection", () => {
 
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
     expect(screen.queryByText("Terminal stale")).not.toBeInTheDocument();
-  });
-
-  it("hides the Linear ticket option when disabled in config", async () => {
-    vi.mocked(fetchWorktrees).mockResolvedValue([]);
-
-    renderApp();
-
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
-
-    expect(screen.queryByRole("switch", { name: /create linear ticket/i })).not.toBeInTheDocument();
-  });
-
-  it("submits Linear ticket creation when the option is enabled", async () => {
-    vi.mocked(api.fetchConfig).mockResolvedValue(createConfig({
-      linearCreateTicketOption: true,
-    }));
-    vi.mocked(fetchWorktrees).mockResolvedValue([]);
-    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("eng-123-new-flow"));
-
-    renderApp();
-
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
-
-    const linearToggle = screen.getByRole("switch", { name: /create linear ticket/i });
-    await fireEvent.click(linearToggle);
-
-    const createButton = screen.getByRole("button", { name: "Create" });
-    expect(createButton).toBeDisabled();
-    expect(screen.getByLabelText(/Branch name/i)).toBeDisabled();
-
-    await fireEvent.input(screen.getByLabelText(/Prompt/i), {
-      target: { value: "Implement the new flow" },
-    });
-    await fireEvent.input(screen.getByLabelText(/Team key/i), {
-      target: { value: "ENG" },
-    });
-    await fireEvent.input(screen.getByLabelText(/Linear ticket title/i), {
-      target: { value: "Ship Linear-backed worktree creation" },
-    });
-    await waitFor(() => {
-      expect(createButton).not.toBeDisabled();
-    });
-    await fireEvent.click(createButton);
-
-    await waitFor(() => {
-      expect(api.createWorktree).toHaveBeenCalledWith({
-        body: {
-          mode: "new",
-          profile: "default",
-          agents: ["claude"],
-          prompt: "Implement the new flow",
-          createLinearTicket: true,
-          linearTeamKey: "ENG",
-          linearTitle: "Ship Linear-backed worktree creation",
-          worktreeId: expect.any(String),
-        },
-      });
-    });
   });
 
   it("shows prefixed branch previews when multiple agents are selected", async () => {
@@ -2196,83 +2180,5 @@ describe("App create selection", () => {
     remoteBranches.resolve([{ name: "feature/local-only" }, { name: "feature/remote-only" }]);
 
     expect(await screen.findByRole("button", { name: "feature/remote-only" })).toBeInTheDocument();
-  });
-
-  it("posts directly to the linked Linear issue via the row menu confirm dialog", async () => {
-    const linkedWorktree = createWorktree("feature/linked", {
-      mux: "✓",
-      linearIssue: {
-        identifier: "ENG-42",
-        url: "https://linear.app/example/issue/ENG-42",
-        state: { name: "In Progress", color: "#5e6ad2", type: "started" },
-      },
-    });
-    vi.mocked(fetchWorktrees).mockResolvedValue([linkedWorktree]);
-
-    renderApp();
-
-    await screen.findByTitle("feature/linked");
-
-    await fireEvent.click(screen.getByRole("button", { name: /actions for feature\/linked/i }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Post conversation to ENG-42" }));
-
-    const dialog = await screen.findByRole("dialog");
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Post" }));
-
-    await waitFor(() => {
-      expect(postWorktreeToLinear).toHaveBeenCalledTimes(1);
-    });
-    expect(postWorktreeToLinear).toHaveBeenCalledWith(PROJECT, "wt-feature/linked", {
-      kind: "issue",
-      issueId: "ENG-42",
-    });
-    expect(screen.queryByText("Post to Linear")).not.toBeInTheDocument();
-  });
-
-  it("disables the linked-issue menu item while a post is in flight", async () => {
-    const linkedWorktree = createWorktree("feature/linked", {
-      mux: "✓",
-      linearIssue: {
-        identifier: "ENG-42",
-        url: "https://linear.app/example/issue/ENG-42",
-        state: { name: "In Progress", color: "#5e6ad2", type: "started" },
-      },
-    });
-    vi.mocked(fetchWorktrees).mockResolvedValue([linkedWorktree]);
-    const pending = deferred<{
-      ok: true;
-      issueId: string;
-      issueUrl: string;
-      commentUrl: string | null;
-      attachmentUrl: string;
-    }>();
-    vi.mocked(postWorktreeToLinear).mockReturnValueOnce(pending.promise);
-
-    renderApp();
-
-    await screen.findByTitle("feature/linked");
-
-    await fireEvent.click(screen.getByRole("button", { name: /actions for feature\/linked/i }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Post conversation to ENG-42" }));
-    const dialog = await screen.findByRole("dialog");
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Post" }));
-
-    await waitFor(() => {
-      expect(postWorktreeToLinear).toHaveBeenCalledTimes(1);
-    });
-
-    await fireEvent.click(screen.getByRole("button", { name: /actions for feature\/linked/i }));
-    const pendingMenuItem = await screen.findByRole("menuitem", { name: "Posting to Linear…" });
-    expect(pendingMenuItem).toBeDisabled();
-    await fireEvent.click(pendingMenuItem);
-    expect(postWorktreeToLinear).toHaveBeenCalledTimes(1);
-
-    pending.resolve({
-      ok: true,
-      issueId: "ENG-42",
-      issueUrl: "https://linear.app/example/issue/ENG-42",
-      commentUrl: null,
-      attachmentUrl: "https://linear.app/attachment/x",
-    });
   });
 });

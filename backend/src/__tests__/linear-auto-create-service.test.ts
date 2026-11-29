@@ -381,8 +381,8 @@ describe("runLinearAutoCreateOnce", () => {
   });
 
   it("notifies onOneshotPickedUp with the branch resolved by runOneshotForIssue, not the issue's branchName", async () => {
-    // Regression guard: `buildSeedFromLinear` may resolve to an attachment-payload
-    // or PR branch instead of `issue.branchName`. The pickup-comment contract
+    // Regression guard: `buildSeedFromLinear` may resolve to a linked PR's
+    // branch instead of `issue.branchName`. The pickup-comment contract
     // requires the *actual* working branch.
     const oneshotIssue = createIssue({
       id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-original",
@@ -391,7 +391,7 @@ describe("runLinearAutoCreateOnce", () => {
     const pickups: Array<{ identifier: string; branch: string }> = [];
     const { deps } = createDeps({
       issues: [oneshotIssue],
-      runOneshotForIssue: async () => ({ branch: "eng-200-resumed-from-attachment" }),
+      runOneshotForIssue: async () => ({ branch: "eng-200-linked-pr-branch" }),
       onOneshotPickedUp: async ({ issue: picked, branch }) => {
         pickups.push({ identifier: picked.identifier, branch });
       },
@@ -400,7 +400,7 @@ describe("runLinearAutoCreateOnce", () => {
     await runLinearAutoCreateOnce(deps);
 
     expect(pickups).toEqual([
-      { identifier: "ENG-200", branch: "eng-200-resumed-from-attachment" },
+      { identifier: "ENG-200", branch: "eng-200-linked-pr-branch" },
     ]);
   });
 

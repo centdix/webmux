@@ -32,7 +32,6 @@
     removing,
     initializing,
     archiving,
-    postingLinear,
     notified,
     favorites,
     onselect,
@@ -47,7 +46,6 @@
     oneditprofile,
     oncreatesubworktree,
     ontogglefavorite,
-    onposttolinear,
   }: {
     /** The current project's rows, filtered by the search. */
     rows: ProjectListRows;
@@ -61,7 +59,6 @@
     removing: ReadonlySet<string>;
     initializing: ReadonlySet<string>;
     archiving: ReadonlySet<string>;
-    postingLinear: ReadonlySet<string>;
     notified: ReadonlySet<string>;
     favorites: ReadonlySet<string>;
     onselect: (ref: WorktreeRef) => void;
@@ -77,7 +74,6 @@
     oneditprofile: (ref: WorktreeRef) => void;
     oncreatesubworktree: (ref: WorktreeRef) => void;
     ontogglefavorite: (ref: WorktreeRef) => void;
-    onposttolinear?: (ref: WorktreeRef) => void;
   } = $props();
 
   let selectedKey = $derived(selected ? worktreeKey(selected) : null);
@@ -359,18 +355,6 @@
     <MenuItem disabled={isCreating} onclick={() => runMenuAction(wt, oneditprofile)}>Change profile…</MenuItem>
     <MenuItem disabled={isCreating} onclick={() => runMenuAction(wt, oncreatesubworktree)}>Create sub-worktree</MenuItem>
     <div class="my-1 border-t border-edge"></div>
-    {#if onposttolinear}
-      {@const isPostingLinear = postingLinear.has(key)}
-      <MenuItem disabled={isPostingLinear} onclick={() => runMenuAction(wt, onposttolinear)}>
-        {#if isPostingLinear}
-          Posting to Linear…
-        {:else if wt.linearIssue}
-          Post conversation to {wt.linearIssue.identifier}
-        {:else}
-          Post conversation to Linear…
-        {/if}
-      </MenuItem>
-    {/if}
     <MenuItem disabled={isCreating || archiving.has(key)} onclick={() => runMenuAction(wt, onarchive)}>
       {wt.archived ? "Restore" : "Archive"}
     </MenuItem>

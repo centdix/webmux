@@ -355,7 +355,7 @@ describe("buildStarterTemplate", () => {
     expect(template).toContain("#   dir: ../your-repo");
     expect(template).toContain("# autoRemoveOnMerge: true");
     expect(template).toContain("# autoCreateWorktrees: true");
-    expect(template).toContain("# createTicketOption: true");
+    expect(template).not.toContain("createTicketOption");
     expect(template).toContain("# watchTeams: [ENG, OPS]");
     expect(template).toContain("# lifecycleHooks:");
     expect(template).toContain("# auto_name:");

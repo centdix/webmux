@@ -183,7 +183,6 @@ describe("projectRepos", () => {
     defaultProfileName: "",
     defaultAgentId: "claude",
     autoName: false,
-    linearCreateTicketOption: false,
     startupEnvs: {},
     linkedRepos: [{ alias: "shared", dir: "/repos/shared" }, { alias: "remote-only" }],
     linearAutoCreateWorktrees: false,

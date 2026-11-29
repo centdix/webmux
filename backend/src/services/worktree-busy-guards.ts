@@ -1,4 +1,4 @@
-import { LifecycleError } from "./lifecycle-service";
+import { WorktreeBusyError } from "./lifecycle-service";
 
 /** In-flight operations a worktree id can be busy with. Requests for a busy worktree answer 409. */
 export class WorktreeBusyGuards {
@@ -12,17 +12,22 @@ export class WorktreeBusyGuards {
     return this.removing.has(worktreeId);
   }
 
+  /** Whether the worktree is being created, removed, or has its tabs updated. */
+  isBusy(worktreeId: string): boolean {
+    return this.isCreating(worktreeId) || this.removing.has(worktreeId) || this.mutatingTab.has(worktreeId);
+  }
+
   /** Throw a 409 when the worktree is being created, removed, or has its tabs updated.
    *  `label` names the worktree in the message (its branch when known). */
   ensureNotBusy(worktreeId: string, label: string): void {
     if (this.isCreating(worktreeId)) {
-      throw new LifecycleError(`Worktree is being created: ${label}`, 409);
+      throw new WorktreeBusyError(`Worktree is being created: ${label}`);
     }
     if (this.removing.has(worktreeId)) {
-      throw new LifecycleError(`Worktree is being removed: ${label}`, 409);
+      throw new WorktreeBusyError(`Worktree is being removed: ${label}`);
     }
     if (this.mutatingTab.has(worktreeId)) {
-      throw new LifecycleError(`Worktree tabs are being updated: ${label}`, 409);
+      throw new WorktreeBusyError(`Worktree tabs are being updated: ${label}`);
     }
   }
 

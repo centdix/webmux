@@ -56,39 +56,6 @@ describe("parseParams", () => {
   });
 });
 
-describe("CreateWorktreeRequestSchema linearTeamKey", () => {
-  it("uppercases and accepts a valid team key", () => {
-    const parsed = CreateWorktreeRequestSchema.safeParse({
-      createLinearTicket: true,
-      linearTeamKey: "eng",
-    });
-    expect(parsed.success).toBe(true);
-    if (parsed.success) expect(parsed.data.linearTeamKey).toBe("ENG");
-  });
-
-  it("rejects an issue-shaped key like ENG-123", () => {
-    const parsed = CreateWorktreeRequestSchema.safeParse({
-      createLinearTicket: true,
-      linearTeamKey: "ENG-123",
-    });
-    expect(parsed.success).toBe(false);
-  });
-
-  it("rejects non-alpha characters", () => {
-    const parsed = CreateWorktreeRequestSchema.safeParse({
-      createLinearTicket: true,
-      linearTeamKey: "ENG2",
-    });
-    expect(parsed.success).toBe(false);
-  });
-
-  it("allows omitting linearTeamKey", () => {
-    const parsed = CreateWorktreeRequestSchema.safeParse({});
-    expect(parsed.success).toBe(true);
-    if (parsed.success) expect(parsed.data.linearTeamKey).toBeUndefined();
-  });
-});
-
 describe("CreateWorktreeRequestSchema worktreeId", () => {
   it("accepts a UUID and rejects anything else", () => {
     expect(CreateWorktreeRequestSchema.safeParse({ worktreeId: "0c8f7e2a-1b3d-4c5e-9f60-7a8b9c0d1e2f" }).success).toBe(true);
