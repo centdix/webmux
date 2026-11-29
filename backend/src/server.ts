@@ -1732,7 +1732,7 @@ async function apiDeleteWorktreePort(id: string, label: string): Promise<Respons
 const MAX_DIFF_BYTES = 200 * 1024;
 
 async function apiGetWorktreeDiff(id: string): Promise<Response> {
-  const state = await resolveRouteWorktree(id);
+  const state = await resolveIdleRouteWorktree(id);
   const uncommitted = git.readDiff(state.path);
   const gitStatus = git.readStatus(state.path);
   const unpushedCommits = git.listUnpushedCommits(state.path);
