@@ -9,6 +9,7 @@ import {
   projectApiPaths,
   type ProjectApi,
 } from "@webmux/api-contract";
+import { mockArtifactContent, mockDeleteArtifact, mockListArtifacts } from "./artifacts-mock";
 import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
@@ -20,6 +21,7 @@ import type {
   AgentsUiSendMessageResponse,
   AgentsUiWorktreeConversationResponse,
   AppNotification,
+  ArtifactContent,
   FileUploadResult,
   InitialProject,
   NotificationDismissal,
@@ -32,6 +34,7 @@ import type {
   ProjectWorktreeSnapshot,
   UpsertCustomAgentRequest,
   ValidateCustomAgentResponse,
+  WorktreeArtifact,
   WorktreeInfo,
   WorktreeTab,
 } from "./types";
@@ -113,6 +116,19 @@ export function selectWorktreeTab(project: string, worktreeId: string, tabId: st
 
 export function deleteWorktreeTab(project: string, worktreeId: string, tabId: string): Promise<void> {
   return projectApi(project).deleteWorktreeTab({ params: { id: worktreeId, tabId } }).then(() => undefined);
+}
+
+// TODO(artifacts backend): swap the mocks for `projectApi(project)` calls.
+export function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {
+  return mockListArtifacts(project, worktreeId);
+}
+
+export function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
+  return mockArtifactContent(project, worktreeId, artifactId);
+}
+
+export function deleteWorktreeArtifact(project: string, worktreeId: string, artifactId: string): Promise<void> {
+  return mockDeleteArtifact(project, worktreeId, artifactId);
 }
 
 export function postWorktreeToLinear(

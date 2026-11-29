@@ -2,6 +2,7 @@ import type {
   AgentId,
   AppNotification,
   BuiltInAgentId,
+  IdeKind,
   LinkedLinearIssue,
   OneshotConfig,
   PendingWorktreeCreation,
@@ -104,6 +105,37 @@ export interface DiffDialogProps {
   worktreeId: string;
   branch: string;
   ideUrl?: string | null;
+  onclose: () => void;
+}
+
+export type ArtifactKind = "markdown" | "html" | "text";
+
+/** A file an agent registered for a worktree with `webmux artifact <path>`.
+ *  `exists`/`mtimeMs`/`size` come from a stat at read time. */
+export interface WorktreeArtifact {
+  id: string;
+  path: string;
+  title: string;
+  kind: ArtifactKind;
+  createdAt: string;
+  updatedAt: string;
+  exists: boolean;
+  mtimeMs: number | null;
+  size: number | null;
+}
+
+export interface ArtifactContent {
+  content: string;
+  mtimeMs: number;
+}
+
+export interface ArtifactViewerDialogProps {
+  project: string;
+  worktreeId: string;
+  artifact: WorktreeArtifact;
+  sshHost: string;
+  ide: IdeKind;
+  onremove: (artifactId: string) => void;
   onclose: () => void;
 }
 

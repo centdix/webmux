@@ -5,11 +5,14 @@
     PrEntry,
     LinkedRepoInfo,
     IdeKind,
+    WorktreeArtifact,
   } from "./types";
   import LinearBadge from "./LinearBadge.svelte";
   import RepoGroup from "./RepoGroup.svelte";
   import Btn from "./Btn.svelte";
   import NotificationItem from "./NotificationItem.svelte";
+  import ArtifactsMenu from "./ArtifactsMenu.svelte";
+  import TopBarMenu from "./TopBarMenu.svelte";
   import { makeIdeUrl } from "./utils";
   import { notificationKey } from "./worktree-ref";
 
@@ -33,6 +36,8 @@
     ondirtyclick,
     onbellopen,
     onnotificationselect,
+    onartifactselect,
+    artifactsRefreshKey = 0,
     archiving = false,
   }: {
     name: string | null;
@@ -54,22 +59,16 @@
     ondirtyclick?: () => void;
     onbellopen?: () => void;
     onnotificationselect?: (notification: AppNotification) => void;
+    onartifactselect?: (artifact: WorktreeArtifact) => void;
+    artifactsRefreshKey?: number;
     archiving?: boolean;
   } = $props();
 
   let bellOpen = $state(false);
   let moreOpen = $state(false);
 
-  function toggleBell(): void {
-    bellOpen = !bellOpen;
-    if (bellOpen) onbellopen?.();
-  }
-
   function handleClickOutside(e: MouseEvent): void {
     const target = e.target as HTMLElement;
-    if (!target.closest(".bell-container")) {
-      bellOpen = false;
-    }
     if (!target.closest(".more-container")) {
       moreOpen = false;
     }
@@ -284,14 +283,24 @@
       </div>
     {/if}
 
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bell-container relative ml-3" onkeydown={() => {}}>
-      <button
-        type="button"
-        class="relative p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
-        title="Notifications"
-        onclick={toggleBell}
-      >
+    {#if worktree && onartifactselect}
+      <ArtifactsMenu
+        project={worktree.project}
+        worktreeId={worktree.id}
+        worktreeDir={worktree.dir}
+        refreshKey={artifactsRefreshKey}
+        onselect={onartifactselect}
+      />
+    {/if}
+
+    <TopBarMenu
+      title="Notifications"
+      class="ml-3"
+      bind:open={bellOpen}
+      onopen={onbellopen}
+      badge={unreadCount > 0 ? { text: unreadCount > 9 ? "9+" : String(unreadCount), class: "bg-accent text-white" } : null}
+    >
+      {#snippet icon()}
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="16"
@@ -306,47 +315,31 @@
           <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
-        {#if unreadCount > 0}
-          <span
-            class="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-accent text-white text-[10px] flex items-center justify-center leading-none"
-            >{unreadCount > 9 ? "9+" : unreadCount}</span
-          >
-        {/if}
-      </button>
-
-      {#if bellOpen}
-        <div class="bell-dropdown">
-          <div
-            class="text-xs font-semibold text-muted px-3 py-2 border-b border-edge"
-          >
-            Notifications
-          </div>
-          {#if notificationHistory.length === 0}
-            <div class="px-3 py-4 text-xs text-muted text-center">
-              No notifications yet
-            </div>
-          {:else}
-            <ul class="list-none max-h-64 overflow-y-auto">
-              {#each notificationHistory as n (notificationKey(n))}
-                <li>
-                  <button
-                    type="button"
-                    class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
-                    onclick={() => {
-                      if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
-                      onnotificationselect?.(n);
-                      bellOpen = false;
-                    }}
-                  >
-                    <NotificationItem notification={n} showTimestamp />
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+      {/snippet}
+      {#if notificationHistory.length === 0}
+        <div class="px-3 py-4 text-xs text-muted text-center">
+          No notifications yet
         </div>
+      {:else}
+        <ul class="list-none max-h-64 overflow-y-auto">
+          {#each notificationHistory as n (notificationKey(n))}
+            <li>
+              <button
+                type="button"
+                class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
+                onclick={() => {
+                  if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
+                  onnotificationselect?.(n);
+                  bellOpen = false;
+                }}
+              >
+                <NotificationItem notification={n} showTimestamp />
+              </button>
+            </li>
+          {/each}
+        </ul>
       {/if}
-    </div>
+    </TopBarMenu>
 
     <button
       type="button"
@@ -392,16 +385,4 @@
     z-index: 50;
   }
 
-  .bell-dropdown {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    margin-top: 0.25rem;
-    width: 18rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--color-edge);
-    background: var(--color-topbar);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-    z-index: 50;
-  }
 </style>

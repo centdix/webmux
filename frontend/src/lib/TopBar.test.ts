@@ -1,7 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TopBar from "./TopBar.svelte";
+import { fetchWorktreeArtifacts } from "./api";
 import type { AppNotification, WorktreeInfo } from "./types";
+
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  fetchWorktreeArtifacts: vi.fn(() => Promise.resolve([])),
+}));
 
 function createWorktree(
   branch: string,
@@ -263,5 +269,27 @@ describe("TopBar", () => {
     expect(badgeContainer?.className).toContain("flex-1");
     expect(repoGroup).not.toBeNull();
     expect(repoGroup?.className).toContain("flex-wrap");
+  });
+
+  it("renders the artifacts button only when onartifactselect is passed", async () => {
+    const props = {
+      name: "feature/art",
+      worktree: createWorktree("feature/art"),
+      sshHost: "",
+      ide: "cursor" as const,
+      onclose: vi.fn(),
+      onarchive: vi.fn(),
+      onremove: vi.fn(),
+      onsettings: vi.fn(),
+      onCiClick: vi.fn(),
+      onReviewsClick: vi.fn(),
+    };
+    render(TopBar, { props });
+    expect(screen.queryByTitle("Artifacts")).toBeNull();
+    cleanup();
+
+    render(TopBar, { props: { ...props, onartifactselect: vi.fn() } });
+    expect(screen.getByTitle("Artifacts")).toBeInTheDocument();
+    await vi.waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenCalledWith("webmux", "wt-feature/art"));
   });
 });
