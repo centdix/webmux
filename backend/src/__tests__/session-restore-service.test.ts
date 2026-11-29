@@ -89,7 +89,7 @@ describe("saveOpenSessionsSnapshot", () => {
           ],
           resolveWorktreeGitDir: async (cwd: string) => `${cwd}/.git`,
         },
-        tmux: { listWindows: () => windows },
+        tmux: { listWindows: async () => windows },
         projectRoot: PROJECT_DIR,
         now: () => new Date("2026-06-27T12:00:00.000Z"),
         writeState: async (gitDir: string, state: OpenSessionsState) => {

@@ -16,6 +16,7 @@ import { writeWorktreeMeta, writeWorktreePrs } from "../adapters/fs";
 import { ProjectRuntime } from "../services/project-runtime";
 import { ReconciliationService } from "../services/reconciliation-service";
 import { makeUnmanagedWorktreeId } from "../services/worktree-identity";
+import { runFakeBatch } from "./fake-tmux-batch";
 
 interface Deferred {
   promise: Promise<void>;
@@ -116,43 +117,43 @@ class FakeTmuxGateway implements TmuxGateway {
 
   constructor(private readonly windows: TmuxWindowSummary[]) {}
 
-  getPaneId(_target: string): string {
+  async getPaneId(_target: string): Promise<string> {
     return "%0";
   }
 
-  createParkedPane(_opts: {
+  async createParkedPane(_opts: {
     sessionName: string;
     parkingWindow: string;
     cwd: string;
     command: string;
     worktreeId?: string;
-  }): string {
+  }): Promise<string> {
     return "%99";
   }
 
-  swapPanes(_source: string, _destination: string): void {}
+  async swapPanes(_source: string, _destination: string): Promise<void> {}
 
-  killPane(_target: string): void {}
+  async killPane(_target: string): Promise<void> {}
 
-  batch(build: (tmux: TmuxBatch) => void): void {
-    build(this);
+  async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
+    await runFakeBatch(this, build);
   }
 
-  ensureServer(): void {
+  async ensureServer(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  ensureSession(): void {
+  async ensureSession(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  hasWindow(sessionName: string, windowName: string): boolean {
+  async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
     return this.windows.some(
       (window) => window.sessionName === sessionName && window.windowName === windowName,
     );
   }
 
-  killWindow(sessionName: string, windowName: string): void {
+  async killWindow(sessionName: string, windowName: string): Promise<void> {
     this.killedWindows.push({ sessionName, windowName });
     const index = this.windows.findIndex(
       (window) => window.sessionName === sessionName && window.windowName === windowName,
@@ -160,15 +161,15 @@ class FakeTmuxGateway implements TmuxGateway {
     if (index >= 0) this.windows.splice(index, 1);
   }
 
-  createWindow(): void {
+  async createWindow(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  splitWindow(): void {
+  async splitWindow(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  renameWindow(sessionName: string, windowName: string, newName: string): void {
+  async renameWindow(sessionName: string, windowName: string, newName: string): Promise<void> {
     this.renamed.push({ sessionName, windowName, newName });
     const window = this.windows.find(
       (entry) => entry.sessionName === sessionName && entry.windowName === windowName,
@@ -176,7 +177,7 @@ class FakeTmuxGateway implements TmuxGateway {
     if (window) window.windowName = newName;
   }
 
-  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
+  async setWindowOption(sessionName: string, windowName: string, option: string, value: string): Promise<void> {
     this.options.push({ sessionName, windowName, option, value });
     const window = this.windows.find(
       (entry) => entry.sessionName === sessionName && entry.windowName === windowName,
@@ -186,17 +187,17 @@ class FakeTmuxGateway implements TmuxGateway {
     if (option === WM_WINDOW_ROLE_OPTION) window.role = value === "parking" ? "parking" : "main";
   }
 
-  setPaneOption(): void {}
+  async setPaneOption(): Promise<void> {}
 
-  runCommand(): void {
+  async runCommand(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  selectPane(): void {
+  async selectPane(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  listWindows(): TmuxWindowSummary[] {
+  async listWindows(): Promise<TmuxWindowSummary[]> {
     return this.windows.map((window) => ({ ...window }));
   }
 }

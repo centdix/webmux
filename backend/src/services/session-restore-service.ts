@@ -73,7 +73,7 @@ export async function saveOpenSessionsSnapshot(
 
   let windows: TmuxWindowSummary[] = [];
   try {
-    windows = deps.tmux.listWindows();
+    windows = await deps.tmux.listWindows();
   } catch {
     windows = [];
   }

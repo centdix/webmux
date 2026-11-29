@@ -17,6 +17,7 @@ import {
 } from "../adapters/fs";
 import type { WorktreeMeta } from "../domain/model";
 import { createManagedWorktree, initializeManagedWorktree } from "../services/worktree-service";
+import { runFakeBatch } from "./fake-tmux-batch";
 
 function run(args: string[], cwd: string): string {
   const result = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -134,81 +135,81 @@ class FakeTmuxGateway implements TmuxGateway {
 
   constructor(private readonly calls: string[]) {}
 
-  getPaneId(_target: string): string {
+  async getPaneId(_target: string): Promise<string> {
     return "%0";
   }
 
-  createParkedPane(_opts: {
+  async createParkedPane(_opts: {
     sessionName: string;
     parkingWindow: string;
     cwd: string;
     command: string;
     worktreeId: string;
-  }): string {
+  }): Promise<string> {
     return "%99";
   }
 
-  swapPanes(_source: string, _destination: string): void {}
+  async swapPanes(_source: string, _destination: string): Promise<void> {}
 
-  killPane(_target: string): void {}
+  async killPane(_target: string): Promise<void> {}
 
-  batch(build: (tmux: TmuxBatch) => void): void {
-    build(this);
+  async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
+    await runFakeBatch(this, build);
   }
 
-  ensureServer(): void {
+  async ensureServer(): Promise<void> {
     this.calls.push("ensureServer");
   }
 
-  ensureSession(sessionName: string, cwd: string): void {
+  async ensureSession(sessionName: string, cwd: string): Promise<void> {
     this.calls.push(`ensureSession:${sessionName}:${cwd}`);
   }
 
-  hasWindow(sessionName: string, windowName: string): boolean {
+  async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
     this.calls.push(`hasWindow:${sessionName}:${windowName}`);
     return false;
   }
 
-  killWindow(sessionName: string, windowName: string): void {
+  async killWindow(sessionName: string, windowName: string): Promise<void> {
     this.calls.push(`killWindow:${sessionName}:${windowName}`);
   }
 
-  renameWindow(sessionName: string, windowName: string, newName: string): void {
+  async renameWindow(sessionName: string, windowName: string, newName: string): Promise<void> {
     this.calls.push(`renameWindow:${sessionName}:${windowName}:${newName}`);
   }
 
-  createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): void {
+  async createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): Promise<void> {
     this.calls.push(`createWindow:${opts.sessionName}:${opts.windowName}:${opts.cwd}:${opts.command ?? ""}`);
     if (this.createWindowError) throw this.createWindowError;
   }
 
-  splitWindow(opts: {
+  async splitWindow(opts: {
     target: string;
     split: "right" | "bottom";
     sizePct?: number;
     cwd: string;
     command?: string;
-  }): void {
+  }): Promise<void> {
     this.calls.push(`splitWindow:${opts.target}:${opts.split}:${opts.sizePct ?? ""}:${opts.cwd}:${opts.command ?? ""}`);
   }
 
-  setPaneOption(target: string, option: string, value: string): void {
+  async setPaneOption(target: string, option: string, value: string): Promise<void> {
     this.calls.push(`setPaneOption:${target}:${option}:${value}`);
   }
 
-  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
+  async setWindowOption(sessionName: string, windowName: string, option: string, value: string): Promise<void> {
     this.calls.push(`setWindowOption:${sessionName}:${windowName}:${option}:${value}`);
   }
 
-  runCommand(target: string, command: string): void {
+  async runCommand(target: string, command: string): Promise<void> {
     this.calls.push(`runCommand:${target}:${command}`);
   }
 
-  selectPane(target: string): void {
+  async selectPane(target: string): Promise<void> {
     this.calls.push(`selectPane:${target}`);
   }
 
-  listWindows() {
+  async listWindows() {
     return [];
   }
 }

@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import type { PaneTemplate, PaneKind } from "../domain/config";
 import type { TmuxGateway } from "../adapters/tmux";
+import { createKeyedSerializer } from "../lib/async";
 import {
+  buildExactWindowTarget,
   buildProjectSessionName,
   buildWorktreeWindowName,
   WM_PANE_ID_OPTION,
@@ -158,29 +160,40 @@ export function planSessionLayout(
   };
 }
 
-export function isWorktreeOpen(
+export async function isWorktreeOpen(
   tmux: TmuxGateway,
   projectRoot: string,
   branch: string,
-): boolean {
+): Promise<boolean> {
   const sessionName = buildProjectSessionName(projectRoot);
   const windowName = buildWorktreeWindowName(branch);
-  return tmux.hasWindow(sessionName, windowName);
+  return await tmux.hasWindow(sessionName, windowName);
 }
 
-export function ensureSessionLayout(
+/** has-window → kill → create must not interleave for one window: two opens of the same worktree
+ *  would both see it missing and create it twice. */
+const serializeLayout = createKeyedSerializer();
+
+export async function ensureSessionLayout(
   tmux: TmuxGateway,
   plan: SessionLayoutPlan,
-): void {
-  const rootPane = plan.panes[0];
-  tmux.ensureServer();
-  tmux.ensureSession(plan.sessionName, rootPane.cwd);
+): Promise<void> {
+  await serializeLayout(buildExactWindowTarget(plan.sessionName, plan.windowName), () => buildSessionLayout(tmux, plan));
+}
 
-  if (tmux.hasWindow(plan.sessionName, plan.windowName)) {
-    tmux.killWindow(plan.sessionName, plan.windowName);
+async function buildSessionLayout(
+  tmux: TmuxGateway,
+  plan: SessionLayoutPlan,
+): Promise<void> {
+  const rootPane = plan.panes[0];
+  await tmux.ensureServer();
+  await tmux.ensureSession(plan.sessionName, rootPane.cwd);
+
+  if (await tmux.hasWindow(plan.sessionName, plan.windowName)) {
+    await tmux.killWindow(plan.sessionName, plan.windowName);
   }
 
-  tmux.batch((batch) => {
+  await tmux.batch((batch) => {
     batch.createWindow({
       sessionName: plan.sessionName,
       windowName: plan.windowName,

@@ -65,12 +65,12 @@ export interface WorktreeRuntimeLike {
     resolveWorktreeGitDir(cwd: string): Promise<string>;
   };
   tmux: {
-    listWindows(): Array<{
+    listWindows(): Promise<Array<{
       sessionName: string;
       windowName: string;
       worktreeId?: string | null;
       role?: string | null;
-    }>;
+    }>>;
   };
   lifecycleService: LifecycleServiceLike;
 }
@@ -837,11 +837,11 @@ interface OpenWorktreeWindows {
   worktreeIds: Set<string>;
 }
 
-type ListedTmuxWindow = ReturnType<WorktreeRuntimeLike["tmux"]["listWindows"]>[number];
+type ListedTmuxWindow = Awaited<ReturnType<WorktreeRuntimeLike["tmux"]["listWindows"]>>[number];
 
-function listTmuxWindows(runtime: WorktreeRuntimeLike): ListedTmuxWindow[] {
+async function listTmuxWindows(runtime: WorktreeRuntimeLike): Promise<ListedTmuxWindow[]> {
   try {
-    return runtime.tmux.listWindows();
+    return await runtime.tmux.listWindows();
   } catch {
     return [];
   }
@@ -849,7 +849,7 @@ function listTmuxWindows(runtime: WorktreeRuntimeLike): ListedTmuxWindow[] {
 
 function buildOpenWorktreeWindows(
   runtime: WorktreeRuntimeLike,
-  windows: ListedTmuxWindow[] = listTmuxWindows(runtime),
+  windows: ListedTmuxWindow[],
 ): OpenWorktreeWindows {
   const sessionName = buildProjectSessionName(resolve(runtime.projectDir));
   const scoped = windows.filter((w) => w.sessionName === sessionName);
@@ -940,13 +940,13 @@ function matchesListSearch(row: ListedWorktreeRow, query: string): boolean {
 /** `readWindows` lets `list --all-projects` share one tmux listing across projects. */
 async function collectWorktreeRows(
   runtime: WorktreeRuntimeLike,
-  readWindows: () => ListedTmuxWindow[] = () => listTmuxWindows(runtime),
+  readWindows: () => Promise<ListedTmuxWindow[]> = () => listTmuxWindows(runtime),
 ): Promise<ListedWorktreeRow[]> {
   const projectDir = resolve(runtime.projectDir);
   const entries = await listProjectWorktrees(runtime);
   if (entries.length === 0) return [];
 
-  const openWindows = buildOpenWorktreeWindows(runtime, readWindows());
+  const openWindows = buildOpenWorktreeWindows(runtime, await readWindows());
 
   const projectGitDir = await runtime.git.resolveWorktreeGitDir(projectDir);
   const archivedPaths = buildArchivedWorktreePathSet(await readWorktreeArchiveState(projectGitDir));
@@ -1062,7 +1062,7 @@ async function listAllProjectsWorktrees(
   }
 
   let exitCode = 0;
-  let windows: ListedTmuxWindow[] | null = null;
+  let windows: Promise<ListedTmuxWindow[]> | null = null;
   for (const [index, project] of projects.entries()) {
     if (index > 0) stdout("");
     stdout(`${project.name} ${muted(project.path)}`);
@@ -1225,7 +1225,7 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const openWindows = buildOpenWorktreeWindows(runtime);
+      const openWindows = buildOpenWorktreeWindows(runtime, await listTmuxWindows(runtime));
       const closedWorktrees = (await Promise.all(
         worktrees.map(async (entry) => {
           const branch = entry.branch ?? basename(entry.path);
@@ -1274,7 +1274,7 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const openWindows = buildOpenWorktreeWindows(runtime);
+      const openWindows = buildOpenWorktreeWindows(runtime, await listTmuxWindows(runtime));
 
       const existingWorktrees = new Map(
         (await listProjectWorktrees(runtime)).map((entry) => [entry.branch ?? basename(entry.path), entry]),

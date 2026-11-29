@@ -35,6 +35,7 @@ import {
 import { PortRegistrationService } from "../services/port-registration-service";
 import { WorktreeCreationTracker } from "../services/worktree-creation-service";
 import type { PortRegistration } from "../domain/port-registrations";
+import { runFakeBatch } from "./fake-tmux-batch";
 
 function run(args: string[], cwd: string): string {
   const result = Bun.spawnSync(args, {
@@ -62,19 +63,19 @@ class FakeTmuxGateway implements TmuxGateway {
 
   // Each resolution yields a fresh id so a code path that reads the same slot twice gets two
   // different values — surfacing any double-read where a single captured id is expected.
-  getPaneId(target: string): string {
+  async getPaneId(target: string): Promise<string> {
     const paneId = `%pane-${this.paneCounter++}`;
     this.paneIdTargets.set(paneId, target);
     return paneId;
   }
 
-  createParkedPane(opts: {
+  async createParkedPane(opts: {
     sessionName: string;
     parkingWindow: string;
     cwd: string;
     command: string;
     worktreeId: string;
-  }): string {
+  }): Promise<string> {
     const window = this.windows.get(this.key(opts.sessionName, opts.parkingWindow));
     if (window) {
       window.paneCount += 1;
@@ -90,31 +91,31 @@ class FakeTmuxGateway implements TmuxGateway {
     return `%parked-${this.paneCounter++}`;
   }
 
-  swapPanes(source: string, destination: string): void {
+  async swapPanes(source: string, destination: string): Promise<void> {
     this.swaps.push({ source, destination });
   }
 
-  killPane(target: string): void {
+  async killPane(target: string): Promise<void> {
     this.killedPanes.push(target);
   }
 
-  batch(build: (tmux: TmuxBatch) => void): void {
-    build(this);
+  async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
+    await runFakeBatch(this, build);
   }
 
-  ensureServer(): void {}
+  async ensureServer(): Promise<void> {}
 
-  ensureSession(_sessionName: string, _cwd: string): void {}
+  async ensureSession(_sessionName: string, _cwd: string): Promise<void> {}
 
-  hasWindow(sessionName: string, windowName: string): boolean {
+  async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
     return this.windows.has(this.key(sessionName, windowName));
   }
 
-  killWindow(sessionName: string, windowName: string): void {
+  async killWindow(sessionName: string, windowName: string): Promise<void> {
     this.windows.delete(this.key(sessionName, windowName));
   }
 
-  renameWindow(sessionName: string, windowName: string, newName: string): void {
+  async renameWindow(sessionName: string, windowName: string, newName: string): Promise<void> {
     const window = this.windows.get(this.key(sessionName, windowName));
     if (!window) return;
     this.windows.delete(this.key(sessionName, windowName));
@@ -122,7 +123,7 @@ class FakeTmuxGateway implements TmuxGateway {
     this.windows.set(this.key(sessionName, newName), window);
   }
 
-  createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): void {
+  async createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): Promise<void> {
     this.createdWindows.push({ ...opts });
     this.windows.set(this.key(opts.sessionName, opts.windowName), {
       sessionName: opts.sessionName,
@@ -133,13 +134,13 @@ class FakeTmuxGateway implements TmuxGateway {
     });
   }
 
-  splitWindow(opts: {
+  async splitWindow(opts: {
     target: string;
     split: "right" | "bottom";
     sizePct?: number;
     cwd: string;
     command?: string;
-  }): void {
+  }): Promise<void> {
     const paneSeparatorIndex = opts.target.lastIndexOf(".");
     const sessionWindow = paneSeparatorIndex >= 0 ? opts.target.slice(0, paneSeparatorIndex) : opts.target;
     if (!sessionWindow) return;
@@ -148,22 +149,26 @@ class FakeTmuxGateway implements TmuxGateway {
     window.paneCount += 1;
   }
 
-  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
+  async setWindowOption(sessionName: string, windowName: string, option: string, value: string): Promise<void> {
     const window = this.windows.get(this.key(sessionName, windowName));
     if (!window) return;
     if (option === WM_WORKTREE_ID_OPTION) window.worktreeId = value;
     if (option === WM_WINDOW_ROLE_OPTION) window.role = value === "parking" ? "parking" : "main";
   }
 
-  setPaneOption(): void {}
+  async setPaneOption(): Promise<void> {}
 
-  runCommand(target: string, command: string): void {
+  async runCommand(target: string, command: string): Promise<void> {
     this.commands.push({ target, command });
   }
 
-  selectPane(_target: string): void {}
+  async selectPane(_target: string): Promise<void> {}
 
-  listWindows(): TmuxWindowSummary[] {
+  async listWindows(): Promise<TmuxWindowSummary[]> {
+    return this.snapshotWindows();
+  }
+
+  snapshotWindows(): TmuxWindowSummary[] {
     return [...this.windows.values()].map((window) => ({ ...window }));
   }
 
@@ -444,7 +449,7 @@ describe("LifecycleService", () => {
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
     const hooks = new FakeHookRunner(() => {
-      expect(tmux.listWindows()).toEqual([]);
+      expect(tmux.snapshotWindows()).toEqual([]);
     });
     const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), hooks);
 
@@ -487,7 +492,7 @@ describe("LifecycleService", () => {
       }),
     ]);
 
-    expect(tmux.listWindows()).toEqual([
+    expect(await tmux.listWindows()).toEqual([
       {
         sessionName: buildProjectSessionName(repoRoot),
         windowName: buildWorktreeWindowName("feature/search"),
@@ -567,7 +572,7 @@ describe("LifecycleService", () => {
     expect(codexMeta?.baseBranch).toBe("main");
     expect(runtime.getWorktreeByBranch(claudeBranch)?.session.exists).toBe(true);
     expect(runtime.getWorktreeByBranch(codexBranch)?.session.exists).toBe(true);
-    expect(tmux.listWindows().map((window) => window.windowName).sort()).toEqual([
+    expect((await tmux.listWindows()).map((window) => window.windowName).sort()).toEqual([
       buildWorktreeWindowName(claudeBranch),
       buildWorktreeWindowName(codexBranch),
     ]);
@@ -627,10 +632,10 @@ describe("LifecycleService", () => {
     expect(run(["git", "branch", "--list", "codex-feature/search"], repoRoot)).toContain("codex-feature/search");
     expect((await git.listWorktrees(repoRoot)).some((entry) => entry.branch === "claude-feature/search")).toBe(false);
     expect(runtime.getWorktreeByBranch("claude-feature/search")).toBeNull();
-    expect(tmux.hasWindow(
+    expect((await tmux.hasWindow(
       buildProjectSessionName(repoRoot),
       buildWorktreeWindowName("claude-feature/search"),
-    )).toBe(false);
+    ))).toBe(false);
     expect(reportedIds.size).toBeGreaterThan(0);
     expect(finishedIds).toEqual(reportedIds);
   });
@@ -1183,7 +1188,7 @@ describe("LifecycleService", () => {
     expect(opened.branch).toBe("feature-open");
     expect(meta).not.toBeNull();
     expect(meta?.branch).toBe("feature-open");
-    expect(tmux.listWindows()[0]?.windowName).toBe(buildWorktreeWindowName("feature-open"));
+    expect((await tmux.listWindows())[0]?.windowName).toBe(buildWorktreeWindowName("feature-open"));
     expect(tmux.commands[0]?.command).toContain("claude");
     expect(tmux.commands[0]?.command).not.toContain("--continue");
     expect(runtime.getWorktreeByBranch("feature-open")?.worktreeId).toBe(opened.worktreeId);
@@ -1267,7 +1272,7 @@ describe("LifecycleService", () => {
     }
 
     expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
   });
 
   it("rejects self-referencing base branches before creating a worktree", async () => {
@@ -1291,7 +1296,7 @@ describe("LifecycleService", () => {
     }
 
     expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
   });
 
   it("reopens a managed claude worktree with claude continue", async () => {
@@ -1585,7 +1590,7 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktree({ branch: "feature-close" });
     await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-close"));
 
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
     expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.branch === "feature-close")).toBe(true);
     expect(run(["git", "branch", "--list", "feature-close"], repoRoot)).toContain("feature-close");
     expect(runtime.getWorktreeByBranch("feature-close")?.session.exists).toBe(false);
@@ -1600,7 +1605,7 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktree({ branch: "feature-archive" });
     await lifecycle.setWorktreeArchived(await worktreeIdOf(repoRoot, "feature-archive"), true);
 
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
     expect(runtime.getWorktreeByBranch("feature-archive")?.session.exists).toBe(false);
 
     const archiveState = await readWorktreeArchiveState(join(repoRoot, ".git"));
@@ -1618,11 +1623,11 @@ describe("LifecycleService", () => {
     const worktreePath = join(repoRoot, "__worktrees", "feature-before-rename");
     run(["git", "branch", "-m", "feature-after-rename"], worktreePath);
 
-    expect(tmux.listWindows().map((window) => window.worktreeId)).toContain(worktreeId);
+    expect((await tmux.listWindows()).map((window) => window.worktreeId)).toContain(worktreeId);
     await lifecycle.closeWorktree(worktreeId);
     await lifecycle.setWorktreeLabel(worktreeId, "Renamed");
 
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
     expect((await readWorktreeMeta(await new BunGitGateway().resolveWorktreeGitDir(worktreePath)))?.label).toBe("Renamed");
     expect(runtime.getWorktree(worktreeId)?.branch).toBe("feature-after-rename");
     expect(runtime.getWorktree(worktreeId)?.session.exists).toBe(false);
@@ -1640,11 +1645,11 @@ describe("LifecycleService", () => {
     const { worktreeId } = await lifecycle.createWorktree({ branch: "feature-remove-before-rename" });
     const worktreePath = join(repoRoot, "__worktrees", "feature-remove-before-rename");
     run(["git", "branch", "-m", "feature-remove-after-rename"], worktreePath);
-    expect(tmux.listWindows().map((window) => window.worktreeId)).toContain(worktreeId);
+    expect((await tmux.listWindows()).map((window) => window.worktreeId)).toContain(worktreeId);
 
     await lifecycle.removeWorktree(worktreeId);
 
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
   });
 
   it("updates and clears a worktree label in metadata and runtime state", async () => {
@@ -1731,7 +1736,7 @@ describe("LifecycleService", () => {
     expect(meta?.runtime).toBe("host");
     expect(runtime.getWorktreeByBranch("feature-profile")?.profile).toBe("full");
 
-    expect(tmux.listWindows()).toEqual([
+    expect(await tmux.listWindows()).toEqual([
       {
         sessionName: buildProjectSessionName(repoRoot),
         windowName: buildWorktreeWindowName("feature-profile"),
@@ -1763,12 +1768,12 @@ describe("LifecycleService", () => {
     const result = await lifecycle.setWorktreeProfile(await worktreeIdOf(repoRoot, "feature-profile-closed"), "full");
 
     expect(result).toEqual({ profile: "full", restarted: false });
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
 
     tmux.commands.length = 0;
     await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-profile-closed"));
 
-    expect(tmux.listWindows()[0]?.paneCount).toBe(2);
+    expect((await tmux.listWindows())[0]?.paneCount).toBe(2);
     expect(tmux.commands.map((entry) => entry.command)).toContainEqual("bun run dev");
   });
 
@@ -1862,7 +1867,7 @@ describe("LifecycleService", () => {
     const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const controlEnvText = await Bun.file(getWorktreeStoragePaths(gitDir).controlEnvPath).text();
 
-    expect(tmux.listWindows()).toEqual([
+    expect(await tmux.listWindows()).toEqual([
       {
         sessionName: buildProjectSessionName(repoRoot),
         windowName: buildWorktreeWindowName("feature-sandbox"),
@@ -2728,7 +2733,7 @@ describe("LifecycleService", () => {
     if (!tab.paneId) throw new Error("expected fork pane id");
 
     const session = buildProjectSessionName(repoRoot);
-    expect(tmux.hasWindow(session, buildWorktreeParkingWindowName("feature-fork"))).toBe(true);
+    expect(await tmux.hasWindow(session, buildWorktreeParkingWindowName("feature-fork"))).toBe(true);
 
     // The new fork is brought on-screen by swapping its parked pane into the visible slot.
     expect(tmux.swaps).toHaveLength(1);
@@ -2804,7 +2809,7 @@ describe("LifecycleService", () => {
     const session = buildProjectSessionName(repoRoot);
     const slotOf = (branch: string): string => `${session}:${buildWorktreeWindowName(branch)}.0`;
     const parkingWindows = (): TmuxWindowSummary[] =>
-      tmux.listWindows().filter((window) => window.worktreeId === worktreeId && window.role === "parking");
+      tmux.snapshotWindows().filter((window) => window.worktreeId === worktreeId && window.role === "parking");
 
     // Each operation runs before a reconcile heals the window names to the new branch.
     run(["git", "branch", "-m", "feature-tab-b"], worktreePath);
@@ -2854,13 +2859,13 @@ describe("LifecycleService", () => {
 
     await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-restore"));
     // Closing must tear down the parking window, not just the main agent window.
-    expect(tmux.hasWindow(session, parkingWindow)).toBe(false);
+    expect(await tmux.hasWindow(session, parkingWindow)).toBe(false);
 
     tmux.swaps.length = 0;
     await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-restore"));
 
     // The parking window is rebuilt and the previously active fork is restored on-screen.
-    expect(tmux.hasWindow(session, parkingWindow)).toBe(true);
+    expect(await tmux.hasWindow(session, parkingWindow)).toBe(true);
     const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-restore"));
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.activeTabId).toBe("fork-1");
@@ -2945,12 +2950,12 @@ describe("LifecycleService", () => {
 
     // The parking window is rebuilt from a clean slate — exactly one fork pane, not a
     // duplicate stacked on top of the pre-refresh pane.
-    const parkings = tmux.listWindows().filter((window) => window.worktreeId === worktreeId && window.role === "parking");
+    const parkings = (await tmux.listWindows()).filter((window) => window.worktreeId === worktreeId && window.role === "parking");
     expect(parkings).toHaveLength(1);
     expect(parkings[0]?.paneCount).toBe(1);
     if (!renameFirst) expect(parkings[0]?.windowName).toBe(parkingWindow);
     // Exactly one main window carries the id: the freshly built one, named after the current branch.
-    const mains = tmux.listWindows().filter((window) => window.worktreeId === worktreeId && window.role === "main");
+    const mains = (await tmux.listWindows()).filter((window) => window.worktreeId === worktreeId && window.role === "main");
     expect(mains.map((window) => window.windowName)).toEqual([
       buildWorktreeWindowName(renameFirst ? "feature-codex-tab-renamed" : "feature-codex-tab-refresh"),
     ]);
@@ -2988,12 +2993,12 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktreeTab(await worktreeIdOf(repoRoot, "feature-remove"));
 
     const session = buildProjectSessionName(repoRoot);
-    expect(tmux.hasWindow(session, buildWorktreeParkingWindowName("feature-remove"))).toBe(true);
+    expect(await tmux.hasWindow(session, buildWorktreeParkingWindowName("feature-remove"))).toBe(true);
 
     await lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-remove"));
 
     // Both the main agent window and the parking window must be gone — no orphaned panes left
     // running against the deleted worktree directory.
-    expect(tmux.listWindows()).toEqual([]);
+    expect(await tmux.listWindows()).toEqual([]);
   });
 });

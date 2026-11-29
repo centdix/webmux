@@ -98,14 +98,14 @@ function joinErrorMessages(messages: string[]): string {
   return messages.filter((message) => message.length > 0).join("; ");
 }
 
-function cleanupSessionLayout(
+async function cleanupSessionLayout(
   tmux: TmuxGateway | undefined,
   plan: SessionLayoutPlan | undefined,
-): string | null {
+): Promise<string | null> {
   if (!tmux || !plan) return null;
 
   try {
-    tmux.killWindow(plan.sessionName, plan.windowName);
+    await tmux.killWindow(plan.sessionName, plan.windowName);
     return null;
   } catch (error) {
     return `tmux cleanup failed: ${toErrorMessage(error)}`;
@@ -119,7 +119,7 @@ async function rollbackManagedWorktreeCreation(
   deps: CreateManagedWorktreeDependencies,
 ): Promise<string | null> {
   const cleanupErrors: string[] = [];
-  const sessionCleanupError = cleanupSessionLayout(deps.tmux, sessionLayoutPlan);
+  const sessionCleanupError = await cleanupSessionLayout(deps.tmux, sessionLayoutPlan);
   if (sessionCleanupError) cleanupErrors.push(sessionCleanupError);
 
   try {
@@ -241,7 +241,7 @@ export async function createManagedWorktree(
     if (deps.tmux) {
       sessionLayoutPlan = sessionLayoutPlan ?? opts.sessionLayoutPlanBuilder?.(initialized);
       if (sessionLayoutPlan) {
-        ensureSessionLayout(deps.tmux, sessionLayoutPlan);
+        await ensureSessionLayout(deps.tmux, sessionLayoutPlan);
       }
     }
 
