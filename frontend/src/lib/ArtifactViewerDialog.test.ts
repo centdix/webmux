@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => ({
   fetchWorktreeArtifacts: vi.fn(),
   fetchWorktreeArtifactContent: vi.fn(),
-  deleteWorktreeArtifact: vi.fn(),
 }));
 
 import ArtifactViewerDialog from "./ArtifactViewerDialog.svelte";
-import { deleteWorktreeArtifact, fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
+import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
 import type { WorktreeArtifact } from "./types";
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
@@ -38,7 +37,6 @@ function renderDialog(a: WorktreeArtifact, extra: Record<string, unknown> = {}):
       artifact: a,
       sshHost: "",
       ide: "cursor",
-      onremove: vi.fn(),
       onclose: vi.fn(),
       ...extra,
     },
@@ -50,7 +48,6 @@ describe("ArtifactViewerDialog", () => {
   beforeEach(() => {
     vi.mocked(fetchWorktreeArtifacts).mockReset().mockResolvedValue([]);
     vi.mocked(fetchWorktreeArtifactContent).mockReset();
-    vi.mocked(deleteWorktreeArtifact).mockReset();
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement): void {
       this.open = true;
     });
@@ -143,16 +140,14 @@ describe("ArtifactViewerDialog", () => {
     });
   });
 
-  it("removes the artifact then calls onremove and onclose", async () => {
+  it("shows open-in-IDE and copy-path actions without reload or remove", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "x", mtimeMs: 100 });
-    vi.mocked(deleteWorktreeArtifact).mockResolvedValue(undefined);
-    const onremove = vi.fn();
-    const onclose = vi.fn();
-    renderDialog(artifact(), { onremove, onclose });
+    renderDialog(artifact());
     await screen.findByTestId("artifact-markdown");
-    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(onclose).toHaveBeenCalled());
-    expect(deleteWorktreeArtifact).toHaveBeenCalledWith("p", "wt-1", "a1");
-    expect(onremove).toHaveBeenCalledWith("a1");
+    const open = screen.getByRole("link", { name: /^Open in / });
+    expect(open.getAttribute("href")).toContain("/tmp/wt/doc.md");
+    expect(screen.getByRole("button", { name: "Copy path" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });

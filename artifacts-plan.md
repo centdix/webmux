@@ -66,8 +66,8 @@ export interface WorktreeArtifactView extends WorktreeArtifact {
 - **Placement** (décidé) :
   - une icône « Artifacts » dans la `TopBar`, à côté de la cloche, avec un badge de compte ;
   - au clic, un menu déroulant façon notifications (le composant `TopBarMenu` est partagé avec la cloche) : titre + chemin (relatif au worktree si dedans), tag « missing » si le fichier n'existe plus ;
-  - au clic sur un artifact, une modale comme `DiffDialog` (`ArtifactViewerDialog`, chargée paresseusement) : rendu, copier le chemin, ouvrir dans l'IDE, recharger, retirer.
-- **Ajout** : uniquement via la CLI (ce sont les agents qui enregistrent). Le retrait existe dans les deux surfaces.
+  - au clic sur un artifact, une modale comme `DiffDialog` (`ArtifactViewerDialog`, chargée paresseusement) : rendu, « Open in <IDE> » et « Copy path » (pas de reload, le polling suffit ; pas de remove).
+- **Ajout et retrait** : uniquement via la CLI (choix produit : l'UI sert à lire).
 
 ## CLI (`bin/src/worktree-commands.ts`)
 
@@ -95,7 +95,7 @@ Ajouter `buildArtifactSystemPrompt()` à côté de `buildPortRegistrationSystemP
 
 Ordre décidé : le frontend d'abord, avec des données mock (`frontend/src/lib/artifacts-mock.ts`), pour valider l'UI avant d'écrire le backend.
 
-0. **Frontend sur mock** : `api.ts` expose `fetchWorktreeArtifacts` / `fetchWorktreeArtifactContent` / `deleteWorktreeArtifact` branchés sur le mock ; le backend les rebranche sur le contrat.
+0. **Frontend sur mock** : `api.ts` expose `fetchWorktreeArtifacts` / `fetchWorktreeArtifactContent` branchés sur le mock ; le backend les rebranche sur le contrat.
 1. **`artifacts/1-backend`** : types, `domain/artifacts.ts` (fonctions pures : kind depuis l'extension, slug et dédup, upsert et suppression), adapter de stockage, `artifact-api.ts` (comme `worktree-port-api.ts`), routes dans `server.ts`, contrat et schémas. Tests : domaine pur, API, fichier manquant, plafond de taille.
 2. **`artifacts/2-cli-prompt`** : commande `webmux artifact`, complétions, aide, prompt système. Tests dans `worktree-commands.test.ts` et `webmux.test.ts`, sur le modèle des tests de `port`.
 3. **Brancher le frontend** : remplacer le mock par les appels `projectApi`, supprimer `artifacts-mock.ts`, déplacer les types frontend vers des réexports du contrat.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { ArtifactViewerDialogProps, WorktreeArtifact } from "./types";
-  import { deleteWorktreeArtifact, fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
+  import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
   import { renderMarkdown } from "./markdown";
   import { errorMessage, makeIdeUrl } from "./utils";
   import BaseDialog from "./BaseDialog.svelte";
@@ -16,7 +16,6 @@
     artifact,
     sshHost,
     ide,
-    onremove,
     onclose,
   }: ArtifactViewerDialogProps = $props();
 
@@ -26,7 +25,6 @@
   let loadedMtime = $state<number | null>(null);
   let loading = $state(true);
   let error = $state("");
-  let removing = $state(false);
 
   async function loadContent(): Promise<void> {
     try {
@@ -57,18 +55,6 @@
     return () => clearInterval(timer);
   });
 
-  async function remove(): Promise<void> {
-    removing = true;
-    try {
-      await deleteWorktreeArtifact(project, worktreeId, current.id);
-      onremove(current.id);
-      onclose();
-    } catch (err: unknown) {
-      error = errorMessage(err);
-      removing = false;
-    }
-  }
-
   let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
   let renderedMarkdown = $derived(current.kind === "markdown" && content !== null ? renderMarkdown(content) : "");
 </script>
@@ -81,10 +67,9 @@
     </div>
     <div class="shrink-0 flex items-center gap-2">
       {#if ideUrl}
-        <IdeButton url={ideUrl} />
+        <IdeButton url={ideUrl} button />
       {/if}
       <Btn small onclick={() => void navigator.clipboard.writeText(current.path)} title="Copy path">Copy path</Btn>
-      <Btn small onclick={() => void loadContent()} title="Reload">Reload</Btn>
     </div>
   </div>
 
@@ -111,13 +96,7 @@
     {/if}
   </div>
 
-  <div class="flex justify-between mt-4">
-    <Btn
-      variant="danger-outline"
-      disabled={removing}
-      onclick={() => void remove()}
-      title="Remove from the artifact list (the file is kept)"
-    >Remove</Btn>
+  <div class="flex justify-end mt-4">
     <Btn onclick={onclose}>Close</Btn>
   </div>
 </BaseDialog>

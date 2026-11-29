@@ -1,5 +1,5 @@
 // TEMPORARY: in-memory stand-in for the artifact endpoints until the backend
-// lands. Every worktree gets the same sample set; removals last until reload.
+// lands. Every worktree gets the same sample set.
 import type { ArtifactContent, WorktreeArtifact } from "./types";
 
 const LIVE_INTERVAL_MS = 5_000;
@@ -150,11 +150,4 @@ export async function mockArtifactContent(project: string, worktreeId: string, a
   const mtimeMs = entry?.mtime();
   if (!entry?.content || mtimeMs == null) throw new Error(`Artifact file not found: ${entry?.artifact.path ?? artifactId}`);
   return { content: entry.content(), mtimeMs };
-}
-
-export async function mockDeleteArtifact(project: string, worktreeId: string, artifactId: string): Promise<void> {
-  await delay();
-  const entries = store(project, worktreeId);
-  const index = entries.findIndex((entry) => entry.artifact.id === artifactId);
-  if (index >= 0) entries.splice(index, 1);
 }

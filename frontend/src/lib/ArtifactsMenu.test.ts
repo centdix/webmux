@@ -84,11 +84,11 @@ describe("ArtifactsMenu", () => {
     expect(screen.queryByText("Title a")).toBeNull();
   });
 
-  it("refetches when refreshKey changes", async () => {
+  it("refetches when the worktree changes", async () => {
     vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([artifact("a")]);
-    const { rerender } = renderMenu({ refreshKey: 0 });
+    const { rerender } = renderMenu();
     await waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1));
-    await rerender({ refreshKey: 1 });
-    await waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(2));
+    await rerender({ worktreeId: "wt-2" });
+    await waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenLastCalledWith(expect.any(String), "wt-2"));
   });
 });

@@ -9,7 +9,7 @@ import {
   projectApiPaths,
   type ProjectApi,
 } from "@webmux/api-contract";
-import { mockArtifactContent, mockDeleteArtifact, mockListArtifacts } from "./artifacts-mock";
+import { mockArtifactContent, mockListArtifacts } from "./artifacts-mock";
 import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
@@ -125,10 +125,6 @@ export function fetchWorktreeArtifacts(project: string, worktreeId: string): Pro
 
 export function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
   return mockArtifactContent(project, worktreeId, artifactId);
-}
-
-export function deleteWorktreeArtifact(project: string, worktreeId: string, artifactId: string): Promise<void> {
-  return mockDeleteArtifact(project, worktreeId, artifactId);
 }
 
 export function postWorktreeToLinear(

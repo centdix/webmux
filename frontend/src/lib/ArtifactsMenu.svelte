@@ -8,14 +8,11 @@
     project,
     worktreeId,
     worktreeDir,
-    refreshKey = 0,
     onselect,
   }: {
     project: string;
     worktreeId: string;
     worktreeDir: string | null;
-    /** Bumped by the parent when the list changed elsewhere (e.g. a removal in the viewer). */
-    refreshKey?: number;
     onselect: (artifact: WorktreeArtifact) => void;
   } = $props();
 
@@ -31,7 +28,6 @@
   }
 
   $effect(() => {
-    void refreshKey;
     artifacts = [];
     void load();
   });

@@ -176,7 +176,6 @@
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
   let ArtifactViewerComponent = $state<Component<ArtifactViewerDialogProps> | null>(null);
   let viewedArtifact = $state<WorktreeArtifact | null>(null);
-  let artifactsRefreshKey = $state(0);
   let showAddProjectDialog = $state(false);
   let pendingCreateCount = $state(0);
   let nextAvailableBranchFetchId = 0;
@@ -1014,7 +1013,6 @@
       onsettings={() => (showSettingsDialog = true)}
       ondirtyclick={openDiffDialog}
       onartifactselect={(artifact) => void openArtifact(artifact)}
-      {artifactsRefreshKey}
       onCiClick={(pr) => (ciDetailsPr = pr)}
       onReviewsClick={(pr) => (commentReviewPr = pr)}
       onbellopen={() => notifications.markAllSeen()}
@@ -1285,7 +1283,6 @@
       artifact={viewedArtifact}
       {sshHost}
       ide={config.ide}
-      onremove={() => artifactsRefreshKey++}
       onclose={() => (viewedArtifact = null)}
     />
   {/key}

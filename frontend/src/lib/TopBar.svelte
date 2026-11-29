@@ -37,7 +37,6 @@
     onbellopen,
     onnotificationselect,
     onartifactselect,
-    artifactsRefreshKey = 0,
     archiving = false,
   }: {
     name: string | null;
@@ -60,7 +59,6 @@
     onbellopen?: () => void;
     onnotificationselect?: (notification: AppNotification) => void;
     onartifactselect?: (artifact: WorktreeArtifact) => void;
-    artifactsRefreshKey?: number;
     archiving?: boolean;
   } = $props();
 
@@ -283,24 +281,69 @@
       </div>
     {/if}
 
-    {#if worktree && onartifactselect}
-      <ArtifactsMenu
-        project={worktree.project}
-        worktreeId={worktree.id}
-        worktreeDir={worktree.dir}
-        refreshKey={artifactsRefreshKey}
-        onselect={onartifactselect}
-      />
-    {/if}
+    <div class="flex gap-2 items-center ml-3">
+      {#if worktree && onartifactselect}
+        <ArtifactsMenu
+          project={worktree.project}
+          worktreeId={worktree.id}
+          worktreeDir={worktree.dir}
+          onselect={onartifactselect}
+        />
+      {/if}
 
-    <TopBarMenu
-      title="Notifications"
-      class="ml-3"
-      bind:open={bellOpen}
-      onopen={onbellopen}
-      badge={unreadCount > 0 ? { text: unreadCount > 9 ? "9+" : String(unreadCount), class: "bg-accent text-white" } : null}
-    >
-      {#snippet icon()}
+      <TopBarMenu
+        title="Notifications"
+        bind:open={bellOpen}
+        onopen={onbellopen}
+        badge={unreadCount > 0 ? { text: unreadCount > 9 ? "9+" : String(unreadCount), class: "bg-accent text-white" } : null}
+      >
+        {#snippet icon()}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          </svg>
+        {/snippet}
+        {#if notificationHistory.length === 0}
+          <div class="px-3 py-4 text-xs text-muted text-center">
+            No notifications yet
+          </div>
+        {:else}
+          <ul class="list-none max-h-64 overflow-y-auto">
+            {#each notificationHistory as n (notificationKey(n))}
+              <li>
+                <button
+                  type="button"
+                  class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
+                  onclick={() => {
+                    if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
+                    onnotificationselect?.(n);
+                    bellOpen = false;
+                  }}
+                >
+                  <NotificationItem notification={n} showTimestamp />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </TopBarMenu>
+
+      <button
+        type="button"
+        class="p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
+        title="Settings"
+        onclick={onsettings}
+      >
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="16"
@@ -312,58 +355,13 @@
           stroke-linecap="round"
           stroke-linejoin="round"
         >
-          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          <path
+            d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+          />
+          <circle cx="12" cy="12" r="3" />
         </svg>
-      {/snippet}
-      {#if notificationHistory.length === 0}
-        <div class="px-3 py-4 text-xs text-muted text-center">
-          No notifications yet
-        </div>
-      {:else}
-        <ul class="list-none max-h-64 overflow-y-auto">
-          {#each notificationHistory as n (notificationKey(n))}
-            <li>
-              <button
-                type="button"
-                class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
-                onclick={() => {
-                  if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
-                  onnotificationselect?.(n);
-                  bellOpen = false;
-                }}
-              >
-                <NotificationItem notification={n} showTimestamp />
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </TopBarMenu>
-
-    <button
-      type="button"
-      class="p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
-      title="Settings"
-      onclick={onsettings}
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path
-          d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-        />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-    </button>
+      </button>
+    </div>
     </div>
   </div>
 </div>

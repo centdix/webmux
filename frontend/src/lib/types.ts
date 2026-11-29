@@ -135,7 +135,6 @@ export interface ArtifactViewerDialogProps {
   artifact: WorktreeArtifact;
   sshHost: string;
   ide: IdeKind;
-  onremove: (artifactId: string) => void;
   onclose: () => void;
 }
 
