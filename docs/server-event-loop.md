@@ -16,7 +16,7 @@ When you change this picture, update this file.
 |---|---|---|
 | All of `GitGateway` (status, worktree add/remove, branches, fetch, merge, diff, reset, ...) | `backend/src/adapters/git.ts` | #86, #87, #91 |
 | All of `TmuxGateway`, incl. `batch()` and `listWindows` on every reconcile | `backend/src/adapters/tmux.ts` | #92 |
-| `direnv version` probe (cached) and `direnv allow` before each lifecycle hook | `backend/src/adapters/hooks.ts` | this PR |
+| `direnv version` probe (cached) and `direnv allow` before each lifecycle hook | `backend/src/adapters/hooks.ts` | #115 |
 
 `git.ts` has one spawn path (`spawnGit` → `runGit` / `tryRunGit`). Do not add a sync helper back.
 
