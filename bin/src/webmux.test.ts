@@ -66,6 +66,13 @@ describe("webmux entrypoint", () => {
     });
   });
 
+  it("skips empty arguments before the command and after serve", () => {
+    delete process.env.PORT;
+
+    expect(parseRootArgs(["", "list", "--all"])).toMatchObject({ command: "list", commandArgs: ["--all"] });
+    expect(parseRootArgs(["serve", "", "--debug"])).toMatchObject({ command: "serve", debug: true, commandArgs: [] });
+  });
+
   it("parses --app flag", () => {
     delete process.env.PORT;
 

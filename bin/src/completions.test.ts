@@ -1,5 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { extractBranches, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRANCH_COMMANDS, COMMANDS } from "./commands";
+import { extractBranches, generateCompletionScript, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
 
 describe("extractBranches", () => {
   const porcelain = [
@@ -85,6 +89,45 @@ describe("listWorktreeBranches", () => {
   });
 });
 
+describe("generateCompletionScript", () => {
+  const zsh = generateCompletionScript("zsh");
+  const bash = generateCompletionScript("bash");
+
+  it("lists every command of the table in both scripts", () => {
+    const bashCommands = bash.match(/COMP_CWORD} -eq 1 ]]; then\n\s+COMPREPLY=\(\$\(compgen -W "([^"]+)"/)?.[1]?.split(" ");
+    expect(bashCommands).toEqual(COMMANDS.map((command) => command.name));
+    for (const command of COMMANDS) {
+      expect(zsh).toContain(`    '${command.name}:${command.summary}'`);
+    }
+  });
+
+  it("completes branches for every branch command in both scripts", () => {
+    const arm = `    ${BRANCH_COMMANDS.join("|")})`;
+    expect(BRANCH_COMMANDS).toContain("tab");
+    expect(zsh).toContain(arm);
+    expect(bash).toContain(arm);
+  });
+
+  it("offers artifact subcommands as separate words in bash despite the newline IFS", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-completion-"));
+    try {
+      const result = Bun.spawnSync(["bash", "-c", `${bash}\nCOMP_WORDS=(webmux artifact ""); COMP_CWORD=2; _webmux; printf '%s|' "\${COMPREPLY[@]}"`], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.stdout.toString()).toBe("ls|rm|");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("completes every choice of the table, including service restart", () => {
+    expect(zsh).toContain("'restart:Restart the service'");
+    expect(bash).toContain('compgen -W "install uninstall restart status logs"');
+  });
+});
+
 describe("handleCompletions", () => {
   it("outputs nothing for unknown subcommands", () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
@@ -127,7 +170,7 @@ describe("runCompletionCommand", () => {
     expect(output).toContain("artifact:Register, list, or unregister a file shown in the dashboard");
     expect(output).toContain("'rm:Unregister an artifact'");
     expect(output).not.toContain('_webmux "$@"');
-    expect(output).toContain("'--all-projects:List worktrees of every registered project'");
+    expect(output).toContain("'--all-projects:List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)'");
     spy.mockRestore();
   });
 

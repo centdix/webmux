@@ -2,32 +2,15 @@ import { dirname, resolve } from "node:path";
 import { realpathSync } from "node:fs";
 import { createHubApi, type PendingWorktreeCreation, type ProjectApi, type ProjectWorktreeSnapshot, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
+import { CommandUsageError } from "./commands";
 
 // Generic process/git/repo primitives live in the backend lib so backend code
 // (e.g. project setup) can share them; re-export here so existing CLI imports
 // from "./shared" keep working.
 export { run, which, getGitRoot, detectProjectName, type RunResult } from "../../backend/src/lib/shell";
 
-/**
- * Thrown by argparse functions to signal usage errors (e.g. missing flag value,
- * unknown option). Caught at the command entry point so the CLI can print the
- * help banner alongside the message.
- */
-export class CommandUsageError extends Error {}
-
-/** Read a flag's value from `--flag value` or `--flag=value`; `nextIndex` is the last index consumed. */
-export function readOptionValue(args: string[], index: number, flag: string): {
-  value: string;
-  nextIndex: number;
-} {
-  const arg = args[index];
-  if (!arg) throw new CommandUsageError(`${flag} requires a value`);
-  const prefix = `${flag}=`;
-  if (arg.startsWith(prefix)) return { value: arg.slice(prefix.length), nextIndex: index };
-  const value = args[index + 1];
-  if (value === undefined) throw new CommandUsageError(`${flag} requires a value`);
-  return { value, nextIndex: index + 1 };
-}
+// Defined next to the command table so the CLI entry point can parse without loading the API client.
+export { CommandUsageError };
 
 /** True for a failed connection to the server (fetch rejected before any HTTP response). Bun throws a
  *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style

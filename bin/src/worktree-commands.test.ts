@@ -233,15 +233,21 @@ describe("parseAddCommandArgs", () => {
 
 describe("parseBranchCommandArgs", () => {
   it("parses the required branch argument", () => {
-    expect(parseBranchCommandArgs(["feature/search"])).toBe("feature/search");
+    expect(parseBranchCommandArgs(["feature/search"], "open")).toBe("feature/search");
+  });
+
+  it("skips empty arguments", () => {
+    expect(parseBranchCommandArgs(["", "feature/search"], "open")).toBe("feature/search");
+    expect(parseProfileCommandArgs(["feature/search", "", "full"])).toEqual({ branch: "feature/search", profile: "full" });
+    expect(parseAddCommandArgs(["", "feature/search", ""])?.input).toEqual({ branch: "feature/search" });
   });
 
   it("returns null for help", () => {
-    expect(parseBranchCommandArgs(["--help"])).toBeNull();
+    expect(parseBranchCommandArgs(["--help"], "open")).toBeNull();
   });
 
   it("rejects invalid worktree names", () => {
-    expect(() => parseBranchCommandArgs(["feature..search"])).toThrow("Invalid worktree name");
+    expect(() => parseBranchCommandArgs(["feature..search"], "open")).toThrow("Invalid worktree name");
   });
 });
 
