@@ -120,17 +120,20 @@ to the API.
 Each layer: `bun test`, typecheck, CLI e2e on an isolated tmux socket (never
 the default socket; see `docs/autonomous-mode.md`).
 
-## Expected size (estimate)
+## Actual size
+
+Measured on the finished stack (`main...cli-api/6-cleanup`).
 
 | File | Before | After |
 |---|---|---|
-| `bin/src/worktree-commands.ts` | 1521 | ~1050 |
+| `bin/src/worktree-commands.ts` | 1521 | 1201 |
 | `bin/src/worktree-id.ts` + test | 49 + 70 | 0 |
-| `bin/src/oneshot.ts` | 1116 | ~1000 |
-| `runtime.ts` / `server.ts` / schemas | — | ~−40 |
-| `bin/src/worktree-commands.test.ts` | 1941 | ~−600 to −900 |
+| `bin/src/oneshot.ts` | 1116 | 872 |
+| `bin/src/worktree-commands.test.ts` | 1941 | 1522 |
+| `runtime.ts` / `server.ts` / `packages/api-contract` | — | +210 / −340 |
 
-Roughly −1300 to −1600 lines net.
+Whole stack: 68 files changed, +1854 / −5686 (≈ −3832 net, including the
+dropped Linear features of layer 4).
 
 ## Candidate follow-ups (not in this stack unless approved)
 
