@@ -292,4 +292,27 @@ describe("TopBar", () => {
     expect(screen.getByTitle("Artifacts")).toBeInTheDocument();
     await vi.waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenCalledWith("webmux", "wt-feature/art"));
   });
+
+  it("does not refetch artifacts when the worktree snapshot is refreshed with the same id", async () => {
+    vi.mocked(fetchWorktreeArtifacts).mockClear();
+    const props = {
+      name: "feature/art",
+      worktree: createWorktree("feature/art"),
+      sshHost: "",
+      ide: "cursor" as const,
+      onclose: vi.fn(),
+      onarchive: vi.fn(),
+      onremove: vi.fn(),
+      onsettings: vi.fn(),
+      onCiClick: vi.fn(),
+      onReviewsClick: vi.fn(),
+      onartifactselect: vi.fn(),
+    };
+    const { rerender } = render(TopBar, { props });
+    await vi.waitFor(() => expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1));
+
+    await rerender({ ...props, worktree: createWorktree("feature/art", { elapsed: "2m" }) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1);
+  });
 });

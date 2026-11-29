@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { WorktreeArtifact } from "./types";
   import { fetchWorktreeArtifacts } from "./api";
   import { artifactDisplayPath } from "./artifacts";
@@ -18,18 +19,17 @@
 
   let open = $state(false);
   let artifacts = $state<WorktreeArtifact[]>([]);
-  let loadedFor = "";
+  let worktreeKey = $derived(`${project}:${worktreeId}`);
 
   async function load(): Promise<void> {
-    const key = `${project}:${worktreeId}`;
-    loadedFor = key;
+    const key = worktreeKey;
     const list = await fetchWorktreeArtifacts(project, worktreeId).catch(() => null);
-    if (list && loadedFor === key) artifacts = list;
+    if (list && worktreeKey === key) artifacts = list;
   }
 
   $effect(() => {
     artifacts = [];
-    void load();
+    untrack(() => void load());
   });
 
   let badge = $derived(
