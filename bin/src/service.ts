@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
+import { getCommandChoices } from "./commands";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -710,7 +711,7 @@ export default async function service(args: string[]): Promise<void> {
     return;
   }
 
-  if (!["install", "uninstall", "restart", "status", "logs"].includes(action)) {
+  if (!getCommandChoices("service").includes(action)) {
     p.log.error(`Unknown action: ${action}`);
     usage();
     return;

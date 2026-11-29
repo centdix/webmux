@@ -1,5 +1,6 @@
 import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
-import { CommandUsageError, findWorktreeOrNull, formatServerError, readOptionValue, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
+import { getCommandUsage, parseCommandArgs, parseEnvOverrides } from "./commands";
+import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -22,109 +23,20 @@ export interface ParsedOneshotCommand {
 }
 
 export function getOneshotUsage(): string {
-  return [
-    "Usage:",
-    "  webmux oneshot [branch] --prompt <text> [--agent <id>] [--base <branch>] [--profile <name>]",
-    "                          [--env KEY=VALUE]... [--keep-open]",
-    "  webmux oneshot --resume <branch> --prompt <text>",
-    "",
-    "Runs an agent worktree start-to-finish, streaming the conversation to stdout.",
-    "Does not change the focused tmux session. The server-side oneshot watcher",
-    "closes the worktree session once the agent finishes — even if this CLI is",
-    "killed mid-run.",
-    "Opening the worktree in the browser and interacting with it disarms the watcher.",
-    "",
-    "Exit codes: 0 if the agent opened a PR / the user took over via the browser;",
-    "1 if the agent went idle without opening a PR; 130 on Ctrl-C (worktree keeps",
-    "running, resume with `webmux oneshot --resume <branch>`).",
-    "",
-    "Options:",
-    "  --resume <branch>        Resume an existing local worktree instead of creating one",
-    "  --prompt <text>          Initial agent prompt (required; follow-up nudge when --resume)",
-    "  --agent <id>             Agent id to launch",
-    "  --base <branch>          Base branch for a new worktree (defaults to config)",
-    "  --profile <name>         Worktree profile from .webmux.yaml",
-    "  --env KEY=VALUE          Runtime env override (repeatable)",
-    "  --keep-open              Don't auto-close the worktree session when the agent finishes",
-    "  --help                   Show this help message",
-  ].join("\n");
+  return getCommandUsage("oneshot");
 }
 
 export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
-  const body: CreateWorktreeRequest = {};
-  const envOverrides: Record<string, string> = {};
-  let branch: string | null = null;
-  let prompt: string | null = null;
-  let resume = false;
-  let resumeBranch: string | null = null;
-  let keepOpen = false;
+  const parsed = parseCommandArgs("oneshot", args);
+  if (!parsed) return null;
 
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (!arg) continue;
-
-    if (arg === "--help" || arg === "-h") return null;
-
-    if (arg === "--resume" || arg.startsWith("--resume=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--resume");
-      resume = true;
-      resumeBranch = value.trim();
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--prompt" || arg.startsWith("--prompt=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--prompt");
-      prompt = value;
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--agent" || arg.startsWith("--agent=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--agent");
-      body.agent = value.trim();
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--base" || arg.startsWith("--base=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--base");
-      body.baseBranch = value;
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--profile" || arg.startsWith("--profile=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--profile");
-      body.profile = value;
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--env" || arg.startsWith("--env=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--env");
-      const sep = value.indexOf("=");
-      if (sep <= 0) throw new CommandUsageError("--env must use KEY=VALUE");
-      envOverrides[value.slice(0, sep)] = value.slice(sep + 1);
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--keep-open") {
-      keepOpen = true;
-      continue;
-    }
-
-    if (arg.startsWith("-")) {
-      throw new CommandUsageError(`Unknown option: ${arg}`);
-    }
-
-    if (branch) {
-      throw new CommandUsageError(`Unexpected argument: ${arg}`);
-    }
-
-    branch = arg;
-  }
+  const [positional, extra] = parsed.positionals;
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  let branch = positional ?? null;
+  const prompt = parsed.string("prompt") || null;
+  const resumeBranch = parsed.string("resume")?.trim();
+  const resume = resumeBranch !== undefined;
+  const envOverrides = parseEnvOverrides(parsed.strings("env"));
 
   if (resume) {
     if (!resumeBranch) throw new CommandUsageError("--resume requires a branch name");
@@ -146,6 +58,13 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
     throw new CommandUsageError("oneshot requires --prompt");
   }
 
+  const body: CreateWorktreeRequest = {};
+  const agent = parsed.string("agent");
+  if (agent !== undefined) body.agent = agent.trim();
+  const baseBranch = parsed.string("base");
+  if (baseBranch !== undefined) body.baseBranch = baseBranch;
+  const profile = parsed.string("profile");
+  if (profile !== undefined) body.profile = profile;
   if (branch) body.branch = branch;
   if (prompt) body.prompt = prompt;
   if (Object.keys(envOverrides).length > 0) body.envOverrides = envOverrides;
@@ -155,7 +74,7 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
     prompt,
     resume,
     body,
-    keepOpen,
+    keepOpen: parsed.flag("keep-open"),
   };
 }
 

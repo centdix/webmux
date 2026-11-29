@@ -7,56 +7,32 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
+import { COMMANDS, ROOT_FLAGS, formatFlagRows, formatRows, isCommandName, tokenizeArgs, type CommandName } from "./commands";
+import type { WorktreeSubcommand } from "./worktree-commands";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function usage() {
-  console.log(`
-webmux — Dev dashboard for managing Git worktrees
-
-Usage:
-  webmux serve        Start the dashboard server (--app opens in app mode)
-  webmux init         Interactive project setup
-  webmux service      Manage webmux as a system service
-  webmux update       Update webmux to the latest version
-  webmux add          Create a worktree using the dashboard lifecycle
-  webmux oneshot      Run a worktree start-to-finish, streaming logs to stdout
-  webmux list         List worktrees and their status
-  webmux open         Open an existing worktree session
-  webmux close        Close a worktree session without removing it
-  webmux refresh      Refresh an agent terminal from saved chat
-  webmux archive      Hide a worktree from the default list
-  webmux unarchive    Show an archived worktree again
-  webmux label        Set or clear a workspace label
-  webmux profile      Switch a worktree to another profile
-  webmux remove       Remove a worktree
-  webmux merge        Merge a worktree into the main branch and remove it
-  webmux send         Send a prompt to a running worktree agent
-  webmux tab          List, create, switch, or close agent tabs in a worktree
-  webmux port         Get, list, or release a dev-server port for a worktree
-  webmux artifact     Register, list, or unregister a file shown in the dashboard
-  webmux prune        Remove all closed (not open) worktrees in the current project
-  webmux restore      Re-open all worktree sessions that were open before
-  webmux project      List, add, or remove projects served by the dashboard
-  webmux completion   Generate shell completion script (bash, zsh)
-
-Options:
-  --port N            Set port (default: 5111).
-                      Without --port, CLI commands target the live server for this project.
-  --app               Open dashboard in browser app mode (minimal window)
-  --debug             Show debug-level logs
-  --version           Show version number
-  --help              Show this help message
-
-Environment:
-  PORT             Same as --port (flag takes precedence). Ignored inside a
-                   webmux worktree shell, where it is the app's dev-server port.
-`);
+  console.log([
+    "",
+    "webmux — Dev dashboard for managing Git worktrees",
+    "",
+    "Usage:",
+    ...formatRows(COMMANDS.map((command) => ({ label: `webmux ${command.name}`, help: command.summary })), 20),
+    "",
+    "Options:",
+    ...formatFlagRows(ROOT_FLAGS, 20),
+    "",
+    "Environment:",
+    "  PORT             Same as --port (flag takes precedence). Ignored inside a",
+    "                   webmux worktree shell, where it is the app's dev-server port.",
+    "",
+  ].join("\n"));
 }
 
-type RootCommand = "serve" | "init" | "service" | "update" | "add" | "oneshot" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" | "project" | "completion" | null;
+type RootCommand = CommandName | null;
 
 interface ParsedRootArgs {
   port: number;
@@ -70,43 +46,8 @@ interface ParsedRootArgs {
   commandArgs: string[];
 }
 
-function isRootCommand(value: string): value is NonNullable<RootCommand> {
-  return value === "serve"
-    || value === "init"
-    || value === "service"
-    || value === "update"
-    || value === "add"
-    || value === "oneshot"
-    || value === "list"
-    || value === "open"
-    || value === "close"
-    || value === "refresh"
-    || value === "archive"
-    || value === "unarchive"
-    || value === "label"
-    || value === "profile"
-    || value === "remove"
-    || value === "merge"
-    || value === "send"
-    || value === "tab"
-    || value === "port"
-    || value === "artifact"
-    || value === "prune"
-    || value === "restore"
-    || value === "project"
-    || value === "completion";
-}
-
-function isServeRootOption(value: string): boolean {
-  return value === "--port"
-    || value === "--app"
-    || value === "--debug"
-    || value === "--help"
-    || value === "-h"
-    || value === "--version"
-    || value === "-V";
-}
-
+/** Global options come before the command; `serve` also takes them after it.
+ *  Every other argument after the command is passed to the command untouched. */
 export function parseRootArgs(args: string[]): ParsedRootArgs {
   let port = parseInt(process.env.PORT || "5111", 10);
   let portExplicit = process.env.PORT !== undefined;
@@ -114,54 +55,55 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   let debug = false;
   let app = false;
   let command: RootCommand = null;
-  const commandArgs: string[] = [];
+  let commandIndex = args.length;
+  const serveArgIndexes = new Set<number>();
+  const rootFlagNames = new Set(ROOT_FLAGS.map((flag) => flag.name));
 
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (!arg) continue;
+  for (const token of tokenizeArgs(args, ROOT_FLAGS)) {
+    const arg = args[token.index] ?? "";
+    if (command !== null && command !== "serve") break;
 
-    if (command && (command !== "serve" || !isServeRootOption(arg))) {
-      commandArgs.push(arg);
+    // Only the exact spellings: `--port=N`, `--app=x` and grouped `-Vh` are not global options.
+    if (token.kind !== "option" || !rootFlagNames.has(token.name) || arg !== token.rawName) {
+      if (command === "serve") {
+        serveArgIndexes.add(token.index);
+      } else if (token.kind === "positional" && isCommandName(arg)) {
+        command = arg;
+        commandIndex = token.index;
+      } else {
+        throw new Error(`Unknown command or option: ${arg}\nRun webmux --help for usage.`);
+      }
       continue;
     }
 
-    switch (arg) {
-      case "--port": {
-        const value = args[index + 1];
-        if (!value) {
-          throw new Error("Error: --port requires a numeric value");
-        }
-        port = parseInt(value, 10);
+    switch (token.name) {
+      case "port":
+        port = parseInt(token.value ?? "", 10);
         if (Number.isNaN(port)) {
           throw new Error("Error: --port requires a numeric value");
         }
         portExplicit = true;
         portFromFlag = true;
-        index += 1;
         break;
-      }
-      case "--app":
+      case "app":
         app = true;
         break;
-      case "--debug":
+      case "debug":
         debug = true;
         break;
-      case "--version":
-      case "-V":
+      case "version":
         console.log(pkg.version);
         process.exit(0);
         break;
-      case "--help":
-      case "-h":
+      case "help":
         usage();
         process.exit(0);
-      default:
-        if (!isRootCommand(arg)) {
-          throw new Error(`Unknown command or option: ${arg}\nRun webmux --help for usage.`);
-        }
-        command = arg;
     }
   }
+
+  const commandArgs = command === "serve"
+    ? args.filter((_, index) => serveArgIndexes.has(index))
+    : args.slice(commandIndex + 1);
 
   // Inside a worktree shell (and for `webmux port` / `webmux artifact`, which run in agent shells),
   // an inherited PORT is the app's dev-server port, not webmux's — only an
@@ -182,24 +124,11 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   };
 }
 
-function isWorktreeCommand(command: RootCommand): command is "add" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" {
-  return command === "add"
-    || command === "list"
-    || command === "open"
-    || command === "close"
-    || command === "refresh"
-    || command === "archive"
-    || command === "unarchive"
-    || command === "label"
-    || command === "profile"
-    || command === "remove"
-    || command === "merge"
-    || command === "send"
-    || command === "tab"
-    || command === "port"
-    || command === "artifact"
-    || command === "prune"
-    || command === "restore";
+/** Commands with their own entry point; every other command is a worktree command. */
+const STANDALONE_COMMANDS: ReadonlySet<CommandName> = new Set(["serve", "init", "service", "update", "oneshot", "project", "completion"]);
+
+function isWorktreeCommand(command: RootCommand): command is WorktreeSubcommand {
+  return command !== null && !STANDALONE_COMMANDS.has(command);
 }
 
 // ── Load env files from CWD (.env.local overrides .env) ─────────────────────
