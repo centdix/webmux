@@ -203,8 +203,9 @@ describe("runOneshot --resume", () => {
       const method = init?.method ?? "GET";
       calls.push(`${method} ${url.pathname}`);
       if (method === "POST" && url.pathname.endsWith("/open")) return Response.json({ ok: true });
-      if (url.pathname.endsWith("/worktrees")) {
+      if (url.pathname.endsWith("/worktrees") || url.pathname.endsWith("/project")) {
         return Response.json({
+          pendingCreations: [],
           worktrees: [
             { id: "wt_other", branch: "feature/search", mux: "✓", status: "running", prs: [], oneshot: null, agentName: null },
             { id: "wt_1", branch: "feature/renamed", mux: "✓", status: "stopped", prs: [], oneshot: null, agentName: null },

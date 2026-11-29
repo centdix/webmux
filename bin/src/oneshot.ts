@@ -3,7 +3,7 @@ import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, 
 import { createLinearIssue, fetchTeamByKey, type LinearIssue } from "../../backend/src/services/linear-service";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
 import { findDuplicateLinearIssue, polishLinearIssueTitle } from "../../backend/src/services/linear-title-service";
-import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
+import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -644,29 +644,17 @@ async function ensureWorktreeReady(
   port: number,
   stderr: (line: string) => void,
 ): Promise<{ ready: true; worktree: ProjectWorktreeSnapshot } | { ready: false }> {
-  const api = oneshotApi(port);
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await api.fetchWorktrees();
-      const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.id === worktreeId);
-      // `closed` is the default lifecycle for a freshly upserted worktree before
-      // the agent's first event arrives — don't return ready in that window or
-      // the watcher (also driven by `closed`) and our own poller could race on
-      // a cold-start session.
-      if (
-        worktree &&
-        worktree.mux &&
-        worktree.status !== "creating" &&
-        worktree.status !== "closed"
-      ) {
-        return { ready: true, worktree };
-      }
-    } catch {
-      // ignore
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
+  // `closed` is the default lifecycle for a freshly upserted worktree before
+  // the agent's first event arrives — don't return ready in that window or
+  // the watcher (also driven by `closed`) and our own poller could race on
+  // a cold-start session.
+  const worktree = await waitForWorktree(
+    oneshotApi(port),
+    worktreeId,
+    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
+    { intervalMs: 500, timeoutMs: 60_000 },
+  );
+  if (worktree) return { ready: true, worktree };
   stderr(`[${timestamp()}] [error] timed out waiting for ${branch} session to start`);
   return { ready: false };
 }

@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { realpathSync } from "node:fs";
-import { createHubApi, type ProjectApi, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { createHubApi, type PendingWorktreeCreation, type ProjectApi, type ProjectWorktreeSnapshot, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
 
 // Generic process/git/repo primitives live in the backend lib so backend code
@@ -134,4 +134,75 @@ export async function findWorktree(api: ProjectApi, branch: string): Promise<Pro
   const worktree = await findWorktreeOrNull(api, branch);
   if (!worktree) throw new Error(`Worktree not found: ${branch}`);
   return worktree;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** The served project's view of one worktree: its snapshot once it exists, or
+ *  its pending creation while its branch is still being named. */
+export interface WorktreePollState {
+  worktree: ProjectWorktreeSnapshot | null;
+  pending: PendingWorktreeCreation | null;
+}
+
+/** Polls the project snapshot for `worktreeId` until `check` returns a value.
+ *  Resolves null once `timeoutMs` passes or `signal` aborts. Failed polls are retried. */
+export async function waitForWorktree<T>(
+  api: ProjectApi,
+  worktreeId: string,
+  check: (state: WorktreePollState) => T | null,
+  options: { intervalMs: number; timeoutMs?: number; signal?: AbortSignal },
+): Promise<T | null> {
+  const deadline = options.timeoutMs === undefined ? Infinity : Date.now() + options.timeoutMs;
+  while (!options.signal?.aborted && Date.now() < deadline) {
+    try {
+      const snapshot = await api.fetchProject();
+      if (options.signal?.aborted) break;
+      const result = check({
+        worktree: snapshot.worktrees.find((worktree) => worktree.id === worktreeId) ?? null,
+        pending: snapshot.pendingCreations.find((creation) => creation.id === worktreeId) ?? null,
+      });
+      if (result !== null) return result;
+    } catch {
+      // The server may be momentarily busy; retry next tick.
+    }
+    await sleep(options.intervalMs, options.signal);
+  }
+  return null;
+}
+
+/** Reports each creation phase of `worktreeId` once while `request` is in flight; resolves with its result. */
+export async function watchWorktreeCreation<T>(
+  api: ProjectApi,
+  worktreeId: string,
+  request: Promise<T>,
+  onPhase: (phase: WorktreeCreationPhase) => void,
+  intervalMs = 500,
+): Promise<T> {
+  const controller = new AbortController();
+  const seen = new Set<WorktreeCreationPhase>();
+  const polling = waitForWorktree(api, worktreeId, ({ worktree, pending }) => {
+    const phase = worktree?.creation?.phase ?? pending?.phase;
+    if (phase && !seen.has(phase)) {
+      seen.add(phase);
+      onPhase(phase);
+    }
+    return null;
+  }, { intervalMs, signal: controller.signal });
+  try {
+    return await request;
+  } finally {
+    controller.abort();
+    await polling;
+  }
 }

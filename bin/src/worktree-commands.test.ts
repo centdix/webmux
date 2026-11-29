@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectsRegistryFile } from "../../backend/src/adapters/projects-registry";
 import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
-import type { TmuxTarget } from "@webmux/api-contract";
-import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
+import type { TmuxTarget, WorktreeCreationPhase } from "@webmux/api-contract";
+import type { PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 import { makeUnmanagedWorktreeId } from "../../backend/src/services/worktree-identity";
 import {
   findArtifactByIdOrPath,
@@ -28,19 +28,6 @@ import {
 
 function stubLifecycleService(calls: Array<{ method: string; value: unknown }>) {
   return {
-    async createWorktree(input: CreateLifecycleWorktreeInput): Promise<{ branch: string; worktreeId: string }> {
-      calls.push({ method: "createWorktree", value: input });
-      return { branch: input.branch ?? "generated-branch", worktreeId: "wt-1" };
-    },
-    async createWorktrees(input: CreateLifecycleWorktreesInput): Promise<CreateLifecycleWorktreesResult> {
-      calls.push({ method: "createWorktrees", value: input });
-      const branch = input.branch ?? "generated-branch";
-      const selectedAgents = input.agents ?? (input.agent ? [input.agent] : ["claude"]);
-      const branches = selectedAgents.length > 1
-        ? selectedAgents.map((agent) => `${agent}/${branch}`)
-        : [branch];
-      return { worktrees: branches.map((name, index) => ({ branch: name, worktreeId: `wt-${index + 1}` })) };
-    },
     async openWorktree(worktreeId: string): Promise<{ branch: string; worktreeId: string }> {
       calls.push({ method: "openWorktree", value: worktreeId });
       return { branch: "feature/search", worktreeId };
@@ -119,6 +106,46 @@ function tmuxTargetFor(branch: string): TmuxTarget {
   return buildWorktreeTmuxTarget("/repo", branch);
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function createdResponse(branches: string[]) {
+  return { worktrees: branches.map((branch, index) => ({ worktreeId: `wt-${index + 1}`, branch, tmux: tmuxTargetFor(branch) })) };
+}
+
+/** Stub the served project's API for `add`. Each `GET /project` serves the next of `phases` for the worktree id the
+ *  create request carries (`naming_branch` as a pending creation); `POST /worktrees` is recorded and answered by
+ *  `respond` once every phase has been served. Snapshot polls are not recorded. */
+function stubCreateApi(
+  phases: WorktreeCreationPhase[],
+  respond: () => Response = () => Response.json(createdResponse(["feature/search"]), { status: 201 }),
+): ProjectApiCall[] {
+  const calls: ProjectApiCall[] = [];
+  let worktreeId: string | null = null;
+  let served = 0;
+  const { promise: allServed, resolve: markAllServed } = Promise.withResolvers<void>();
+  if (phases.length === 0) markAllServed();
+  stubFetch(async (input, init) => {
+    const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+    if (call === "GET /project") {
+      const phase = worktreeId ? phases[served] : undefined;
+      if (phase) served++;
+      if (served === phases.length) markAllServed();
+      return Response.json({
+        project: { name: "repo", mainBranch: "main" },
+        worktrees: phase && phase !== "naming_branch" ? [{ id: worktreeId, branch: "b", creation: { phase } }] : [],
+        pendingCreations: phase === "naming_branch" ? [{ id: worktreeId, phase }] : [],
+        notifications: [],
+      });
+    }
+    const body = JSON.parse(String(init?.body));
+    calls.push({ call, body });
+    worktreeId = body.worktreeId;
+    await allServed;
+    return respond();
+  });
+  return calls;
+}
+
 const SEARCH_TMUX_TARGET: TmuxTarget = { session: "webmux-repo", windowTarget: "=webmux-repo:=wm-feature/search" };
 
 const SEARCH_WORKTREE_PATH = "/repo/.worktrees/feature-search";
@@ -168,7 +195,7 @@ describe("formatWorktreeList", () => {
 });
 
 describe("parseAddCommandArgs", () => {
-  it("parses the CLI add contract into lifecycle input", () => {
+  it("parses the CLI add contract into the create request", () => {
     expect(parseAddCommandArgs([
       "feature/search",
       "--base",
@@ -194,8 +221,6 @@ describe("parseAddCommandArgs", () => {
         },
       },
       detach: false,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     } satisfies ParsedAddCommand);
   });
 
@@ -203,8 +228,6 @@ describe("parseAddCommandArgs", () => {
     expect(parseAddCommandArgs(["feature/search", "--existing"])).toEqual({
       input: { branch: "feature/search", mode: "existing" },
       detach: false,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     });
   });
 
@@ -212,8 +235,6 @@ describe("parseAddCommandArgs", () => {
     expect(parseAddCommandArgs(["feature/search", "--existing", "--agent", "claude", "--detach"])).toEqual({
       input: { branch: "feature/search", mode: "existing", agents: ["claude"] },
       detach: true,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     });
   });
 
@@ -221,8 +242,6 @@ describe("parseAddCommandArgs", () => {
     expect(parseAddCommandArgs(["feature/search", "--detach"])).toEqual({
       input: { branch: "feature/search" },
       detach: true,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     });
   });
 
@@ -230,8 +249,6 @@ describe("parseAddCommandArgs", () => {
     expect(parseAddCommandArgs(["-d", "feature/search"])).toEqual({
       input: { branch: "feature/search" },
       detach: true,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     });
   });
 
@@ -239,8 +256,6 @@ describe("parseAddCommandArgs", () => {
     expect(parseAddCommandArgs(["feature/search", "--agent=claude", "--agent", "gemini"])).toEqual({
       input: { branch: "feature/search", agents: ["claude", "gemini"] },
       detach: false,
-      fromLinearIssueId: null,
-      branchExplicit: true,
     });
   });
 
@@ -254,10 +269,8 @@ describe("parseAddCommandArgs", () => {
 
   it("parses --from-linear", () => {
     expect(parseAddCommandArgs(["--from-linear", "ENG-12"])).toEqual({
-      input: {},
+      input: { fromLinear: { issueId: "ENG-12" } },
       detach: false,
-      fromLinearIssueId: "ENG-12",
-      branchExplicit: false,
     });
   });
 
@@ -267,10 +280,10 @@ describe("parseAddCommandArgs", () => {
   });
 
   it("accepts --branch override alongside --from-linear", () => {
-    const parsed = parseAddCommandArgs(["--from-linear", "ENG-12", "--branch", "feat/override"]);
-    expect(parsed?.input.branch).toBe("feat/override");
-    expect(parsed?.branchExplicit).toBe(true);
-    expect(parsed?.fromLinearIssueId).toBe("ENG-12");
+    expect(parseAddCommandArgs(["--from-linear", "ENG-12", "--branch", "feat/override"])?.input).toEqual({
+      branch: "feat/override",
+      fromLinear: { issueId: "ENG-12" },
+    });
   });
 });
 
@@ -462,193 +475,117 @@ describe("runWorktreeCommand", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("prints each creation phase of add, naming the branch first when only a prompt is given", async () => {
-    const stdout: string[] = [];
-    const exitCode = await runWorktreeCommand(
-      { command: "add", args: ["--prompt", "Fix the login flow"], projectDir: "/repo", port: 5111 },
-      {
-        createRuntime: ({ onCreateProgress }) => stubRuntime({
-          config: stubConfig("develop"),
-          lifecycleService: {
-            ...stubLifecycleService([]),
-            async createWorktrees(): Promise<CreateLifecycleWorktreesResult> {
-              onCreateProgress?.({ worktreeId: "wt-1", profile: "default", agent: "claude", phase: "naming_branch", source: "ui" });
-              onCreateProgress?.({
-                worktreeId: "wt-1",
-                branch: "fix-login-flow",
-                path: "/repo/__worktrees/fix-login-flow",
-                profile: "default",
-                agent: "claude",
-                phase: "creating_worktree",
-                source: "ui",
-              });
-              return { worktrees: [{ branch: "fix-login-flow", worktreeId: "wt-1" }] };
-            },
-          },
-        }),
-        stdout: (message) => stdout.push(message),
-        stderr: () => {},
-        switchToTmuxWindow: () => {},
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(stdout).toEqual(["Naming branch", "Creating worktree", "Created worktree fix-login-flow"]);
+  const addDeps = (out: { stdout: string[]; stderr: string[]; switchCalls: TmuxTarget[] }) => ({
+    resolveServedProject: async () => "myproject",
+    stdout: (message: string) => out.stdout.push(message),
+    stderr: (message: string) => out.stderr.push(message),
+    switchToTmuxWindow: (target: TmuxTarget) => out.switchCalls.push(target),
+    creationPollIntervalMs: 1,
   });
 
-  it("dispatches add through the lifecycle service and switches to tmux", async () => {
-    const { runtime, calls } = makeRuntime();
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    const switchCalls: TmuxTarget[] = [];
+  const runAdd = async (args: string[]) => {
+    const out = { stdout: [] as string[], stderr: [] as string[], switchCalls: [] as TmuxTarget[] };
+    const exitCode = await runWorktreeCommand({ command: "add", args, projectDir: "/repo", port: 5111 }, addDeps(out));
+    return { exitCode, ...out };
+  };
 
-    const exitCode = await runWorktreeCommand(
-      {
-        command: "add",
-        args: ["feature/search", "--base", "release/base", "--agent", "codex", "--env", "FOO=bar"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
-        stdout: (message) => stdout.push(message),
-        stderr: (message) => stderr.push(message),
-        switchToTmuxWindow: (target) => switchCalls.push(target),
-      },
+  it("creates the worktree through the API with a client-chosen id and switches to its tmux target", async () => {
+    const calls = stubCreateApi([]);
+
+    const { exitCode, stdout, stderr, switchCalls } = await runAdd(
+      ["feature/search", "--base", "release/base", "--agent", "codex", "--env", "FOO=bar"],
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([
-      {
-        method: "createWorktrees",
-        value: {
-          branch: "feature/search",
-          baseBranch: "release/base",
-          agents: ["codex"],
-          envOverrides: { FOO: "bar" },
-        },
+    expect(calls).toEqual([{
+      call: "POST /worktrees",
+      body: {
+        branch: "feature/search",
+        baseBranch: "release/base",
+        agents: ["codex"],
+        envOverrides: { FOO: "bar" },
+        worktreeId: expect.stringMatching(UUID_PATTERN),
       },
-    ]);
+    }]);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(stderr).toEqual([]);
     expect(switchCalls).toEqual([tmuxTargetFor("feature/search")]);
   });
 
-  it("dispatches add --existing with mode existing", async () => {
-    const { runtime, calls } = makeRuntime();
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      {
-        command: "add",
-        args: ["feature/remote-branch", "--existing"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
-        stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: () => {},
-      },
+  it("prints each polled creation phase of add once, naming the branch first when only a prompt is given", async () => {
+    stubCreateApi(
+      ["naming_branch", "naming_branch", "creating_worktree", "starting_session", "starting_session"],
+      () => Response.json(createdResponse(["fix-login-flow"]), { status: 201 }),
     );
 
+    const { exitCode, stdout } = await runAdd(["--prompt", "Fix the login flow"]);
+
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([
-      {
-        method: "createWorktrees",
-        value: {
-          branch: "feature/remote-branch",
-          mode: "existing",
-        },
-      },
+    expect(stdout).toEqual(["Naming branch", "Creating worktree", "Starting session", "Created worktree fix-login-flow"]);
+  });
+
+  it("sends add --existing with mode existing", async () => {
+    const calls = stubCreateApi([], () => Response.json(createdResponse(["feature/remote-branch"]), { status: 201 }));
+
+    const { exitCode, stdout } = await runAdd(["feature/remote-branch", "--existing"]);
+
+    expect(exitCode).toBe(0);
+    expect(calls.map(({ body }) => body)).toEqual([
+      { branch: "feature/remote-branch", mode: "existing", worktreeId: expect.stringMatching(UUID_PATTERN) },
     ]);
     expect(stdout).toEqual(["Created worktree feature/remote-branch"]);
   });
 
-  it("passes the server-resolved project prefix to the runtime so control.env carries it", async () => {
-    const { runtime } = makeRuntime();
-    const createdWith: Array<{ prefix?: string }> = [];
-
-    const exitCode = await runWorktreeCommand(
-      {
-        command: "add",
-        args: ["feature/search", "--detach"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: (options) => {
-          createdWith.push({ prefix: options.prefix });
-          return runtime;
-        },
-        resolveProjectPrefix: async () => "myproject",
-        stdout: () => {},
-        switchToTmuxWindow: () => {},
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(createdWith).toEqual([{ prefix: "myproject" }]);
-  });
-
   it("skips tmux switch when --detach is passed to add", async () => {
-    const { runtime } = makeRuntime();
-    const stdout: string[] = [];
-    const switchCalls: TmuxTarget[] = [];
+    stubCreateApi([]);
 
-    const exitCode = await runWorktreeCommand(
-      {
-        command: "add",
-        args: ["feature/search", "--detach"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
-        stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: (target) => switchCalls.push(target),
-      },
-    );
+    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--detach"]);
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(switchCalls).toEqual([]);
   });
 
-  it("dispatches repeated --agent flags through createWorktrees and switches to primary branch", async () => {
-    const { runtime, calls } = makeRuntime();
-    const stdout: string[] = [];
-    const switchCalls: TmuxTarget[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      {
-        command: "add",
-        args: ["feature/search", "--agent=claude", "--agent=codex"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
-        stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: (target) => switchCalls.push(target),
-      },
+  it("sends repeated --agent flags and switches to the primary worktree", async () => {
+    const calls = stubCreateApi(
+      [],
+      () => Response.json(createdResponse(["claude/feature/search", "codex/feature/search"]), { status: 201 }),
     );
 
+    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--agent=claude", "--agent=codex"]);
+
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([
-      {
-        method: "createWorktrees",
-        value: {
-          branch: "feature/search",
-          agents: ["claude", "codex"],
-        },
-      },
+    expect(calls.map(({ body }) => body)).toEqual([
+      { branch: "feature/search", agents: ["claude", "codex"], worktreeId: expect.stringMatching(UUID_PATTERN) },
     ]);
     expect(stdout).toEqual([
       "Created worktree claude/feature/search",
       "Created worktree codex/feature/search",
     ]);
     expect(switchCalls).toEqual([tmuxTargetFor("claude/feature/search")]);
+  });
+
+  it("lets the server resolve add --from-linear, keeping an explicit --branch", async () => {
+    const calls = stubCreateApi([], () => Response.json(createdResponse(["feat/override"]), { status: 201 }));
+
+    const { exitCode, stdout } = await runAdd(["--from-linear", "ENG-12", "--branch", "feat/override"]);
+
+    expect(exitCode).toBe(0);
+    expect(calls.map(({ body }) => body)).toEqual([
+      { fromLinear: { issueId: "ENG-12" }, branch: "feat/override", worktreeId: expect.stringMatching(UUID_PATTERN) },
+    ]);
+    expect(stdout).toEqual(["Resolving Linear issue ENG-12...", "Created worktree feat/override"]);
+  });
+
+  it("prints the server error when add fails", async () => {
+    stubCreateApi(["naming_branch"], () => Response.json({ error: "Linear seed lookup failed: Issue not found" }, { status: 404 }));
+
+    const { exitCode, stdout, stderr, switchCalls } = await runAdd(["--from-linear", "ENG-12"]);
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toEqual(["Resolving Linear issue ENG-12...", "Naming branch"]);
+    expect(stderr).toEqual(["Error: Linear seed lookup failed: Issue not found"]);
+    expect(switchCalls).toEqual([]);
   });
 
   it("opens the worktree through the API and switches to the returned tmux target", async () => {
@@ -1584,6 +1521,28 @@ describe("runWorktreeCommand restore", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["No saved sessions to restore."]);
+  });
+
+  it("passes the server-resolved project prefix to the runtime so control.env carries it", async () => {
+    const { runtime } = makeRestoreRuntime({});
+    const createdWith: Array<{ prefix?: string }> = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "restore", args: [], projectDir: "/repo", port: 5111 },
+      {
+        createRuntime: (options) => {
+          createdWith.push({ prefix: options.prefix });
+          return runtime;
+        },
+        resolveProjectPrefix: async () => "myproject",
+        stdout: () => {},
+        switchToTmuxWindow: () => {},
+        readOpenSessions: async () => ({ schemaVersion: 1, savedAt: "", branches: [] }),
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(createdWith).toEqual([{ prefix: "myproject" }]);
   });
 
   it("skips saved branches whose worktree no longer exists", async () => {

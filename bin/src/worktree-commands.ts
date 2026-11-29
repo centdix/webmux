@@ -1,14 +1,12 @@
 import * as p from "@clack/prompts";
-import { createProjectApi, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget } from "@webmux/api-contract";
+import { createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
-import { CommandUsageError, findWorktree, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, withServerConnection } from "./shared";
+import { CommandUsageError, findWorktree, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, watchWorktreeCreation, withServerConnection } from "./shared";
 import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
 import type { OpenSessionsState, PrEntry } from "../../backend/src/domain/model";
 import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
 import type { AgentId, AutoNameConfig } from "../../backend/src/domain/config";
-import type { WorktreeCreationPhase } from "../../backend/src/domain/model";
 import { compareWorktreeOrder, isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
 import { buildArchivedWorktreePathSet } from "../../backend/src/services/archive-service";
@@ -17,7 +15,7 @@ import { readProjectsRegistryFile, type ProjectsRegistryReadResult } from "../..
 import type { ProjectEntry } from "../../backend/src/domain/projects";
 import { createPortRegistrationService, createWebmuxRuntime } from "../../backend/src/runtime";
 import { loadCustomAgentsStore } from "../../backend/src/services/custom-agents-store";
-import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, CreateWorktreeProgress, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
+import type { PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 
 /** The worktree a `webmux port` / `webmux artifact` call targets: a `--worktree` branch (or the current git branch),
  *  or the agent pane's `$WEBMUX_WORKTREE_ID`. Resolved to an id before calling the server. */
@@ -37,8 +35,6 @@ export type WorktreeSubcommand = "add" | "list" | "open" | "close" | "refresh" |
 type WorktreeListMode = "active" | "all" | "archived";
 
 interface LifecycleServiceLike {
-  createWorktree(input: CreateLifecycleWorktreeInput): Promise<{ branch: string; worktreeId: string }>;
-  createWorktrees(input: CreateLifecycleWorktreesInput): Promise<CreateLifecycleWorktreesResult>;
   openWorktree(worktreeId: string): Promise<{ branch: string; worktreeId: string }>;
   pruneWorktrees(): Promise<PruneWorktreesResult>;
 }
@@ -79,7 +75,6 @@ interface WorktreeCommandDependencies {
     projectDir: string;
     port: number;
     prefix?: string;
-    onCreateProgress?: (progress: CreateWorktreeProgress) => void;
   }) => WorktreeRuntimeLike;
   stdout?: (message: string) => void;
   stderr?: (message: string) => void;
@@ -89,7 +84,7 @@ interface WorktreeCommandDependencies {
    *  Injectable so tests can exercise the HTTP shape without a live server. */
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
   /** Resolve the project's route prefix so control.env written by in-process
-   *  commands (add/restore) matches the dashboard's prefixed routes.
+   *  `restore` matches the dashboard's prefixed routes.
    *  Returns undefined when it can't be resolved (no server), so no control URL
    *  is written. Injectable so tests can drive it without a live server. */
   resolveProjectPrefix?: (port: number, projectDir: string) => Promise<string | undefined>;
@@ -106,6 +101,8 @@ interface WorktreeCommandDependencies {
   readProjects?: () => ProjectsRegistryReadResult;
   /** Whether a registered project's folder still exists (`list --all-projects`). */
   pathExists?: (path: string) => boolean;
+  /** How often `add` polls the creation progress. */
+  creationPollIntervalMs?: number;
 }
 
 export function getWorktreeCommandUsage(command: WorktreeSubcommand): string {
@@ -274,19 +271,15 @@ function parseAgent(value: string): AgentId {
 }
 
 export interface ParsedAddCommand {
-  input: CreateLifecycleWorktreesInput;
+  input: CreateWorktreeRequest;
   detach: boolean;
-  fromLinearIssueId: string | null;
-  branchExplicit: boolean;
 }
 
 export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
-  const input: CreateLifecycleWorktreesInput = {};
+  const input: CreateWorktreeRequest = {};
   const envOverrides: Record<string, string> = {};
   const selectedAgents: AgentId[] = [];
   let detach = false;
-  let fromLinearIssueId: string | null = null;
-  let branchExplicit = false;
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -351,7 +344,7 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
       if (!/^[A-Z]+-\d+$/.test(trimmed)) {
         throw new CommandUsageError(`--from-linear expects an issue id like ENG-123 (got "${trimmed}")`);
       }
-      fromLinearIssueId = trimmed;
+      input.fromLinear = { issueId: trimmed };
       index = nextIndex;
       continue;
     }
@@ -362,7 +355,6 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
         throw new CommandUsageError(`Conflicting branch values: "${input.branch}" and "${value}"`);
       }
       input.branch = value.trim();
-      branchExplicit = true;
       index = nextIndex;
       continue;
     }
@@ -376,7 +368,6 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
     }
 
     input.branch = arg;
-    branchExplicit = true;
   }
 
   if (selectedAgents.length > 0) {
@@ -387,7 +378,7 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
     input.envOverrides = envOverrides;
   }
 
-  return { input, detach, fromLinearIssueId, branchExplicit };
+  return { input, detach };
 }
 
 export type TabAction = "list" | "new" | "switch" | "close";
@@ -1205,7 +1196,7 @@ export async function runWorktreeCommand(
   const readOpenSessions = deps.readOpenSessions ?? readOpenSessionsState;
 
   // The project's route prefix, resolved from the running server at most once.
-  // Only commands that write control.env in-process (add/restore) need it.
+  // Only `restore` writes control.env in-process and needs it.
   //
   // `createRuntime === undefined` is the production sentinel: real callers never
   // inject deps, so production always resolves. A test that injects createRuntime
@@ -1228,48 +1219,22 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const runtime = createRuntime({
-        projectDir: context.projectDir,
-        port: context.port,
-        prefix: await resolvePrefix(),
-        onCreateProgress: (progress) => {
-          stdout(PHASE_LABELS[progress.phase] ?? progress.phase);
-        },
-      });
-
-      if (parsed.fromLinearIssueId) {
-        stdout(`Resolving Linear issue ${parsed.fromLinearIssueId}...`);
-        const seed = await buildSeedFromLinear(
-          { issueId: parsed.fromLinearIssueId },
-          defaultSeedFromLinearDeps,
+      if (parsed.input.fromLinear) stdout(`Resolving Linear issue ${parsed.input.fromLinear.issueId}...`);
+      const result = await withProjectApi((api) => {
+        const worktreeId = crypto.randomUUID();
+        return watchWorktreeCreation(
+          api,
+          worktreeId,
+          api.createWorktree({ body: { ...parsed.input, worktreeId } }),
+          (phase) => stdout(PHASE_LABELS[phase]),
+          deps.creationPollIntervalMs,
         );
-        if (!seed.ok) {
-          stderr(`Linear seed lookup failed: ${seed.error}`);
-          return 1;
-        }
-        stdout(`Linear seed source: ${seed.data.source}${seed.data.branch ? ` branch=${seed.data.branch}` : ""}${seed.data.prUrl ? ` pr=${seed.data.prUrl}` : ""}`);
-
-        if (!parsed.branchExplicit && seed.data.branch) {
-          parsed.input.branch = seed.data.branch;
-        }
-        if (!parsed.input.branch) {
-          stderr("Linear issue did not resolve to a branch; pass --branch to override.");
-          return 1;
-        }
-        if (seed.data.source !== "none") parsed.input.mode = "existing";
-        if (seed.data.conversationMarkdown) {
-          parsed.input.prompt = parsed.input.prompt
-            ? `${seed.data.conversationMarkdown}\n\n---\n\n${parsed.input.prompt}`
-            : seed.data.conversationMarkdown;
-        }
-      }
-
-      const result = await runtime.lifecycleService.createWorktrees(parsed.input);
+      });
       for (const { branch } of result.worktrees) {
         stdout(`Created worktree ${branch}`);
       }
       if (!parsed.detach) {
-        switchToTmuxWindow(buildWorktreeTmuxTarget(resolve(runtime.projectDir), result.worktrees[0].branch));
+        switchToTmuxWindow(result.worktrees[0].tmux);
       }
       return 0;
     }
