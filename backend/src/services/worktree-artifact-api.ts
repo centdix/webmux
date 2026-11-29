@@ -1,13 +1,7 @@
-import { stat } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
-import type { RegisterWorktreeArtifactRequest } from "@webmux/api-contract";
-import {
-  MAX_ARTIFACT_CONTENT_BYTES,
-  removeArtifact,
-  upsertArtifact,
-  type WorktreeArtifact,
-  type WorktreeArtifactView,
-} from "../domain/artifacts";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import type { RegisterWorktreeArtifactRequest, WorktreeArtifact, WorktreeArtifactRecord } from "@webmux/api-contract";
+import { MAX_ARTIFACT_CONTENT_BYTES, removeArtifact, upsertArtifact } from "../domain/artifacts";
 import { readWorktreeArtifacts, writeWorktreeArtifacts } from "../adapters/fs";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
@@ -23,20 +17,23 @@ export interface ArtifactWorktree {
   path: string;
 }
 
-type FileStat = { isFile: boolean; mtimeMs: number; size: number } | null;
+type FileStat =
+  | { ok: true; isFile: boolean; mtimeMs: number; size: number }
+  | { ok: false; code: string };
 
 async function statFile(path: string): Promise<FileStat> {
   try {
     const stats = await stat(path);
-    return { isFile: stats.isFile(), mtimeMs: stats.mtimeMs, size: stats.size };
-  } catch {
-    return null;
+    return { ok: true, isFile: stats.isFile(), mtimeMs: stats.mtimeMs, size: stats.size };
+  } catch (err) {
+    const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : "EUNKNOWN";
+    return { ok: false, code };
   }
 }
 
-async function toView(artifact: WorktreeArtifact): Promise<WorktreeArtifactView> {
+async function toView(artifact: WorktreeArtifactRecord): Promise<WorktreeArtifact> {
   const stats = await statFile(artifact.path);
-  const exists = stats?.isFile === true;
+  const exists = stats.ok && stats.isFile;
   return {
     ...artifact,
     exists,
@@ -65,15 +62,16 @@ export async function registerWorktreeArtifact(
   request: RegisterWorktreeArtifactRequest,
 ): Promise<Response> {
   if (!isAbsolute(request.path)) return errorResponse(`Artifact path must be absolute: ${request.path}`, 400);
-  const path = resolve(request.path);
-  const stats = await statFile(path);
-  if (!stats) {
+  const stats = await statFile(request.path);
+  if (!stats.ok && stats.code === "ENOENT") {
     return errorResponse(
-      `File not found on the host: ${path}. In a sandboxed worktree, only files inside the worktree are visible to webmux.`,
+      `File not found on the host: ${request.path}. In a sandboxed worktree, only files inside the worktree are visible to webmux.`,
       404,
     );
   }
-  if (!stats.isFile) return errorResponse(`Not a regular file: ${path}`, 400);
+  if (!stats.ok) return errorResponse(`Cannot read ${request.path}: ${stats.code}`, 400);
+  if (!stats.isFile) return errorResponse(`Not a regular file: ${request.path}`, 400);
+  const path = await realpath(request.path);
 
   const title = request.title?.trim() || undefined;
   const gitDir = await deps.resolveGitDir(worktree.path);
@@ -120,11 +118,12 @@ export async function fetchWorktreeArtifactContent(
   if (!artifact) return errorResponse(`No artifact "${artifactId}" for ${worktree.worktreeId}`, 404);
 
   const stats = await statFile(artifact.path);
-  if (!stats?.isFile) return errorResponse(`Artifact file is missing: ${artifact.path}`, 404);
-  if (stats.size > MAX_ARTIFACT_CONTENT_BYTES) {
+  if (!stats.ok || !stats.isFile) return errorResponse(`Artifact file is missing: ${artifact.path}`, 404);
+  const bytes = await Bun.file(artifact.path).slice(0, MAX_ARTIFACT_CONTENT_BYTES + 1).arrayBuffer();
+  if (bytes.byteLength > MAX_ARTIFACT_CONTENT_BYTES) {
     return errorResponse(`Artifact is larger than ${MAX_ARTIFACT_CONTENT_BYTES} bytes: ${artifact.path}`, 413);
   }
-  return new Response(await Bun.file(artifact.path).arrayBuffer(), {
+  return new Response(bytes, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",

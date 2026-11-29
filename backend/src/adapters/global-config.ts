@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { AgentId, CustomAgentConfig, CustomAgents } from "../domain/config";
+import { writeFileAtomic } from "../lib/file-atomic";
 import { isRecord } from "../lib/type-guards";
 
 function parseCustomAgent(raw: unknown): CustomAgentConfig | null {
@@ -87,14 +86,6 @@ export async function writeGlobalCustomAgent(
     document.agents = agents;
   }
 
-  await mkdir(dirname(path), { recursive: true });
-  const tempPath = join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    await Bun.write(tempPath, stringifyYaml(document));
-    await rename(tempPath, path);
-  } catch (err) {
-    await rm(tempPath, { force: true });
-    throw err;
-  }
+  await writeFileAtomic(path, stringifyYaml(document));
   return parseCustomAgents(document.agents);
 }

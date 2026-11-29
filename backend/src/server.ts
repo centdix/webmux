@@ -1765,11 +1765,11 @@ async function apiListWorktreeArtifacts(id: string): Promise<Response> {
 async function apiRegisterWorktreeArtifact(id: string, req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, RegisterWorktreeArtifactRequestSchema);
   if (!parsed.ok) return parsed.response;
-  return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveRouteWorktree(id), parsed.data);
+  return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), parsed.data);
 }
 
 async function apiDeleteWorktreeArtifact(id: string, artifactId: string): Promise<Response> {
-  return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveRouteWorktree(id), artifactId);
+  return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), artifactId);
 }
 
 async function apiFetchWorktreeArtifactContent(id: string, artifactId: string): Promise<Response> {

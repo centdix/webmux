@@ -1,24 +1,5 @@
 import { basename, extname } from "node:path";
-
-export type ArtifactKind = "markdown" | "html" | "text";
-
-/** A file an agent registered for a worktree with `webmux artifact <path>`,
- *  persisted in the worktree's `artifacts.json`. The path is the key. */
-export interface WorktreeArtifact {
-  id: string;
-  path: string;
-  title: string;
-  kind: ArtifactKind;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** An artifact as served by the API, with a stat of its file taken at read time. */
-export interface WorktreeArtifactView extends WorktreeArtifact {
-  exists: boolean;
-  mtimeMs: number | null;
-  size: number | null;
-}
+import { WorktreeArtifactRecordSchema, type ArtifactKind, type WorktreeArtifactRecord } from "@webmux/api-contract";
 
 export const MAX_ARTIFACT_CONTENT_BYTES = 5 * 1024 * 1024;
 
@@ -51,16 +32,16 @@ export function uniqueArtifactId(path: string, taken: ReadonlySet<string>): stri
 /** Register `path`, or refresh it when already registered: `updatedAt` moves, and the
  *  title changes only when one is given. */
 export function upsertArtifact(
-  artifacts: readonly WorktreeArtifact[],
+  artifacts: readonly WorktreeArtifactRecord[],
   input: { path: string; title?: string },
   now: string,
-): { artifacts: WorktreeArtifact[]; artifact: WorktreeArtifact } {
+): { artifacts: WorktreeArtifactRecord[]; artifact: WorktreeArtifactRecord } {
   const existing = artifacts.find((artifact) => artifact.path === input.path);
   if (existing) {
     const artifact = { ...existing, title: input.title ?? existing.title, updatedAt: now };
     return { artifacts: artifacts.map((entry) => (entry === existing ? artifact : entry)), artifact };
   }
-  const artifact: WorktreeArtifact = {
+  const artifact: WorktreeArtifactRecord = {
     id: uniqueArtifactId(input.path, new Set(artifacts.map((entry) => entry.id))),
     path: input.path,
     title: input.title ?? basename(input.path),
@@ -72,23 +53,16 @@ export function upsertArtifact(
 }
 
 /** The list without artifact `id`, or null when no artifact has that id. */
-export function removeArtifact(artifacts: readonly WorktreeArtifact[], id: string): WorktreeArtifact[] | null {
+export function removeArtifact(artifacts: readonly WorktreeArtifactRecord[], id: string): WorktreeArtifactRecord[] | null {
   const remaining = artifacts.filter((artifact) => artifact.id !== id);
   return remaining.length === artifacts.length ? null : remaining;
 }
 
-function isWorktreeArtifact(value: unknown): value is WorktreeArtifact {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return typeof v.id === "string"
-    && typeof v.path === "string"
-    && typeof v.title === "string"
-    && (v.kind === "markdown" || v.kind === "html" || v.kind === "text")
-    && typeof v.createdAt === "string"
-    && typeof v.updatedAt === "string";
-}
-
 /** Valid entries of a persisted `artifacts.json`; anything else is dropped. */
-export function parseArtifacts(raw: unknown): WorktreeArtifact[] {
-  return Array.isArray(raw) ? raw.filter(isWorktreeArtifact) : [];
+export function parseArtifacts(raw: unknown): WorktreeArtifactRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const parsed = WorktreeArtifactRecordSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
 }

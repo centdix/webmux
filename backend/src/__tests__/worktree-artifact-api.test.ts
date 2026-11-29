@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm, stat, truncate } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARTIFACT_CONTENT_BYTES, type WorktreeArtifactView } from "../domain/artifacts";
+import type { WorktreeArtifact } from "@webmux/api-contract";
+import { MAX_ARTIFACT_CONTENT_BYTES } from "../domain/artifacts";
 import { readWorktreeArtifacts } from "../adapters/fs";
 import {
   deleteWorktreeArtifact,
@@ -35,16 +36,34 @@ async function writeFile(name: string, content: string): Promise<string> {
   return path;
 }
 
-async function view(response: Response): Promise<WorktreeArtifactView> {
-  return (await response.json()) as WorktreeArtifactView;
+async function view(response: Response): Promise<WorktreeArtifact> {
+  return (await response.json()) as WorktreeArtifact;
 }
 
-async function listed(): Promise<WorktreeArtifactView[]> {
+async function listed(): Promise<WorktreeArtifact[]> {
   const response = await listWorktreeArtifacts(deps, worktree);
-  return ((await response.json()) as { artifacts: WorktreeArtifactView[] }).artifacts;
+  return ((await response.json()) as { artifacts: WorktreeArtifact[] }).artifacts;
 }
 
 describe("worktree artifact API", () => {
+  it("registers a symlinked path under its real path, once", async () => {
+    const real = await writeFile("plan.md", "# Plan");
+    const link = join(dir, "link.md");
+    await symlink(real, link);
+    await registerWorktreeArtifact(deps, worktree, { path: link });
+    await registerWorktreeArtifact(deps, worktree, { path: real });
+    expect((await listed()).map((artifact) => artifact.path)).toEqual([real]);
+  });
+
+  it("reports stat errors other than a missing file without the sandbox hint", async () => {
+    const file = await writeFile("plan.md", "# Plan");
+    const response = await registerWorktreeArtifact(deps, worktree, { path: join(file, "child.md") });
+    expect(response.status).toBe(400);
+    const error = ((await response.json()) as { error: string }).error;
+    expect(error).toContain("ENOTDIR");
+    expect(error).not.toContain("sandbox");
+  });
+
   it("registers a file and returns a stat-ed view", async () => {
     const path = await writeFile("plan.md", "# Plan");
     const response = await registerWorktreeArtifact(deps, worktree, { path });

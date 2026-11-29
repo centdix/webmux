@@ -5,13 +5,13 @@ import {
   removeArtifact,
   uniqueArtifactId,
   upsertArtifact,
-  type WorktreeArtifact,
 } from "../domain/artifacts";
+import type { WorktreeArtifactRecord } from "@webmux/api-contract";
 
 const T1 = "2026-01-01T00:00:00.000Z";
 const T2 = "2026-01-02T00:00:00.000Z";
 
-function artifact(overrides: Partial<WorktreeArtifact> = {}): WorktreeArtifact {
+function artifact(overrides: Partial<WorktreeArtifactRecord> = {}): WorktreeArtifactRecord {
   return { id: "plan", path: "/w/plan.md", title: "plan.md", kind: "markdown", createdAt: T1, updatedAt: T1, ...overrides };
 }
 

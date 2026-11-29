@@ -647,13 +647,18 @@ export const RegisterWorktreeArtifactRequestSchema = z.object({
   title: z.string().optional(),
 });
 
-export const WorktreeArtifactSchema = z.object({
+/** An artifact as persisted in the worktree's `artifacts.json`. */
+export const WorktreeArtifactRecordSchema = z.object({
   id: z.string(),
   path: z.string(),
   title: z.string(),
   kind: ArtifactKindSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+});
+
+/** An artifact as served, with a stat of its file taken at read time. */
+export const WorktreeArtifactSchema = WorktreeArtifactRecordSchema.extend({
   exists: z.boolean(),
   mtimeMs: z.number().nullable(),
   size: z.number().nullable(),
@@ -827,6 +832,7 @@ export type WorktreePortListResponse = z.infer<typeof WorktreePortListResponseSc
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 export type WorktreeArtifactParams = z.infer<typeof WorktreeArtifactParamsSchema>;
 export type RegisterWorktreeArtifactRequest = z.infer<typeof RegisterWorktreeArtifactRequestSchema>;
+export type WorktreeArtifactRecord = z.infer<typeof WorktreeArtifactRecordSchema>;
 export type WorktreeArtifact = z.infer<typeof WorktreeArtifactSchema>;
 export type WorktreeArtifactListResponse = z.infer<typeof WorktreeArtifactListResponseSchema>;
 export type PendingWorktreeCreation = z.infer<typeof PendingWorktreeCreationSchema>;

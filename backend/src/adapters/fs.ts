@@ -15,7 +15,9 @@ import type {
   WorktreeStoragePaths,
   WorktreeTab,
 } from "../domain/model";
-import { parseArtifacts, type WorktreeArtifact } from "../domain/artifacts";
+import type { WorktreeArtifactRecord } from "@webmux/api-contract";
+import { parseArtifacts } from "../domain/artifacts";
+import { writeFileAtomic } from "../lib/file-atomic";
 import { conversationSessionId, OPEN_SESSIONS_STATE_VERSION, ROOT_TAB_ID, WORKTREE_ARCHIVE_STATE_VERSION } from "../domain/model";
 
 const SAFE_ENV_VALUE_RE = /^[A-Za-z0-9_./:@%+=,-]+$/;
@@ -362,7 +364,7 @@ export async function writeWorktreePrs(gitDir: string, prs: PrEntry[]): Promise<
   await Bun.write(prsPath, JSON.stringify(prs, null, 2) + "\n");
 }
 
-export async function readWorktreeArtifacts(gitDir: string): Promise<WorktreeArtifact[]> {
+export async function readWorktreeArtifacts(gitDir: string): Promise<WorktreeArtifactRecord[]> {
   const { artifactsPath } = getWorktreeStoragePaths(gitDir);
   try {
     return parseArtifacts(await Bun.file(artifactsPath).json());
@@ -371,7 +373,7 @@ export async function readWorktreeArtifacts(gitDir: string): Promise<WorktreeArt
   }
 }
 
-export async function writeWorktreeArtifacts(gitDir: string, artifacts: WorktreeArtifact[]): Promise<void> {
+export async function writeWorktreeArtifacts(gitDir: string, artifacts: WorktreeArtifactRecord[]): Promise<void> {
   const { artifactsPath } = await ensureWorktreeStorageDirs(gitDir);
-  await Bun.write(artifactsPath, JSON.stringify(artifacts, null, 2) + "\n");
+  await writeFileAtomic(artifactsPath, JSON.stringify(artifacts, null, 2) + "\n");
 }
