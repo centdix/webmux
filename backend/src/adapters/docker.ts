@@ -13,11 +13,15 @@ import { log } from "../lib/log";
 import { AGENT_ADAPTERS } from "../agents";
 import { DEFAULT_SANDBOX_DOCKERFILE, defaultSandboxImageTag } from "./sandbox-image";
 import type { AgentSandboxSpec } from "../agents/types";
+import { withFileLock } from "../lib/file-lock";
 
 const DOCKER_RUN_TIMEOUT_MS = 60_000;
 const DOCKER_IMAGE_PREPARE_TIMEOUT_MS = 10 * 60_000;
 const SANDBOX_READY_TIMEOUT_MS = 30_000;
 const EXISTING_CONTAINER_READY_TIMEOUT_MS = 5_000;
+/** Longest a launch holds its branch lock: image prep, run, then readiness. */
+const LAUNCH_LOCK_TIMEOUT_MS = DOCKER_IMAGE_PREPARE_TIMEOUT_MS + DOCKER_RUN_TIMEOUT_MS
+  + SANDBOX_READY_TIMEOUT_MS + EXISTING_CONTAINER_READY_TIMEOUT_MS;
 const DOCKER_KILL_GRACE_MS = 5_000;
 
 /** Home directory of the `webmux` user the injected entrypoint creates. */
@@ -422,6 +426,13 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
  * If a container for this branch is already running, returns its name without launching a second one.
  */
 export async function launchContainer(opts: LaunchContainerOpts): Promise<string> {
+  // One launch per branch at a time, across the server and CLI processes: a
+  // concurrent launch waits, then reuses the container the first one started.
+  const lockPath = join(webmuxRuntimeStateDir(), "docker", "locks", `wm-${sanitiseBranchForName(opts.branch)}.lock`);
+  return withFileLock(lockPath, () => launchContainerLocked(opts), { timeoutMs: LAUNCH_LOCK_TIMEOUT_MS });
+}
+
+async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string> {
   const { branch } = opts;
 
   // Idempotency: reuse an already-running container for this branch.
@@ -725,13 +736,14 @@ async function waitForSandboxReady(name: string): Promise<void> {
 }
 
 /** Write the injected entrypoint to the runtime state dir and return its path. */
-async function writeSandboxEntrypoint(): Promise<string> {
+export async function writeSandboxEntrypoint(): Promise<string> {
   const dir = join(webmuxRuntimeStateDir(), "docker");
   const path = join(dir, "entrypoint.sh");
   const content = buildSandboxEntrypoint();
   if (await Bun.file(path).exists() && await Bun.file(path).text() === content) return path;
   // Write then rename: a container still reading the old script keeps its inode.
-  const tmpPath = `${path}.${process.pid}.tmp`;
+  // Unique per call: concurrent launches in one process must not share it.
+  const tmpPath = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
   await mkdir(dir, { recursive: true });
   await Bun.write(tmpPath, content);
   await chmod(tmpPath, 0o755);
