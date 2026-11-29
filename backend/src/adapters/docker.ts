@@ -209,9 +209,10 @@ export function buildSandboxGitConfig(
   const entries: Array<[string, string]> = [
     ["safe.directory", wtDir],
     ["safe.directory", mainRepoDir],
-    // `.git/config` is read-only in the sandbox, so `git push -u` cannot record
-    // an upstream; this makes the next plain `git push` work anyway.
-    ["push.autoSetupRemote", "true"],
+    // `.git/config` is read-only in the sandbox, so no upstream can be
+    // recorded: a plain `git push` pushes the branch to the same name without
+    // writing config (`push.autoSetupRemote` would try to, and print errors).
+    ["push.default", "current"],
   ];
   if (credentials.ghToken) {
     entries.push(

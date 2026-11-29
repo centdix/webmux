@@ -120,4 +120,21 @@ describe.skipIf(!dockerImagePresent(defaultSandboxImageTag()))("launchContainer 
       await removeTestRepo(repo);
     }
   }, 120_000);
+
+  it("pushes a branch with a plain `git push` and no config write errors", async () => {
+    const repo = await makeTestRepo("push");
+    // Inside the writable .git mount, so the container can reach the remote.
+    const remote = join(repo.opts.mainRepoDir, ".git", "test-remote.git");
+    git(repo.opts.mainRepoDir, "init", "-q", "--bare", remote);
+    git(repo.opts.mainRepoDir, "remote", "add", "origin", remote);
+    try {
+      const name = await launchContainer(repo.opts);
+      const push = execInSandbox(name, repo.opts.wtDir, "git push 2>&1");
+      expect(push.exitCode).toBe(0);
+      expect(push.output).not.toContain("could not write config");
+      git(remote, "rev-parse", "--verify", `refs/heads/${repo.branch}`);
+    } finally {
+      await removeTestRepo(repo);
+    }
+  }, 120_000);
 });
