@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   BunGitGateway,
   filterLiveWorktreeEntries,
@@ -98,6 +98,24 @@ describe("git worktree path resolution", () => {
 
     const gitDir = normalizePath(resolveWorktreeGitDir(worktreePath));
     expect(gitDir).toContain("/.git/worktrees/feature");
+  });
+
+  it("resolves the git dir like `git rev-parse --git-dir` for roots, linked and relative worktrees, and subdirectories", async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-gitdir-"));
+    run(["git", "init", "-b", "main"], repoRoot);
+    run(["git", "-c", "user.name=t", "-c", "user.email=t@e", "commit", "--allow-empty", "-m", "init"], repoRoot);
+    const linked = join(repoRoot, "__worktrees", "linked");
+    run(["git", "worktree", "add", "-b", "linked", linked], repoRoot);
+    const relative = join(repoRoot, "__worktrees", "relative");
+    run(["git", "worktree", "add", "--relative-paths", "-b", "relative", relative], repoRoot);
+    const subdir = join(linked, "nested");
+    await mkdir(subdir);
+
+    for (const cwd of [repoRoot, linked, relative, subdir]) {
+      const revParse = Bun.spawnSync(["git", "rev-parse", "--git-dir"], { cwd, stdout: "pipe" });
+      const expected = resolve(cwd, new TextDecoder().decode(revParse.stdout).trim());
+      expect(normalizePath(resolveWorktreeGitDir(cwd))).toBe(normalizePath(expected));
+    }
   });
 });
 
@@ -294,13 +312,13 @@ describe("BunGitGateway", () => {
     run(["git", "add", "README.md"], repoRoot);
     run(["git", "commit", "-m", "feature work"], repoRoot);
 
-    const cleanStatus = readGitWorktreeStatus(repoRoot);
+    const cleanStatus = await readGitWorktreeStatus(repoRoot);
     expect(cleanStatus.dirty).toBe(false);
     expect(cleanStatus.aheadCount).toBe(1);
     expect(cleanStatus.currentCommit).not.toBeNull();
 
     await Bun.write(join(repoRoot, "README.md"), "# repo\nfeature status\ndirty\n");
-    const dirtyStatus = new BunGitGateway().readWorktreeStatus(repoRoot);
+    const dirtyStatus = await new BunGitGateway().readWorktreeStatus(repoRoot);
     expect(dirtyStatus.dirty).toBe(true);
     expect(dirtyStatus.aheadCount).toBe(1);
     expect(dirtyStatus.currentCommit).toBe(cleanStatus.currentCommit);

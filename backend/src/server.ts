@@ -132,6 +132,7 @@ import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-pro
 import type { ReconcileOptions } from "./services/reconciliation-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
+import { planTerminalResize, type TerminalSize } from "./services/terminal-resize-plan";
 import {
   ClaudeConversationService,
   isPendingClaudeConversationId,
@@ -198,6 +199,8 @@ interface TerminalWsData {
   worktreeId: string;
   attachId: string | null;
   attached: boolean;
+  /** Latest size a client reported while its attach was still resolving. */
+  pendingSize: TerminalSize | null;
 }
 
 interface AgentsWsData {
@@ -1598,7 +1601,7 @@ async function apiPullMain(req: Request): Promise<Response> {
   // NOTE: linked repos inherit the project's mainBranch setting — if a linked
   // repo uses a different default branch this will need a per-repo override.
   const deps = { git, projectRoot, mainBranch: config.workspace.mainBranch };
-  const result = force ? forcePullMainBranch(deps) : pullMainBranch(deps);
+  const result = force ? await forcePullMainBranch(deps) : await pullMainBranch(deps);
 
   log.info(`[pull-main] ${repo || "main"} ${force ? "force " : ""}pull: ${result.status}`);
   return jsonResponse(result);
@@ -1852,7 +1855,7 @@ function parseNotificationIdParam(params: Record<string, string>):
       if (!parsed.ok) return parsed.response;
       const worktreeId = parsed.data.id;
       return server.upgrade(req, {
-        data: { kind: "terminal", prefix: instancePrefix, worktreeId, attachId: null, attached: false },
+        data: { kind: "terminal", prefix: instancePrefix, worktreeId, attachId: null, attached: false, pendingSize: null },
       })
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
@@ -2197,8 +2200,17 @@ function parseNotificationIdParam(params: Record<string, string>):
             await selectPane(attachId, msg.pane);
           }
           break;
-        case "resize":
-          if (!data.attached) {
+        case "resize": {
+          const plan = planTerminalResize(data);
+          if (plan.kind === "defer") {
+            data.pendingSize = { cols: msg.cols, rows: msg.rows };
+            break;
+          }
+          if (plan.kind === "resize") {
+            await resize(plan.attachId, msg.cols, msg.rows);
+            break;
+          }
+          {
             // First resize = client reporting actual dimensions. Attach now.
             data.attached = true;
             log.debug(`[ws] first resize (attaching) worktreeId=${worktreeId} cols=${msg.cols} rows=${msg.rows}`);
@@ -2216,6 +2228,16 @@ function parseNotificationIdParam(params: Record<string, string>):
                 msg.rows,
                 msg.initialPane,
               );
+              if (ws.readyState > 1) {
+                // The client left while the attach was resolving: its close handler saw no attachId.
+                await detach(attachId);
+                break;
+              }
+              if (data.pendingSize) {
+                const { cols, rows } = data.pendingSize;
+                data.pendingSize = null;
+                await resize(attachId, cols, rows);
+              }
               const { onData, onExit } = makeCallbacks(ws);
               setCallbacks(attachId, onData, onExit);
               sendWs(ws, { type: "attached" });
@@ -2234,12 +2256,9 @@ function parseNotificationIdParam(params: Record<string, string>):
               sendWs(ws, { type: "error", message: errMsg });
               ws.close(1011, errMsg.slice(0, 123)); // 1011 = Internal Error
             }
-          } else {
-            const attachId = getAttachedSessionId(data, ws);
-            if (!attachId) return;
-            await resize(attachId, msg.cols, msg.rows);
           }
           break;
+        }
       }
     },
 

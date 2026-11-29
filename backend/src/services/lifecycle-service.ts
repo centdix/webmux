@@ -770,7 +770,7 @@ export class LifecycleService {
       if (!resolved.entry.branch) {
         throw new LifecycleError(`Cannot merge a detached worktree: ${branch}`, 409);
       }
-      this.ensureNoUncommittedChanges(resolved.entry);
+      await this.ensureNoUncommittedChanges(resolved.entry);
 
       mergeManagedWorktree(
         {
@@ -1347,8 +1347,8 @@ export class LifecycleService {
     return cleanupErrors.length > 0 ? cleanupErrors.join("; ") : null;
   }
 
-  private ensureNoUncommittedChanges(entry: GitWorktreeEntry): void {
-    const status = this.deps.git.readWorktreeStatus(entry.path);
+  private async ensureNoUncommittedChanges(entry: GitWorktreeEntry): Promise<void> {
+    const status = await this.deps.git.readWorktreeStatus(entry.path);
     if (status.dirty) {
       throw new LifecycleError(`Worktree has uncommitted changes: ${entry.branch ?? entry.path}`, 409);
     }

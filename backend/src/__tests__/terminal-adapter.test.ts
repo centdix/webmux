@@ -4,6 +4,7 @@ import {
   cleanupStaleSessions,
   detach,
   interruptPrompt,
+  resize,
   sendPrompt,
   setTerminalAdapterDependenciesForTests,
 } from "../adapters/terminal";
@@ -55,6 +56,37 @@ function createFakePtyProcess(pid: number, onKill: () => void) {
       exit.resolve(0);
     },
   };
+}
+
+/** A fake PTY whose stdout the test feeds, to model the moment tmux attach-session draws. */
+function createStreamingPtyProcess(pid: number) {
+  const exit = deferredNumber();
+  let push!: (text: string) => void;
+  const stdout = new ReadableStream<Uint8Array>({
+    start(controller) {
+      push = (text) => controller.enqueue(encode(text));
+    },
+  });
+  return {
+    proc: {
+      pid,
+      stdin: {
+        write(_data: Uint8Array): void {},
+        flush(): void {},
+      },
+      stdout,
+      stderr: closedStream(),
+      exited: exit.promise,
+      kill(): void {
+        exit.resolve(0);
+      },
+    },
+    emitOutput: (text: string): void => push(text),
+  };
+}
+
+function isResizeWindow(args: string[]): boolean {
+  return args[1] === "resize-window";
 }
 
 type TerminalAdapterDependencies = NonNullable<Parameters<typeof setTerminalAdapterDependenciesForTests>[0]>;
@@ -171,8 +203,8 @@ describe("terminal adapter", () => {
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachCommand.split(" "));
 
-    expect(attachCommand).toContain(`tmux set-option -t "${groupedSessionName}" status off`);
-    expect(attachCommand).not.toContain(`tmux set-option -t "owner" status off`);
+    expect(attachCommand).toContain(`set-option -t "${groupedSessionName}" status off`);
+    expect(attachCommand).not.toContain(`set-option -t "owner" status off`);
   });
 
   it("selects the window by exact name so a vanished window never falls back to a prefix match", async () => {
@@ -188,8 +220,8 @@ describe("terminal adapter", () => {
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachCommand.split(" "));
 
-    expect(attachCommand).toContain(`tmux select-window -t "${groupedSessionName}:=wm-b5ui"`);
-    expect(attachCommand).toContain(`tmux select-pane -t "${groupedSessionName}:=wm-b5ui.0"`);
+    expect(attachCommand).toContain(`select-window -t "${groupedSessionName}:=wm-b5ui"`);
+    expect(attachCommand).toContain(`select-pane -t "${groupedSessionName}:=wm-b5ui.0"`);
   });
 
   it("sends ctrl-c to the target pane when interrupting a prompt", async () => {
@@ -259,5 +291,73 @@ describe("terminal adapter", () => {
       ["tmux", "paste-buffer", "-rp", "-b", expect.stringMatching(/^wm-prompt-/), "-t", "owner:=wm-feature/search.0", "-d"],
       ["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "Enter"],
     ]);
+  });
+
+  it("defers a resize that arrives while the attach is still being set up and applies it once tmux draws", async () => {
+    const tmuxCalls: string[][] = [];
+    const pty = createStreamingPtyProcess(1000);
+    setFakeDependencies({
+      spawnPtyProcess: () => pty.proc,
+      spawnTmuxProcess: (args) => {
+        tmuxCalls.push(args);
+        return { stderr: closedStream(), exited: Promise.resolve(0), kill(): void {} };
+      },
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 5);
+    await resize("attach-a", 220, 50);
+
+    expect(tmuxCalls.filter(isResizeWindow)).toEqual([]);
+
+    pty.emitOutput("tmux redraw");
+    await Bun.sleep(0);
+    await Bun.sleep(0);
+
+    expect(tmuxCalls.filter(isResizeWindow)).toEqual([
+      ["tmux", "resize-window", "-t", expect.stringMatching(/:=wm-feature\/search$/), "-x", "220", "-y", "50"],
+    ]);
+  });
+
+  it("does not resize after the first draw when no resize arrived during setup", async () => {
+    const tmuxCalls: string[][] = [];
+    const pty = createStreamingPtyProcess(1000);
+    setFakeDependencies({
+      spawnPtyProcess: () => pty.proc,
+      spawnTmuxProcess: (args) => {
+        tmuxCalls.push(args);
+        return { stderr: closedStream(), exited: Promise.resolve(0), kill(): void {} };
+      },
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
+    pty.emitOutput("tmux redraw");
+    await Bun.sleep(0);
+    await Bun.sleep(0);
+    expect(tmuxCalls.filter(isResizeWindow)).toEqual([]);
+
+    await resize("attach-a", 100, 30);
+    expect(tmuxCalls.filter(isResizeWindow)).toEqual([
+      ["tmux", "resize-window", "-t", expect.stringMatching(/:=wm-feature\/search$/), "-x", "100", "-y", "30"],
+    ]);
+  });
+
+  it("sets up the grouped session in a single tmux invocation without blocking on a sync kill", async () => {
+    let attachCommand = "";
+    const syncCalls: string[][] = [];
+    setFakeDependencies({
+      spawnPtyProcess: (args) => {
+        attachCommand = args.join(" ");
+        return createFakePtyProcess(1000, () => {});
+      },
+      spawnSyncCommand: (args) => {
+        syncCalls.push(args);
+        return { exitCode: 0, stdout: encode(""), stderr: encode("") };
+      },
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
+
+    expect(syncCalls).toEqual([]);
+    expect(attachCommand.match(/\btmux /g)).toHaveLength(2);
   });
 });

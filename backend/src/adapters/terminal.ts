@@ -47,6 +47,9 @@ interface TerminalSession {
   onData: ((data: string) => void) | null;
   onExit: ((exitCode: number) => void) | null;
   cancelled: boolean;
+  /** False until tmux attach-session first draws; resizes before that would race the setup. */
+  drawn: boolean;
+  pendingSize: { cols: number; rows: number } | null;
 }
 
 interface AttachCmdOptions {
@@ -154,19 +157,25 @@ function groupedName(): string {
 function buildAttachCmd(opts: AttachCmdOptions): string {
   const windowTarget = buildExactWindowTarget(opts.gName, opts.windowName);
   const paneTarget = `${windowTarget}.${opts.initialPane ?? 0}`;
-  return [
-    `tmux new-session -d -s "${opts.gName}" -t "${opts.ownerSessionName}"`,
-    `tmux set-option -t "${opts.ownerSessionName}" window-size latest`,
-    `tmux set-option -t "${opts.gName}" mouse on`,
-    `tmux set-option -t "${opts.gName}" set-clipboard on`,
+  // One tmux client runs the whole setup: each extra tmux process costs a fork+connect,
+  // which adds up to seconds on a loaded machine. tmux stops a `;` sequence at the
+  // first failing command and exits non-zero, so `&&` still guards the attach.
+  const setup = [
+    `new-session -d -s "${opts.gName}" -t "${opts.ownerSessionName}"`,
+    `set-option -t "${opts.ownerSessionName}" window-size latest`,
+    `set-option -t "${opts.gName}" mouse on`,
+    `set-option -t "${opts.gName}" set-clipboard on`,
     // The dashboard shows windows in its own UI; the tmux status bar only takes a row
-    `tmux set-option -t "${opts.gName}" status off`,
-    `tmux select-window -t "${windowTarget}"`,
+    `set-option -t "${opts.gName}" status off`,
+    `select-window -t "${windowTarget}"`,
     // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions)
-    `if [ "$(tmux display-message -t '${windowTarget}' -p '#{window_zoomed_flag}')" = "1" ]; then tmux resize-pane -Z -t '${windowTarget}'; fi`,
-    `tmux select-pane -t "${paneTarget}"`,
+    `if-shell -F -t "${windowTarget}" "#{window_zoomed_flag}" "resize-pane -Z -t '${windowTarget}'"`,
+    `select-pane -t "${paneTarget}"`,
     // On mobile, zoom the selected pane to fill the window
-    ...(opts.initialPane !== undefined ? [`tmux resize-pane -Z -t "${paneTarget}"`] : []),
+    ...(opts.initialPane !== undefined ? [`resize-pane -Z -t "${paneTarget}"`] : []),
+  ].join(" \\; ");
+  return [
+    `tmux ${setup}`,
     `stty rows ${opts.rows} cols ${opts.cols}`,
     `exec tmux attach-session -t "${opts.gName}"`,
   ].join(" && ");
@@ -212,13 +221,10 @@ export function cleanupStaleSessions(): void {
 }
 
 /** Kill a tmux session by name, logging unexpected failures. */
-function killTmuxSession(name: string): void {
-  const result = spawnSyncCommand(["tmux", "kill-session", "-t", name], { stderr: "pipe" });
-  if (result.exitCode !== 0) {
-    const stderr = textDecoder.decode(result.stderr).trim();
-    if (!stderr.includes("can't find session")) {
-      log.warn(`[term] killTmuxSession(${name}) exit=${result.exitCode} ${stderr}`);
-    }
+async function killTmuxSession(name: string): Promise<void> {
+  const result = await tmuxExec(["tmux", "kill-session", "-t", name]);
+  if (result.exitCode !== 0 && !result.stderr.includes("can't find session")) {
+    log.warn(`[term] killTmuxSession(${name}) exit=${result.exitCode} ${result.stderr}`);
   }
 }
 
@@ -238,9 +244,6 @@ export async function attach(
   log.debug(
     `[term] attach(${attachId}) ownerSession=${target.ownerSessionName} gName=${gName} window=${target.windowName}`,
   );
-
-  // Kill stale session with same name if it exists (leftover from previous server run)
-  killTmuxSession(gName);
 
   const cmd = buildAttachCmd({
     gName,
@@ -262,6 +265,8 @@ export async function attach(
     onData: null,
     onExit: null,
     cancelled: false,
+    drawn: false,
+    pendingSize: null,
   };
 
   sessions.set(attachId, session);
@@ -276,6 +281,14 @@ export async function attach(
         const { done, value } = await reader.read();
         if (done) break;
         const str = textDecoder.decode(value);
+        if (!session.drawn) {
+          session.drawn = true;
+          if (session.pendingSize) {
+            const { cols: pendingCols, rows: pendingRows } = session.pendingSize;
+            session.pendingSize = null;
+            void resizeWindow(session, pendingCols, pendingRows);
+          }
+        }
         session.scrollbackBytes += textEncoder.encode(str).byteLength;
         session.scrollback.push(str);
         while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
@@ -314,7 +327,7 @@ export async function attach(
     } else {
       log.debug(`[term] proc exited(${attachId}) stale session, skipping cleanup`);
     }
-    killTmuxSession(gName);
+    void killTmuxSession(gName);
   });
 }
 
@@ -330,7 +343,7 @@ export async function detach(attachId: string): Promise<void> {
   session.proc.kill();
   sessions.delete(attachId);
 
-  killTmuxSession(session.groupedSessionName);
+  await killTmuxSession(session.groupedSessionName);
 }
 
 export function write(attachId: string, data: string): void {
@@ -356,12 +369,22 @@ export async function sendKeys(attachId: string, hexBytes: string[]): Promise<vo
   await tmuxExec(["tmux", "send-keys", "-t", windowTarget, "-H", ...hexBytes]);
 }
 
-export async function resize(attachId: string, cols: number, rows: number): Promise<void> {
-  const session = sessions.get(attachId);
-  if (!session) return;
+async function resizeWindow(session: TerminalSession, cols: number, rows: number): Promise<void> {
   const windowTarget = buildExactWindowTarget(session.groupedSessionName, session.windowName);
   const result = await tmuxExec(["tmux", "resize-window", "-t", windowTarget, "-x", String(cols), "-y", String(rows)]);
   if (result.exitCode !== 0) log.warn(`[term] resize failed: ${result.stderr}`);
+}
+
+export async function resize(attachId: string, cols: number, rows: number): Promise<void> {
+  const session = sessions.get(attachId);
+  if (!session) return;
+  if (!session.drawn) {
+    // The grouped session may not exist yet, and the attach-session client would
+    // override the window size anyway: apply the latest size once tmux draws.
+    session.pendingSize = { cols, rows };
+    return;
+  }
+  await resizeWindow(session, cols, rows);
 }
 
 export function getScrollback(attachId: string): string {

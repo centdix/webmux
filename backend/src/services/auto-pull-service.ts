@@ -15,10 +15,10 @@ export interface AutoPullDependencies {
 }
 
 /** Pull the main branch via fetch + fast-forward merge. */
-export function pullMainBranch(deps: AutoPullDependencies): AutoPullResult {
+export async function pullMainBranch(deps: AutoPullDependencies): Promise<AutoPullResult> {
   const { git, projectRoot, mainBranch } = deps;
 
-  const beforeCommit = git.readWorktreeStatus(projectRoot).currentCommit;
+  const beforeCommit = (await git.readWorktreeStatus(projectRoot)).currentCommit;
 
   const fetchResult = git.fetchBranch(projectRoot, "origin", mainBranch);
   if (!fetchResult.ok) {
@@ -30,7 +30,7 @@ export function pullMainBranch(deps: AutoPullDependencies): AutoPullResult {
     return { status: "merge_failed", error: mergeResult.stderr };
   }
 
-  const afterStatus = git.readWorktreeStatus(projectRoot);
+  const afterStatus = await git.readWorktreeStatus(projectRoot);
   const afterCommit = afterStatus.currentCommit;
 
   if (beforeCommit === afterCommit) {
@@ -41,10 +41,10 @@ export function pullMainBranch(deps: AutoPullDependencies): AutoPullResult {
 }
 
 /** Force-pull the main branch via fetch + hard reset. Discards local state. */
-export function forcePullMainBranch(deps: AutoPullDependencies): AutoPullResult {
+export async function forcePullMainBranch(deps: AutoPullDependencies): Promise<AutoPullResult> {
   const { git, projectRoot, mainBranch } = deps;
 
-  const beforeCommit = git.readWorktreeStatus(projectRoot).currentCommit;
+  const beforeCommit = (await git.readWorktreeStatus(projectRoot)).currentCommit;
 
   const fetchResult = git.fetchBranch(projectRoot, "origin", mainBranch);
   if (!fetchResult.ok) {
@@ -56,7 +56,7 @@ export function forcePullMainBranch(deps: AutoPullDependencies): AutoPullResult 
     return { status: "merge_failed", error: resetResult.stderr };
   }
 
-  const afterCommit = git.readWorktreeStatus(projectRoot).currentCommit;
+  const afterCommit = (await git.readWorktreeStatus(projectRoot)).currentCommit;
   if (beforeCommit === afterCommit) {
     return { status: "already_up_to_date" };
   }
@@ -72,7 +72,7 @@ export function startAutoPullMonitor(
   log.info(`[auto-pull] monitor started (interval: ${intervalMs}ms)`);
 
   const run = async (): Promise<void> => {
-    const result = pullMainBranch(deps);
+    const result = await pullMainBranch(deps);
     switch (result.status) {
       case "updated":
         log.info(`[auto-pull] updated ${deps.mainBranch}: ${result.from.slice(0, 8)} → ${result.to.slice(0, 8)}`);

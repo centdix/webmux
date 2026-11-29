@@ -33,7 +33,7 @@ function makeDeps(opts: {
       if (vanished.has(path)) throw new Error(`git rev-parse failed in ${path}`);
       return path;
     },
-    readWorktreeStatus: (path: string) => ({
+    readWorktreeStatus: async (path: string) => ({
       dirty: dirty.has(path),
       aheadCount: 0,
       currentCommit: null,

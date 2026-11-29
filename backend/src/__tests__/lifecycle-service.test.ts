@@ -234,8 +234,8 @@ class AheadTrackingGitGateway extends BunGitGateway {
     super();
   }
 
-  readWorktreeStatus(cwd: string): ReturnType<BunGitGateway["readWorktreeStatus"]> {
-    const status = super.readWorktreeStatus(cwd);
+  async readWorktreeStatus(cwd: string): ReturnType<BunGitGateway["readWorktreeStatus"]> {
+    const status = await super.readWorktreeStatus(cwd);
     for (const branch of this.branches) {
       if (cwd.endsWith(branch)) {
         return {
