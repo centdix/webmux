@@ -102,18 +102,27 @@ describe.skipIf(!dockerImagePresent(defaultSandboxImageTag()))("launchContainer 
     }
   }, 120_000);
 
-  it("lets the sandbox install git hooks without touching the host's, and keeps config read-only", async () => {
+  it("gives the sandbox a private git config and hooks, leaving the host's untouched", async () => {
     const repo = await makeTestRepo("shadow");
     const gitDir = join(repo.opts.mainRepoDir, ".git");
     const hostConfig = await Bun.file(join(gitDir, "config")).text();
     try {
       const name = await launchContainer(repo.opts);
       const run = (command: string) => execInSandbox(name, repo.opts.wtDir, command);
-      expect(run(`printf '#!/bin/sh\nexit 0\n' > ${gitDir}/hooks/pre-commit && chmod +x ${gitDir}/hooks/pre-commit`).exitCode).toBe(0);
-      expect(run(`test -x ${gitDir}/hooks/pre-commit`).exitCode).toBe(0);
-      expect(run("git config core.fsmonitor evil").exitCode).not.toBe(0);
+      // Hook installers write where git reads hooks: the private common dir.
+      const install = run(`hooks=$(git rev-parse --path-format=absolute --git-path hooks) && printf '#!/bin/sh\nexit 0\n' > "$hooks/pre-commit" && chmod +x "$hooks/pre-commit" && echo "$hooks"`);
+      expect(install.exitCode).toBe(0);
+      expect(install.output.trim()).not.toBe(join(gitDir, "hooks"));
+      // husky's `prepare` and any other config write succeed, and the sandbox reads them back.
+      expect(run("git config core.hooksPath .husky/_ && git config core.fsmonitor evil").exitCode).toBe(0);
+      expect(run("git config --get core.fsmonitor").output.trim()).toBe("evil");
+      // The host sees none of it.
       expect(await Bun.file(join(gitDir, "config")).text()).toBe(hostConfig);
       expect(await Bun.file(join(gitDir, "hooks", "pre-commit")).exists()).toBe(false);
+      // Writing the host's files directly fails: they are mounted read-only.
+      expect(run(`echo '[core]' >> ${gitDir}/config`).exitCode).not.toBe(0);
+      expect(run(`touch ${gitDir}/hooks/pre-commit`).exitCode).not.toBe(0);
+      expect(run(`echo .. > ${gitDir}/worktrees/wt/commondir`).exitCode).not.toBe(0);
       // The worktree's gitfile stays read-only: it decides which git dir the host uses.
       expect(run("echo 'gitdir: /tmp/evil' > .git").exitCode).not.toBe(0);
     } finally {
@@ -133,6 +142,10 @@ describe.skipIf(!dockerImagePresent(defaultSandboxImageTag()))("launchContainer 
       expect(push.exitCode).toBe(0);
       expect(push.output).not.toContain("could not write config");
       git(remote, "rev-parse", "--verify", `refs/heads/${repo.branch}`);
+      // `push -u` records the upstream in the sandbox's own config.
+      const pushU = execInSandbox(name, repo.opts.wtDir, "git push -u origin HEAD 2>&1 && git rev-parse --abbrev-ref @{u}");
+      expect(pushU.exitCode).toBe(0);
+      expect(pushU.output.trim().split("\n").at(-1)).toBe(`origin/${repo.branch}`);
     } finally {
       await removeTestRepo(repo);
     }

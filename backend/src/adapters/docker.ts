@@ -5,7 +5,7 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { chmod, cp, mkdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type DockerProfileConfig } from "./config";
 import { webmuxRuntimeStateDir } from "./webmux-paths";
@@ -209,9 +209,7 @@ export function buildSandboxGitConfig(
   const entries: Array<[string, string]> = [
     ["safe.directory", wtDir],
     ["safe.directory", mainRepoDir],
-    // `.git/config` is read-only in the sandbox, so no upstream can be
-    // recorded: a plain `git push` pushes the branch to the same name without
-    // writing config (`push.autoSetupRemote` would try to, and print errors).
+    // A plain `git push` publishes the branch under the same name.
     ["push.default", "current"],
   ];
   if (credentials.ghToken) {
@@ -251,15 +249,12 @@ export interface DockerRunContext {
   credentials: SandboxCredentials;
   /** Git files mounted read-only over the writable `.git` and worktree, so the
    *  sandbox cannot make the host's next git command run code
-   *  (`core.fsmonitor`, a redirected gitfile or commondir). `.git/config`
-   *  can't get a writable copy like hooks: git replaces it by renaming
-   *  `config.lock` over it, which fails on a bind-mounted file. Empty when the
-   *  repo layout is not the standard `<repo>/.git` directory. */
+   *  (`core.fsmonitor`, a hook, a redirected gitfile). Empty when the repo
+   *  layout is not the standard `<repo>/.git` directory. */
   protectedGitPaths: string[];
-  /** A per-container copy of `.git/hooks`, mounted over the original. The
-   *  sandbox can install hooks (`lefthook install` in an npm `prepare`
-   *  script) without the host's next git command running them. Empty in the
-   *  same cases as `protectedGitPaths`. */
+  /** The container's private git common dir and the `commondir` file that
+   *  points the worktree at it (see `prepareSandboxCommonDir`). Empty in the
+   *  same cases as `protectedGitPaths`, and for a worktree without an admin dir. */
   gitShadows: GitShadow[];
   /** Sandbox specs of every built-in agent: their existing home config is
    *  mounted and their auth env forwarded, so the worktree can switch agents
@@ -379,8 +374,8 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
   args.push("-v", `${wtDir}:${wtDir}`);
   args.push("-v", `${mainRepoDir}/.git:${mainRepoDir}/.git`);
   args.push("-v", `${mainRepoDir}:${mainRepoDir}:ro`);
-  for (const { hostPath, shadowPath } of ctx.gitShadows) {
-    args.push("-v", `${shadowPath}:${hostPath}`);
+  for (const { hostPath, shadowPath, readOnly } of ctx.gitShadows) {
+    args.push("-v", `${shadowPath}:${hostPath}${readOnly ? ":ro" : ""}`);
   }
   for (const path of ctx.protectedGitPaths) {
     args.push("-v", `${path}:${path}:ro`);
@@ -537,16 +532,101 @@ export function pickSshAuthSock(
 }
 
 export interface GitShadow {
-  /** Original path in the host repo, also the mount target in the container. */
+  /** Mount target in the container. */
   hostPath: string;
   /** The container's private copy on the host. */
   shadowPath: string;
+  readOnly?: boolean;
 }
 
-/** The git paths the sandbox gets private copies of (see
- *  `DockerRunContext.gitShadows`), with copies under `shadowDir`. */
-export function buildGitShadows(mainRepoDir: string, shadowDir: string): GitShadow[] {
-  return [{ hostPath: join(mainRepoDir, ".git", "hooks"), shadowPath: join(shadowDir, "hooks") }];
+/** Where a container's private git common dir lives under its shadow dir. */
+export function sandboxCommonDir(shadowDir: string): string {
+  return join(shadowDir, "common");
+}
+
+/** The mounts that give the sandbox its private git common dir (see
+ *  `DockerRunContext.gitShadows`): the dir itself, at the same path, and a
+ *  `commondir` file pointing at it over the worktree's own. */
+export function buildGitShadows(worktreeAdminDir: string, shadowDir: string): GitShadow[] {
+  const commonDir = sandboxCommonDir(shadowDir);
+  return [
+    { hostPath: commonDir, shadowPath: commonDir },
+    { hostPath: join(worktreeAdminDir, "commondir"), shadowPath: join(shadowDir, "commondir"), readOnly: true },
+  ];
+}
+
+/** Entries of the host `.git` that the private common dir does not link:
+ *  it has its own config and hooks. */
+const PRIVATE_COMMON_DIR_ENTRIES = new Set(["config", "hooks"]);
+
+/** Names to symlink from the private common dir into the host `.git`. Git
+ *  follows a symlinked file when it locks and replaces it, so a rewrite of
+ *  `packed-refs` lands in the host repo. It is linked even when missing, so
+ *  that its first write does too. */
+export function sandboxCommonDirLinks(gitDirEntries: readonly string[]): string[] {
+  const links = new Set(gitDirEntries.filter((entry) => !PRIVATE_COMMON_DIR_ENTRIES.has(entry)));
+  links.add("packed-refs");
+  return [...links].sort();
+}
+
+function quoteGitConfigValue(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+}
+
+/** The private common dir's config. It includes the host config, so the
+ *  sandbox reads its current values, and git appends the sandbox's own writes
+ *  after the include, where they win. The repository format keys are copied:
+ *  git reads them without following includes. */
+export function buildSandboxCommonConfig(hostConfigPath: string, formatEntries: ReadonlyArray<[string, string]>): string {
+  const sections = new Map<string, string[]>();
+  for (const [key, value] of formatEntries) {
+    const dot = key.indexOf(".");
+    const section = key.slice(0, dot);
+    const lines = sections.get(section) ?? [];
+    lines.push(value ? `\t${key.slice(dot + 1)} = ${quoteGitConfigValue(value)}` : `\t${key.slice(dot + 1)}`);
+    sections.set(section, lines);
+  }
+  const blocks = [...sections].map(([section, lines]) => `[${section}]\n${lines.join("\n")}\n`);
+  blocks.push(`[include]\n\tpath = ${quoteGitConfigValue(hostConfigPath)}\n`);
+  return blocks.join("");
+}
+
+/** Parse `git config --get-regexp` output into key/value pairs. */
+export function parseGitConfigEntries(output: string): Array<[string, string]> {
+  return output.split("\n").filter((line) => line.length > 0).map((line) => {
+    const space = line.indexOf(" ");
+    return space < 0 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
+  });
+}
+
+/**
+ * Build a container's private git common dir under `shadowDir` and the
+ * `commondir` file that points the worktree at it.
+ *
+ * Git reads config and hooks from the common dir, which a linked worktree
+ * finds through `<admin dir>/commondir`. The sandbox gets its own: a writable
+ * config (`git config`, `git push -u`, husky's `core.hooksPath`) and a copy of
+ * the hooks, plus symlinks to everything else in the host `.git`, so commits,
+ * refs and objects are shared. A bind-mounted config file can't do this: git
+ * replaces config by renaming `config.lock` over it, which fails on a mount.
+ */
+export async function prepareSandboxCommonDir(mainRepoDir: string, shadowDir: string): Promise<void> {
+  const gitDir = join(mainRepoDir, ".git");
+  const commonDir = sandboxCommonDir(shadowDir);
+  await rm(shadowDir, { recursive: true, force: true });
+  await mkdir(commonDir, { recursive: true });
+  const hooksDir = join(gitDir, "hooks");
+  if (existsSync(hooksDir)) await cp(hooksDir, join(commonDir, "hooks"), { recursive: true });
+  else await mkdir(join(commonDir, "hooks"));
+  const links = sandboxCommonDirLinks(await readdir(gitDir));
+  await Promise.all(links.map((entry) => symlink(join(gitDir, entry), join(commonDir, entry))));
+  const hostConfig = join(gitDir, "config");
+  const formatOutput = await readCommandOutput(
+    ["git", "config", "--file", hostConfig, "--get-regexp", "^(core\\.repositoryformatversion|extensions\\..*)$"],
+    mainRepoDir,
+  );
+  await Bun.write(join(commonDir, "config"), buildSandboxCommonConfig(hostConfig, parseGitConfigEntries(formatOutput ?? "")));
+  await Bun.write(join(shadowDir, "commondir"), `${commonDir}\n`);
 }
 
 /** Git files that must stay read-only in the sandbox (see
@@ -559,9 +639,10 @@ export function buildProtectedGitPaths(
 ): string[] {
   const candidates = [
     join(mainRepoDir, ".git", "config"),
+    join(mainRepoDir, ".git", "hooks"),
     join(wtDir, ".git"),
     ...(worktreeAdminDir
-      ? ["commondir", "gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file))
+      ? ["gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file))
       : []),
   ];
   return candidates.filter(exists);
@@ -611,9 +692,9 @@ function gitShadowDir(containerName: string): string {
   return join(webmuxRuntimeStateDir(), "docker", "git-shadow", containerName);
 }
 
-/** Resolve the git hardening for a standard `<repo>/.git` layout: copy hooks
- *  for the container, and list the read-only paths. With a gitfile
- *  repo (`--separate-git-dir`, submodule) hardening is skipped. */
+/** Resolve the git hardening for a standard `<repo>/.git` layout: build the
+ *  container's private common dir, and list the read-only paths. With a
+ *  gitfile repo (`--separate-git-dir`, submodule) hardening is skipped. */
 async function prepareGitHardening(
   mainRepoDir: string,
   wtDir: string,
@@ -628,18 +709,20 @@ async function prepareGitHardening(
     log.warn(`[docker] ${gitDir} is not a directory; git hooks/config stay writable in the sandbox`);
     return { protectedGitPaths: [], gitShadows: [] };
   }
-  const gitShadows = buildGitShadows(mainRepoDir, gitShadowDir(containerName));
-  await Promise.all(gitShadows.map(async ({ hostPath, shadowPath }) => {
-    await rm(shadowPath, { recursive: true, force: true });
-    // A repo without hooks still gets an (empty) dir to mount over.
-    if (existsSync(hostPath)) await cp(hostPath, shadowPath, { recursive: true });
-    else await mkdir(shadowPath, { recursive: true });
-  }));
+  // Mounted read-only, so it must exist: docker would create it as root.
+  await mkdir(join(gitDir, "hooks"), { recursive: true });
   const gitfile = await Bun.file(join(wtDir, ".git")).text().catch(() => "");
   const gitdir = /^gitdir:\s*(.+)$/m.exec(gitfile)?.[1]?.trim();
   // The gitdir may be relative (`worktree.useRelativePaths`).
   const adminDir = gitdir ? resolve(wtDir, gitdir) : null;
-  return { protectedGitPaths: buildProtectedGitPaths(mainRepoDir, wtDir, adminDir, existsSync), gitShadows };
+  const protectedGitPaths = buildProtectedGitPaths(mainRepoDir, wtDir, adminDir, existsSync);
+  if (!adminDir) {
+    log.warn(`[docker] ${wtDir} is not a linked worktree; git config and hooks stay read-only in the sandbox`);
+    return { protectedGitPaths, gitShadows: [] };
+  }
+  const shadowDir = gitShadowDir(containerName);
+  await prepareSandboxCommonDir(mainRepoDir, shadowDir);
+  return { protectedGitPaths, gitShadows: buildGitShadows(adminDir, shadowDir) };
 }
 
 /** `docker rm -f` a container and drop its git shadow copies. */

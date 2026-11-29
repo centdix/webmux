@@ -4,14 +4,12 @@ Out of scope for the 4-PR stack in `sandbox-rework-plan.md`. Each item says wher
 
 ## Git hardening (PR 2)
 
-- **Single-file ro mount of `.git/config` goes stale.** Git rewrites config by rename, so a host-side write (`git remote add`, `git config`, `git push -u` on the host, or webmux's own `git worktree add -b … <remote start point>`) gives the file a new inode. Running containers keep the old content until they are recreated. Option: mount `.git` ro and only the subdirs git writes (objects, refs, logs, `worktrees/<name>`, index, packed-refs…) rw.
 - **Submodules:** `.git/modules/*/{config,hooks}` stay writable, and host `git status` recurses into submodules and reads their `core.fsmonitor`.
 - **`core.hooksPath` inside the worktree** (for example husky's `.husky/_`) runs worktree-controlled hooks on the host. Same class as running `npm test` on the host. Document it, or accept it.
 - **Gitfile repos** (`--separate-git-dir`, a submodule checkout as the project root): hardening is skipped with a warning. Resolve `git rev-parse --git-common-dir` instead.
 - **Credentials are frozen into a reused container.** A rotated token or a new `SSH_AUTH_SOCK` (an `ssh -A` socket dies at logout) is not picked up until the container is recreated. Containers created by PR 1 builds pass the readiness check and are reused without hardening. Option: put a version label on containers and recreate on mismatch.
 - **The SSH→HTTPS rewrite catches all GitHub SSH remotes.** A narrow or SSO-restricted token breaks remotes the forwarded SSH agent could have served. `ssh://git@github.com:22/…` and SSH host aliases are not rewritten.
 - **Partial git identity:** if only one of `user.name`/`user.email` is set on the host, neither is forwarded.
-- **`git pull` with no argument** has no upstream, because `.git/config` is read-only (known limitation, per the plan).
 
 ## Agent harnesses (PR 3)
 
@@ -35,7 +33,11 @@ Out of scope for the 4-PR stack in `sandbox-rework-plan.md`. Each item says wher
 
 - **`webmux add` runs the lifecycle in the CLI process, outside the server.** While a CLI-created worktree is starting, the dashboard shows it as closed. Opening it then makes the server launch its own session in resume mode (`claude --continue`), which replaces the fresh session and its prompt. The branch lock now prevents the duplicate container, but not the replaced session. This was seen in a monchef test, where the ~50 s default image build left a wide window. Fix: route `webmux add` through the live server when one is running, so the dashboard knows a creation is in flight.
 
-## Git hooks copy (PR after the monchef test)
+## Private git common dir
 
-- **`.git/config` stays read-only.** Git replaces the file by renaming `config.lock` over it, and a rename onto a bind-mounted file fails (`EBUSY`) even when the mount is writable, so config can't get a per-container copy the way hooks do. husky's `prepare` (`git config core.hooksPath .husky/_`) therefore fails in the sandbox. husky prints the error without failing the install. Option: run git in the container with a writable copy of the whole `.git` dir except objects/refs, which would need an overlay.
+Each container gets its own git common dir: a writable config that includes the host's, a copy of the hooks, and symlinks to everything else in the host `.git`.
+
 - **The hooks copy is made per container, at launch.** Hooks installed on the host afterwards are not seen inside a running container until it is recreated.
+- **Entries added to the host `.git` after launch are not linked** (for example a first `lfs/` dir). The container creates its own private copy instead. `packed-refs` is always linked, even when missing.
+- **The sandbox's config writes never reach the host.** A `git remote add` or an upstream set with `git push -u` in the sandbox is not seen by host git. `git config --unset` of a key that only the host config has fails.
+- **`config.worktree` stays read-only**, so `git config --worktree` fails when the repo uses `extensions.worktreeConfig`.

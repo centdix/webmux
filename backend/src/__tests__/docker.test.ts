@@ -6,7 +6,11 @@ import {
   buildDockerRunArgs,
   buildGitShadows,
   buildProtectedGitPaths,
+  buildSandboxCommonConfig,
   buildSandboxGitConfig,
+  parseGitConfigEntries,
+  prepareSandboxCommonDir,
+  sandboxCommonDirLinks,
   pickGhToken,
   pickSshAuthSock,
   buildSandboxEntrypoint,
@@ -49,7 +53,7 @@ function makeOpts(overrides: Partial<LaunchContainerOpts> = {}): LaunchContainer
 const AGENT_SPECS = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandbox);
 const NO_CREDENTIALS: SandboxCredentials = { ghToken: null, gitIdentity: null, sshAuthSock: null };
 const PROTECTED = ["/repos/main/.git/config", "/repos/my-branch/.git"];
-const SHADOWS = buildGitShadows("/repos/main", "/state/docker/git-shadow/wm-test-123");
+const SHADOWS = buildGitShadows("/repos/main/.git/worktrees/my-branch", "/state/docker/git-shadow/wm-test-123");
 
 /** `docker run` argv, with the spawn env that resolves its bare `-e KEY` flags. */
 type BuiltArgs = string[] & { env: Record<string, string> };
@@ -505,26 +509,107 @@ describe("buildDockerRunArgs — git hardening", () => {
     for (const path of PROTECTED) expect(m).toContain(`${path}:${path}:ro`);
   });
 
-  it("mounts a writable per-container copy over .git/hooks", () => {
+  it("mounts the private common dir and points the worktree's commondir at it", () => {
     const m = mounts(build(makeOpts()));
-    expect(m).toContain("/state/docker/git-shadow/wm-test-123/hooks:/repos/main/.git/hooks");
-    expect(m.some((v) => v.startsWith("/repos/main/.git/hooks:"))).toBe(false);
+    expect(m).toContain("/state/docker/git-shadow/wm-test-123/common:/state/docker/git-shadow/wm-test-123/common");
+    expect(m).toContain("/state/docker/git-shadow/wm-test-123/commondir:/repos/main/.git/worktrees/my-branch/commondir:ro");
+  });
+});
+
+describe("sandboxCommonDirLinks", () => {
+  it("links every host .git entry except config and hooks, and always packed-refs", () => {
+    expect(sandboxCommonDirLinks(["HEAD", "config", "hooks", "objects", "refs", "worktrees"])).toEqual([
+      "HEAD", "objects", "packed-refs", "refs", "worktrees",
+    ]);
+  });
+});
+
+describe("buildSandboxCommonConfig", () => {
+  it("copies the format keys and includes the host config last", () => {
+    expect(buildSandboxCommonConfig("/r/.git/config", [
+      ["core.repositoryformatversion", "1"],
+      ["extensions.objectformat", "sha256"],
+      ["extensions.worktreeconfig", "true"],
+    ])).toBe([
+      "[core]", "\trepositoryformatversion = \"1\"",
+      "[extensions]", "\tobjectformat = \"sha256\"", "\tworktreeconfig = \"true\"",
+      "[include]", "\tpath = \"/r/.git/config\"", "",
+    ].join("\n"));
+  });
+
+  it("escapes quotes and backslashes in the include path", () => {
+    expect(buildSandboxCommonConfig(`/a "b"\\c/config`, [])).toBe(`[include]\n\tpath = "/a \\"b\\"\\\\c/config"\n`);
+  });
+});
+
+describe("parseGitConfigEntries", () => {
+  it("splits key and value at the first space, keeping valueless keys", () => {
+    expect(parseGitConfigEntries("core.repositoryformatversion 0\nextensions.x a b\nextensions.flag\n")).toEqual([
+      ["core.repositoryformatversion", "0"], ["extensions.x", "a b"], ["extensions.flag", ""],
+    ]);
+  });
+});
+
+describe("prepareSandboxCommonDir (real git)", () => {
+  async function git(cwd: string, ...args: string[]): Promise<string> {
+    const proc = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: { ...Bun.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+    const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${err}`);
+    return out.trim();
+  }
+
+  it("gives the worktree a private writable config while commits and refs land in the host repo", async () => {
+    const root = await mkdtemp(join(tmpdir(), "webmux-common-dir-"));
+    try {
+      const repo = join(root, "repo");
+      const wt = join(root, "wt");
+      const shadow = join(root, "shadow");
+      await git(root, "init", "-q", "-b", "main", repo);
+      await git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+      await git(repo, "branch", "packed");
+      await git(repo, "pack-refs", "--all");
+      await git(repo, "worktree", "add", "-q", "-b", "feat", wt);
+      await writeFile(join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 0\n");
+
+      await prepareSandboxCommonDir(repo, shadow);
+
+      // What the container's ro mount does: swap the worktree's commondir.
+      const commondir = join(repo, ".git", "worktrees", "wt", "commondir");
+      const hostCommondir = await Bun.file(commondir).text();
+      await Bun.write(commondir, await Bun.file(join(shadow, "commondir")).text());
+      await git(repo, "config", "user.fromhost", "yes");
+      await git(wt, "config", "core.hooksPath", ".husky/_");
+      await git(wt, "config", "branch.feat.remote", "origin");
+      expect(await git(wt, "config", "--get", "user.fromhost")).toBe("yes");
+      expect(await git(wt, "config", "--get", "core.hooksPath")).toBe(".husky/_");
+      expect(await Bun.file(join(shadow, "common", "hooks", "pre-commit")).exists()).toBe(true);
+      await git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "sandbox");
+      await git(wt, "branch", "-D", "packed");
+      await Bun.write(commondir, hostCommondir);
+
+      // Host view: the commit and branch deletion are there, the config writes are not.
+      expect(await git(repo, "log", "-1", "--format=%s", "feat")).toBe("sandbox");
+      expect(await git(repo, "branch", "--list", "packed")).toBe("");
+      expect(await git(wt, "config", "--get-regexp", "^(core\\.hookspath|branch\\.feat\\.)").catch(() => "")).toBe("");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
 describe("buildProtectedGitPaths", () => {
   const admin = "/repos/main/.git/worktrees/my-branch";
 
-  it("covers config, the worktree gitfile and the worktree admin files that exist", () => {
-    const present = new Set(["/repos/main/.git/config", "/repos/my-branch/.git", `${admin}/commondir`, `${admin}/gitdir`]);
+  it("covers config, hooks, the worktree gitfile and the worktree admin files that exist", () => {
+    const present = new Set(["/repos/main/.git/config", "/repos/main/.git/hooks", "/repos/my-branch/.git", `${admin}/gitdir`]);
     expect(buildProtectedGitPaths("/repos/main", "/repos/my-branch", admin, (p) => present.has(p))).toEqual([
-      "/repos/main/.git/config", "/repos/my-branch/.git", `${admin}/commondir`, `${admin}/gitdir`,
+      "/repos/main/.git/config", "/repos/main/.git/hooks", "/repos/my-branch/.git", `${admin}/gitdir`,
     ]);
   });
 
   it("includes config.worktree only when it exists, and skips admin files without an admin dir", () => {
     expect(buildProtectedGitPaths("/r", "/w", `/r/.git/worktrees/w`, () => true)).toContain("/r/.git/worktrees/w/config.worktree");
-    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual(["/r/.git/config", "/w/.git"]);
+    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual(["/r/.git/config", "/r/.git/hooks", "/w/.git"]);
   });
 });
 
