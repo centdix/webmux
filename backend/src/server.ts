@@ -1756,6 +1756,7 @@ async function apiDeleteWorktreePort(id: string, label: string): Promise<Respons
 
 const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {
   resolveGitDir: (worktreePath) => git.resolveWorktreeGitDir(worktreePath),
+  notifications: runtimeNotifications,
 };
 
 async function apiListWorktreeArtifacts(id: string): Promise<Response> {

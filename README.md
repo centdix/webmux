@@ -293,6 +293,8 @@ webmux artifact ls                       # list this worktree's artifacts
 webmux artifact rm <id|path>             # unregister it (never deletes the file)
 ```
 
+Registering a new file sends a dashboard notification. Registering the same path again updates the artifact without notifying.
+
 When `auto_name` is enabled, `webmux` calls the provider API directly with structured output and uses `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` based on the configured model.
 
 ## Keyboard Shortcuts

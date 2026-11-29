@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { WorktreeArtifact } from "@webmux/api-contract";
 import { MAX_ARTIFACT_CONTENT_BYTES } from "../domain/artifacts";
 import { readWorktreeArtifacts } from "../adapters/fs";
+import { NotificationService } from "../services/notification-service";
 import {
   deleteWorktreeArtifact,
   fetchWorktreeArtifactContent,
@@ -14,16 +15,18 @@ import {
   type WorktreeArtifactApiDeps,
 } from "../services/worktree-artifact-api";
 
-const worktree: ArtifactWorktree = { worktreeId: "wt_search", path: "/unused" };
+const worktree: ArtifactWorktree = { worktreeId: "wt_search", branch: "feature/search", path: "/unused" };
 
 let dir: string;
 let deps: WorktreeArtifactApiDeps;
+let notifications: NotificationService;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "webmux-artifacts-"));
   const gitDir = join(dir, "gitdir");
   await mkdir(gitDir);
-  deps = { resolveGitDir: async () => gitDir, now: () => new Date("2026-01-01T00:00:00.000Z") };
+  notifications = new NotificationService("proj");
+  deps = { resolveGitDir: async () => gitDir, notifications, now: () => new Date("2026-01-01T00:00:00.000Z") };
 });
 
 afterEach(async () => {
@@ -93,6 +96,21 @@ describe("worktree artifact API", () => {
 
     expect((await registerWorktreeArtifact(deps, worktree, { path: dir })).status).toBe(400);
     expect(await listed()).toEqual([]);
+  });
+
+  it("notifies on the first registration of a file only", async () => {
+    const path = await writeFile("plan.md", "x");
+    await registerWorktreeArtifact(deps, worktree, { path, title: "The plan" });
+    await registerWorktreeArtifact(deps, worktree, { path, title: "Renamed" });
+    await registerWorktreeArtifact(deps, worktree, { path: join(dir, "nope.md") });
+    expect(notifications.list()).toMatchObject([
+      {
+        worktreeId: "wt_search",
+        branch: "feature/search",
+        type: "artifact_added",
+        message: "New artifact on feature/search: The plan",
+      },
+    ]);
   });
 
   it("does not duplicate when the same path is registered again", async () => {

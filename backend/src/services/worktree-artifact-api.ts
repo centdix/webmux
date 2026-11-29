@@ -5,15 +5,18 @@ import { MAX_ARTIFACT_CONTENT_BYTES, removeArtifact, upsertArtifact } from "../d
 import { readWorktreeArtifacts, writeWorktreeArtifacts } from "../adapters/fs";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
+import type { NotificationService } from "./notification-service";
 
 /** Artifact routes for a worktree the caller already resolved (`/worktrees/:id/artifacts`). */
 export interface WorktreeArtifactApiDeps {
   resolveGitDir: (worktreePath: string) => Promise<string>;
+  notifications: Pick<NotificationService, "notify">;
   now?: () => Date;
 }
 
 export interface ArtifactWorktree {
   worktreeId: string;
+  branch: string;
   path: string;
 }
 
@@ -76,12 +79,21 @@ export async function registerWorktreeArtifact(
   const title = request.title?.trim() || undefined;
   const gitDir = await deps.resolveGitDir(worktree.path);
   const now = (deps.now?.() ?? new Date()).toISOString();
-  const artifact = await serialized(gitDir, async () => {
+  const { artifact, created } = await serialized(gitDir, async () => {
     const result = upsertArtifact(await readWorktreeArtifacts(gitDir), { path, title }, now);
     await writeWorktreeArtifacts(gitDir, result.artifacts);
-    return result.artifact;
+    return result;
   });
   log.info(`[worktree:artifact] worktreeId=${worktree.worktreeId} id=${artifact.id} path=${path}`);
+  // Only the first registration: agents re-register a file each time they rewrite it.
+  if (created) {
+    deps.notifications.notify({
+      worktreeId: worktree.worktreeId,
+      branch: worktree.branch,
+      type: "artifact_added",
+      message: `New artifact on ${worktree.branch}: ${artifact.title}`,
+    });
+  }
   return jsonResponse(await toView(artifact));
 }
 

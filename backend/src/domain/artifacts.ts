@@ -30,16 +30,16 @@ export function uniqueArtifactId(path: string, taken: ReadonlySet<string>): stri
 }
 
 /** Register `path`, or refresh it when already registered: `updatedAt` moves, and the
- *  title changes only when one is given. */
+ *  title changes only when one is given. `created` tells the two apart. */
 export function upsertArtifact(
   artifacts: readonly WorktreeArtifactRecord[],
   input: { path: string; title?: string },
   now: string,
-): { artifacts: WorktreeArtifactRecord[]; artifact: WorktreeArtifactRecord } {
+): { artifacts: WorktreeArtifactRecord[]; artifact: WorktreeArtifactRecord; created: boolean } {
   const existing = artifacts.find((artifact) => artifact.path === input.path);
   if (existing) {
     const artifact = { ...existing, title: input.title ?? existing.title, updatedAt: now };
-    return { artifacts: artifacts.map((entry) => (entry === existing ? artifact : entry)), artifact };
+    return { artifacts: artifacts.map((entry) => (entry === existing ? artifact : entry)), artifact, created: false };
   }
   const artifact: WorktreeArtifactRecord = {
     id: uniqueArtifactId(input.path, new Set(artifacts.map((entry) => entry.id))),
@@ -49,7 +49,7 @@ export function upsertArtifact(
     createdAt: now,
     updatedAt: now,
   };
-  return { artifacts: [...artifacts, artifact], artifact };
+  return { artifacts: [...artifacts, artifact], artifact, created: true };
 }
 
 /** The list without artifact `id`, or null when no artifact has that id. */

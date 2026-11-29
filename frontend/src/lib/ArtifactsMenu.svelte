@@ -9,11 +9,14 @@
     project,
     worktreeId,
     worktreeDir,
+    revision = null,
     onselect,
   }: {
     project: string;
     worktreeId: string;
     worktreeDir: string | null;
+    /** Changes when an artifact is added to this worktree, to reload the list. */
+    revision?: number | null;
     onselect: (artifact: WorktreeArtifact) => void;
   } = $props();
 
@@ -33,6 +36,10 @@
     void worktreeKey;
     artifacts = [];
     untrack(() => void load(project, worktreeId));
+  });
+
+  $effect(() => {
+    if (revision !== null) untrack(() => void load(project, worktreeId));
   });
 
   let badge = $derived(

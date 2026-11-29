@@ -62,6 +62,11 @@
     archiving?: boolean;
   } = $props();
 
+  let artifactRevision = $derived(
+    notificationHistory.find(
+      (n) => n.type === "artifact_added" && n.project === worktree?.project && n.worktreeId === worktree?.id,
+    )?.id ?? null,
+  );
   let bellOpen = $state(false);
   let moreOpen = $state(false);
 
@@ -287,6 +292,7 @@
           project={worktree.project}
           worktreeId={worktree.id}
           worktreeDir={worktree.dir}
+          revision={artifactRevision}
           onselect={onartifactselect}
         />
       {/if}

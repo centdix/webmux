@@ -266,7 +266,7 @@ export interface ManagedWorktreeRuntimeState {
 export interface NotificationView {
   id: number;
   branch: string;
-  type: "agent_stopped" | "pr_opened" | "runtime_error" | "worktree_auto_removed";
+  type: "agent_stopped" | "pr_opened" | "runtime_error" | "worktree_auto_removed" | "artifact_added";
   message: string;
   url?: string;
   timestamp: number;

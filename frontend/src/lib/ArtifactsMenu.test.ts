@@ -84,6 +84,15 @@ describe("ArtifactsMenu", () => {
     expect(screen.queryByText("Title a")).toBeNull();
   });
 
+  it("updates the badge when the revision changes", async () => {
+    vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([artifact("a")]);
+    const { rerender } = renderMenu();
+    await screen.findByText("1");
+    vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([artifact("a"), artifact("b")]);
+    await rerender({ revision: 7 });
+    expect(await screen.findByText("2")).toBeInTheDocument();
+  });
+
   it("refetches when the worktree changes", async () => {
     vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([artifact("a")]);
     const { rerender } = renderMenu();
