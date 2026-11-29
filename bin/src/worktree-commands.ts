@@ -2,7 +2,7 @@ import * as p from "@clack/prompts";
 import { createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { CommandUsageError, findWorktree, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, watchWorktreeCreation, withServerConnection } from "./shared";
+import { CommandUsageError, findWorktree, isConnectionError, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
 import type { OpenSessionsState, PrEntry } from "../../backend/src/domain/model";
 import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
@@ -29,6 +29,9 @@ const PHASE_LABELS: Record<WorktreeCreationPhase, string> = {
   starting_session: "Starting session",
   reconciling: "Reconciling",
 };
+
+/** How long `add` keeps following a creation after losing its request's connection. */
+const CREATION_FOLLOW_TIMEOUT_MS = 10 * 60_000;
 
 export type WorktreeSubcommand = "add" | "list" | "open" | "close" | "refresh" | "remove" | "merge" | "send" | "prune" | "restore" | "archive" | "unarchive" | "label" | "profile" | "tab" | "port" | "artifact";
 
@@ -1220,21 +1223,38 @@ export async function runWorktreeCommand(
       }
 
       if (parsed.input.fromLinear) stdout(`Resolving Linear issue ${parsed.input.fromLinear.issueId}...`);
-      const result = await withProjectApi((api) => {
+      const created = await withProjectApi(async (api): Promise<{ branches: string[]; tmux: TmuxTarget | null }> => {
         const worktreeId = crypto.randomUUID();
-        return watchWorktreeCreation(
-          api,
-          worktreeId,
-          api.createWorktree({ body: { ...parsed.input, worktreeId } }),
-          (phase) => stdout(PHASE_LABELS[phase]),
-          deps.creationPollIntervalMs,
-        );
+        try {
+          const result = await watchWorktreeCreation(
+            api,
+            worktreeId,
+            api.createWorktree({ body: { ...parsed.input, worktreeId } }),
+            (phase) => stdout(PHASE_LABELS[phase]),
+            deps.creationPollIntervalMs,
+          );
+          return { branches: result.worktrees.map(({ branch }) => branch), tmux: result.worktrees[0].tmux };
+        } catch (error) {
+          // A creation outlasting the server's idle timeout drops the request while the server keeps creating:
+          // follow it through the project snapshot instead of reporting a failure.
+          if (!(error instanceof Error && isConnectionError(error))) throw error;
+          stdout("Lost the connection to the server; waiting for the worktree to finish creating...");
+          const worktree = await waitForWorktree(
+            api,
+            worktreeId,
+            ({ worktree }) => worktree && worktree.creation === null && worktree.mux ? worktree : null,
+            { intervalMs: deps.creationPollIntervalMs ?? 1000, timeoutMs: CREATION_FOLLOW_TIMEOUT_MS },
+          );
+          if (!worktree) throw error;
+          return { branches: [worktree.branch], tmux: null };
+        }
       });
-      for (const { branch } of result.worktrees) {
+      for (const branch of created.branches) {
         stdout(`Created worktree ${branch}`);
       }
       if (!parsed.detach) {
-        switchToTmuxWindow(result.worktrees[0].tmux);
+        if (created.tmux) switchToTmuxWindow(created.tmux);
+        else stdout(`Run webmux open ${created.branches[0]}`);
       }
       return 0;
     }

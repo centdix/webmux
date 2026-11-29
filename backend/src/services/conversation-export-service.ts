@@ -119,6 +119,17 @@ export interface LinearSeedResult {
   conversationMarkdown: string | null;
 }
 
+/** Branch and mode a `fromLinear` create resolves to. An explicit branch/mode always wins; a seed that found a
+ *  linked PR or session switches an unset mode to "existing" (the branch already exists, don't fresh-create it). */
+export function resolveFromLinearTarget(
+  request: { branch?: string; mode?: "new" | "existing" },
+  seed: Pick<LinearSeedResult, "branch" | "source">,
+): { branch: string | undefined; mode: "new" | "existing" | undefined } {
+  const branch = request.branch ?? seed.branch ?? undefined;
+  const mode = !request.mode && branch && seed.source !== "none" ? "existing" : request.mode;
+  return { branch, mode };
+}
+
 export type BuildSeedResult =
   | { ok: true; data: LinearSeedResult }
   | { ok: false; error: string; status: number };

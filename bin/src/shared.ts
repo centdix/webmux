@@ -18,7 +18,7 @@ export class CommandUsageError extends Error {}
 /** True for a failed connection to the server (fetch rejected before any HTTP response). Bun throws a
  *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style
  *  runtimes throw `TypeError: fetch failed`, whose `cause.code` is an errno such as `ECONNREFUSED`. */
-function isConnectionError(error: Error): boolean {
+export function isConnectionError(error: Error): boolean {
   const codeOf = (value: unknown): unknown => (value as { code?: unknown } | null)?.code;
   const code = codeOf(error) ?? codeOf(error.cause);
   if (typeof code === "string") {
@@ -137,6 +137,7 @@ export async function findWorktree(api: ProjectApi, branch: string): Promise<Pro
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const done = (): void => {
       clearTimeout(timer);
@@ -156,14 +157,16 @@ export interface WorktreePollState {
 }
 
 /** Polls the project snapshot for `worktreeId` until `check` returns a value.
- *  Resolves null once `timeoutMs` passes or `signal` aborts. Failed polls are retried. */
+ *  Resolves null once `timeoutMs` passes or `signal` aborts. Failed polls are retried.
+ *  `delayFirstPoll` waits one interval before the first poll. */
 export async function waitForWorktree<T>(
   api: ProjectApi,
   worktreeId: string,
   check: (state: WorktreePollState) => T | null,
-  options: { intervalMs: number; timeoutMs?: number; signal?: AbortSignal },
+  options: { intervalMs: number; timeoutMs?: number; signal?: AbortSignal; delayFirstPoll?: boolean },
 ): Promise<T | null> {
   const deadline = options.timeoutMs === undefined ? Infinity : Date.now() + options.timeoutMs;
+  if (options.delayFirstPoll) await sleep(options.intervalMs, options.signal);
   while (!options.signal?.aborted && Date.now() < deadline) {
     try {
       const snapshot = await api.fetchProject();
@@ -181,28 +184,29 @@ export async function waitForWorktree<T>(
   return null;
 }
 
-/** Reports each creation phase of `worktreeId` once while `request` is in flight; resolves with its result. */
+/** Reports each creation phase of `worktreeId` seen while `request` is in flight; resolves with its result.
+ *  Best-effort: the first poll waits one interval and phases shorter than the interval can be missed, so a
+ *  fast request may report none. Never delays the request's outcome on an in-flight poll. */
 export async function watchWorktreeCreation<T>(
   api: ProjectApi,
   worktreeId: string,
   request: Promise<T>,
   onPhase: (phase: WorktreeCreationPhase) => void,
-  intervalMs = 500,
+  intervalMs = 1000,
 ): Promise<T> {
   const controller = new AbortController();
   const seen = new Set<WorktreeCreationPhase>();
-  const polling = waitForWorktree(api, worktreeId, ({ worktree, pending }) => {
+  void waitForWorktree(api, worktreeId, ({ worktree, pending }) => {
     const phase = worktree?.creation?.phase ?? pending?.phase;
     if (phase && !seen.has(phase)) {
       seen.add(phase);
       onPhase(phase);
     }
     return null;
-  }, { intervalMs, signal: controller.signal });
+  }, { intervalMs, signal: controller.signal, delayFirstPoll: true });
   try {
     return await request;
   } finally {
     controller.abort();
-    await polling;
   }
 }

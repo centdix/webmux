@@ -7,6 +7,7 @@ import {
   deriveIssueTitleFromPrompt,
   exportConversationToLinear,
   parseWebmuxConversationAttachmentPayload,
+  resolveFromLinearTarget,
   renderConversationAsMarkdown,
   type ExportConversationDependencies,
   type ExportConversationInput,
@@ -348,5 +349,31 @@ describe("buildSeedFromLinear", () => {
       expect(result.data.conversationMarkdown).toContain("Fixes ENG-4");
       expect(result.data.conversationMarkdown).toContain("Do the thing");
     }
+  });
+});
+
+describe("resolveFromLinearTarget", () => {
+  const linked = { branch: "eng-1-linked", source: "github-integration" as const };
+  const none = { branch: "eng-1-fresh", source: "none" as const };
+
+  it("uses the existing branch from a linked seed when none was given", () => {
+    expect(resolveFromLinearTarget({}, linked)).toEqual({ branch: "eng-1-linked", mode: "existing" });
+  });
+
+  it("keeps an explicit branch but still switches to existing mode for a linked seed", () => {
+    expect(resolveFromLinearTarget({ branch: "my-branch" }, linked)).toEqual({ branch: "my-branch", mode: "existing" });
+  });
+
+  it("never overrides an explicit mode", () => {
+    expect(resolveFromLinearTarget({ branch: "my-branch", mode: "new" }, linked)).toEqual({ branch: "my-branch", mode: "new" });
+  });
+
+  it("leaves mode unset when the seed found nothing linked", () => {
+    expect(resolveFromLinearTarget({}, none)).toEqual({ branch: "eng-1-fresh", mode: undefined });
+    expect(resolveFromLinearTarget({ branch: "my-branch" }, none)).toEqual({ branch: "my-branch", mode: undefined });
+  });
+
+  it("does not pick existing mode without any branch", () => {
+    expect(resolveFromLinearTarget({}, { branch: null, source: "github-integration" })).toEqual({ branch: undefined, mode: undefined });
   });
 });

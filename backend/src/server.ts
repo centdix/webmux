@@ -104,6 +104,7 @@ import {
   buildSeedFromLinear,
   defaultSeedFromLinearDeps,
   exportConversationToLinear,
+  resolveFromLinearTarget,
   type ExportConversationDependencies,
   type ExportConversationInput,
 } from "./services/conversation-export-service";
@@ -1333,12 +1334,9 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
       return errorResponse("fromLinear cannot be combined with createLinearTicket", 400);
     }
     let conversationContext = body.fromLinear.conversationContext?.trim() ?? "";
-    let seedBranch: string | null = null;
-    if (!conversationContext || !resolvedBranch) {
-      // Fall back to fetching the seed server-side when the client didn't pre-resolve it.
-      // The CLI's `webmux oneshot --linear` path resolves the seed in-process before
-      // calling this endpoint and passes `conversationContext` + `branch` directly,
-      // so this fetch only fires for dashboard/REST callers (no double round-trip).
+    if (!conversationContext || !resolvedBranch || !resolvedMode) {
+      // Fetch the seed server-side for whatever the client didn't pre-resolve: the conversation, the branch,
+      // or the mode (a linked PR/session means the branch already exists, even when the caller named it).
       const seedResult = await buildSeedFromLinear(
         { issueId: body.fromLinear.issueId },
         defaultSeedFromLinearDeps,
@@ -1349,12 +1347,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
       if (!conversationContext && seedResult.data.conversationMarkdown) {
         conversationContext = seedResult.data.conversationMarkdown;
       }
-      seedBranch = seedResult.data.branch;
-      if (!resolvedBranch && seedBranch) {
-        resolvedBranch = seedBranch;
-        // Use "existing" mode when the seed pointed to a real branch (avoids fresh-create).
-        if (seedResult.data.source !== "none") resolvedMode = "existing";
-      }
+      ({ branch: resolvedBranch, mode: resolvedMode } = resolveFromLinearTarget({ branch: resolvedBranch, mode: resolvedMode }, seedResult.data));
     }
     if (conversationContext) {
       resolvedPrompt = resolvedPrompt

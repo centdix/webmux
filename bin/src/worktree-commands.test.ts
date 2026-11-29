@@ -140,7 +140,11 @@ function stubCreateApi(
     const body = JSON.parse(String(init?.body));
     calls.push({ call, body });
     worktreeId = body.worktreeId;
-    await allServed;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`stubCreateApi: only ${served}/${phases.length} phases were polled`)), 2000);
+    });
+    await Promise.race([allServed, stalled]).finally(() => clearTimeout(timer));
     return respond();
   });
   return calls;
@@ -512,7 +516,7 @@ describe("runWorktreeCommand", () => {
     expect(switchCalls).toEqual([tmuxTargetFor("feature/search")]);
   });
 
-  it("prints each polled creation phase of add once, naming the branch first when only a prompt is given", async () => {
+  it("prints each polled creation phase of add once (best-effort progress)", async () => {
     stubCreateApi(
       ["naming_branch", "naming_branch", "creating_worktree", "starting_session", "starting_session"],
       () => Response.json(createdResponse(["fix-login-flow"]), { status: 201 }),
@@ -522,6 +526,44 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["Naming branch", "Creating worktree", "Starting session", "Created worktree fix-login-flow"]);
+  });
+
+  it("sends --profile and --prompt in the create request", async () => {
+    const calls = stubCreateApi([]);
+
+    const { exitCode } = await runAdd(["feature/search", "--profile", "full", "--prompt", "Fix it"]);
+
+    expect(exitCode).toBe(0);
+    expect(calls.map(({ body }) => body)).toEqual([
+      { branch: "feature/search", profile: "full", prompt: "Fix it", worktreeId: expect.stringMatching(UUID_PATTERN) },
+    ]);
+  });
+
+  it("keeps following the creation when the request's connection drops, then hints at webmux open", async () => {
+    let worktreeId: string | null = null;
+    let polls = 0;
+    stubFetch(async (input, init) => {
+      const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+      if (call === "GET /project") {
+        polls++;
+        const creation = polls < 3 ? { phase: "starting_session" } : null;
+        return Response.json({
+          project: { name: "repo", mainBranch: "main" },
+          worktrees: worktreeId ? [{ id: worktreeId, branch: "feature/search", creation, mux: creation === null }] : [],
+          pendingCreations: [],
+          notifications: [],
+        });
+      }
+      worktreeId = JSON.parse(String(init?.body)).worktreeId;
+      throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ConnectionClosed" });
+    });
+
+    const { exitCode, stdout, stderr, switchCalls } = await runAdd(["feature/search"]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout.slice(-2)).toEqual(["Created worktree feature/search", "Run webmux open feature/search"]);
+    expect(stderr).toEqual([]);
+    expect(switchCalls).toEqual([]);
   });
 
   it("sends add --existing with mode existing", async () => {

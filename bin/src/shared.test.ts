@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CommandUsageError, formatServerError, resolveServedProjectPrefix } from "./shared";
+import type { ProjectApi } from "@webmux/api-contract";
+import { CommandUsageError, formatServerError, resolveServedProjectPrefix, waitForWorktree } from "./shared";
 
 describe("formatServerError", () => {
   test("passes HTTP errors through untouched", () => {
@@ -54,5 +55,37 @@ describe("resolveServedProjectPrefix", () => {
     }
     expect(error).toBeInstanceOf(CommandUsageError);
     if (error instanceof Error) expect(error.message).toMatch(/git repository/i);
+  });
+});
+
+describe("waitForWorktree", () => {
+  const snapshot = (ids: string[]) => ({ worktrees: ids.map((id) => ({ id })), pendingCreations: [] });
+  const apiWith = (fetchProject: () => Promise<unknown>) => ({ fetchProject }) as unknown as ProjectApi;
+  const found = ({ worktree }: { worktree: { id: string } | null }) => worktree?.id ?? null;
+
+  test("resolves null once the timeout passes", async () => {
+    const api = apiWith(async () => snapshot([]));
+    expect(await waitForWorktree(api, "wt", found as never, { intervalMs: 1, timeoutMs: 20 })).toBeNull();
+  });
+
+  test("stops polling when aborted", async () => {
+    let polls = 0;
+    const controller = new AbortController();
+    const api = apiWith(async () => {
+      if (++polls === 2) controller.abort();
+      return snapshot([]);
+    });
+    expect(await waitForWorktree(api, "wt", found as never, { intervalMs: 1, signal: controller.signal })).toBeNull();
+    expect(polls).toBe(2);
+  });
+
+  test("retries after a failed poll", async () => {
+    let polls = 0;
+    const api = apiWith(async () => {
+      if (++polls === 1) throw new Error("busy");
+      return snapshot(["wt"]);
+    });
+    expect(await waitForWorktree(api, "wt", found as never, { intervalMs: 1, timeoutMs: 1000 })).toBe("wt");
+    expect(polls).toBe(2);
   });
 });
