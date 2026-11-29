@@ -129,7 +129,7 @@ export class ReconciliationService {
 
     let windows: TmuxWindowSummary[] = [];
     try {
-      windows = this.deps.tmux.listWindows();
+      windows = await this.deps.tmux.listWindows();
     } catch {
       windows = [];
     }
@@ -183,7 +183,7 @@ export class ReconciliationService {
       } satisfies ReconciledWorktreeState;
     });
 
-    this.healWindows(sessionName, reconciledStates, windows);
+    await this.healWindows(sessionName, reconciledStates, windows);
 
     for (const state of reconciledStates) {
       seenWorktreeIds.add(state.worktreeId);
@@ -238,33 +238,33 @@ export class ReconciliationService {
    *  into agreement with the branch — restoring the `wm-<live-branch>` invariant the rest of the
    *  system relies on. Runs sequentially: renames and collision kills mutate shared window names.
    */
-  private healWindows(
+  private async healWindows(
     sessionName: string,
     states: ReconciledWorktreeState[],
     windows: TmuxWindowSummary[],
-  ): void {
+  ): Promise<void> {
     const liveWorktreeIds = new Set(states.map((state) => state.worktreeId));
 
     for (const state of states) {
-      this.healWindow(sessionName, state, state.windows.main, "main", liveWorktreeIds, windows);
-      this.healWindow(sessionName, state, state.windows.parking, "parking", liveWorktreeIds, windows);
+      await this.healWindow(sessionName, state, state.windows.main, "main", liveWorktreeIds, windows);
+      await this.healWindow(sessionName, state, state.windows.parking, "parking", liveWorktreeIds, windows);
     }
   }
 
-  private healWindow(
+  private async healWindow(
     sessionName: string,
     state: ReconciledWorktreeState,
     window: TmuxWindowSummary | null,
     role: TmuxWindowRole,
     liveWorktreeIds: Set<string>,
     windows: TmuxWindowSummary[],
-  ): void {
+  ): Promise<void> {
     if (!window) return;
 
     // Backfill the anchor onto windows that predate it, so they survive the next branch rename.
     if (window.worktreeId === null) {
-      this.deps.tmux.setWindowOption(sessionName, window.windowName, WM_WORKTREE_ID_OPTION, state.worktreeId);
-      this.deps.tmux.setWindowOption(sessionName, window.windowName, WM_WINDOW_ROLE_OPTION, role);
+      await this.deps.tmux.setWindowOption(sessionName, window.windowName, WM_WORKTREE_ID_OPTION, state.worktreeId);
+      await this.deps.tmux.setWindowOption(sessionName, window.windowName, WM_WINDOW_ROLE_OPTION, role);
       window.worktreeId = state.worktreeId;
       window.role = role;
     }
@@ -282,11 +282,11 @@ export class ReconciliationService {
       // this name. Anything else squatting on it is a leftover from an earlier rename — reap it.
       // If some live worktree somehow does own it, leave both alone rather than duplicate names.
       if (squatter.worktreeId !== null && liveWorktreeIds.has(squatter.worktreeId)) return;
-      this.deps.tmux.killWindow(sessionName, expectedName);
+      await this.deps.tmux.killWindow(sessionName, expectedName);
       windows.splice(windows.indexOf(squatter), 1);
     }
 
-    this.deps.tmux.renameWindow(sessionName, window.windowName, expectedName);
+    await this.deps.tmux.renameWindow(sessionName, window.windowName, expectedName);
     window.windowName = expectedName;
   }
 }

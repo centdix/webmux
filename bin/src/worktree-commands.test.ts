@@ -85,7 +85,7 @@ function stubGit(
 }
 
 function stubTmux(windows: Array<{ sessionName: string; windowName: string }> = []) {
-  return { listWindows: () => windows };
+  return { listWindows: async () => windows };
 }
 
 function stubConfig(mainBranch = "main"): WorktreeRuntimeLike["config"] {
@@ -1179,7 +1179,7 @@ describe("runWorktreeCommand", () => {
           ...branches.map((branch) => ({ path: `${projectDir}/.worktrees/${branch}`, branch, bare: false })),
         ]),
         tmux: {
-          listWindows: () => {
+          listWindows: async () => {
             listWindowsCalls++;
             return ["/alpha", "/beta", gammaDir].map((dir) => ({
               sessionName: buildProjectSessionName(dir),

@@ -336,7 +336,7 @@ export class LifecycleService {
 
       // Drop the windows found by id first: after an in-worktree branch rename they keep the
       // old name, which the new layout (named after the current branch) would not replace.
-      this.killWorktreeWindows(resolved.worktreeId, branch);
+      await this.killWorktreeWindows(resolved.worktreeId, branch);
       await this.materializeRuntimeSession({
         branch,
         profileName,
@@ -420,7 +420,7 @@ export class LifecycleService {
 
       // Drop the windows found by id first: after an in-worktree branch rename they keep the
       // old name, which the new layout (named after the current branch) would not replace.
-      this.killWorktreeWindows(resolved.worktreeId, branch);
+      await this.killWorktreeWindows(resolved.worktreeId, branch);
       await this.materializeRuntimeSession({
         branch,
         profileName,
@@ -490,17 +490,17 @@ export class LifecycleService {
       const visibleSlot = `${ctx.sessionName}:${ctx.windowName}.0`;
       // Record the currently-visible (active) tab's pane id before it gets parked by the swap.
       const outgoingActiveId = readActiveTabId(meta);
-      const outgoingPaneId = this.deps.tmux.getPaneId(visibleSlot);
+      const outgoingPaneId = await this.deps.tmux.getPaneId(visibleSlot);
 
       const before = await this.deps.sessionDiscovery.listSessionIds(ctx.agentKind, ctx.worktreePath);
-      const paneId = this.deps.tmux.createParkedPane({
+      const paneId = await this.deps.tmux.createParkedPane({
         sessionName: ctx.sessionName,
         parkingWindow: ctx.parkingWindow,
         cwd: ctx.worktreePath,
         command: buildManagedShellCommand(ctx.initialized.paths.runtimeEnvPath),
         worktreeId: meta.worktreeId,
       });
-      this.deps.tmux.runCommand(paneId, agentCommand);
+      await this.deps.tmux.runCommand(paneId, agentCommand);
       const sessionId = pinSessionId
         ?? await captureNewSessionId(this.deps.sessionDiscovery, ctx.agentKind, ctx.worktreePath, before);
 
@@ -509,7 +509,7 @@ export class LifecycleService {
       nextMeta = updateTab(nextMeta, outgoingActiveId, { paneId: outgoingPaneId });
       await writeWorktreeMeta(ctx.resolved.gitDir, nextMeta);
       // A new fork becomes the active tab — bring it into the visible agent slot.
-      this.deps.tmux.swapPanes(paneId, visibleSlot);
+      await this.deps.tmux.swapPanes(paneId, visibleSlot);
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
       return { tab };
     } catch (error) {
@@ -526,8 +526,8 @@ export class LifecycleService {
       if (outgoingActiveId === tabId) return;
       if (!target.paneId) throw new LifecycleError(`Tab ${tabId} has no live pane to show`, 409);
       const visibleSlot = `${ctx.sessionName}:${ctx.windowName}.0`;
-      const outgoingPaneId = this.deps.tmux.getPaneId(visibleSlot);
-      this.deps.tmux.swapPanes(target.paneId, visibleSlot);
+      const outgoingPaneId = await this.deps.tmux.getPaneId(visibleSlot);
+      await this.deps.tmux.swapPanes(target.paneId, visibleSlot);
       let nextMeta = updateTab(ctx.meta, outgoingActiveId, { paneId: outgoingPaneId });
       nextMeta = setActiveTab(nextMeta, tabId);
       await writeWorktreeMeta(ctx.resolved.gitDir, nextMeta);
@@ -550,9 +550,9 @@ export class LifecycleService {
       // moves pane *content* between slots while pane ids stay attached to their content,
       // so root.paneId remains valid after the swap.
       if (readActiveTabId(ctx.meta) === tabId && root?.paneId) {
-        this.deps.tmux.swapPanes(root.paneId, `${ctx.sessionName}:${ctx.windowName}.0`);
+        await this.deps.tmux.swapPanes(root.paneId, `${ctx.sessionName}:${ctx.windowName}.0`);
       }
-      if (target.paneId) this.deps.tmux.killPane(target.paneId);
+      if (target.paneId) await this.deps.tmux.killPane(target.paneId);
       await writeWorktreeMeta(ctx.resolved.gitDir, removeTab(ctx.meta, tabId));
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
     } catch (error) {
@@ -585,7 +585,7 @@ export class LifecycleService {
     if (!resolved.meta) throw new LifecycleError(`Worktree ${branch} has no managed metadata`, 409);
 
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
-    const windows = this.listTmuxWindows();
+    const windows = await this.listTmuxWindows();
     const window = findWindow(windows, sessionName, worktreeId, branch);
     if (!window) {
       throw new LifecycleError(`Worktree ${branch} is not open`, 409);
@@ -656,18 +656,18 @@ export class LifecycleService {
     if (!listTabs(meta).some((tab) => tab.kind === "fork")) return;
 
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
-    const windows = this.listTmuxWindows();
+    const windows = await this.listTmuxWindows();
     const windowName = buildWorktreeWindowName(input.branch);
     const parkingWindow = findWindow(windows, sessionName, meta.worktreeId, input.branch, "parking")?.windowName
       ?? buildWorktreeParkingWindowName(input.branch);
     // A parking window may still exist (e.g. the agent terminal was refreshed without a
     // full close/reopen): tear it down so we rebuild parked panes from a clean slate
     // instead of duplicating them. killWindow tolerates an absent window.
-    this.deps.tmux.killWindow(sessionName, parkingWindow);
+    await this.deps.tmux.killWindow(sessionName, parkingWindow);
     const visibleSlot = `${sessionName}:${windowName}.0`;
     // Capture the visible slot's pane id once: it is the root's on-screen pane and,
     // if a fork is restored on top, the swap target. Two reads could diverge.
-    const visibleSlotPaneId = this.deps.tmux.getPaneId(visibleSlot);
+    const visibleSlotPaneId = await this.deps.tmux.getPaneId(visibleSlot);
 
     const restored: WorktreeTab[] = [{ ...root, paneId: visibleSlotPaneId }];
     for (const fork of listTabs(meta).filter((tab) => tab.kind === "fork")) {
@@ -683,14 +683,14 @@ export class LifecycleService {
         launchMode: "resume",
         resumeConversationId: fork.sessionId,
       });
-      const paneId = this.deps.tmux.createParkedPane({
+      const paneId = await this.deps.tmux.createParkedPane({
         sessionName,
         parkingWindow,
         cwd: input.worktreePath,
         command: buildManagedShellCommand(input.runtimeEnvPath),
         worktreeId: meta.worktreeId,
       });
-      this.deps.tmux.runCommand(paneId, command);
+      await this.deps.tmux.runCommand(paneId, command);
       restored.push({ ...fork, paneId });
     }
 
@@ -698,7 +698,7 @@ export class LifecycleService {
     const wantActive = readActiveTabId(meta);
     const activeTab = restored.find((tab) => tab.tabId === wantActive && tab.kind === "fork" && tab.paneId);
     if (activeTab?.paneId) {
-      this.deps.tmux.swapPanes(activeTab.paneId, visibleSlotPaneId);
+      await this.deps.tmux.swapPanes(activeTab.paneId, visibleSlotPaneId);
       nextMeta = setActiveTab(nextMeta, activeTab.tabId);
     } else {
       nextMeta = setActiveTab(nextMeta, ROOT_TAB_ID);
@@ -745,7 +745,7 @@ export class LifecycleService {
     try {
       const resolvedWorktrees = await this.resolveAllWorktrees();
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
-      const windows = this.listTmuxWindows();
+      const windows = await this.listTmuxWindows();
       const removedBranches: string[] = [];
 
       for (const resolved of resolvedWorktrees) {
@@ -836,7 +836,7 @@ export class LifecycleService {
         throw new LifecycleError(`Worktree ${branch} has no managed metadata to reprofile`, 409);
       }
       const { profileName: nextProfileName, profile } = this.resolveProfile(profileName);
-      const wasOpen = isWorktreeOpen(this.deps.tmux, this.deps.projectRoot, branch);
+      const wasOpen = await isWorktreeOpen(this.deps.tmux, this.deps.projectRoot, branch);
       if (resolved.meta.profile === nextProfileName) {
         return { profile: nextProfileName, restarted: false };
       }
@@ -1130,9 +1130,9 @@ export class LifecycleService {
     return nextMeta;
   }
 
-  private listTmuxWindows(): TmuxWindowSummary[] {
+  private async listTmuxWindows(): Promise<TmuxWindowSummary[]> {
     try {
-      return this.deps.tmux.listWindows();
+      return await this.deps.tmux.listWindows();
     } catch {
       return [];
     }
@@ -1142,17 +1142,17 @@ export class LifecycleService {
    *  parking window that holds its forked tab panes. Windows are found by the worktree
    *  id they are stamped with, so this still works after the branch (and so the name
    *  webmux would give the window) changed; only a window not stamped yet is found by name. */
-  private killWorktreeWindows(worktreeId: string, branch: string): void {
+  private async killWorktreeWindows(worktreeId: string, branch: string): Promise<void> {
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
-    const windows = this.listTmuxWindows();
+    const windows = await this.listTmuxWindows();
     for (const role of ["main", "parking"] as const) {
       const window = findWindow(windows, sessionName, worktreeId, branch, role);
-      if (window) this.deps.tmux.killWindow(sessionName, window.windowName);
+      if (window) await this.deps.tmux.killWindow(sessionName, window.windowName);
     }
   }
 
   private async closeWorktreeWindows(resolved: ResolvedLifecycleWorktree): Promise<void> {
-    this.killWorktreeWindows(resolved.worktreeId, resolved.branch);
+    await this.killWorktreeWindows(resolved.worktreeId, resolved.branch);
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
   }
 
@@ -1183,7 +1183,7 @@ export class LifecycleService {
         sandboxConfig: dockerProfile,
         runtimeEnv: input.initialized.runtimeEnv,
       });
-      ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
+      await ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
         branch: input.branch,
         profileName: input.profileName,
         profile: input.profile,
@@ -1200,7 +1200,7 @@ export class LifecycleService {
       return;
     }
 
-    ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
+    await ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
       branch: input.branch,
       profileName: input.profileName,
       profile: input.profile,
@@ -1323,7 +1323,7 @@ export class LifecycleService {
     }
 
     try {
-      this.killWorktreeWindows(worktreeId, branch);
+      await this.killWorktreeWindows(worktreeId, branch);
     } catch (error) {
       cleanupErrors.push(`tmux cleanup failed: ${toErrorMessage(error)}`);
     }
@@ -1385,7 +1385,7 @@ export class LifecycleService {
       await this.deps.docker.removeContainer(branch);
     }
 
-    this.killWorktreeWindows(resolved.worktreeId, branch);
+    await this.killWorktreeWindows(resolved.worktreeId, branch);
     await removeManagedWorktree(
       {
         repoRoot: this.deps.projectRoot,

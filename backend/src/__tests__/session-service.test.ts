@@ -13,87 +13,88 @@ import {
   planSessionLayout,
 } from "../services/session-service";
 import { buildPortRegistrationSystemPrompt } from "../services/port-prompt";
+import { runFakeBatch } from "./fake-tmux-batch";
 
 class FakeTmuxGateway implements TmuxGateway {
   calls: string[] = [];
   existingWindows = new Set<string>();
 
-  getPaneId(_target: string): string {
+  async getPaneId(_target: string): Promise<string> {
     return "%0";
   }
 
-  createParkedPane(_opts: {
+  async createParkedPane(_opts: {
     sessionName: string;
     parkingWindow: string;
     cwd: string;
     command: string;
     worktreeId: string;
-  }): string {
+  }): Promise<string> {
     return "%99";
   }
 
-  swapPanes(_source: string, _destination: string): void {}
+  async swapPanes(_source: string, _destination: string): Promise<void> {}
 
-  killPane(_target: string): void {}
+  async killPane(_target: string): Promise<void> {}
 
-  batch(build: (tmux: TmuxBatch) => void): void {
+  async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
     this.calls.push("batch:start");
-    build(this);
+    await runFakeBatch(this, build);
     this.calls.push("batch:end");
   }
 
-  ensureServer(): void {
+  async ensureServer(): Promise<void> {
     this.calls.push("ensureServer");
   }
 
-  ensureSession(sessionName: string, cwd: string): void {
+  async ensureSession(sessionName: string, cwd: string): Promise<void> {
     this.calls.push(`ensureSession:${sessionName}:${cwd}`);
   }
 
-  hasWindow(sessionName: string, windowName: string): boolean {
+  async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
     this.calls.push(`hasWindow:${sessionName}:${windowName}`);
     return this.existingWindows.has(`${sessionName}:${windowName}`);
   }
 
-  killWindow(sessionName: string, windowName: string): void {
+  async killWindow(sessionName: string, windowName: string): Promise<void> {
     this.calls.push(`killWindow:${sessionName}:${windowName}`);
   }
 
-  renameWindow(sessionName: string, windowName: string, newName: string): void {
+  async renameWindow(sessionName: string, windowName: string, newName: string): Promise<void> {
     this.calls.push(`renameWindow:${sessionName}:${windowName}:${newName}`);
   }
 
-  createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): void {
+  async createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): Promise<void> {
     this.calls.push(`createWindow:${opts.sessionName}:${opts.windowName}:${opts.cwd}:${opts.command ?? ""}`);
   }
 
-  splitWindow(opts: {
+  async splitWindow(opts: {
     target: string;
     split: "right" | "bottom";
     sizePct?: number;
     cwd: string;
     command?: string;
-  }): void {
+  }): Promise<void> {
     this.calls.push(`splitWindow:${opts.target}:${opts.split}:${opts.sizePct ?? ""}:${opts.cwd}:${opts.command ?? ""}`);
   }
 
-  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
+  async setWindowOption(sessionName: string, windowName: string, option: string, value: string): Promise<void> {
     this.calls.push(`setWindowOption:${sessionName}:${windowName}:${option}:${value}`);
   }
 
-  setPaneOption(target: string, option: string, value: string): void {
+  async setPaneOption(target: string, option: string, value: string): Promise<void> {
     this.calls.push(`setPaneOption:${target}:${option}:${value}`);
   }
 
-  runCommand(target: string, command: string): void {
+  async runCommand(target: string, command: string): Promise<void> {
     this.calls.push(`runCommand:${target}:${command}`);
   }
 
-  selectPane(target: string): void {
+  async selectPane(target: string): Promise<void> {
     this.calls.push(`selectPane:${target}`);
   }
 
-  listWindows() {
+  async listWindows() {
     return [];
   }
 }
@@ -288,7 +289,7 @@ describe("planSessionLayout", () => {
 });
 
 describe("ensureSessionLayout", () => {
-  it("builds the whole window in one tmux batch instead of a process per command", () => {
+  it("builds the whole window in one tmux batch instead of a process per command", async () => {
     const tmux = new FakeTmuxGateway();
     const plan = planSessionLayout(
       "/repo/project",
@@ -305,7 +306,7 @@ describe("ensureSessionLayout", () => {
       },
     );
 
-    ensureSessionLayout(tmux, plan);
+    await ensureSessionLayout(tmux, plan);
 
     const start = tmux.calls.indexOf("batch:start");
     const end = tmux.calls.indexOf("batch:end");
@@ -316,7 +317,7 @@ describe("ensureSessionLayout", () => {
     expect(tmux.calls[end - 1]).toBe(`selectPane:${plan.sessionName}:${plan.windowName}.0`);
   });
 
-  it("creates a fresh window and realizes all panes in order", () => {
+  it("creates a fresh window and realizes all panes in order", async () => {
     const tmux = new FakeTmuxGateway();
     const plan = planSessionLayout(
       "/repo/project",
@@ -336,7 +337,7 @@ describe("ensureSessionLayout", () => {
       },
     );
 
-    ensureSessionLayout(tmux, plan);
+    await ensureSessionLayout(tmux, plan);
 
     expect(tmux.calls).toContain("ensureServer");
     expect(
@@ -373,7 +374,7 @@ describe("ensureSessionLayout", () => {
     expect(lastLabel).toBeLessThan(firstStartup);
   });
 
-  it("replaces an existing window before recreating it", () => {
+  it("replaces an existing window before recreating it", async () => {
     const tmux = new FakeTmuxGateway();
     const plan = planSessionLayout(
       "/repo/project",
@@ -391,16 +392,57 @@ describe("ensureSessionLayout", () => {
     );
     tmux.existingWindows.add(`${plan.sessionName}:${plan.windowName}`);
 
-    ensureSessionLayout(tmux, plan);
+    await ensureSessionLayout(tmux, plan);
 
     expect(tmux.calls).toContain(`killWindow:${plan.sessionName}:${plan.windowName}`);
+  });
+
+  it("leaves one window when the same layout is ensured twice at once", async () => {
+    // Every check yields, so without the per-window queue both calls see the window missing and create it.
+    class WindowCountingTmux extends FakeTmuxGateway {
+      readonly windowCounts = new Map<string, number>();
+
+      override async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
+        // Like a tmux reply: reflects the state when the command ran, delivered a moment later.
+        const exists = (this.windowCounts.get(`${sessionName}:${windowName}`) ?? 0) > 0;
+        await Bun.sleep(1);
+        return exists;
+      }
+
+      override async killWindow(sessionName: string, windowName: string): Promise<void> {
+        await Bun.sleep(1);
+        const key = `${sessionName}:${windowName}`;
+        this.windowCounts.set(key, Math.max(0, (this.windowCounts.get(key) ?? 0) - 1));
+      }
+
+      override async createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): Promise<void> {
+        const key = `${opts.sessionName}:${opts.windowName}`;
+        this.windowCounts.set(key, (this.windowCounts.get(key) ?? 0) + 1);
+      }
+    }
+    const tmux = new WindowCountingTmux();
+    const plan = planSessionLayout(
+      "/repo/project",
+      "feature/race",
+      "wt_race",
+      [{ id: "agent", kind: "agent", focus: true }],
+      {
+        repoRoot: "/repo/project",
+        worktreePath: "/repo/project/__worktrees/feature-race",
+        paneCommands: { agent: "agent-cmd", shell: "shell-cmd" },
+      },
+    );
+
+    await Promise.all([ensureSessionLayout(tmux, plan), ensureSessionLayout(tmux, plan)]);
+
+    expect(tmux.windowCounts.get(`${plan.sessionName}:${plan.windowName}`)).toBe(1);
   });
 });
 
 describe("isWorktreeOpen", () => {
-  it("checks the expected project session and window names", () => {
+  it("checks the expected project session and window names", async () => {
     const tmux = new FakeTmuxGateway();
-    const open = isWorktreeOpen(tmux, "/repo/project", "feature/search");
+    const open = await isWorktreeOpen(tmux, "/repo/project", "feature/search");
 
     expect(open).toBe(false);
     expect(tmux.calls.some((call) => call.includes(":wm-feature/search"))).toBe(true);

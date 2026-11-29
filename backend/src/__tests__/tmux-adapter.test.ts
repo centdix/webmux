@@ -228,18 +228,18 @@ describe("BunTmuxGateway worktree id anchor", () => {
         "",
         "const gateway = new BunTmuxGateway();",
         'const session = "anchor-session";',
-        "gateway.ensureServer();",
-        "gateway.ensureSession(session, projectRoot);",
-        'gateway.createWindow({ sessionName: session, windowName: "wm-old", cwd: projectRoot });',
-        'gateway.setWindowOption(session, "wm-old", WM_WORKTREE_ID_OPTION, "wt_anchor");',
-        'gateway.setWindowOption(session, "wm-old", WM_WINDOW_ROLE_OPTION, "main");',
+        "await gateway.ensureServer();",
+        "await gateway.ensureSession(session, projectRoot);",
+        'await gateway.createWindow({ sessionName: session, windowName: "wm-old", cwd: projectRoot });',
+        'await gateway.setWindowOption(session, "wm-old", WM_WORKTREE_ID_OPTION, "wt_anchor");',
+        'await gateway.setWindowOption(session, "wm-old", WM_WINDOW_ROLE_OPTION, "main");',
         "",
         "// A window with no anchor at all must still list, with null fields.",
-        'gateway.createWindow({ sessionName: session, windowName: "plain", cwd: projectRoot });',
+        'await gateway.createWindow({ sessionName: session, windowName: "plain", cwd: projectRoot });',
         "",
-        "const before = gateway.listWindows().filter((w) => w.sessionName === session);",
-        'gateway.renameWindow(session, "wm-old", "wm-new");',
-        "const after = gateway.listWindows().filter((w) => w.sessionName === session);",
+        "const before = (await gateway.listWindows()).filter((w) => w.sessionName === session);",
+        'await gateway.renameWindow(session, "wm-old", "wm-new");',
+        "const after = (await gateway.listWindows()).filter((w) => w.sessionName === session);",
         "",
         "console.log(JSON.stringify({",
         '  anchoredBefore: before.find((w) => w.windowName === "wm-old") ?? null,',
@@ -383,7 +383,7 @@ describe("ensureSessionLayout", () => {
         "  },",
         ");",
         "",
-        "ensureSessionLayout(gateway, plan);",
+        "await ensureSessionLayout(gateway, plan);",
         'run(["tmux", "new-session", "-d", "-s", "unrelated", "-c", projectRoot]);',
         'run(["tmux", "new-window", "-d", "-t", "unrelated", "-n", "plain", "-c", projectRoot]);',
         "",
@@ -418,8 +418,8 @@ describe("ensureSessionLayout", () => {
       [
         `import { BunTmuxGateway } from ${JSON.stringify(tmuxModuleUrl)};`,
         "const gateway = new BunTmuxGateway();",
-        'gateway.ensureSession("batch", process.argv[2]);',
-        "gateway.batch((tmux) => {",
+        'await gateway.ensureSession("batch", process.argv[2]);',
+        "await gateway.batch((tmux) => {",
         '  tmux.createWindow({ sessionName: "batch", windowName: "win", cwd: process.argv[2] });',
         '  tmux.setWindowOption("batch", "win", "@semi", "echo a; echo b;");',
         '  tmux.setWindowOption("batch", "win", "@after", "ok");',
@@ -537,8 +537,8 @@ describe("BunTmuxGateway", () => {
         'if (!projectRoot) throw new Error("expected projectRoot");',
         'const sessionName = "wm-managed";',
         "const gateway = new BunTmuxGateway();",
-        "gateway.ensureServer();",
-        "gateway.ensureSession(sessionName, projectRoot);",
+        "await gateway.ensureServer();",
+        "await gateway.ensureSession(sessionName, projectRoot);",
         "console.log(JSON.stringify({",
         '  sessions: read(["tmux", "list-sessions", "-F", "#{session_name}"]).split("\\n").filter(Boolean),',
         '  destroyUnattached: read(["tmux", "show-options", "-t", sessionName, "-v", "destroy-unattached"]),',
@@ -583,8 +583,8 @@ describe("BunTmuxGateway", () => {
         "const gateway = new BunTmuxGateway();",
         // ensureServer + ensureSession is the path that first creates a persistent
         // server, capturing this process's env into the tmux global environment.
-        "gateway.ensureServer();",
-        'gateway.ensureSession("wm-env-leak", projectRoot);',
+        "await gateway.ensureServer();",
+        'await gateway.ensureSession("wm-env-leak", projectRoot);',
         'const globalEnv = read(["tmux", "show-environment", "-g"]).split("\\n");',
         "console.log(JSON.stringify({",
         '  hasLeaked: globalEnv.some((line) => line.startsWith("LEAKED_PROJECT_SECRET=")),',
@@ -646,8 +646,8 @@ describe("BunTmuxGateway", () => {
         'run(["tmux", "new-session", "-d", "-s", "preexisting", "-c", projectRoot, ";", "set-option", "-t", "preexisting", "destroy-unattached", "off"], { ...process.env, LEAKED_PROJECT_SECRET: "service-role-key" } as Record<string, string>);',
         "const before = globalHasLeaked();",
         "const gateway = new BunTmuxGateway();",
-        "gateway.ensureServer();",
-        'gateway.ensureSession("wm-scrub", projectRoot);',
+        "await gateway.ensureServer();",
+        'await gateway.ensureSession("wm-scrub", projectRoot);',
         "console.log(JSON.stringify({ before, after: globalHasLeaked() }));",
       ].join("\n"),
     );
@@ -682,10 +682,10 @@ describe("BunTmuxGateway", () => {
         "const projectRoot = process.argv[2];",
         'if (!projectRoot) throw new Error("expected projectRoot");',
         "const gateway = new BunTmuxGateway();",
-        'gateway.killWindow("wm-missing-server", "wm-testing");',
-        'gateway.ensureSession("wm-existing", projectRoot);',
-        'gateway.killWindow("wm-existing", "wm-missing-window");',
-        'gateway.killWindow("wm-missing-session", "wm-testing");',
+        'await gateway.killWindow("wm-missing-server", "wm-testing");',
+        'await gateway.ensureSession("wm-existing", projectRoot);',
+        'await gateway.killWindow("wm-existing", "wm-missing-window");',
+        'await gateway.killWindow("wm-missing-session", "wm-testing");',
         'console.log("ok");',
       ].join("\n"),
     );
@@ -712,11 +712,11 @@ describe("BunTmuxGateway", () => {
         "const projectRoot = process.argv[2];",
         'if (!projectRoot) throw new Error("expected projectRoot");',
         "const gateway = new BunTmuxGateway();",
-        'gateway.ensureSession("wm-exact", projectRoot);',
-        'gateway.createWindow({ sessionName: "wm-exact", windowName: "wm-b5ui2", cwd: projectRoot });',
-        'gateway.killWindow("wm-exact", "wm-b5ui");',
-        'gateway.renameWindow("wm-exact", "wm-b5ui", "wm-renamed");',
-        'console.log(JSON.stringify(gateway.listWindows().filter((w) => w.sessionName === "wm-exact").map((w) => w.windowName).sort()));',
+        'await gateway.ensureSession("wm-exact", projectRoot);',
+        'await gateway.createWindow({ sessionName: "wm-exact", windowName: "wm-b5ui2", cwd: projectRoot });',
+        'await gateway.killWindow("wm-exact", "wm-b5ui");',
+        'await gateway.renameWindow("wm-exact", "wm-b5ui", "wm-renamed");',
+        'console.log(JSON.stringify((await gateway.listWindows()).filter((w) => w.sessionName === "wm-exact").map((w) => w.windowName).sort()));',
       ].join("\n"),
     );
 
@@ -727,5 +727,99 @@ describe("BunTmuxGateway", () => {
     } finally {
       await rm(testRoot, { recursive: true, force: true });
     }
+  });
+});
+
+/** Runs `body` as a script under its own isolated tmux server, with `gateway` and `projectRoot`
+ *  in scope, and returns its parsed JSON output. */
+async function runGatewayScript<T>(prefix: string, body: string[]): Promise<T> {
+  const testRoot = await mkdtemp(join(tmpdir(), prefix));
+  const projectRoot = join(testRoot, "repo");
+  const runnerPath = join(testRoot, "runner.ts");
+  const tmuxModuleUrl = new URL("../adapters/tmux.ts", import.meta.url).href;
+  await mkdir(projectRoot, { recursive: true });
+  await Bun.write(
+    runnerPath,
+    [
+      `import * as tmux from ${JSON.stringify(tmuxModuleUrl)};`,
+      "const projectRoot = process.argv[2];",
+      'if (!projectRoot) throw new Error("expected projectRoot");',
+      "const gateway = new tmux.BunTmuxGateway();",
+      ...body,
+    ].join("\n"),
+  );
+  try {
+    return JSON.parse(readWithIsolatedTmux(["bun", runnerPath, projectRoot])) as T;
+  } finally {
+    await rm(testRoot, { recursive: true, force: true });
+  }
+}
+
+describe("BunTmuxGateway async contract", () => {
+  it("keeps the event loop free for every tmux command", async () => {
+    // A blocking (spawnSync) implementation finishes before a 0ms timer can fire, even when
+    // wrapped in an async function, so a call lands in `blocking` if it blocks the loop.
+    const blocking = await runGatewayScript<string[]>("webmux-tmux-async-", [
+      "async function timerFiresDuring(call: () => unknown): Promise<boolean> {",
+      "  let fired = false;",
+      "  setTimeout(() => { fired = true; }, 0);",
+      "  const pending = call();",
+      "  await pending;",
+      "  return fired && pending instanceof Promise;",
+      "}",
+      'const s = "async-session";',
+      "// Bun's first spawn in a process does one-time setup that delays the first timer.",
+      "await gateway.ensureServer();",
+      "const calls: Array<[string, () => unknown]> = [",
+      '  ["ensureServer", () => gateway.ensureServer()],',
+      '  ["ensureSession (create)", () => gateway.ensureSession(s, projectRoot)],',
+      '  ["ensureSession (existing)", () => gateway.ensureSession(s, projectRoot)],',
+      '  ["createWindow", () => gateway.createWindow({ sessionName: s, windowName: "w", cwd: projectRoot })],',
+      '  ["splitWindow", () => gateway.splitWindow({ target: `${s}:w`, split: "right", cwd: projectRoot })],',
+      '  ["setWindowOption", () => gateway.setWindowOption(s, "w", "@opt", "v")],',
+      '  ["setPaneOption", () => gateway.setPaneOption(`${s}:w.0`, "@opt", "v")],',
+      '  ["runCommand", () => gateway.runCommand(`${s}:w.0`, "true")],',
+      '  ["selectPane", () => gateway.selectPane(`${s}:w.0`)],',
+      '  ["hasWindow", () => gateway.hasWindow(s, "w")],',
+      '  ["listWindows", () => gateway.listWindows()],',
+      '  ["getPaneId", () => gateway.getPaneId(`${s}:w.0`)],',
+      '  ["createParkedPane (new window)", () => gateway.createParkedPane({ sessionName: s, parkingWindow: "p", cwd: projectRoot, command: "sh", worktreeId: "wt" })],',
+      '  ["createParkedPane (split)", () => gateway.createParkedPane({ sessionName: s, parkingWindow: "p", cwd: projectRoot, command: "sh", worktreeId: "wt" })],',
+      '  ["swapPanes", () => gateway.swapPanes(`${s}:p.0`, `${s}:w.0`)],',
+      '  ["killPane", () => gateway.killPane(`${s}:p.1`)],',
+      '  ["batch", () => gateway.batch((b) => { b.setWindowOption(s, "w", "@a", "1"); b.setWindowOption(s, "w", "@b", "2"); })],',
+      '  ["renameWindow", () => gateway.renameWindow(s, "w", "w2")],',
+      '  ["killWindow", () => gateway.killWindow(s, "w2")],',
+      "];",
+      "const blocking: string[] = [];",
+      "for (const [name, call] of calls) {",
+      "  if (!(await timerFiresDuring(call))) blocking.push(name);",
+      "}",
+      "console.log(JSON.stringify(blocking));",
+    ]);
+    expect(blocking).toEqual([]);
+  });
+
+  it("lets two concurrent ensureSession calls for a new session both succeed", async () => {
+    // Both would see has-session fail and both run new-session; the second fails with a duplicate.
+    const result = await runGatewayScript<string[]>("webmux-tmux-race-session-", [
+      "const results = await Promise.allSettled([",
+      '  gateway.ensureSession("race", projectRoot),',
+      '  gateway.ensureSession("race", projectRoot),',
+      "]);",
+      'console.log(JSON.stringify(results.map((r) => r.status === "fulfilled" ? "ok" : String(r.reason))));',
+    ]);
+    expect(result).toEqual(["ok", "ok"]);
+  });
+
+  it("creates one parking window when two parked panes are created at once", async () => {
+    const result = await runGatewayScript<Array<{ windowName: string; paneCount: number }>>("webmux-tmux-race-park-", [
+      'await gateway.ensureSession("park", projectRoot);',
+      'const opts = { sessionName: "park", parkingWindow: "wm-x-tabs", cwd: projectRoot, command: "sh", worktreeId: "wt" };',
+      "await Promise.all([gateway.createParkedPane(opts), gateway.createParkedPane(opts)]);",
+      'const windows = (await gateway.listWindows()).filter((w) => w.windowName === "wm-x-tabs");',
+      "console.log(JSON.stringify(windows.map(({ windowName, paneCount }) => ({ windowName, paneCount }))));",
+    ]);
+    expect(result).toEqual([{ windowName: "wm-x-tabs", paneCount: 2 }]);
   });
 });
