@@ -1397,6 +1397,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   log.info(
     `[worktree:add] mode=${mode ?? "new"}${resolvedBranch ? ` branch=${resolvedBranch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${createLinearTicket ? " linearTicket=true" : ""}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
   );
+  const startedAt = Date.now();
   const result = await lifecycleService.createWorktrees({
     mode: resolvedMode,
     branch: resolvedBranch,
@@ -1409,7 +1410,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     ...(oneshot ? { oneshot } : {}),
     ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
   });
-  log.debug(`[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")}`);
+  log.info(`[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`);
   return jsonResponse({ worktrees: result.worktrees }, 201);
 }
 
@@ -1417,8 +1418,9 @@ async function apiDeleteWorktree(id: string): Promise<Response> {
   const { worktreeId, branch } = await resolveRouteWorktree(id);
   return busyGuards.withRemoving(worktreeId, branch, async () => {
     log.info(`[worktree:rm] branch=${branch} worktreeId=${worktreeId}`);
+    const startedAt = Date.now();
     await lifecycleService.removeWorktree(worktreeId);
-    log.debug(`[worktree:rm] done branch=${branch}`);
+    log.info(`[worktree:rm] done branch=${branch} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true });
   });
 }
@@ -1434,8 +1436,9 @@ async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
   // at the agent's progress", not "I'm taking over". The actual interaction
   // (terminal input, chat send, upload, etc.) is what fires disarm.
   return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    const startedAt = Date.now();
     const result = await lifecycleService.openWorktree(worktreeId, { prompt, ...(oneshot ? { oneshot } : {}) });
-    log.debug(`[worktree:open] done branch=${branch} worktreeId=${result.worktreeId}`);
+    log.info(`[worktree:open] done branch=${branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true });
   });
 }
@@ -1443,9 +1446,10 @@ async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
 async function apiCloseWorktree(id: string): Promise<Response> {
   const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   log.info(`[worktree:close] branch=${branch}`);
+  const startedAt = Date.now();
   await disarmOneshotIfArmed(worktreeId, "close-worktree");
   await lifecycleService.closeWorktree(worktreeId);
-  log.debug(`[worktree:close] done branch=${branch}`);
+  log.info(`[worktree:close] done branch=${branch} ms=${Date.now() - startedAt}`);
   return jsonResponse({ ok: true });
 }
 
@@ -1456,9 +1460,10 @@ async function apiSetWorktreeArchived(id: string, req: Request): Promise<Respons
   const body = parsed.data;
 
   log.info(`[worktree:archive] branch=${branch} archived=${body.archived}`);
+  const startedAt = Date.now();
   await disarmOneshotIfArmed(worktreeId, "archive-worktree");
   await lifecycleService.setWorktreeArchived(worktreeId, body.archived);
-  log.debug(`[worktree:archive] done branch=${branch} archived=${body.archived}`);
+  log.info(`[worktree:archive] done branch=${branch} archived=${body.archived} ms=${Date.now() - startedAt}`);
   return jsonResponse({ ok: true, archived: body.archived });
 }
 
@@ -1496,8 +1501,9 @@ async function apiSetWorktreeLabel(id: string, req: Request): Promise<Response> 
   const body = parsed.data;
 
   log.info(`[worktree:label] branch=${branch} label=${body.label ? JSON.stringify(body.label) : "null"}`);
+  const startedAt = Date.now();
   const result = await lifecycleService.setWorktreeLabel(worktreeId, body.label);
-  log.debug(`[worktree:label] done branch=${branch} label=${result.label ? JSON.stringify(result.label) : "null"}`);
+  log.info(`[worktree:label] done branch=${branch} label=${result.label ? JSON.stringify(result.label) : "null"} ms=${Date.now() - startedAt}`);
   return jsonResponse({ ok: true, label: result.label });
 }
 
@@ -1508,8 +1514,9 @@ async function apiSetWorktreeProfile(id: string, req: Request): Promise<Response
   const body = parsed.data;
 
   log.info(`[worktree:profile] branch=${branch} profile=${body.profile}`);
+  const startedAt = Date.now();
   const result = await lifecycleService.setWorktreeProfile(worktreeId, body.profile);
-  log.debug(`[worktree:profile] done branch=${branch} profile=${result.profile} restarted=${result.restarted}`);
+  log.info(`[worktree:profile] done branch=${branch} profile=${result.profile} restarted=${result.restarted} ms=${Date.now() - startedAt}`);
   return jsonResponse({ ok: true, profile: result.profile, restarted: result.restarted });
 }
 
@@ -1539,9 +1546,10 @@ async function apiSendPrompt(id: string, req: Request): Promise<Response> {
 async function apiMergeWorktree(id: string): Promise<Response> {
   const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   log.info(`[worktree:merge] branch=${branch}`);
+  const startedAt = Date.now();
   await disarmOneshotIfArmed(worktreeId, "merge-worktree");
   await lifecycleService.mergeWorktree(worktreeId);
-  log.debug(`[worktree:merge] done branch=${branch}`);
+  log.info(`[worktree:merge] done branch=${branch} ms=${Date.now() - startedAt}`);
   return jsonResponse({ ok: true });
 }
 

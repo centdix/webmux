@@ -1,3 +1,4 @@
+import { log } from "../lib/log";
 import { LifecycleError } from "./lifecycle-service";
 import type { WorktreeBusyGuards } from "./worktree-busy-guards";
 
@@ -26,15 +27,18 @@ export async function resolveRouteWorktree<T extends RouteWorktree>(
   let state = deps.runtime.getWorktree(worktreeId);
   if (!state) {
     if (deps.guards.isCreating(worktreeId)) {
+      log.info(`[route] 409 worktreeId=${worktreeId}: missing from runtime while being created`);
       throw new LifecycleError(`Worktree is being created: ${worktreeId}`, 409);
     }
     if (deps.guards.isRemoving(worktreeId)) {
+      log.info(`[route] 409 worktreeId=${worktreeId}: missing from runtime while being removed`);
       throw new LifecycleError(`Worktree is being removed: ${worktreeId}`, 409);
     }
     await deps.reconcile();
     state = deps.runtime.getWorktree(worktreeId);
   }
   if (!state) {
+    log.warn(`[route] 404 worktreeId=${worktreeId}: missing from runtime, still missing after forced reconcile`);
     throw new LifecycleError(`Worktree not found: ${worktreeId}`, 404);
   }
   if (options.requireIdle) {

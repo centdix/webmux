@@ -1412,13 +1412,11 @@ export class LifecycleService {
     meta: WorktreeMeta | null;
     worktreePath: string;
   }): Promise<void> {
-    log.debug(`[lifecycle-hook] name=${input.name} command=${input.command ?? "UNDEFINED"} meta=${input.meta ? "present" : "NULL"} cwd=${input.worktreePath}`);
-    if (!input.command || !input.meta) {
-      log.debug(`[lifecycle-hook] SKIPPING ${input.name}: command=${!!input.command} meta=${!!input.meta}`);
-      return;
+    if (input.command && !input.meta) {
+      log.warn(`[hook] ${input.name} configured but SKIPPED: worktree meta missing cwd=${input.worktreePath}`);
     }
+    if (!input.command || !input.meta) return;
 
-    log.debug(`[lifecycle-hook] RUNNING ${input.name}: ${input.command} in ${input.worktreePath}`);
     const dotenvValues = await loadDotenvLocal(input.worktreePath);
     await this.deps.hooks.run({
       name: input.name,
@@ -1428,7 +1426,6 @@ export class LifecycleService {
         WEBMUX_WORKTREE_PATH: input.worktreePath,
       }, dotenvValues),
     });
-    log.debug(`[lifecycle-hook] COMPLETED ${input.name}`);
   }
 
   private async reportCreateProgress(progress: CreateWorktreeProgress): Promise<void> {
