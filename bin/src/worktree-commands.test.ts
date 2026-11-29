@@ -145,29 +145,26 @@ const SEARCH_TMUX_TARGET: TmuxTarget = { session: "webmux-repo", windowTarget: "
 describe("selectWorktrees / listNotices", () => {
   const worktree = (branch: string, archived: boolean): ProjectWorktreeSnapshot => typedSnapshot(branch, { archived });
   const list = (worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand) => {
-    const selection = selectWorktrees(worktrees, options);
-    return { branches: selection.worktrees.map(({ branch }) => branch), notices: listNotices(worktrees.length, selection, options) };
+    const shown = selectWorktrees(worktrees, options);
+    return { branches: shown.map(({ branch }) => branch), notices: listNotices(worktrees.length, shown.length, options) };
   };
 
-  it("hides archived worktrees in active mode with a notice", () => {
-    expect(list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], { mode: "active", search: "", allProjects: false })).toEqual({
-      branches: ["live"],
-      notices: ["Hidden 2 archived worktrees. Use --all or --archived."],
-    });
-  });
-
-  it("explains when only archived worktrees exist", () => {
-    expect(list([worktree("old", true)], { mode: "active", search: "", allProjects: false })).toEqual({
-      branches: [],
-      notices: ["No active worktrees found. 1 archived worktree hidden. Use --all or --archived."],
+  it("lists archived worktrees too, without a notice", () => {
+    expect(list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], { search: "", allProjects: false })).toEqual({
+      branches: ["live", "old-a", "old-b"],
+      notices: [],
     });
   });
 
   it("reports an empty search result", () => {
-    expect(list([worktree("live", false)], { mode: "active", search: " x ", allProjects: false })).toEqual({
+    expect(list([worktree("live", false)], { search: " x ", allProjects: false })).toEqual({
       branches: [],
       notices: ['No worktrees found for "x".'],
     });
+  });
+
+  it("reports that no worktree exists", () => {
+    expect(list([], { search: "", allProjects: false }).notices).toEqual(["No worktrees found."]);
   });
 });
 
@@ -305,11 +302,13 @@ describe("parseAddCommandArgs", () => {
       .toThrow("--from-linear expects an issue id like ENG-123");
   });
 
-  it("accepts --branch override alongside --from-linear", () => {
-    expect(parseAddCommandArgs(["--from-linear", "ENG-12", "--branch", "feat/override"])?.input).toEqual({
+  it("takes the branch only as a positional argument", () => {
+    expect(parseAddCommandArgs(["--from-linear", "ENG-12", "feat/override"])?.input).toEqual({
       branch: "feat/override",
       fromLinear: { issueId: "ENG-12" },
     });
+    expect(() => parseAddCommandArgs(["--branch", "feat/override"])).toThrow("Unknown option: --branch");
+    expect(() => parseAddCommandArgs(["a", "b"])).toThrow("Unexpected argument: b");
   });
 });
 
@@ -338,51 +337,44 @@ describe("parseBranchCommandArgs", () => {
 });
 
 describe("parseListCommandArgs", () => {
-  it("parses list filters", () => {
-    expect(parseListCommandArgs(["--all", "--search", "search"])).toEqual({
-      mode: "all",
-      search: "search",
-      allProjects: false,
-    });
+  it("parses the search filter", () => {
+    expect(parseListCommandArgs(["--search", "search"])).toEqual({ search: "search", allProjects: false });
   });
 
-  it("parses --all-projects alone and combined with archive and search filters", () => {
-    expect(parseListCommandArgs(["--all-projects"])).toEqual({ mode: "active", search: "", allProjects: true });
-    expect(parseListCommandArgs(["--all-projects", "--all"])).toEqual({ mode: "all", search: "", allProjects: true });
-    expect(parseListCommandArgs(["--archived", "--all-projects"])).toEqual({ mode: "archived", search: "", allProjects: true });
-    expect(parseListCommandArgs(["--search=fix", "--all-projects"])).toEqual({ mode: "active", search: "fix", allProjects: true });
+  it("parses --all-projects alone and combined with a search filter", () => {
+    expect(parseListCommandArgs(["--all-projects"])).toEqual({ search: "", allProjects: true });
+    expect(parseListCommandArgs(["--search=fix", "--all-projects"])).toEqual({ search: "fix", allProjects: true });
   });
 
   it("returns null for help", () => {
     expect(parseListCommandArgs(["--help"])).toBeNull();
   });
 
-  it("rejects conflicting archive filters", () => {
-    expect(() => parseListCommandArgs(["--all", "--archived"])).toThrow("Cannot use --archived with --all");
+  it("rejects the removed archive filters and positional arguments", () => {
+    expect(() => parseListCommandArgs(["--all"])).toThrow("Unknown option: --all");
+    expect(() => parseListCommandArgs(["--archived"])).toThrow("Unknown option: --archived");
+    expect(() => parseListCommandArgs(["fix"])).toThrow("Unexpected argument: fix");
   });
 });
 
 describe("parseSendCommandArgs", () => {
-  it("parses positional branch and prompt", () => {
-    expect(parseSendCommandArgs(["feature/search", "Fix the bug"])).toEqual({
+  it("parses the worktree and --prompt", () => {
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug"])).toEqual({
       branch: "feature/search",
       text: "Fix the bug",
     } satisfies ParsedSendCommand);
   });
 
-  it("parses --prompt flag instead of positional", () => {
-    expect(parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug"])).toEqual({
-      branch: "feature/search",
-      text: "Fix the bug",
-    });
-  });
-
-  it("parses --preamble flag", () => {
-    expect(parseSendCommandArgs(["feature/search", "Fix the bug", "--preamble", "You are a helpful assistant"])).toEqual({
+  it("parses --preamble", () => {
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug", "--preamble", "You are a helpful assistant"])).toEqual({
       branch: "feature/search",
       text: "Fix the bug",
       preamble: "You are a helpful assistant",
     });
+  });
+
+  it("keeps - for the stdin step", () => {
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "-"])?.text).toBe("-");
   });
 
   it("returns null for help", () => {
@@ -393,22 +385,24 @@ describe("parseSendCommandArgs", () => {
     expect(() => parseSendCommandArgs([])).toThrow("Missing required argument: <worktree>");
   });
 
-  it("throws on missing prompt", () => {
-    expect(() => parseSendCommandArgs(["feature/search"])).toThrow("Missing required argument: <prompt>");
+  it("throws on missing or empty prompt", () => {
+    expect(() => parseSendCommandArgs(["feature/search"])).toThrow("Missing required option: --prompt");
+    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "  "])).toThrow("--prompt cannot be empty");
   });
 
   it("throws on invalid branch name", () => {
-    expect(() => parseSendCommandArgs(["feature..search", "Fix it"])).toThrow("Invalid worktree name");
+    expect(() => parseSendCommandArgs(["feature..search", "--prompt", "Fix it"])).toThrow("Invalid worktree name");
   });
 
-  it("rejects --prompt when positional prompt is already set", () => {
-    expect(() => parseSendCommandArgs(["feature/search", "Fix the bug", "--prompt", "other"])).toThrow("Cannot use --prompt with a positional prompt argument");
+  it("rejects a positional prompt and a repeated --prompt", () => {
+    expect(() => parseSendCommandArgs(["feature/search", "Fix the bug", "--prompt", "other"])).toThrow("Unexpected argument: Fix the bug");
+    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "a", "--prompt", "b"])).toThrow("Cannot use --prompt more than once");
   });
 });
 
 describe("parseLabelCommandArgs", () => {
-  it("parses branch and label text", () => {
-    expect(parseLabelCommandArgs(["feature/search", "Search", "ranking"])).toEqual({
+  it("parses the worktree and --text", () => {
+    expect(parseLabelCommandArgs(["feature/search", "--text", " Search ranking "])).toEqual({
       branch: "feature/search",
       label: "Search ranking",
     });
@@ -421,24 +415,19 @@ describe("parseLabelCommandArgs", () => {
     });
   });
 
-  it("parses --label", () => {
-    expect(parseLabelCommandArgs(["feature/search", "--label", "Search ranking"])).toEqual({
-      branch: "feature/search",
-      label: "Search ranking",
-    });
-  });
-
   it("returns null for help", () => {
     expect(parseLabelCommandArgs(["--help"])).toBeNull();
   });
 
-  it("rejects --clear with label text", () => {
-    expect(() => parseLabelCommandArgs(["feature/search", "--clear", "Search"])).toThrow("Cannot use --clear with a label");
+  it("requires exactly one of --text and --clear", () => {
+    expect(() => parseLabelCommandArgs(["feature/search"])).toThrow("Missing required option: --text or --clear");
+    expect(() => parseLabelCommandArgs(["feature/search", "--clear", "--text", "Search"])).toThrow("Cannot use --clear with --text");
+    expect(() => parseLabelCommandArgs(["feature/search", "--text", " "])).toThrow("--text cannot be empty");
   });
 
-  it("rejects --label with positional label text", () => {
-    expect(() => parseLabelCommandArgs(["feature/search", "--label", "Search", "extra"]))
-      .toThrow("Cannot use --label with a positional label");
+  it("rejects positional label words and the removed --label", () => {
+    expect(() => parseLabelCommandArgs(["feature/search", "Search", "ranking"])).toThrow("Unexpected argument: Search");
+    expect(() => parseLabelCommandArgs(["feature/search", "--label", "Search"])).toThrow("Unknown option: --label");
   });
 });
 
@@ -496,6 +485,21 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["Naming branch", "Creating worktree", "Starting session", "Created worktree fix-login-flow"]);
+  });
+
+  it("reads the initial prompt from stdin with --prompt -", async () => {
+    const calls = stubCreateApi([]);
+    const out = { stdout: [] as string[], stderr: [] as string[], switchCalls: [] as TmuxTarget[] };
+
+    const exitCode = await runWorktreeCommand(
+      { command: "add", args: ["feature/search", "--prompt", "-"], projectDir: "/repo", port: 5111 },
+      { ...addDeps(out), readStdin: async () => "Fix the search\nranking\n" },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls.map(({ body }) => body)).toEqual([
+      { branch: "feature/search", prompt: "Fix the search\nranking", worktreeId: expect.stringMatching(UUID_PATTERN) },
+    ]);
   });
 
   it("sends --profile and --prompt in the create request", async () => {
@@ -577,10 +581,10 @@ describe("runWorktreeCommand", () => {
     expect(switchCalls).toEqual([tmuxTargetFor("claude/feature/search")]);
   });
 
-  it("lets the server resolve add --from-linear, keeping an explicit --branch", async () => {
+  it("lets the server resolve add --from-linear, keeping an explicit branch", async () => {
     const calls = stubCreateApi([], () => Response.json(createdResponse(["feat/override"]), { status: 201 }));
 
-    const { exitCode, stdout } = await runAdd(["--from-linear", "ENG-12", "--branch", "feat/override"]);
+    const { exitCode, stdout } = await runAdd(["--from-linear", "ENG-12", "feat/override"]);
 
     expect(exitCode).toBe(0);
     expect(calls.map(({ body }) => body)).toEqual([
@@ -675,7 +679,7 @@ describe("runWorktreeCommand", () => {
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
-      { command: "label", args: ["feature/search", "Search", "ranking"], projectDir: "/repo", port: 5111 },
+      { command: "label", args: ["feature/search", "--text", "Search ranking"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
@@ -685,6 +689,32 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/label", body: { label: "Search ranking" } }]);
     expect(stdout).toEqual(['Labeled worktree feature/search as "Search ranking"']);
+  });
+
+  it("reads the label from stdin with --text -", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, label: "From stdin" }));
+
+    const exitCode = await runWorktreeCommand(
+      { command: "label", args: ["feature/search", "--text", "-"], projectDir: "/repo", port: 5111 },
+      { resolveServedProject: async () => "myproject", stdout: () => {}, readStdin: async () => "From stdin\n" },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/label", body: { label: "From stdin" } }]);
+  });
+
+  it("rejects an empty label read from stdin before calling the API", async () => {
+    const calls = stubProjectApi();
+    const stderr: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "label", args: ["feature/search", "--text", "-"], projectDir: "/repo", port: 5111 },
+      { resolveServedProject: async () => "myproject", stderr: (message) => stderr.push(message), readStdin: async () => "\n" },
+    );
+
+    expect(exitCode).toBe(2);
+    expect(calls).toEqual([]);
+    expect(stderr[0]).toBe("error: --text cannot be empty");
   });
 
   it("clears a worktree label through the API", async () => {
@@ -1090,21 +1120,13 @@ describe("runWorktreeCommand", () => {
       expect(none.stderr).toEqual(['No worktrees found for "claude".']);
     });
 
-    it("hides archived worktrees with a notice on stderr unless --all or --archived is given", async () => {
-      const worktrees = [snapshot("live"), snapshot("old", { archived: true })];
+    it("lists archived worktrees with the rest, without a notice", async () => {
+      const { stdout, stderr } = await runList([], [snapshot("live"), snapshot("old", { archived: true })]);
 
-      const active = await runList([], worktrees);
-      expect(active.stdout).toHaveLength(2);
-      expect(active.stdout[1]).toStartWith("live\t");
-      expect(active.stderr).toEqual(["Hidden 1 archived worktree. Use --all or --archived."]);
-
-      const all = await runList(["--all"], worktrees);
-      expect(all.stdout).toHaveLength(3);
-      expect(all.stdout[2]).toStartWith("old\twt_old\t-\t-\tfalse\ttrue\t");
-
-      const archived = await runList(["--archived"], worktrees);
-      expect(archived.stdout).toHaveLength(2);
-      expect(archived.stdout[1]).toStartWith("old\t");
+      expect(stdout).toHaveLength(3);
+      expect(stdout[1]).toStartWith("live\twt_live\t-\t-\tfalse\tfalse\t");
+      expect(stdout[2]).toStartWith("old\twt_old\t-\t-\tfalse\ttrue\t");
+      expect(stderr).toEqual([]);
     });
 
     it("prints only the header, and a notice on stderr, when no worktrees exist", async () => {
@@ -1117,7 +1139,7 @@ describe("runWorktreeCommand", () => {
       expect(exitCode).toBe(0);
       expect(stdout).toHaveLength(1);
       const parsed = JSON.parse(stdout[0]);
-      expect(parsed.worktrees.map((worktree: { branch: string }) => worktree.branch)).toEqual(["live"]);
+      expect(parsed.worktrees.map((worktree: { branch: string }) => worktree.branch)).toEqual(["live", "live-old"]);
       expect(parsed.worktrees[0]).toMatchObject({ id: "wt_live", profile: "default", agentName: "codex" });
       expect(stderr).toEqual([]);
     });
@@ -1137,7 +1159,7 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
     expect(stdout).toHaveLength(1);
-    expect(stdout[0]).toContain("webmux list [--all|--archived] [--search <text>] [--all-projects]");
+    expect(stdout[0]).toContain("webmux list [--search <text>] [--all-projects]");
     expect(stdout[0]).toContain("--all-projects");
     expect(stdout[0]).toContain("JSON output (--json):\n  { worktrees: Snapshot[] }");
   });
@@ -1199,14 +1221,15 @@ describe("runWorktreeCommand", () => {
         "alpha add-search",
         "alpha fresh",
         "gamma live",
+        "gamma old-idea",
       ]);
       expect(stdout[0]).toBe(HEADER);
       expect(stdout[3]).toContain("\tcreating\t");
       expect(stderr).toEqual(["error: failed to list worktrees of broken (broken): fatal: not a git repository\nhint: run git init"]);
     });
 
-    it("applies --search and archive filters to every project", async () => {
-      const { stdout } = await runListAllProjects(["--all-projects", "--all", "--search", "i"]);
+    it("applies --search to every project", async () => {
+      const { stdout } = await runListAllProjects(["--all-projects", "--search", "i"]);
 
       expect(stdout.map((line) => line.split("\t").slice(0, 2).join(" "))).toEqual([
         "project branch",
@@ -1226,7 +1249,7 @@ describe("runWorktreeCommand", () => {
         ["alpha", ["fix-bug", "add-search", "fresh"]],
         ["broken", []],
         ["empty", []],
-        ["gamma", ["live"]],
+        ["gamma", ["live", "old-idea"]],
       ]);
       expect(projects[0]).toMatchObject({ name: "alpha", path: "/alpha" });
       expect(projects[0].error).toBeUndefined();
@@ -1294,7 +1317,7 @@ describe("runWorktreeCommand", () => {
       const exitCode = await runWorktreeCommand(
         {
           command: "send",
-          args: ["feature/search", "Fix the bug", "--preamble", "Be concise"],
+          args: ["feature/search", "--prompt", "Fix the bug", "--preamble", "Be concise"],
           projectDir: "/repo",
           port: 5111,
         },
@@ -1312,6 +1335,24 @@ describe("runWorktreeCommand", () => {
       }]);
     });
 
+    it("reads the prompt and the preamble from stdin, one of them at a time", async () => {
+      const calls = stubProjectApi();
+      const run = (args: string[]): Promise<number> => runWorktreeCommand(
+        { command: "send", args: ["feature/search", ...args], projectDir: "/repo", port: 5111 },
+        { resolveServedProject: async () => "myproject", stdout: () => {}, stderr: () => {}, readStdin: async () => "line 1\nline 2\n" },
+      );
+
+      expect(await run(["--prompt", "-", "--preamble", "Be concise"])).toBe(0);
+      expect(await run(["--prompt", "Fix it", "--preamble", "-"])).toBe(0);
+      expect(calls.map(({ body }) => body)).toEqual([
+        { text: "line 1\nline 2", preamble: "Be concise" },
+        { text: "Fix it", preamble: "line 1\nline 2" },
+      ]);
+
+      expect(await run(["--prompt", "-", "--preamble", "-"])).toBe(2);
+      expect(calls).toHaveLength(2);
+    });
+
     it("reports server errors with the error message", async () => {
       stubProjectApi(() => Response.json({ error: "Worktree is being created: wt_search" }, { status: 409 }));
 
@@ -1319,7 +1360,7 @@ describe("runWorktreeCommand", () => {
       const exitCode = await runWorktreeCommand(
         {
           command: "send",
-          args: ["feature/search", "Fix it"],
+          args: ["feature/search", "--prompt", "Fix it"],
           projectDir: "/repo",
           port: 5111,
         },
@@ -1338,7 +1379,7 @@ describe("runWorktreeCommand", () => {
 
       const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
-        { command: "send", args: ["no-such", "Fix it"], projectDir: "/repo", port: 5111 },
+        { command: "send", args: ["no-such", "--prompt", "Fix it"], projectDir: "/repo", port: 5111 },
         {
           resolveServedProject: async () => "myproject",
           stderr: (msg) => stderr.push(msg),
@@ -1359,7 +1400,7 @@ describe("runWorktreeCommand", () => {
       const exitCode = await runWorktreeCommand(
         {
           command: "send",
-          args: ["feature/search", "Fix it"],
+          args: ["feature/search", "--prompt", "Fix it"],
           projectDir: "/repo",
           port: 9999,
         },
@@ -1492,17 +1533,17 @@ describe("runWorktreeCommand restore", () => {
 describe("parsePortCommandArgs", () => {
   const x = { kind: "branch", name: "feature/x" } as const;
 
-  it("registers a label against the current worktree, optionally with a fixed port", () => {
-    expect(parsePortCommandArgs(["web"], x)).toEqual({ action: "register", target: x, label: "web" });
-    expect(parsePortCommandArgs(["web", "--port", "5173"], x))
-      .toEqual({ action: "register", target: x, label: "web", port: 5173 });
+  it("gets a label for the current worktree, optionally with a fixed port", () => {
+    expect(parsePortCommandArgs(["get", "web"], x)).toEqual({ action: "get", target: x, label: "web" });
+    expect(parsePortCommandArgs(["get", "web", "--port", "5173"], x))
+      .toEqual({ action: "get", target: x, label: "web", port: 5173 });
   });
 
   it("parses --keep, alone or with --port", () => {
-    expect(parsePortCommandArgs(["web", "--keep"], x))
-      .toEqual({ action: "register", target: x, label: "web", keep: true });
-    expect(parsePortCommandArgs(["--keep", "web", "--port", "5173"], x))
-      .toEqual({ action: "register", target: x, label: "web", port: 5173, keep: true });
+    expect(parsePortCommandArgs(["get", "web", "--keep"], x))
+      .toEqual({ action: "get", target: x, label: "web", keep: true });
+    expect(parsePortCommandArgs(["get", "--keep", "web", "--port", "5173"], x))
+      .toEqual({ action: "get", target: x, label: "web", port: 5173, keep: true });
   });
 
   it("parses ls and rm, and lets --worktree override the default", () => {
@@ -1517,18 +1558,30 @@ describe("parsePortCommandArgs", () => {
 
   it("defaults to an id target, and lets --worktree override it with a branch", () => {
     const id = { kind: "id", id: "wt_1" } as const;
-    expect(parsePortCommandArgs(["web"], id)).toEqual({ action: "register", target: id, label: "web" });
+    expect(parsePortCommandArgs(["get", "web"], id)).toEqual({ action: "get", target: id, label: "web" });
     expect(parsePortCommandArgs(["ls", "--worktree", "feature/x"], id)).toEqual({ action: "list", target: x });
   });
 
+  it("requires an explicit subcommand, with no default action or alias", () => {
+    expect(() => parsePortCommandArgs([], x)).toThrow("Missing subcommand: get|ls|rm");
+    expect(() => parsePortCommandArgs(["web"], x)).toThrow("Unknown port subcommand: web");
+    expect(() => parsePortCommandArgs(["list"], x)).toThrow("Unknown port subcommand: list");
+  });
+
   it("rejects bad input", () => {
-    expect(() => parsePortCommandArgs(["web"], null)).toThrow("--worktree");
-    expect(() => parsePortCommandArgs([], x)).toThrow("<label>");
-    expect(() => parsePortCommandArgs(["Web"], x)).toThrow("Invalid label");
-    expect(() => parsePortCommandArgs(["web", "--port", "99999"], x)).toThrow("Invalid port");
-    expect(() => parsePortCommandArgs(["rm", "web", "--port", "1"], x)).toThrow("--port");
-    expect(() => parsePortCommandArgs(["rm", "web", "--keep"], x)).toThrow("--keep");
-    expect(() => parsePortCommandArgs(["ls", "--keep"], x)).toThrow("no arguments");
+    expect(() => parsePortCommandArgs(["get", "web"], null)).toThrow("--worktree");
+    expect(() => parsePortCommandArgs(["get"], x)).toThrow("Missing required argument: <label>");
+    expect(() => parsePortCommandArgs(["get", "Web"], x)).toThrow("Invalid label");
+    expect(() => parsePortCommandArgs(["get", "web", "extra"], x)).toThrow("Unexpected argument: extra");
+    expect(() => parsePortCommandArgs(["get", "web", "--port", "99999"], x)).toThrow("Invalid port");
+    expect(() => parsePortCommandArgs(["rm"], x)).toThrow("Missing required argument: <label>");
+    expect(() => parsePortCommandArgs(["ls", "extra"], x)).toThrow("Unexpected argument: extra");
+  });
+
+  it("accepts --port and --keep only on get", () => {
+    expect(() => parsePortCommandArgs(["rm", "web", "--port", "1"], x)).toThrow('The "rm" subcommand does not take --port');
+    expect(() => parsePortCommandArgs(["rm", "web", "--keep"], x)).toThrow('The "rm" subcommand does not take --keep');
+    expect(() => parsePortCommandArgs(["ls", "--keep"], x)).toThrow('The "ls" subcommand does not take --keep');
   });
 
   it("returns null for --help", () => {
@@ -1548,7 +1601,7 @@ describe("runWorktreeCommand port", () => {
 
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
-      { command: "port", args: ["web"], projectDir: "/repo", port: 5111 },
+      { command: "port", args: ["get", "web"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
         resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
@@ -1566,7 +1619,7 @@ describe("runWorktreeCommand port", () => {
 
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
-      { command: "port", args: ["web", "--keep"], projectDir: "/repo", port: 5111 },
+      { command: "port", args: ["get", "web", "--keep"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
         resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
@@ -1623,7 +1676,7 @@ describe("runWorktreeCommand port", () => {
     };
 
     it("prints the registered port with its running state", async () => {
-      const { exitCode, calls, stdout } = await runPort(["web"], (call) => call.startsWith("POST ")
+      const { exitCode, calls, stdout } = await runPort(["get", "web"], (call) => call.startsWith("POST ")
         ? Response.json({ label: "web", port: 4100, keep: false })
         : Response.json({ ports: [{ label: "web", port: 4100, keep: false, running: true }] }));
 
@@ -1675,7 +1728,7 @@ describe("runWorktreeCommand port", () => {
       process.env.WEBMUX_BRANCH = "feature/renamed-away";
       const base = "/worktrees/wt_search/ports";
 
-      const registered = await runPort(["web"], "/repo");
+      const registered = await runPort(["get", "web"], "/repo");
       expect(registered.exitCode).toBe(0);
       expect(registered.calls).toEqual([`POST ${base}`]);
       expect(registered.stdout).toEqual(["4100"]);
@@ -1687,7 +1740,7 @@ describe("runWorktreeCommand port", () => {
 
     it("resolves an explicit --worktree branch to its id, even inside an agent pane", async () => {
       process.env.WEBMUX_WORKTREE_ID = "wt_search";
-      const { calls } = await runPort(["web", "--worktree", "feature/other"], "/repo");
+      const { calls } = await runPort(["get", "web", "--worktree", "feature/other"], "/repo");
       expect(calls).toEqual(["POST /worktrees/wt_feature_other/ports"]);
       const removed = await runPort(["rm", "web", "--worktree", "feature/other"], "/repo");
       expect(removed.stdout).toEqual(["Released web in feature/other"]);
@@ -1714,20 +1767,20 @@ describe("parseArtifactCommandArgs", () => {
   const x = { kind: "branch", name: "feature/x" } as const;
   const cwd = "/work/dir";
 
-  it("registers a path resolved against cwd, optionally with a title", () => {
-    expect(parseArtifactCommandArgs(["plan.md"], x, cwd))
-      .toEqual({ action: "register", target: x, path: "/work/dir/plan.md" });
-    expect(parseArtifactCommandArgs(["/abs/plan.md", "--title", "Plan sandbox"], x, cwd))
-      .toEqual({ action: "register", target: x, path: "/abs/plan.md", title: "Plan sandbox" });
-    expect(parseArtifactCommandArgs(["--title=T", "docs/a.html"], x, cwd))
-      .toEqual({ action: "register", target: x, path: "/work/dir/docs/a.html", title: "T" });
+  it("adds a path resolved against cwd, optionally with a title", () => {
+    expect(parseArtifactCommandArgs(["add", "plan.md"], x, cwd))
+      .toEqual({ action: "add", target: x, path: "/work/dir/plan.md" });
+    expect(parseArtifactCommandArgs(["add", "/abs/plan.md", "--title", "Plan sandbox"], x, cwd))
+      .toEqual({ action: "add", target: x, path: "/abs/plan.md", title: "Plan sandbox" });
+    expect(parseArtifactCommandArgs(["add", "--title=T", "docs/a.html"], x, cwd))
+      .toEqual({ action: "add", target: x, path: "/work/dir/docs/a.html", title: "T" });
   });
 
-  it("treats ls and rm as reserved words, and ./ls as a file", () => {
+  it("parses ls and rm, and adds a file named ls like any other", () => {
     expect(parseArtifactCommandArgs(["ls"], x, cwd)).toEqual({ action: "list", target: x });
     expect(parseArtifactCommandArgs(["rm", "art_1"], x, cwd)).toEqual({ action: "remove", target: x, arg: "art_1" });
-    expect(parseArtifactCommandArgs(["./ls"], x, cwd))
-      .toEqual({ action: "register", target: x, path: "/work/dir/ls" });
+    expect(parseArtifactCommandArgs(["add", "ls"], x, cwd))
+      .toEqual({ action: "add", target: x, path: "/work/dir/ls" });
   });
 
   it("targets --worktree over the default, and requires one of them", () => {
@@ -1735,19 +1788,27 @@ describe("parseArtifactCommandArgs", () => {
       .toEqual({ action: "list", target: { kind: "branch", name: "feature/y" } });
     const id = { kind: "id", id: "wt_1" } as const;
     expect(parseArtifactCommandArgs(["ls"], id, cwd)).toEqual({ action: "list", target: id });
-    expect(() => parseArtifactCommandArgs(["plan.md"], null, cwd)).toThrow("--worktree");
+    expect(() => parseArtifactCommandArgs(["add", "plan.md"], null, cwd)).toThrow("--worktree");
+  });
+
+  it("requires an explicit subcommand, with no default action", () => {
+    expect(() => parseArtifactCommandArgs([], x, cwd)).toThrow("Missing subcommand: add|ls|rm");
+    expect(() => parseArtifactCommandArgs(["plan.md"], x, cwd)).toThrow("Unknown artifact subcommand: plan.md");
   });
 
   it("rejects bad input", () => {
-    expect(() => parseArtifactCommandArgs([], x, cwd)).toThrow("<path>");
+    expect(() => parseArtifactCommandArgs(["add"], x, cwd)).toThrow("Missing required argument: <path>");
     expect(() => parseArtifactCommandArgs(["rm"], x, cwd)).toThrow("<id|path>");
     expect(() => parseArtifactCommandArgs(["rm", "a", "b"], x, cwd)).toThrow("Unexpected argument");
-    expect(() => parseArtifactCommandArgs(["rm", "a", "--title", "T"], x, cwd)).toThrow("--title");
-    expect(() => parseArtifactCommandArgs(["ls", "--title", "T"], x, cwd)).toThrow("no arguments");
-    expect(() => parseArtifactCommandArgs(["ls", "extra"], x, cwd)).toThrow("no arguments");
-    expect(() => parseArtifactCommandArgs(["a.md", "b.md"], x, cwd)).toThrow("Unexpected argument");
-    expect(() => parseArtifactCommandArgs(["a.md", "--bogus"], x, cwd)).toThrow("Unknown option");
-    expect(() => parseArtifactCommandArgs(["--title"], x, cwd)).toThrow();
+    expect(() => parseArtifactCommandArgs(["ls", "extra"], x, cwd)).toThrow("Unexpected argument: extra");
+    expect(() => parseArtifactCommandArgs(["add", "a.md", "b.md"], x, cwd)).toThrow("Unexpected argument");
+    expect(() => parseArtifactCommandArgs(["add", "a.md", "--bogus"], x, cwd)).toThrow("Unknown option");
+    expect(() => parseArtifactCommandArgs(["add", "--title"], x, cwd)).toThrow();
+  });
+
+  it("accepts --title only on add", () => {
+    expect(() => parseArtifactCommandArgs(["rm", "a", "--title", "T"], x, cwd)).toThrow('The "rm" subcommand does not take --title');
+    expect(() => parseArtifactCommandArgs(["ls", "--title", "T"], x, cwd)).toThrow('The "ls" subcommand does not take --title');
   });
 
   it("returns null for --help and -h", () => {
@@ -1837,7 +1898,7 @@ describe("runWorktreeCommand artifact", () => {
   it("prints only the artifact id when registering, sending the absolute path and title", async () => {
     const calls = stubProjectApi(() => Response.json(artifact()));
 
-    const { exitCode, stdout } = await runArtifact(["plan.md", "--title", "Plan"]);
+    const { exitCode, stdout } = await runArtifact(["add", "plan.md", "--title", "Plan"]);
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["plan"]);
@@ -1876,7 +1937,7 @@ describe("runWorktreeCommand artifact", () => {
       return JSON.parse(stdout[0]);
     };
 
-    expect(await runJson(["plan.md"], () => Response.json(artifact()))).toEqual(artifact());
+    expect(await runJson(["add", "plan.md"], () => Response.json(artifact()))).toEqual(artifact());
     expect(await runJson(["ls"], () => Response.json({ artifacts: [artifact()] }))).toEqual({ artifacts: [artifact()] });
     expect(await runJson(["rm", "plan"], (call) => call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] })))
       .toEqual({ removed: "plan" });
@@ -1902,7 +1963,7 @@ describe("runWorktreeCommand artifact", () => {
 
   it("exits 3 with the server message when registering a missing file", async () => {
     stubProjectApi(() => Response.json({ error: "File not found: /work/plan.md" }, { status: 404 }));
-    const { exitCode, stderr } = await runArtifact(["plan.md"]);
+    const { exitCode, stderr } = await runArtifact(["add", "plan.md"]);
     expect(exitCode).toBe(3);
     expect(stderr.join("\n")).toContain("File not found: /work/plan.md");
   });
@@ -1926,9 +1987,18 @@ describe("runWorktreeCommand artifact", () => {
     expect(urls).toEqual([`${PROJECT_API_BASE}/worktrees/wt_direct/artifacts`]);
   });
 
+  it("reads the title from stdin with --title -", async () => {
+    const calls = stubProjectApi(() => Response.json(artifact()));
+
+    const { exitCode } = await runArtifact(["add", "plan.md", "--title", "-"], { readStdin: async () => "From stdin\n" });
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "From stdin" } }]);
+  });
+
   it("prints usage for --help", async () => {
     const { exitCode, stdout } = await runArtifact(["--help"]);
     expect(exitCode).toBe(0);
-    expect(stdout[0]).toContain("webmux artifact <path>");
+    expect(stdout[0]).toContain("webmux artifact add <path>");
   });
 });

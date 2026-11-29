@@ -98,7 +98,7 @@ describe("getCommandUsage sections", () => {
 describe("getCommandSynopsis", () => {
   it("returns the first usage line without its inline description", () => {
     expect(getCommandSynopsis("open")).toBe("webmux open <worktree>");
-    expect(getCommandSynopsis("port")).toBe("webmux port <label> [--port <n>] [--keep]");
+    expect(getCommandSynopsis("port")).toBe("webmux port get <label> [--port <n>] [--keep] [-w <worktree>]");
     expect(getCommandSynopsis(null)).toBe(ROOT_SYNOPSIS);
   });
 });
