@@ -66,7 +66,7 @@ export function buildNativeTerminalLaunch(input: {
     `g_name="${groupedSessionPrefix}-${"$"}$-$(date +%s)"`,
     `owner_session_name=${quoteShell(state.session.sessionName)}`,
     `window_name=${quoteShell(state.session.windowName)}`,
-    `grouped_window_target="${"$"}g_name:${"$"}window_name"`,
+    `grouped_window_target="${"$"}g_name:=${"$"}window_name"`,
     `grouped_pane_target="${"$"}grouped_window_target.0"`,
     `cleanup() { ${tmuxCommand} kill-session -t "${"$"}g_name" >/dev/null 2>&1 || true; }`,
     "cleanup",

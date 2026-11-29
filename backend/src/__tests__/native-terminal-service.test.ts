@@ -79,7 +79,7 @@ describe("buildNativeTerminalLaunch", () => {
     expect(launch.data.shellCommand).toContain("wm-native-5111-wt_feature_search");
     expect(launch.data.shellCommand).toContain("new-session -d -s \"$g_name\" -t");
     expect(launch.data.shellCommand).toContain("window_name=");
-    expect(launch.data.shellCommand).toContain("grouped_window_target=\"$g_name:$window_name\"");
+    expect(launch.data.shellCommand).toContain("grouped_window_target=\"$g_name:=$window_name\"");
     expect(launch.data.shellCommand).toContain("wm-project-12345678");
     expect(launch.data.shellCommand).toContain("attach-session -t \"$g_name\"");
   });

@@ -175,6 +175,23 @@ describe("terminal adapter", () => {
     expect(attachCommand).not.toContain(`tmux set-option -t "owner" status off`);
   });
 
+  it("selects the window by exact name so a vanished window never falls back to a prefix match", async () => {
+    let attachCommand = "";
+    setFakeDependencies({
+      spawnPtyProcess: (args) => {
+        attachCommand = args.join(" ");
+        return createFakePtyProcess(1000, () => {});
+      },
+      spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
+    const groupedSessionName = extractGroupedSessionName(attachCommand.split(" "));
+
+    expect(attachCommand).toContain(`tmux select-window -t "${groupedSessionName}:=wm-b5ui"`);
+    expect(attachCommand).toContain(`tmux select-pane -t "${groupedSessionName}:=wm-b5ui.0"`);
+  });
+
   it("sends ctrl-c to the target pane when interrupting a prompt", async () => {
     const tmuxCalls: string[][] = [];
 
@@ -199,7 +216,7 @@ describe("terminal adapter", () => {
       "tmux",
       "send-keys",
       "-t",
-      "owner:wm-feature/search.0",
+      "owner:=wm-feature/search.0",
       "C-c",
     ]);
   });
@@ -237,10 +254,10 @@ describe("terminal adapter", () => {
     expect(result).toEqual({ ok: true });
     expect(slept).toEqual([200]);
     expect(tmuxCalls).toEqual([
-      ["tmux", "send-keys", "-t", "owner:wm-feature/search.0", "-l", "--", "Preamble:\n"],
+      ["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "-l", "--", "Preamble:\n"],
       ["tmux", "load-buffer", "-b", expect.stringMatching(/^wm-prompt-/), "-",],
-      ["tmux", "paste-buffer", "-rp", "-b", expect.stringMatching(/^wm-prompt-/), "-t", "owner:wm-feature/search.0", "-d"],
-      ["tmux", "send-keys", "-t", "owner:wm-feature/search.0", "Enter"],
+      ["tmux", "paste-buffer", "-rp", "-b", expect.stringMatching(/^wm-prompt-/), "-t", "owner:=wm-feature/search.0", "-d"],
+      ["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "Enter"],
     ]);
   });
 });

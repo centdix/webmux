@@ -6,7 +6,7 @@ import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/sr
 import { CommandUsageError, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, withServerConnection } from "./shared";
 import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
 import type { OpenSessionsState, PrEntry } from "../../backend/src/domain/model";
-import { buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
+import { buildExactWindowTarget, buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
 import type { AgentId, AutoNameConfig } from "../../backend/src/domain/config";
 import type { WorktreeCreationPhase } from "../../backend/src/domain/model";
 import { compareWorktreeOrder, isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -895,7 +895,7 @@ async function defaultConfirmPrune(worktreeCount: number): Promise<boolean> {
 function defaultSwitchToTmuxWindow(projectDir: string, branch: string): void {
   const sessionName = buildProjectSessionName(resolve(projectDir));
   const windowName = buildWorktreeWindowName(branch);
-  const target = `${sessionName}:${windowName}`;
+  const target = buildExactWindowTarget(sessionName, windowName);
 
   const selectResult = Bun.spawnSync(["tmux", "select-window", "-t", target], {
     stdout: "pipe",
