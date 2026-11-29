@@ -16,6 +16,7 @@ When you change this picture, update this file.
 |---|---|---|
 | All of `GitGateway` (status, worktree add/remove, branches, fetch, merge, diff, reset, ...) | `backend/src/adapters/git.ts` | #86, #87, #91 |
 | All of `TmuxGateway`, incl. `batch()` and `listWindows` on every reconcile | `backend/src/adapters/tmux.ts` | #92 |
+| `direnv version` probe (cached) and `direnv allow` before each lifecycle hook | `backend/src/adapters/hooks.ts` | #115 |
 
 `git.ts` has one spawn path (`spawnGit` → `runGit` / `tryRunGit`). Do not add a sync helper back.
 
@@ -41,7 +42,6 @@ Any new tmux code that checks whether something exists and then creates it must 
 
 | What | Where | Why it matters |
 |---|---|---|
-| `direnv allow` before each lifecycle hook | `backend/src/adapters/hooks.ts` | Usually fast, but it can stall with a heavy `.envrc`. The code around it is already async, so this is a small change. |
 | `git rev-parse` in `gitRoot` / `projectRoot` / `isGitRepo` | `backend/src/adapters/config.ts`, `backend/src/server.ts` | Runs once per project load or add. Rare and fast, so it is worth changing only for consistency. |
 
 ## Sync on purpose
