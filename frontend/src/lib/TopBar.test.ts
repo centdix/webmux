@@ -110,6 +110,34 @@ describe("TopBar", () => {
     open.mockRestore();
   });
 
+  it("opens the bell when the clicked unread badge is removed during the click", async () => {
+    render(TopBar, {
+      props: {
+        name: null,
+        worktree: undefined,
+        sshHost: "",
+        ide: "cursor",
+        notificationHistory: [
+          { id: 1, project: "webmux", worktreeId: "wt-main", branch: "main", type: "agent_stopped", message: "Agent stopped", timestamp: 0 },
+        ],
+        unreadCount: 12,
+        // App marks everything seen on open; Svelte flushes that (dropping the badge)
+        // before the click reaches the window listener.
+        onbellopen: () => screen.getByText("9+").remove(),
+        onclose: vi.fn(),
+        onarchive: vi.fn(),
+        onremove: vi.fn(),
+        onsettings: vi.fn(),
+        onCiClick: vi.fn(),
+        onReviewsClick: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(screen.getByText("9+"));
+
+    expect(screen.getByText("Agent stopped")).toBeInTheDocument();
+  });
+
   it("lists notifications of two projects that share an id", async () => {
     const base = { id: 1, worktreeId: "wt-main", branch: "main", type: "agent_stopped" as const, timestamp: Date.UTC(2026, 9, 31) };
     render(TopBar, {

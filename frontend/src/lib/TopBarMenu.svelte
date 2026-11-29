@@ -26,6 +26,8 @@
     if (open) onopen?.();
   }
 
+  // Capture phase: runs before the toggle re-renders the button (the unread badge
+  // disappears on open), which would otherwise detach `e.target` and read as outside.
   function handleWindowClick(e: MouseEvent): void {
     if (open && e.target instanceof Node && !container.contains(e.target)) open = false;
   }
@@ -57,7 +59,7 @@
   {/if}
 </div>
 
-<svelte:window onclick={handleWindowClick} />
+<svelte:window onclickcapture={handleWindowClick} />
 
 <style>
   .topbar-menu-dropdown {
