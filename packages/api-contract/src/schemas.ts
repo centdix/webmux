@@ -322,7 +322,7 @@ export const AppNotificationSchema = z.object({
   project: z.string(),
   worktreeId: z.string(),
   branch: z.string(),
-  type: z.enum(["agent_stopped", "pr_opened", "runtime_error", "worktree_auto_removed"]),
+  type: z.enum(["agent_stopped", "pr_opened", "runtime_error", "worktree_auto_removed", "artifact_added"]),
   message: z.string(),
   url: z.string().optional(),
   timestamp: z.number(),
