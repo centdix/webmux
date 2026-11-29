@@ -20,16 +20,19 @@
   let open = $state(false);
   let artifacts = $state<WorktreeArtifact[]>([]);
   let worktreeKey = $derived(`${project}:${worktreeId}`);
+  let latestRequest = 0;
 
-  async function load(): Promise<void> {
-    const key = worktreeKey;
-    const list = await fetchWorktreeArtifacts(project, worktreeId).catch(() => null);
-    if (list && worktreeKey === key) artifacts = list;
+  async function load(targetProject: string, targetWorktreeId: string): Promise<void> {
+    const request = ++latestRequest;
+    const list = await fetchWorktreeArtifacts(targetProject, targetWorktreeId).catch(() => null);
+    if (list && request === latestRequest) artifacts = list;
   }
 
+  // Keyed on the derived string, so a refreshed snapshot of the same worktree does not reload.
   $effect(() => {
+    void worktreeKey;
     artifacts = [];
-    untrack(() => void load());
+    untrack(() => void load(project, worktreeId));
   });
 
   let badge = $derived(
@@ -39,7 +42,7 @@
   );
 </script>
 
-<TopBarMenu title="Artifacts" bind:open onopen={() => void load()} {badge}>
+<TopBarMenu title="Artifacts" bind:open onopen={() => void load(project, worktreeId)} {badge}>
   {#snippet icon()}
     <svg
       xmlns="http://www.w3.org/2000/svg"
