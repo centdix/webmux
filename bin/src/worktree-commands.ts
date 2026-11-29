@@ -16,7 +16,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getCommandUsage, parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
-import { formatJson, formatTable, type Cell } from "./output";
+import { formatJson, formatRow, formatTable, type Cell } from "./output";
 import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -39,7 +39,7 @@ const PHASE_LABELS: Record<WorktreeCreationPhase, string> = {
 const CREATION_FOLLOW_TIMEOUT_MS = 10 * 60_000;
 
 /** Commands that take only a `<branch>`. */
-type BranchSubcommand = "open" | "close" | "remove";
+type BranchSubcommand = "show" | "open" | "close" | "remove";
 
 export type WorktreeSubcommand = WorktreeCommandName;
 
@@ -486,6 +486,37 @@ export function formatAllProjectsTable(projects: ProjectWorktreeListing[]): stri
   );
 }
 
+/** `show`: the snapshot with its registered ports and artifacts. */
+export type WorktreeDetails = ProjectWorktreeSnapshot & {
+  ports: WorktreePortListResponse["ports"];
+  artifacts: WorktreeArtifact[];
+};
+
+/** `show` as text: one `key<TAB>value` line per field, then one line per entry of each list. */
+export function formatWorktreeDetails(details: WorktreeDetails): string[] {
+  const outcome = details.oneshotOutcome;
+  const rows: Cell[][] = [
+    ["id", details.id],
+    ["branch", details.branch],
+    ["label", details.label],
+    ["status", details.status],
+    ["mux", details.mux],
+    ["path", details.path],
+    ["baseBranch", details.baseBranch],
+    ["profile", details.profile],
+    ["agentName", details.agentName],
+    ["dirty", details.dirty],
+    ["unpushed", details.unpushed],
+    ["archived", details.archived],
+    ["oneshotOutcome", outcome?.kind, ...outcome?.kind === "agentFinished" ? [outcome.agentStatus, outcome.prOpened] : []],
+    ...details.prs.map((pr) => ["prs", pr.number, pr.state, pr.url]),
+    ...details.services.map((service) => ["services", service.name, service.port, service.running]),
+    ...details.ports.map((entry) => ["ports", entry.label, entry.port, entry.keep, entry.running]),
+    ...details.artifacts.map((artifact) => ["artifacts", artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists]),
+  ];
+  return rows.map(formatRow);
+}
+
 export const PORT_COLUMNS = ["label", "port", "keep", "running"] as const;
 
 export function formatPortTable(ports: WorktreePortListResponse["ports"]): string[] {
@@ -804,6 +835,16 @@ export async function runWorktreeCommand(
     }
 
     switch (command) {
+      case "show": {
+        const details = await withWorktree(branch, async (api, worktree): Promise<WorktreeDetails> => {
+          const params = { id: worktree.id };
+          const [{ ports }, { artifacts }] = await Promise.all([api.fetchWorktreePorts({ params }), api.fetchWorktreeArtifacts({ params })]);
+          return { ...worktree, ports, artifacts };
+        });
+        if (json) printJson(details);
+        else for (const line of formatWorktreeDetails(details)) stdout(line);
+        return 0;
+      }
       case "open": {
         const { tmux, worktree } = await withWorktree(branch, async (api, { id }) => {
           const { tmux } = await api.openWorktree({ params: { id }, body: {} });

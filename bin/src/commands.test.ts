@@ -52,7 +52,7 @@ describe("getCommandUsage", () => {
 
 describe("--json", () => {
   it("is accepted only by commands that declare a JSON output", () => {
-    expect(parseCommandArgs("open", ["b", "--json"])?.flag("json")).toBe(true);
+    expect(parseCommandArgs("show", ["b", "--json"])?.flag("json")).toBe(true);
     expect(() => parseCommandArgs("init", ["--json"])).toThrow(new CommandUsageError("Unknown option: --json"));
     expect(supportsJson("list")).toBe(true);
     expect(supportsJson("serve")).toBe(false);
@@ -65,9 +65,9 @@ describe("--json", () => {
   });
 
   it("shows the flag and the JSON shape in the command help", () => {
-    const usage = getCommandUsage("open");
+    const usage = getCommandUsage("show");
     expect(usage).toContain("  --json                   Print one JSON object on stdout, errors included");
-    expect(usage).toContain("JSON output (--json):\n  Snapshot, after opening");
+    expect(usage).toContain("JSON output (--json):\n  Snapshot & { ports, artifacts }");
   });
 });
 

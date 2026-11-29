@@ -48,8 +48,8 @@ describe("runHelpCommand", () => {
 
   it("prints JSON for the global --json given before the command", () => {
     let output = "";
-    runHelpCommand(["open"], { json: true, stdout: (text) => { output += text; } });
-    expect(JSON.parse(output)).toMatchObject({ name: "open", usage: ["webmux open <branch>"], json: "Snapshot, after opening" });
+    runHelpCommand(["show"], { json: true, stdout: (text) => { output += text; } });
+    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <branch>"], json: "Snapshot & { ports, artifacts }" });
   });
 
   it("rejects an unknown command or an extra argument", () => {

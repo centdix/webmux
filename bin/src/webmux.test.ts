@@ -74,7 +74,7 @@ describe("webmux entrypoint", () => {
     expect(parseRootArgs(["--json", "list"])).toMatchObject({ json: true, command: "list", commandArgs: [] });
     expect(parseRootArgs(["list", "--json"])).toMatchObject({ json: false, command: "list", commandArgs: ["--json"] });
     expect(wantsJson(parseRootArgs(["--json", "list"]))).toBe(true);
-    expect(wantsJson(parseRootArgs(["open", "feature/x", "--json"]))).toBe(true);
+    expect(wantsJson(parseRootArgs(["show", "feature/x", "--json"]))).toBe(true);
     expect(wantsJson(parseRootArgs(["send", "feature/x", "--prompt", "--json"]))).toBe(false);
     expect(wantsJson(parseRootArgs(["init", "--json"]))).toBe(false);
   });

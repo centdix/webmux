@@ -13,12 +13,14 @@ import {
   parseListCommandArgs,
   parsePortCommandArgs,
   parseSendCommandArgs,
+  formatWorktreeDetails,
   listNotices,
   runWorktreeCommand,
   selectWorktrees,
   type ParsedAddCommand,
   type ParsedListCommand,
   type ParsedSendCommand,
+  type WorktreeDetails,
 } from "./worktree-commands";
 
 /** Replace `globalThis.fetch`, keeping Bun's `fetch.preconnect` so the stub is a full `typeof fetch`. */
@@ -166,6 +168,55 @@ describe("selectWorktrees / listNotices", () => {
       branches: [],
       notices: ['No worktrees found for "x".'],
     });
+  });
+});
+
+describe("formatWorktreeDetails", () => {
+  it("prints one key/value line per field, then one line per list entry, with - for empty values", () => {
+    const details: WorktreeDetails = {
+      ...typedSnapshot("feature/search", {
+        status: "idle",
+        mux: true,
+        path: "/repo/wt",
+        dirty: true,
+        services: [{ name: "web", port: 3000, running: true }],
+        prs: [{
+          repo: "o/r",
+          number: 12,
+          state: "open",
+          isDraft: false,
+          reviewDecision: "none",
+          url: "https://example.test/pr/12",
+          updatedAt: "",
+          ciStatus: "none",
+          ciChecks: [],
+          comments: [],
+        }],
+        oneshotOutcome: { kind: "agentFinished", agentStatus: "idle", prOpened: true },
+      }),
+      ports: [{ label: "web", port: 3000, keep: false, running: true }],
+      artifacts: [{ id: "a1", kind: "markdown", title: "Plan", path: "/repo/wt/plan.md", createdAt: "", updatedAt: "", exists: true, mtimeMs: null, size: null }],
+    };
+
+    expect(formatWorktreeDetails(details)).toEqual([
+      "id\twt_feature/search",
+      "branch\tfeature/search",
+      "label\t-",
+      "status\tidle",
+      "mux\ttrue",
+      "path\t/repo/wt",
+      "baseBranch\t-",
+      "profile\tdefault",
+      "agentName\tcodex",
+      "dirty\ttrue",
+      "unpushed\tfalse",
+      "archived\tfalse",
+      "oneshotOutcome\tagentFinished\tidle\ttrue",
+      "prs\t12\topen\thttps://example.test/pr/12",
+      "services\tweb\t3000\ttrue",
+      "ports\tweb\t3000\tfalse\ttrue",
+      "artifacts\ta1\tmarkdown\tPlan\t/repo/wt/plan.md\ttrue",
+    ]);
   });
 });
 
@@ -688,6 +739,41 @@ describe("runWorktreeCommand", () => {
       );
       return { exitCode, stdout, stderr, switchCalls, json: stdout.length === 1 ? JSON.parse(stdout[0]) : undefined };
     };
+
+    it("show prints the snapshot with its ports and artifacts", async () => {
+      const ports = [{ label: "web", port: 4100, keep: false, running: true }];
+      const artifacts = [{ id: "a1", path: "/p.md", title: "P", kind: "markdown", createdAt: "", updatedAt: "", exists: true, mtimeMs: 1, size: 1 }];
+      const calls = stubProjectApi((call) => call.endsWith("/ports") ? Response.json({ ports }) : Response.json({ artifacts }));
+
+      const { exitCode, json } = await runJson("show", ["feature/search"]);
+
+      expect(exitCode).toBe(0);
+      expect(calls.map(({ call }) => call).sort()).toEqual(["GET /worktrees/wt_search/artifacts", "GET /worktrees/wt_search/ports"]);
+      expect(json).toMatchObject({ id: "wt_search", branch: "feature/search", ports, artifacts });
+    });
+
+    it("show prints key/value lines without --json", async () => {
+      stubProjectApi((call) => call.endsWith("/ports") ? Response.json({ ports: [] }) : Response.json({ artifacts: [] }), [snapshot("feature/search", { services: [], prs: [] })]);
+      const stdout: string[] = [];
+
+      const exitCode = await runWorktreeCommand(
+        { command: "show", args: ["feature/search"], projectDir: "/repo", port: 5111 },
+        { resolveServedProject: async () => "myproject", stdout: (message) => stdout.push(message) },
+      );
+
+      expect(exitCode).toBe(0);
+      expect(stdout.slice(0, 2)).toEqual(["id\twt_feature/search", "branch\tfeature/search"]);
+    });
+
+    it("show reports an unknown branch as a JSON error on stdout", async () => {
+      stubProjectApi();
+
+      const { exitCode, stdout, stderr } = await runJson("show", ["nope"]);
+
+      expect(exitCode).toBe(3);
+      expect(JSON.parse(stdout[0])).toEqual({ error: { code: "not_found", message: "Worktree not found: nope" } });
+      expect(stderr).toEqual([]);
+    });
 
     it("reports a usage error as a JSON error on stdout", async () => {
       const { exitCode, json, stderr } = await runJson("open", []);

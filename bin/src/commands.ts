@@ -171,6 +171,20 @@ export const COMMANDS = [
     ],
   },
   {
+    name: "show",
+    summary: "Show one worktree with its ports and artifacts",
+    ...branchUsage("show"),
+    description: [
+      "Prints one `key<TAB>value` line per field: id, branch, label, status,",
+      "mux (true while the tmux session is open), path, baseBranch, profile, agentName,",
+      "dirty, unpushed, archived, oneshotOutcome (kind [agentStatus prOpened]). Then one",
+      "line per entry of prs (number state url), services (name port running),",
+      "ports (label port keep running) and artifacts (id kind title path exists).",
+      "An empty value prints as -.",
+    ],
+    json: "Snapshot & { ports, artifacts }",
+  },
+  {
     name: "list",
     summary: "List worktrees and their status",
     usage: ["webmux list [--all|--archived] [--search <text>] [--all-projects]"],
