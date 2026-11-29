@@ -1,6 +1,7 @@
 import { ApiError } from "@webmux/api-contract/errors";
 import { CommandUsageError, getCommandSynopsis, type CommandName } from "./commands";
 import { KIND_EXIT_CODES, type ErrorKind, type ExitCode } from "./exit-codes";
+import { formatJson } from "./output";
 
 /** The target of a command (worktree, artifact, project, service…) does not exist. */
 export class NotFoundError extends Error {}
@@ -57,15 +58,30 @@ export function formatErrorLines(error: CliError, synopsis: string): string[] {
   return error.kind === "usage" ? [`error: ${error.message}`, `usage: ${synopsis}`] : [`error: ${error.message}`];
 }
 
+/** The `--json` form of a failure: `{"error":{"code":"<kind>","message":"..."}}`. */
+export function formatErrorJson(error: CliError): string {
+  return formatJson({ error: { code: error.kind, message: error.message } });
+}
+
 export interface ErrorReportOptions {
   /** Command whose synopsis follows a usage error; null for the root parser. */
   command: CommandName | null;
+  /** Print the failure as one JSON object on stdout instead of text on stderr. */
+  json?: boolean;
+  stdout?: (line: string) => void;
   stderr?: (line: string) => void;
 }
 
 /** The single place every command reports a failure. Returns the exit code to exit with. */
-export function reportError(error: unknown, { command, stderr = console.error }: ErrorReportOptions): ExitCode {
+export function reportError(
+  error: unknown,
+  { command, json = false, stdout = console.log, stderr = console.error }: ErrorReportOptions,
+): ExitCode {
   const cliError = toCliError(error);
-  for (const line of formatErrorLines(cliError, getCommandSynopsis(command))) stderr(line);
+  if (json) {
+    stdout(formatErrorJson(cliError));
+  } else {
+    for (const line of formatErrorLines(cliError, getCommandSynopsis(command))) stderr(line);
+  }
   return cliError.code;
 }
