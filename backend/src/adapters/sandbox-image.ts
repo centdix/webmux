@@ -11,7 +11,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \\
  && apt-get install -y --no-install-recommends \\
     ca-certificates curl git gnupg sudo openssh-client unzip build-essential less procps \\
- && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \\
+ && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \\
  && apt-get install -y --no-install-recommends nodejs \\
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \\
     -o /usr/share/keyrings/githubcli-archive-keyring.gpg \\

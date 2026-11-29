@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildDockerRunArgs,
+  buildGitShadows,
   buildProtectedGitPaths,
   buildSandboxGitConfig,
   pickGhToken,
@@ -47,7 +48,8 @@ function makeOpts(overrides: Partial<LaunchContainerOpts> = {}): LaunchContainer
 
 const AGENT_SPECS = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandbox);
 const NO_CREDENTIALS: SandboxCredentials = { ghToken: null, gitIdentity: null, sshAuthSock: null };
-const PROTECTED = ["/repos/main/.git/hooks", "/repos/main/.git/config", "/repos/my-branch/.git"];
+const PROTECTED = ["/repos/main/.git/config", "/repos/my-branch/.git"];
+const SHADOWS = buildGitShadows("/repos/main", "/state/docker/git-shadow/wm-test-123");
 
 /** `docker run` argv, with the spawn env that resolves its bare `-e KEY` flags. */
 type BuiltArgs = string[] & { env: Record<string, string> };
@@ -70,6 +72,7 @@ function build(
     hostEnv,
     credentials,
     protectedGitPaths: PROTECTED,
+    gitShadows: SHADOWS,
     agentSpecs: AGENT_SPECS,
     existingPaths,
     webmuxCli,
@@ -501,25 +504,27 @@ describe("buildDockerRunArgs — git hardening", () => {
     expect(m).toContain("/repos/my-branch:/repos/my-branch");
     for (const path of PROTECTED) expect(m).toContain(`${path}:${path}:ro`);
   });
+
+  it("mounts a writable per-container copy over .git/hooks", () => {
+    const m = mounts(build(makeOpts()));
+    expect(m).toContain("/state/docker/git-shadow/wm-test-123/hooks:/repos/main/.git/hooks");
+    expect(m.some((v) => v.startsWith("/repos/main/.git/hooks:"))).toBe(false);
+  });
 });
 
 describe("buildProtectedGitPaths", () => {
   const admin = "/repos/main/.git/worktrees/my-branch";
 
-  it("covers hooks, config, the worktree gitfile and the worktree admin files that exist", () => {
-    const present = new Set([
-      "/repos/main/.git/hooks", "/repos/main/.git/config", "/repos/my-branch/.git",
-      `${admin}/commondir`, `${admin}/gitdir`,
-    ]);
+  it("covers config, the worktree gitfile and the worktree admin files that exist", () => {
+    const present = new Set(["/repos/main/.git/config", "/repos/my-branch/.git", `${admin}/commondir`, `${admin}/gitdir`]);
     expect(buildProtectedGitPaths("/repos/main", "/repos/my-branch", admin, (p) => present.has(p))).toEqual([
-      "/repos/main/.git/hooks", "/repos/main/.git/config", "/repos/my-branch/.git",
-      `${admin}/commondir`, `${admin}/gitdir`,
+      "/repos/main/.git/config", "/repos/my-branch/.git", `${admin}/commondir`, `${admin}/gitdir`,
     ]);
   });
 
   it("includes config.worktree only when it exists, and skips admin files without an admin dir", () => {
     expect(buildProtectedGitPaths("/r", "/w", `/r/.git/worktrees/w`, () => true)).toContain("/r/.git/worktrees/w/config.worktree");
-    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual(["/r/.git/hooks", "/r/.git/config", "/w/.git"]);
+    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual(["/r/.git/config", "/w/.git"]);
   });
 });
 
@@ -653,6 +658,6 @@ describe("default sandbox image", () => {
     for (const pkg of ["ca-certificates", "curl", "git", "sudo", "openssh-client", "unzip", "build-essential", "nodejs", " gh"]) {
       expect(DEFAULT_SANDBOX_DOCKERFILE).toContain(pkg);
     }
-    expect(DEFAULT_SANDBOX_DOCKERFILE).toContain("setup_22.x");
+    expect(DEFAULT_SANDBOX_DOCKERFILE).toContain("setup_24.x");
   });
 });
