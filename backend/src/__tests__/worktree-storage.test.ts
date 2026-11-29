@@ -78,24 +78,24 @@ class FakeGitGateway implements GitGateway {
     return "";
   }
 
-  createWorktree(opts: {
+  async createWorktree(opts: {
     repoRoot: string;
     worktreePath: string;
     branch: string;
     mode: "new" | "existing";
     baseBranch?: string;
     startPoint?: string;
-  }): void {
+  }): Promise<void> {
     this.calls.push(
       `createWorktree:${opts.repoRoot}:${opts.worktreePath}:${opts.branch}:${opts.mode}:${opts.baseBranch ?? ""}:${opts.startPoint ?? ""}`,
     );
   }
 
-  removeWorktree(): void {
+  async removeWorktree(): Promise<void> {
     this.calls.push("removeWorktree");
   }
 
-  deleteBranch(): void {
+  async deleteBranch(): Promise<void> {
     this.calls.push("deleteBranch");
   }
 
@@ -115,7 +115,7 @@ class FakeGitGateway implements GitGateway {
     return [];
   }
 
-  fetchBranch(_repoRoot: string, remote: string, branch: string): TryGitCommandResult {
+  async fetchBranch(_repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult> {
     this.calls.push(`fetchBranch:${remote}:${branch}`);
     return this.fetchResult;
   }

@@ -112,18 +112,18 @@ function cleanupSessionLayout(
   }
 }
 
-function rollbackManagedWorktreeCreation(
+async function rollbackManagedWorktreeCreation(
   opts: Pick<CreateManagedWorktreeOptions, "repoRoot" | "worktreePath" | "branch" | "deleteBranchOnRollback">,
   sessionLayoutPlan: SessionLayoutPlan | undefined,
   git: GitGateway,
   deps: CreateManagedWorktreeDependencies,
-): string | null {
+): Promise<string | null> {
   const cleanupErrors: string[] = [];
   const sessionCleanupError = cleanupSessionLayout(deps.tmux, sessionLayoutPlan);
   if (sessionCleanupError) cleanupErrors.push(sessionCleanupError);
 
   try {
-    git.removeWorktree({
+    await git.removeWorktree({
       repoRoot: opts.repoRoot,
       worktreePath: opts.worktreePath,
       force: true,
@@ -134,7 +134,7 @@ function rollbackManagedWorktreeCreation(
 
   if (opts.deleteBranchOnRollback ?? true) {
     try {
-      git.deleteBranch(opts.repoRoot, opts.branch, true);
+      await git.deleteBranch(opts.repoRoot, opts.branch, true);
     } catch (error) {
       cleanupErrors.push(`branch rollback failed: ${toErrorMessage(error)}`);
     }
@@ -192,8 +192,8 @@ export async function initializeManagedWorktree(
 
 /** Fetch the base from origin so new worktrees start from the latest remote state.
  *  Falls back to the local ref when origin is unreachable or doesn't have the branch. */
-function resolveRemoteBaseRef(git: GitGateway, repoRoot: string, baseBranch: string): string {
-  const fetched = git.fetchBranch(repoRoot, "origin", baseBranch);
+async function resolveRemoteBaseRef(git: GitGateway, repoRoot: string, baseBranch: string): Promise<string> {
+  const fetched = await git.fetchBranch(repoRoot, "origin", baseBranch);
   if (fetched.ok) return `origin/${baseBranch}`;
   log.warn(`[worktree:add] fetch origin/${baseBranch} failed, using local ${baseBranch}: ${fetched.stderr}`);
   return baseBranch;
@@ -208,12 +208,12 @@ export async function createManagedWorktree(
   let sessionLayoutPlan = opts.sessionLayoutPlan;
 
   try {
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot: opts.repoRoot,
       worktreePath: opts.worktreePath,
       branch: opts.branch,
       mode: opts.mode,
-      baseBranch: opts.mode === "new" && opts.baseBranch ? resolveRemoteBaseRef(git, opts.repoRoot, opts.baseBranch) : opts.baseBranch,
+      baseBranch: opts.mode === "new" && opts.baseBranch ? await resolveRemoteBaseRef(git, opts.repoRoot, opts.baseBranch) : opts.baseBranch,
       startPoint: opts.startPoint,
     });
     worktreeCreated = true;
@@ -249,25 +249,25 @@ export async function createManagedWorktree(
   } catch (error) {
     if (!worktreeCreated) throw error;
 
-    const rollbackError = rollbackManagedWorktreeCreation(opts, sessionLayoutPlan, git, deps);
+    const rollbackError = await rollbackManagedWorktreeCreation(opts, sessionLayoutPlan, git, deps);
     if (!rollbackError) throw error;
 
     throw new Error(`${toErrorMessage(error)}; ${rollbackError}`);
   }
 }
 
-export function removeManagedWorktree(
+export async function removeManagedWorktree(
   opts: RemoveManagedWorktreeOptions,
   git: GitGateway = new BunGitGateway(),
-): void {
-  git.removeWorktree({
+): Promise<void> {
+  await git.removeWorktree({
     repoRoot: opts.repoRoot,
     worktreePath: opts.worktreePath,
     force: opts.force,
   });
 
   if (opts.deleteBranch && opts.branch) {
-    git.deleteBranch(opts.repoRoot, opts.branch, opts.deleteBranchForce);
+    await git.deleteBranch(opts.repoRoot, opts.branch, opts.deleteBranchForce);
   }
 }
 

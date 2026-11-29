@@ -68,15 +68,15 @@ class FakeGitGateway implements GitGateway {
     return "";
   }
 
-  createWorktree(): void {
+  async createWorktree(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  removeWorktree(): void {
+  async removeWorktree(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  deleteBranch(): void {
+  async deleteBranch(): Promise<void> {
     throw new Error("not implemented");
   }
 
@@ -96,7 +96,7 @@ class FakeGitGateway implements GitGateway {
     return [];
   }
 
-  fetchBranch(_repoRoot: string, _remote: string, _branch: string): TryGitCommandResult {
+  async fetchBranch(_repoRoot: string, _remote: string, _branch: string): Promise<TryGitCommandResult> {
     return { ok: true, stdout: "" };
   }
 

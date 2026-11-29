@@ -20,7 +20,7 @@ export async function pullMainBranch(deps: AutoPullDependencies): Promise<AutoPu
 
   const beforeCommit = (await git.readWorktreeStatus(projectRoot)).currentCommit;
 
-  const fetchResult = git.fetchBranch(projectRoot, "origin", mainBranch);
+  const fetchResult = await git.fetchBranch(projectRoot, "origin", mainBranch);
   if (!fetchResult.ok) {
     return { status: "fetch_failed", error: fetchResult.stderr };
   }
@@ -46,7 +46,7 @@ export async function forcePullMainBranch(deps: AutoPullDependencies): Promise<A
 
   const beforeCommit = (await git.readWorktreeStatus(projectRoot)).currentCommit;
 
-  const fetchResult = git.fetchBranch(projectRoot, "origin", mainBranch);
+  const fetchResult = await git.fetchBranch(projectRoot, "origin", mainBranch);
   if (!fetchResult.ok) {
     return { status: "fetch_failed", error: fetchResult.stderr };
   }
