@@ -2390,6 +2390,32 @@ describe("LifecycleService", () => {
     expect(run(["git", "branch", "--list", "feature-dirty"], repoRoot)).toBe("");
   });
 
+  it("removes a detached worktree without deleting the branch named like its directory", async () => {
+    const repoRoot = await initRepo();
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    const worktreePath = join(repoRoot, "__worktrees", "victim");
+    run(["git", "branch", "victim"], repoRoot);
+    run(["git", "worktree", "add", "--detach", worktreePath], repoRoot);
+
+    await lifecycle.removeWorktree(makeUnmanagedWorktreeId(worktreePath));
+
+    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
+  });
+
+  it("prunes a detached worktree without deleting the branch named like its directory", async () => {
+    const repoRoot = await initRepo();
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    const worktreePath = join(repoRoot, "__worktrees", "victim");
+    run(["git", "branch", "victim"], repoRoot);
+    run(["git", "worktree", "add", "--detach", worktreePath], repoRoot);
+
+    await lifecycle.pruneWorktrees();
+
+    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
+  });
+
   it("releases every port the removed worktree registered, kept ones included", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
@@ -2573,6 +2599,25 @@ describe("LifecycleService", () => {
     expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-merge"], repoRoot)).toBe("");
     expect(await Bun.file(join(repoRoot, "README.md")).text()).toContain("merged change");
+  });
+
+  it("refuses to merge a detached worktree and leaves main and the same-named branch alone", async () => {
+    const repoRoot = await initRepo();
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    run(["git", "checkout", "-b", "victim"], repoRoot);
+    await Bun.write(join(repoRoot, "README.md"), "# victim change\n");
+    run(["git", "add", "README.md"], repoRoot);
+    run(["git", "commit", "-m", "victim change"], repoRoot);
+    run(["git", "checkout", "main"], repoRoot);
+    const mainBefore = run(["git", "rev-parse", "main"], repoRoot);
+    const worktreePath = join(repoRoot, "__worktrees", "victim");
+    run(["git", "worktree", "add", "--detach", worktreePath], repoRoot);
+
+    await expect(lifecycle.mergeWorktree(makeUnmanagedWorktreeId(worktreePath))).rejects.toMatchObject({ status: 409 });
+
+    expect(run(["git", "rev-parse", "main"], repoRoot)).toBe(mainBefore);
+    expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
+    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
   });
 
   it("merges and cleans up a worktree even when the source branch is ahead", async () => {

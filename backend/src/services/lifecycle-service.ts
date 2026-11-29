@@ -767,12 +767,15 @@ export class LifecycleService {
     try {
       const resolved = await this.resolveExistingWorktree(worktreeId);
       const { branch } = resolved;
+      if (!resolved.entry.branch) {
+        throw new LifecycleError(`Cannot merge a detached worktree: ${branch}`, 409);
+      }
       this.ensureNoUncommittedChanges(resolved.entry);
 
       mergeManagedWorktree(
         {
           repoRoot: this.deps.projectRoot,
-          sourceBranch: branch,
+          sourceBranch: resolved.entry.branch,
           targetBranch: this.deps.config.workspace.mainBranch,
         },
         this.deps.git,
@@ -1387,7 +1390,7 @@ export class LifecycleService {
       {
         repoRoot: this.deps.projectRoot,
         worktreePath: resolved.entry.path,
-        branch,
+        branch: resolved.entry.branch ?? undefined,
         force: true,
         deleteBranch: true,
         deleteBranchForce: true,
