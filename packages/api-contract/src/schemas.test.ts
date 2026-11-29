@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   AllProjectWorktreesResponseSchema,
-  CreateLinearIssueRequestSchema,
   CreateWorktreeResponseSchema,
-  LinearDuplicateCheckRequestSchema,
   OpenWorktreeResponseSchema,
   ProjectSnapshotSchema,
   ProjectWorktreeSnapshotSchema,
@@ -129,20 +127,6 @@ describe("tmux targets", () => {
   });
 });
 
-describe("LinearDuplicateCheckRequestSchema", () => {
-  it("normalizes the team key like worktree creation does", () => {
-    expect(LinearDuplicateCheckRequestSchema.parse({ prompt: "fix login", teamKey: " eng " })).toEqual({
-      prompt: "fix login",
-      teamKey: "ENG",
-    });
-  });
-
-  it("rejects an issue id as team key and an empty prompt", () => {
-    expect(LinearDuplicateCheckRequestSchema.safeParse({ prompt: "fix login", teamKey: "ENG-1" }).success).toBe(false);
-    expect(LinearDuplicateCheckRequestSchema.safeParse({ prompt: "  ", teamKey: "ENG" }).success).toBe(false);
-  });
-});
-
 describe("worktree artifact schemas", () => {
   it("requires a non-empty path and an optional title on register", () => {
     expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md", title: "Plan" })).toEqual({ path: "/a/plan.md", title: "Plan" });
@@ -183,16 +167,5 @@ describe("PruneWorktreesSchema", () => {
     };
     expect(PruneWorktreesResponseSchema.parse(response)).toEqual(response);
     expect(PruneWorktreesResponseSchema.safeParse({ branches: [] }).success).toBe(false);
-  });
-});
-
-describe("CreateLinearIssueRequestSchema", () => {
-  it("normalizes the team key and requires a title", () => {
-    expect(CreateLinearIssueRequestSchema.parse({ teamKey: " eng ", title: "Fix login" })).toEqual({
-      teamKey: "ENG",
-      title: "Fix login",
-    });
-    expect(CreateLinearIssueRequestSchema.safeParse({ teamKey: "ENG", title: " " }).success).toBe(false);
-    expect(CreateLinearIssueRequestSchema.safeParse({ teamKey: "ENG-1", title: "Fix login" }).success).toBe(false);
   });
 });

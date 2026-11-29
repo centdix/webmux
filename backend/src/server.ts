@@ -11,9 +11,7 @@ import {
   projectApiPaths,
   AllProjectWorktreesQuerySchema,
   AvailableBranchesQuerySchema,
-  CreateLinearIssueRequestSchema,
   CreateWorktreeRequestSchema,
-  LinearDuplicateCheckRequestSchema,
   NotificationIdParamsSchema,
   type OneshotConfig,
   OpenWorktreeRequestSchema,
@@ -98,11 +96,10 @@ import {
   createLinearIssue,
   fetchAssignedIssues,
   fetchIssueWithAttachments,
-  createTeamLinearIssue,
   fetchTeamByKey,
   uploadAttachmentFile,
 } from "./services/linear-service";
-import { checkLinearDuplicate, resolveLinearTicketTitle } from "./services/linear-title-service";
+import { resolveLinearTicketTitle } from "./services/linear-title-service";
 import {
   buildSeedFromLinear,
   defaultSeedFromLinearDeps,
@@ -1776,30 +1773,6 @@ async function apiGetLinearIssues(): Promise<Response> {
   return jsonResponse(result.data);
 }
 
-async function apiCheckLinearDuplicate(req: Request): Promise<Response> {
-  const parsed = await parseJsonBody(req, LinearDuplicateCheckRequestSchema);
-  if (!parsed.ok) return parsed.response;
-  const unavailable = linearUnavailable();
-  if (unavailable) return errorResponse(unavailable.error, unavailable.status);
-
-  const result = await checkLinearDuplicate({ ...parsed.data, autoName: config.autoName });
-  if (!result.ok) return errorResponse(result.error, result.status);
-  log.info(`[linear:duplicate-check] team=${parsed.data.teamKey} titleSource=${result.data.titleSource} duplicate=${result.data.duplicate?.identifier ?? "none"}`);
-  return jsonResponse(result.data);
-}
-
-async function apiCreateLinearIssue(req: Request): Promise<Response> {
-  const parsed = await parseJsonBody(req, CreateLinearIssueRequestSchema);
-  if (!parsed.ok) return parsed.response;
-  const unavailable = linearUnavailable();
-  if (unavailable) return errorResponse(unavailable.error, unavailable.status);
-
-  const result = await createTeamLinearIssue(parsed.data);
-  if (!result.ok) return errorResponse(result.error, result.status);
-  log.info(`[linear:create-issue] team=${parsed.data.teamKey} issue=${result.data.identifier}`);
-  return jsonResponse(result.data);
-}
-
 function apiGetAutoNameConfig(): Response {
   const apiKey = Bun.env.LINEAR_API_KEY;
   const linearAvailability = !config.integrations.linear.enabled
@@ -2270,12 +2243,8 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.fetchLinearIssues]: {
       GET: () => catching(routeLabel("GET", projectApiPaths.fetchLinearIssues), () => apiGetLinearIssues()),
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.createLinearIssue), () => apiCreateLinearIssue(req)),
     },
 
-    [projectApiPaths.checkLinearDuplicate]: {
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.checkLinearDuplicate), () => apiCheckLinearDuplicate(req)),
-    },
 
     [projectApiPaths.fetchAutoNameConfig]: {
       GET: () => catching(routeLabel("GET", projectApiPaths.fetchAutoNameConfig), async () => apiGetAutoNameConfig()),

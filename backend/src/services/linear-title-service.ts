@@ -1,7 +1,7 @@
 import type { AutoNameConfig } from "../domain/config";
 import { log } from "../lib/log";
 import { llmProviderLabel, runShortLlmTask, type RunLlmResult } from "./llm-spawn";
-import { fetchTeamByKey, searchTeamIssuesByKeywords, type FetchTeamResult, type LinearIssue } from "./linear-service";
+import { searchTeamIssuesByKeywords, type LinearIssue } from "./linear-service";
 
 // Haiku low-effort polish runs 9-12s steady-state, ~20s on cold start. 30s
 // gives ~50% headroom over cold-start so the LLM call usually completes; the
@@ -285,65 +285,4 @@ function parseDedupResponse(stdout: string, candidates: LinearIssue[]): LinearIs
   if (!match) return null;
   const identifier = match[1].toUpperCase();
   return candidates.find((c) => c.identifier.toUpperCase() === identifier) ?? null;
-}
-
-export interface CheckLinearDuplicateInput {
-  prompt: string;
-  teamKey: string;
-  autoName: AutoNameConfig | null;
-}
-
-export interface CheckLinearDuplicateDependencies {
-  polishTitle: (input: PolishLinearIssueTitleInput) => Promise<PolishedTitleResult | null>;
-  fetchTeam: (teamKey: string) => Promise<FetchTeamResult>;
-  findDuplicate: (input: FindDuplicateLinearIssueInput) => Promise<LinearIssue | null>;
-}
-
-export type CheckLinearDuplicateResult =
-  | {
-    ok: true;
-    data: {
-      title: string;
-      titleSource: TitlePolishSource;
-      duplicate: Pick<LinearIssue, "identifier" | "title" | "url"> | null;
-    };
-  }
-  | { ok: false; error: string; status: number };
-
-export const defaultCheckLinearDuplicateDeps: CheckLinearDuplicateDependencies = {
-  polishTitle: polishLinearIssueTitle,
-  fetchTeam: fetchTeamByKey,
-  findDuplicate: findDuplicateLinearIssue,
-};
-
-/** Title a new issue from the prompt, then look for an existing team issue describing the same
- *  task. The search needs the autoName LLM to filter keyword hits, so it only runs when configured. */
-export async function checkLinearDuplicate(
-  input: CheckLinearDuplicateInput,
-  deps: CheckLinearDuplicateDependencies = defaultCheckLinearDuplicateDeps,
-): Promise<CheckLinearDuplicateResult> {
-  // The team lookup is cheap and can 404, so it runs before the slow title polish.
-  const team = await deps.fetchTeam(input.teamKey);
-  if (!team.ok) return { ok: false, error: team.error, status: team.status };
-
-  const polished = await deps.polishTitle({ prompt: input.prompt, autoName: input.autoName });
-  if (!polished) return { ok: false, error: "Linear issue title could not be derived from the prompt", status: 400 };
-
-  const duplicate = input.autoName
-    ? await deps.findDuplicate({
-      polishedTitle: polished.title,
-      prompt: input.prompt,
-      teamId: team.data.id,
-      autoName: input.autoName,
-    })
-    : null;
-
-  return {
-    ok: true,
-    data: {
-      title: polished.title,
-      titleSource: polished.source,
-      duplicate: duplicate ? { identifier: duplicate.identifier, title: duplicate.title, url: duplicate.url } : null,
-    },
-  };
 }

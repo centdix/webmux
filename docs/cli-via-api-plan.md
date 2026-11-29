@@ -23,7 +23,7 @@ shared by the dashboard and the CLI.
 | `prune` | in-process runtime + local closed-window detection | **missing** |
 | `restore` | reads `openSessions` + tmux, opens in-process | **missing** (server already snapshots open sessions every 30s) |
 | `send` `tab` `port` `linear` `project` | API | done |
-| `oneshot` | API + local Linear (seed, title polish, dedup, issue create) | partial |
+| `oneshot` | API + local Linear (seed, title polish, dedup, issue create) | partial (Linear parts are being removed, not migrated) |
 
 ### Problems caused by the in-process runtime
 
@@ -45,7 +45,7 @@ shared by the dashboard and the CLI.
 
 - arg parsing, help text, output formatting;
 - tmux `switch-client` / `attach-session` after `add`, `open`, `restore`;
-- interactive confirmations (`prune`, Linear duplicate choice);
+- interactive confirmations (`prune`);
 - default `port` target (`$WEBMUX_WORKTREE_ID`, else current branch);
 - completions.
 
@@ -64,17 +64,38 @@ shared by the dashboard and the CLI.
 |---|---|
 | `POST /worktrees/prune` | body `{ dryRun?: boolean, branches?: string[] }` → `{ branches: string[], skipped: Array<{ branch, reason }>, failed: Array<{ branch, error }> }` (dry run: would-be-removed; otherwise removed). `branches` in the body is the set confirmed from the dry run: only those still closed are removed |
 | `POST /sessions/restore` | → `{ restored: string[], skipped: Array<{ branch, reason }>, failed: Array<{ branch, error }> }` |
-| `POST /linear/duplicate-check` | body `{ prompt, teamKey }` → `{ title, duplicate: LinearIssue \| null }` |
-| `POST /linear/issues` | body `{ teamKey, title }` → `{ identifier, url }` (empty description) |
 | tmux target | `openWorktree` / `createWorktree` / restore responses (or snapshot) include `{ session, window }` so the CLI stops importing tmux naming helpers |
 | remove `fromLinear.conversationContext` | only the CLI pre-resolved the seed; the server resolves it |
 
+## Linear scope
+
+Linear features are being narrowed; the dropped ones are removed, not migrated
+to the API.
+
+**Keep**
+- Linear panel + "Implement" (`fromLinear`, resolved server-side via
+  `buildSeedFromLinear`: issue header + branch from the linked PR /
+  `issue.branchName`).
+- `webmux add --from-linear` (CLI parity).
+- The worktree Linear badge.
+- The auto-create watcher (both labels). The `webmux_oneshot` variant keeps
+  auto-close and the pickup comment, but does NOT post the result back.
+
+**Remove**
+- "Create Linear ticket" option at worktree creation (`createLinearTicket`,
+  `createTicketOption`, title polish).
+- "Post to Linear": `LinearPostDialog`, the `postWorktreeToLinear` endpoint,
+  `webmux linear post`, conversation export + webmux attachment seeding.
+- `oneshot --linear` and `postToLinearOnDone`.
+
+`oneshot` itself (without Linear) is kept.
+
 ## Stack (draft PRs on the fork, `gh stack`)
 
-1. **api: prune, restore, linear duplicate-check, tmux target**
+1. **api endpoints: prune, restore, tmux targets**
    - contract + schemas in `packages/api-contract`, handlers in `server.ts`
-     delegating to existing `lifecycleService.pruneWorktrees`,
-     `session-restore-service`, `linear-title-service`.
+     delegating to existing `lifecycleService.pruneWorktrees` and
+     `session-restore-service`.
    - backend tests per endpoint.
 2. **cli: lifecycle commands via API**
    - `open close refresh archive unarchive remove merge label profile` call
@@ -84,17 +105,15 @@ shared by the dashboard and the CLI.
    - `createWorktree` with a client-chosen `worktreeId`; progress via
      `waitForWorktree`; `--from-linear` sends `fromLinear: { issueId }` only.
    - `oneshot` reuses `waitForWorktree`.
-4. **cli: `list`, `list --all-projects`, `prune`, `restore` via API**
+4. **remove dropped Linear features** (backend, frontend, CLI; see Linear scope)
+5. **cli: `list`, `list --all-projects`, `prune`, `restore` via API**
    - list renders snapshot rows (no local git/tmux/fs reads, no re-sort).
-5. **cleanup**
-   - `oneshot` Linear flow: `duplicate-check` → user choice → (`POST /linear/issues`
-     | existing issue) → `createWorktree` with `fromLinear: { issueId }`; drop
-     `conversationContext`.
+6. **cleanup**
    - `runtime.ts`: drop CLI-only paths (undefined prefix, `onCreateProgress`
      option, CLI docs on `portRegistrations` / `customAgents`).
    - drop `LifecycleServiceLike`, `WorktreeRuntimeLike`, `createRuntime` /
      `resolveProjectPrefix` / `readOpenSessions` / `readProjects` /
-     `pathExists` deps and the production sentinel.
+     `pathExists` deps and the production sentinel; leftover deps/imports.
    - remaining `../../backend` imports in `bin/src`: only `lib/shell` `run`,
      git porcelain parsing (completions), ports helpers.
 

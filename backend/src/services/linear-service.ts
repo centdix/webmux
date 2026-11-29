@@ -1110,25 +1110,3 @@ export async function createLinearIssue(input: CreateLinearIssueInput): Promise<
 
   return result;
 }
-
-export interface CreateTeamLinearIssueDependencies {
-  fetchTeam: (teamKey: string) => Promise<FetchTeamResult>;
-  createIssue: (input: CreateLinearIssueInput) => Promise<CreateLinearIssueResult>;
-}
-
-export type CreateTeamLinearIssueResult =
-  | { ok: true; data: Pick<CreatedLinearIssue, "identifier" | "url"> }
-  | { ok: false; error: string; status: number };
-
-/** Create an issue with an empty description in the team with key `teamKey`. */
-export async function createTeamLinearIssue(
-  input: { teamKey: string; title: string },
-  deps: CreateTeamLinearIssueDependencies = { fetchTeam: fetchTeamByKey, createIssue: createLinearIssue },
-): Promise<CreateTeamLinearIssueResult> {
-  const team = await deps.fetchTeam(input.teamKey);
-  if (!team.ok) return team;
-
-  const created = await deps.createIssue({ title: input.title, description: "", teamId: team.data.id });
-  if (!created.ok) return { ok: false, error: created.error, status: 502 };
-  return { ok: true, data: { identifier: created.data.identifier, url: created.data.url } };
-}

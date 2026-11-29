@@ -143,14 +143,6 @@ export const BranchListResponseSchema = z.object({
 
 export const WorktreeSourceSchema = z.enum(["ui", "oneshot"]);
 
-// Accept any case at the boundary, then normalize and validate against the
-// team-key shape. Invalid inputs (e.g. "ENG-1") get a clear 400 instead of
-// being forwarded to Linear for a vague 404.
-const LinearTeamKeyInputSchema = z.string()
-  .trim()
-  .transform((value) => value.toUpperCase())
-  .pipe(LinearTeamKeySchema);
-
 export const CreateWorktreeRequestSchema = z.object({
   mode: WorktreeCreateModeSchema.optional(),
   branch: z.string().optional(),
@@ -162,7 +154,14 @@ export const CreateWorktreeRequestSchema = z.object({
   envOverrides: z.record(z.string()).optional(),
   createLinearTicket: z.literal(true).optional(),
   linearTitle: z.string().optional(),
-  linearTeamKey: LinearTeamKeyInputSchema.optional(),
+  // Accept any case at the boundary, then normalize and validate against the
+  // team-key shape. Invalid inputs (e.g. "ENG-1") get a clear 400 instead of
+  // being forwarded to Linear for a vague 404.
+  linearTeamKey: z.string()
+    .trim()
+    .transform((value) => value.toUpperCase())
+    .pipe(LinearTeamKeySchema)
+    .optional(),
   fromLinear: FromLinearInputSchema.optional(),
   source: WorktreeSourceSchema.optional(),
   oneshot: OneshotConfigSchema.optional(),
@@ -365,31 +364,6 @@ export const AutoNameConfigResponseSchema = z.object({
     systemPrompt: z.string().optional(),
   }).nullable(),
   linearAvailability: LinearIssueAvailabilitySchema,
-});
-
-export const LinearDuplicateCheckRequestSchema = z.object({
-  prompt: z.string().trim().min(1),
-  teamKey: LinearTeamKeyInputSchema,
-});
-
-export const LinearTitleSourceSchema = z.enum(["llm", "heuristic_no_config", "heuristic_fallback"]);
-
-export const LinearDuplicateCheckResponseSchema = z.object({
-  /** Issue title derived from the prompt. */
-  title: z.string(),
-  titleSource: LinearTitleSourceSchema,
-  /** An existing team issue describing the same task; only searched when autoName is configured. */
-  duplicate: z.object({ identifier: z.string(), title: z.string(), url: z.string() }).nullable(),
-});
-
-export const CreateLinearIssueRequestSchema = z.object({
-  teamKey: LinearTeamKeyInputSchema,
-  title: z.string().trim().min(1),
-});
-
-export const CreateLinearIssueResponseSchema = z.object({
-  identifier: z.string(),
-  url: z.string(),
 });
 
 export const WorktreeCreationStateSchema = z.object({
@@ -858,11 +832,6 @@ export type OpenWorktreeResponse = z.infer<typeof OpenWorktreeResponseSchema>;
 export type PruneWorktreesRequest = z.infer<typeof PruneWorktreesRequestSchema>;
 export type PruneWorktreesResponse = z.infer<typeof PruneWorktreesResponseSchema>;
 export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSchema>;
-export type LinearDuplicateCheckRequest = z.infer<typeof LinearDuplicateCheckRequestSchema>;
-export type LinearTitleSource = z.infer<typeof LinearTitleSourceSchema>;
-export type LinearDuplicateCheckResponse = z.infer<typeof LinearDuplicateCheckResponseSchema>;
-export type CreateLinearIssueRequest = z.infer<typeof CreateLinearIssueRequestSchema>;
-export type CreateLinearIssueResponse = z.infer<typeof CreateLinearIssueResponseSchema>;
 export type SetWorktreeArchivedRequest = z.infer<typeof SetWorktreeArchivedRequestSchema>;
 export type SetWorktreeArchivedResponse = z.infer<typeof SetWorktreeArchivedResponseSchema>;
 export type SetWorktreeLabelRequest = z.infer<typeof SetWorktreeLabelRequestSchema>;
