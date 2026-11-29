@@ -1329,7 +1329,7 @@ export class LifecycleService {
     }
 
     try {
-      removeManagedWorktree(
+      await removeManagedWorktree(
         {
           repoRoot: this.deps.projectRoot,
           worktreePath,
@@ -1386,7 +1386,7 @@ export class LifecycleService {
     }
 
     this.killWorktreeWindows(resolved.worktreeId, branch);
-    removeManagedWorktree(
+    await removeManagedWorktree(
       {
         repoRoot: this.deps.projectRoot,
         worktreePath: resolved.entry.path,

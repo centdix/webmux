@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 
 export interface GitWorktreeEntry {
@@ -57,9 +58,9 @@ export type TryGitCommandResult =
   | { ok: false; stderr: string };
 
 export interface RemoveGitWorktreeDeps {
-  tryRunGit?: (args: string[], cwd: string) => TryGitCommandResult;
+  tryRunGit?: (args: string[], cwd: string) => Promise<TryGitCommandResult>;
   listWorktrees?: (cwd: string) => GitWorktreeEntry[];
-  removeDirectory?: (path: string) => void;
+  removeDirectory?: (path: string) => Promise<void>;
 }
 
 export interface GitGateway {
@@ -72,14 +73,14 @@ export interface GitGateway {
   listRemoteBranches(cwd: string): string[];
   readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus>;
   readStatus(cwd: string): string;
-  createWorktree(opts: CreateGitWorktreeOptions): void;
-  removeWorktree(opts: RemoveGitWorktreeOptions): void;
-  deleteBranch(repoRoot: string, branch: string, force?: boolean): void;
+  createWorktree(opts: CreateGitWorktreeOptions): Promise<void>;
+  removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void>;
+  deleteBranch(repoRoot: string, branch: string, force?: boolean): Promise<void>;
   mergeBranch(opts: MergeGitBranchOptions): void;
   currentBranch(repoRoot: string): string;
   readDiff(cwd: string): string;
   listUnpushedCommits(cwd: string): UnpushedCommit[];
-  fetchBranch(repoRoot: string, remote: string, branch: string): TryGitCommandResult;
+  fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult>;
   fastForwardMerge(repoRoot: string, ref: string): TryGitCommandResult;
   hardReset(repoRoot: string, ref: string): TryGitCommandResult;
 }
@@ -152,6 +153,14 @@ async function tryRunGitAsync(args: string[], cwd: string): Promise<TryGitComman
   return exitCode === 0 ? { ok: true, stdout: stdout.trim() } : { ok: false, stderr: stderr.trim() };
 }
 
+async function runGitAsync(args: string[], cwd: string): Promise<string> {
+  const result = await tryRunGitAsync(args, cwd);
+  if (!result.ok) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr || "exit 1"}`);
+  }
+  return result.stdout;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -161,8 +170,8 @@ function isRegisteredWorktree(entries: GitWorktreeEntry[], worktreePath: string)
   return entries.some((entry) => resolve(entry.path) === resolvedPath);
 }
 
-function removeDirectory(path: string): void {
-  rmSync(path, {
+async function removeDirectory(path: string): Promise<void> {
+  await rm(path, {
     recursive: true,
     force: true,
   });
@@ -358,15 +367,15 @@ export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeSta
   };
 }
 
-export function removeGitWorktree(
+export async function removeGitWorktree(
   opts: RemoveGitWorktreeOptions,
   deps: RemoveGitWorktreeDeps = {},
-): void {
+): Promise<void> {
   const args = ["worktree", "remove"];
   if (opts.force) args.push("--force");
   args.push(opts.worktreePath);
 
-  const result = (deps.tryRunGit ?? tryRunGit)(args, opts.repoRoot);
+  const result = await (deps.tryRunGit ?? tryRunGitAsync)(args, opts.repoRoot);
   if (result.ok) {
     return;
   }
@@ -378,7 +387,7 @@ export function removeGitWorktree(
   }
 
   try {
-    (deps.removeDirectory ?? removeDirectory)(opts.worktreePath);
+    await (deps.removeDirectory ?? removeDirectory)(opts.worktreePath);
   } catch (error) {
     throw new Error(`${failure}; cleanup failed: ${errorMessage(error)}`);
   }
@@ -421,7 +430,7 @@ export class BunGitGateway implements GitGateway {
     return runGit(["status", "--short", "--untracked-files=all"], cwd);
   }
 
-  createWorktree(opts: CreateGitWorktreeOptions): void {
+  async createWorktree(opts: CreateGitWorktreeOptions): Promise<void> {
     const args = ["worktree", "add"];
     if (opts.mode === "new") {
       args.push("--no-track", "-b", opts.branch, opts.worktreePath);
@@ -433,15 +442,15 @@ export class BunGitGateway implements GitGateway {
         args.push(opts.worktreePath, opts.branch);
       }
     }
-    runGit(args, opts.repoRoot);
+    await runGitAsync(args, opts.repoRoot);
   }
 
-  removeWorktree(opts: RemoveGitWorktreeOptions): void {
-    removeGitWorktree(opts);
+  async removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void> {
+    await removeGitWorktree(opts);
   }
 
-  deleteBranch(repoRoot: string, branch: string, force = false): void {
-    runGit(["branch", force ? "-D" : "-d", branch], repoRoot);
+  async deleteBranch(repoRoot: string, branch: string, force = false): Promise<void> {
+    await runGitAsync(["branch", force ? "-D" : "-d", branch], repoRoot);
   }
 
   mergeBranch(opts: MergeGitBranchOptions): void {
@@ -509,8 +518,8 @@ export class BunGitGateway implements GitGateway {
       });
   }
 
-  fetchBranch(repoRoot: string, remote: string, branch: string): TryGitCommandResult {
-    return tryRunGit(["fetch", remote, branch], repoRoot);
+  async fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult> {
+    return await tryRunGitAsync(["fetch", remote, branch], repoRoot);
   }
 
   fastForwardMerge(repoRoot: string, ref: string): TryGitCommandResult {

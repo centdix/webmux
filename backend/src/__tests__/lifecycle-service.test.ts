@@ -997,7 +997,7 @@ describe("LifecycleService", () => {
 
     run(["git", "branch", "feature-available", "main"], repoRoot);
     run(["git", "branch", "feature-in-use", "main"], repoRoot);
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot,
       worktreePath: join(repoRoot, "__worktrees", "feature-in-use"),
       branch: "feature-in-use",
@@ -1036,7 +1036,7 @@ describe("LifecycleService", () => {
 
     run(["git", "branch", "feature-local-only", "main"], repoRoot);
     run(["git", "branch", "feature-in-use", "main"], repoRoot);
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot,
       worktreePath: join(repoRoot, "__worktrees", "feature-in-use"),
       branch: "feature-in-use",
@@ -1168,7 +1168,7 @@ describe("LifecycleService", () => {
     const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
     const worktreePath = join(repoRoot, "__worktrees", "feature-open");
 
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot,
       worktreePath,
       branch: "feature-open",
@@ -1197,7 +1197,7 @@ describe("LifecycleService", () => {
     const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
     const worktreePath = join(repoRoot, "__worktrees", "feature-adopt");
 
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot,
       worktreePath,
       branch: "feature-adopt",
@@ -1684,7 +1684,7 @@ describe("LifecycleService", () => {
     const git = new BunGitGateway();
     const worktreePath = join(repoRoot, "__worktrees", "feature-unmanaged-label");
 
-    git.createWorktree({
+    await git.createWorktree({
       repoRoot,
       worktreePath,
       branch: "feature-unmanaged-label",
@@ -2572,7 +2572,7 @@ describe("LifecycleService", () => {
     expect((await readWorktreeMeta(createdGitDir))?.profile).toBe("slim");
 
     const unmanagedPath = join(repoRoot, "__worktrees", "feature-no-default-open");
-    new BunGitGateway().createWorktree({
+    await new BunGitGateway().createWorktree({
       repoRoot,
       worktreePath: unmanagedPath,
       branch: "feature-no-default-open",

@@ -142,7 +142,7 @@ describe("BunGitGateway", () => {
     const worktreePath = join(repoRoot, "__worktrees", "feature-a");
     await mkdir(join(repoRoot, "__worktrees"), { recursive: true });
 
-    gateway.createWorktree({
+    await gateway.createWorktree({
       repoRoot,
       worktreePath,
       branch: "feature-a",
@@ -153,7 +153,7 @@ describe("BunGitGateway", () => {
     expect(Bun.file(join(worktreePath, "README.md")).size).toBeGreaterThan(0);
     expect(gateway.listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
 
-    gateway.removeWorktree({
+    await gateway.removeWorktree({
       repoRoot,
       worktreePath,
     });
@@ -176,7 +176,7 @@ describe("BunGitGateway", () => {
     const worktreePath = join(repoRoot, "__worktrees", "feature-existing");
     await mkdir(join(repoRoot, "__worktrees"), { recursive: true });
 
-    gateway.createWorktree({
+    await gateway.createWorktree({
       repoRoot,
       worktreePath,
       branch: "feature-existing",
@@ -185,6 +185,48 @@ describe("BunGitGateway", () => {
 
     expect(gateway.listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
     expect(read(["git", "branch", "--show-current"], worktreePath)).toBe("feature-existing");
+  });
+
+  it("keeps the event loop free while fetch, worktree add/remove and branch delete run", async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-gitgw-async-"));
+    run(["git", "init", "-b", "main"], repoRoot);
+    run(["git", "config", "user.name", "Test User"], repoRoot);
+    run(["git", "config", "user.email", "test@example.com"], repoRoot);
+    await Bun.write(join(repoRoot, "README.md"), "# repo\n");
+    run(["git", "add", "README.md"], repoRoot);
+    run(["git", "commit", "-m", "init"], repoRoot);
+    // Slow git down deterministically: worktree add runs post-checkout, fetch runs the ext:: transport.
+    await Bun.write(join(repoRoot, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 0.3\n");
+    run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-checkout")], repoRoot);
+    run(["git", "config", "protocol.ext.allow", "always"], repoRoot);
+    run(["git", "remote", "add", "origin", "ext::sh -c sleep% 0.3;% exit% 1"], repoRoot);
+
+    // A timer can only fire before the call settles if git runs without blocking the loop.
+    const timerFiresDuring = async (call: () => Promise<unknown>): Promise<boolean> => {
+      let fired = false;
+      setTimeout(() => {
+        fired = true;
+      }, 0);
+      const pending = call();
+      expect(pending).toBeInstanceOf(Promise);
+      await pending;
+      return fired;
+    };
+
+    const gateway = new BunGitGateway();
+    const worktreePath = join(repoRoot, "__worktrees", "feature-async");
+
+    expect(await timerFiresDuring(() => gateway.fetchBranch(repoRoot, "origin", "main"))).toBe(true);
+    expect(await timerFiresDuring(() => gateway.createWorktree({
+      repoRoot,
+      worktreePath,
+      branch: "feature-async",
+      mode: "new",
+      baseBranch: "main",
+    }))).toBe(true);
+    expect(await timerFiresDuring(() => gateway.removeWorktree({ repoRoot, worktreePath, force: true }))).toBe(true);
+    expect(await timerFiresDuring(() => gateway.deleteBranch(repoRoot, "feature-async", true))).toBe(true);
+    expect(gateway.listLocalBranches(repoRoot)).toEqual(["main"]);
   });
 
   it("lists local branches", async () => {
@@ -418,17 +460,17 @@ describe("stale worktree resilience", () => {
 });
 
 describe("removeGitWorktree", () => {
-  it("cleans up the leftover directory when git already unregistered the worktree", () => {
+  it("cleans up the leftover directory when git already unregistered the worktree", async () => {
     const removedPaths: string[] = [];
 
-    removeGitWorktree(
+    await removeGitWorktree(
       {
         repoRoot: "/repo",
         worktreePath: "/repo/__worktrees/feature-a",
         force: true,
       },
       {
-        tryRunGit: () => ({
+        tryRunGit: async () => ({
           ok: false,
           stderr: "error: failed to delete '/repo/__worktrees/feature-a': Directory not empty",
         }),
@@ -441,7 +483,7 @@ describe("removeGitWorktree", () => {
             bare: false,
           },
         ],
-        removeDirectory: (path) => {
+        removeDirectory: async (path) => {
           removedPaths.push(path);
         },
       },
@@ -450,8 +492,8 @@ describe("removeGitWorktree", () => {
     expect(removedPaths).toEqual(["/repo/__worktrees/feature-a"]);
   });
 
-  it("surfaces the git error when the worktree is still registered", () => {
-    expect(() => {
+  it("surfaces the git error when the worktree is still registered", async () => {
+    await expect(
       removeGitWorktree(
         {
           repoRoot: "/repo",
@@ -459,7 +501,7 @@ describe("removeGitWorktree", () => {
           force: true,
         },
         {
-          tryRunGit: () => ({
+          tryRunGit: async () => ({
             ok: false,
             stderr: "error: failed to delete '/repo/__worktrees/feature-a': Directory not empty",
           }),
@@ -480,7 +522,7 @@ describe("removeGitWorktree", () => {
             },
           ],
         },
-      );
-    }).toThrow("git worktree remove --force /repo/__worktrees/feature-a failed");
+      ),
+    ).rejects.toThrow("git worktree remove --force /repo/__worktrees/feature-a failed");
   });
 });
