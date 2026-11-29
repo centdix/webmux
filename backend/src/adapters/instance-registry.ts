@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFile
 import { join } from "node:path";
 import { log } from "../lib/log";
 import { webmuxRuntimeStateDir } from "./webmux-paths";
+import { isProcessAlive } from "../lib/process";
 
 /** A live webmux server, self-registered under the runtime state directory
  *  (`~/.webmux/instances/<port>.json` in production). Pure discovery: the CLI
@@ -25,19 +26,6 @@ export interface InstanceRegistry {
 
 function defaultRegistryDir(): string {
   return join(webmuxRuntimeStateDir(), "instances");
-}
-
-/** A live PID is one we can signal. `ESRCH` means "no such process" — that's
- *  the only signal we treat as "dead". Other errors (notably `EPERM` for a PID
- *  we don't own, e.g. a `sudo`-started peer) mean the process exists but we
- *  can't touch it — still alive from the registry's perspective. */
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err: unknown) {
-    return (err as { code?: string } | null)?.code !== "ESRCH";
-  }
 }
 
 function isInstanceEntry(value: unknown): value is InstanceEntry {
@@ -115,7 +103,7 @@ export function createInstanceRegistry(
       for (const filename of filenames) {
         const entry = readEntry(filename);
         if (!entry) continue;
-        if (checkPids && !isAlive(entry.pid)) {
+        if (checkPids && !isProcessAlive(entry.pid)) {
           try {
             unlinkSync(join(dir, filename));
           } catch {
