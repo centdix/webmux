@@ -155,8 +155,8 @@ describe("runOneshot --resume", () => {
     expect(stderr.join("")).toContain("Worktree not found: feature/missing");
   });
 
-  it("follows the run by worktree id after its branch is renamed", async () => {
-    const calls: string[] = [];
+  /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`. */
+  function stubRunningServer(calls: string[], fields: Record<string, unknown>): void {
     globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const method = init?.method ?? "GET";
@@ -166,19 +166,72 @@ describe("runOneshot --resume", () => {
         return Response.json({
           pendingCreations: [],
           worktrees: [
-            { id: "wt_other", branch: "feature/search", mux: "✓", status: "running", prs: [], oneshot: null, agentName: null },
-            { id: "wt_1", branch: "feature/renamed", mux: "✓", status: "stopped", prs: [], oneshot: null, agentName: null },
+            { id: "wt_other", branch: "feature/search", mux: true, status: "running", prs: [], oneshot: null, oneshotOutcome: null, agentName: null },
+            { id: "wt_1", branch: "feature/renamed", mux: true, status: "running", prs: [], oneshot: null, agentName: null, ...fields },
           ],
         });
       }
       return Response.json({ error: "unavailable" }, { status: 503 });
     }, { preconnect: originalFetch.preconnect });
-    const stderr = captureStderr();
+  }
+
+  function captureOutput(): { stdout: string[]; stderr: string[] } {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    process.stdout.write = ((chunk: string) => {
+      stdout.push(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: string) => {
+      stderr.push(chunk);
+      return true;
+    }) as typeof process.stderr.write;
+    return { stdout, stderr };
+  }
+
+  async function runResume(): Promise<number> {
     const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
     if (!parsed) throw new Error("expected parsed args");
+    return await runOneshot(parsed, 5111, deps);
+  }
 
-    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
-    expect(stderr.join("")).toContain("agent stopped without opening a PR");
-    expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/sync-prs");
+  it("follows the run by worktree id after its branch is renamed", async () => {
+    const calls: string[] = [];
+    stubRunningServer(calls, { oneshotOutcome: { kind: "agentFinished", agentStatus: "stopped", prOpened: false } });
+    const output = captureOutput();
+
+    expect(await runResume()).toBe(1);
+    expect(output.stderr.join("")).toContain("[error] agent stopped without opening a PR");
+    expect(calls.some((call) => call.endsWith("/sync-prs"))).toBe(false);
+  });
+
+  it("exits 0 with the PR when the server reports the agent finished after opening one", async () => {
+    stubRunningServer([], {
+      prs: [{ number: 7, url: "https://github.com/o/r/pull/7", state: "open" }],
+      oneshotOutcome: { kind: "agentFinished", agentStatus: "idle", prOpened: true },
+    });
+    const output = captureOutput();
+
+    expect(await runResume()).toBe(0);
+    const stdout = output.stdout.join("");
+    expect(stdout).toContain("[event] PR #7 opened: https://github.com/o/r/pull/7");
+    expect(stdout).toContain("[event] agent idle after opening PR — exiting");
+    expect(stdout.indexOf("PR #7 opened")).toBeLessThan(stdout.indexOf("agent idle after opening PR"));
+  });
+
+  it("exits 0 when the server reports the user took over", async () => {
+    stubRunningServer([], { oneshotOutcome: { kind: "userTookOver" } });
+    const output = captureOutput();
+
+    expect(await runResume()).toBe(0);
+    expect(output.stdout.join("")).toContain("[event] user took over from the browser — exiting");
+  });
+
+  it("exits 0 when the server reports the session closed", async () => {
+    stubRunningServer([], { oneshotOutcome: { kind: "sessionClosed" } });
+    const output = captureOutput();
+
+    expect(await runResume()).toBe(0);
+    expect(output.stdout.join("")).toContain("[event] session closed — exiting");
   });
 });
