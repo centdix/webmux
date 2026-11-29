@@ -50,11 +50,11 @@ export interface CommandSpec {
 }
 
 const branchUsage = (name: string): Pick<CommandSpec, "usage" | "completion"> => ({
-  usage: [`webmux ${name} <branch>`],
+  usage: [`webmux ${name} <worktree>`],
   completion: { kind: "branch" },
 });
 
-const worktreeFlag: FlagSpec = { name: "worktree", value: "<branch>", help: "Target worktree (defaults to the current one)" };
+const worktreeFlag: FlagSpec = { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree, a branch name or worktree id (defaults to the current one)" };
 
 /** Accepted by every command that declares a `json` output, and before any command. */
 export const JSON_FLAG: FlagSpec = { name: "json", help: "Print one JSON object on stdout, errors included" };
@@ -146,7 +146,7 @@ export const COMMANDS = [
     usage: [
       "webmux oneshot [branch] --prompt <text> [--agent <id>] [--base <branch>] [--profile <name>]",
       "                        [--env KEY=VALUE]... [--keep-open]",
-      "webmux oneshot --resume <branch> --prompt <text>",
+      "webmux oneshot --resume <worktree> --prompt <text>",
     ],
     description: [
       "Runs an agent worktree start-to-finish, streaming the conversation to stdout.",
@@ -156,7 +156,7 @@ export const COMMANDS = [
       "Opening the worktree in the browser and interacting with it disarms the watcher.",
     ],
     flags: [
-      { name: "resume", value: "<branch>", help: "Resume an existing local worktree instead of creating one" },
+      { name: "resume", value: "<worktree>", help: "Resume an existing local worktree instead of creating one" },
       { name: "prompt", value: "<text>", help: "Initial agent prompt (required; follow-up nudge when --resume)" },
       { name: "agent", value: "<id>", help: "Agent id to launch" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
@@ -215,7 +215,7 @@ export const COMMANDS = [
   {
     name: "label",
     summary: "Set or clear a workspace label",
-    usage: ["webmux label <branch> <label>", "webmux label <branch> --clear"],
+    usage: ["webmux label <worktree> <label>", "webmux label <worktree> --clear"],
     flags: [
       { name: "clear", help: "Clear the workspace label" },
       { name: "label", value: "<text>", help: "Label text" },
@@ -227,7 +227,7 @@ export const COMMANDS = [
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
-    usage: ["webmux send <branch> <prompt> [--preamble <text>]"],
+    usage: ["webmux send <worktree> <prompt> [--preamble <text>]"],
     flags: [
       { name: "prompt", value: "<text>", help: "Prompt text (alternative to positional arg)" },
       { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt" },

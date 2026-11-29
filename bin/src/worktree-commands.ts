@@ -128,11 +128,11 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
   return { input, detach: parsed.flag("detach") };
 }
 
-/** `--worktree <branch>` wins over the default target; shared by `port` and `artifact`. */
+/** `--worktree <worktree>` wins over the default target; shared by `port` and `artifact`. */
 function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeTarget | null): WorktreeTarget {
   const target: WorktreeTarget | null = branch !== undefined ? { kind: "branch", name: branch } : defaultTarget;
   if (!target) {
-    throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <branch>");
+    throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <worktree>");
   }
   if (target.kind === "branch" && !isValidWorktreeName(target.name)) throw new CommandUsageError("Invalid worktree name");
   return target;
@@ -256,10 +256,10 @@ function defaultResolveWorktreeTarget(projectDir: string): WorktreeTarget | null
   return branch && branch !== "HEAD" ? { kind: "branch", name: branch } : null;
 }
 
-/** A worktree branch name that must be present and valid. */
+/** A worktree reference (branch name or worktree id) that must be present and valid. */
 function requireBranch(branch: string | undefined): string {
   if (!branch) {
-    throw new CommandUsageError("Missing required argument: <branch>");
+    throw new CommandUsageError("Missing required argument: <worktree>");
   }
   if (!isValidWorktreeName(branch)) {
     throw new CommandUsageError("Invalid worktree name");

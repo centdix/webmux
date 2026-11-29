@@ -314,6 +314,11 @@ describe("parseAddCommandArgs", () => {
 });
 
 describe("parseBranchCommandArgs", () => {
+  it("accepts a worktree id as well as a branch", () => {
+    expect(parseBranchCommandArgs(["8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77"], "close")).toBe("8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77");
+    expect(parseBranchCommandArgs(["u-3fa9c1d2"], "remove")).toBe("u-3fa9c1d2");
+  });
+
   it("parses the required branch argument", () => {
     expect(parseBranchCommandArgs(["feature/search"], "open")).toBe("feature/search");
   });
@@ -385,7 +390,7 @@ describe("parseSendCommandArgs", () => {
   });
 
   it("throws on missing branch", () => {
-    expect(() => parseSendCommandArgs([])).toThrow("Missing required argument: <branch>");
+    expect(() => parseSendCommandArgs([])).toThrow("Missing required argument: <worktree>");
   });
 
   it("throws on missing prompt", () => {
@@ -718,7 +723,7 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
     expect(stdout).toHaveLength(1);
-    expect(stdout[0]).toStartWith("Usage:\n  webmux remove <branch>\n\nOptions:\n  --json");
+    expect(stdout[0]).toStartWith("Usage:\n  webmux remove <worktree>\n\nOptions:\n  --json");
     expect(stdout[0]).toContain("JSON output (--json):\n  { removed: <id> }");
   });
 
@@ -779,7 +784,7 @@ describe("runWorktreeCommand", () => {
       const { exitCode, json, stderr } = await runJson("open", []);
 
       expect(exitCode).toBe(2);
-      expect(json).toEqual({ error: { code: "usage", message: "Missing required argument: <branch>" } });
+      expect(json).toEqual({ error: { code: "usage", message: "Missing required argument: <worktree>" } });
       expect(stderr).toEqual([]);
     });
 
@@ -1041,7 +1046,7 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(2);
     expect(calls).toEqual([]);
-    expect(stderr).toEqual(["error: Invalid worktree name", "usage: webmux open <branch>"]);
+    expect(stderr).toEqual(["error: Invalid worktree name", "usage: webmux open <worktree>"]);
   });
 
   describe("list", () => {
@@ -1504,6 +1509,10 @@ describe("parsePortCommandArgs", () => {
     expect(parsePortCommandArgs(["ls"], x)).toEqual({ action: "list", target: x });
     expect(parsePortCommandArgs(["rm", "web", "--worktree", "other"], x))
       .toEqual({ action: "remove", target: { kind: "branch", name: "other" }, label: "web" });
+  });
+
+  it("accepts -w as a short --worktree", () => {
+    expect(parsePortCommandArgs(["ls", "-w", "other"], null)).toEqual({ action: "list", target: { kind: "branch", name: "other" } });
   });
 
   it("defaults to an id target, and lets --worktree override it with a branch", () => {

@@ -42,7 +42,7 @@ describe("buildHelpJson", () => {
 describe("runHelpCommand", () => {
   it("prints the root help, one command's help, or JSON", () => {
     expect(run([]).output).toBe(getRootUsage());
-    expect(run(["open"]).output).toContain("Usage:\n  webmux open <branch>");
+    expect(run(["open"]).output).toContain("Usage:\n  webmux open <worktree>");
     expect(JSON.parse(run(["--json"]).output)).toEqual(JSON.parse(JSON.stringify(buildHelpJson())));
     expect(JSON.parse(run(["project", "--json"]).output)).toMatchObject({ name: "project", usage: ["webmux project ls | add [<path>] | rm <prefix>"] });
   });
@@ -50,7 +50,7 @@ describe("runHelpCommand", () => {
   it("prints JSON for the global --json given before the command", () => {
     let output = "";
     runHelpCommand(["show"], { json: true, stdout: (text) => { output += text; } });
-    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <branch>"], json: ["Snapshot & { ports, artifacts }"] });
+    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <worktree>"], json: ["Snapshot & { ports, artifacts }"] });
   });
 
   it("rejects an unknown command or an extra argument", () => {
