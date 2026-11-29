@@ -2,7 +2,7 @@ import * as p from "@clack/prompts";
 import { createHubApi, createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { CommandUsageError, findWorktree, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
+import { CommandUsageError, findWorktree, formatServerError, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
@@ -79,7 +79,7 @@ export function getWorktreeCommandUsage(command: WorktreeSubcommand): string {
         "  --all                    Include archived worktrees",
         "  --archived               Show only archived worktrees",
         "  --search <text>          Filter worktrees by branch/profile/agent",
-        "  --all-projects           List worktrees of every registered project, grouped by project",
+        "  --all-projects           List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)",
         "  --help                   Show this help message",
       ].join("\n");
     case "open":
@@ -890,6 +890,7 @@ export interface ListedWorktreeRow {
   branch: string;
   label: string | null;
   isOpen: boolean;
+  creating: boolean;
   archived: boolean;
   info: string;
   searchText: string;
@@ -904,6 +905,7 @@ function toListedRow(worktree: ProjectWorktreeSnapshot): ListedWorktreeRow {
     branch: worktree.branch,
     label: worktree.label,
     isOpen: worktree.mux,
+    creating: worktree.creation != null,
     archived: worktree.archived,
     info: worktree.profile && worktree.agentName ? `${worktree.profile} / ${worktree.agentName}` : "",
     searchText: [worktree.label ?? "", worktree.branch, worktree.baseBranch ?? "", worktree.profile ?? "", worktree.agentName ?? ""].join(" "),
@@ -944,7 +946,7 @@ export function formatWorktreeList(rows: ListedWorktreeRow[], options: ParsedLis
     (row.label ? `${row.label} (${row.branch})` : row.branch).length
   ));
   const lines = visibleRows.map((row) => {
-    const status = `${row.isOpen ? "open" : "closed"}${row.archived ? " archived" : ""}`;
+    const status = `${row.creating ? "creating" : row.isOpen ? "open" : "closed"}${row.archived ? " archived" : ""}`;
     const name = row.label ? `${row.label} (${row.branch})` : row.branch;
     return `${name.padEnd(maxName + 2)} ${status.padEnd(15)} ${row.info}`.trimEnd();
   });
@@ -973,24 +975,25 @@ async function listAllProjectsWorktrees(
   stdout: (message: string) => void,
   options: ParsedListCommand,
 ): Promise<number> {
-  const hub = createHubApi({ origin: serverOrigin(port) });
-  const [registered, listed] = await withServerConnection(port, () => Promise.all([hub.fetchProjects(), hub.fetchAllProjectWorktrees({})]));
-  if (listed.projects.length === 0) {
+  const origin = serverOrigin(port);
+  const { projects } = await withServerConnection(port, () => createHubApi({ origin }).fetchProjects());
+  if (projects.length === 0) {
     stdout("No projects registered. Use `webmux project add` to add one.");
     return 0;
   }
 
-  const paths = new Map(registered.projects.map((project) => [project.prefix, project.path]));
+  const listings = await Promise.allSettled(projects.map((project) => createProjectApi(project.prefix, { origin }).fetchWorktrees()));
   let exitCode = 0;
-  for (const [index, project] of listed.projects.entries()) {
+  for (const [index, project] of projects.entries()) {
+    const listing = listings[index];
     if (index > 0) stdout("");
-    stdout(`${project.name} ${muted(paths.get(project.prefix) ?? "")}`.trimEnd());
-    if (project.error) {
-      for (const line of mutedLines(`Failed to list worktrees: ${project.error}`)) stdout(line);
+    stdout(`${project.name} ${muted(project.path)}`.trimEnd());
+    if (listing.status === "rejected") {
+      for (const line of mutedLines(`Failed to list worktrees: ${formatServerError(listing.reason, port)}`)) stdout(line);
       exitCode = 1;
       continue;
     }
-    const { rows, notices } = formatWorktreeList(project.worktrees.map(toListedRow), options);
+    const { rows, notices } = formatWorktreeList(listing.value.worktrees.map(toListedRow), options);
     for (const line of rows) stdout(`  ${line}`);
     for (const line of notices.flatMap(mutedLines)) stdout(line);
   }
@@ -1085,7 +1088,8 @@ export async function runWorktreeCommand(
       }
 
       const result = await withProjectApi(async (api) => {
-        const { branches } = await api.pruneWorktrees({ body: { dryRun: true } });
+        const { branches, skipped } = await api.pruneWorktrees({ body: { dryRun: true } });
+        for (const { branch, reason } of skipped) stdout(`Skipped ${branch}: ${reason}`);
         if (branches.length === 0) {
           stdout("No closed worktrees to prune.");
           return null;
