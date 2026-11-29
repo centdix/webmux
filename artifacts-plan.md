@@ -49,7 +49,7 @@ export interface WorktreeArtifactView extends WorktreeArtifact {
 | `POST` | `/worktrees/:id/artifacts` | `{ path, title? }` | `WorktreeArtifactView` |
 | `GET` | `/worktrees/:id/artifacts` | — | `{ artifacts: WorktreeArtifactView[] }` |
 | `DELETE` | `/worktrees/:id/artifacts/:artifactId` | — | `{ ok: true }` |
-| `GET` | `/worktrees/:id/artifacts/:artifactId/content` | — | octets bruts, `Content-Type` selon le kind, en-tête `X-Artifact-Mtime` |
+| `GET` | `/worktrees/:id/artifacts/:artifactId/content` | — | octets bruts en `text/plain` (+ `nosniff`, CSP `sandbox`) quel que soit le kind, pour que le HTML ne soit jamais servi comme page same-origin ; en-tête `X-Artifact-Mtime` ; 413 au-delà de 5 Mo |
 
 - Pas de champ dans le snapshot : le menu charge la liste au changement de worktree et à chaque ouverture.
 - `DELETE` désenregistre l'artifact. Il ne supprime **jamais** le fichier.

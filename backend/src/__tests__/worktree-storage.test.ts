@@ -397,6 +397,7 @@ describe("initializeManagedWorktree", () => {
     expect(controlEnvText).toContain("WEBMUX_CONTROL_TOKEN=secret-token");
     expect(controlEnvText).toContain("WEBMUX_CONTROL_URL=http://127.0.0.1:5111");
     expect(paths.prsPath).toBe(`${paths.webmuxDir}/prs.json`);
+    expect(paths.artifactsPath).toBe(`${paths.webmuxDir}/artifacts.json`);
   });
 
   it("normalizes legacy codex conversation metadata when reading", async () => {
