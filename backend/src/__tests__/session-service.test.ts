@@ -12,7 +12,7 @@ import {
   isWorktreeOpen,
   planSessionLayout,
 } from "../services/session-service";
-import { buildPortRegistrationSystemPrompt } from "../services/port-prompt";
+import { buildArtifactSystemPrompt, buildPortRegistrationSystemPrompt, buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 
 class FakeTmuxGateway implements TmuxGateway {
@@ -178,6 +178,16 @@ describe("buildPortRegistrationSystemPrompt", () => {
     const prompt = buildTmuxPaneSystemPrompt([{ id: "agent", kind: "agent", focus: true }]);
 
     expect(prompt).not.toContain("webmux port");
+  });
+});
+
+describe("buildArtifactSystemPrompt", () => {
+  it("tells the agent to register documents for the dashboard", () => {
+    expect(buildArtifactSystemPrompt()).toContain("`webmux artifact <path> [--title \"…\"]`");
+  });
+
+  it("is part of the webmux CLI prompt, after the port instructions", () => {
+    expect(buildWebmuxCliSystemPrompt()).toBe(`${buildPortRegistrationSystemPrompt()}\n\n${buildArtifactSystemPrompt()}`);
   });
 });
 

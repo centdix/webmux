@@ -36,6 +36,7 @@ Usage:
   webmux send         Send a prompt to a running worktree agent
   webmux tab          List, create, switch, or close agent tabs in a worktree
   webmux port         Get, list, or release a dev-server port for a worktree
+  webmux artifact     Register, list, or unregister a file shown in the dashboard
   webmux prune        Remove all closed (not open) worktrees in the current project
   webmux restore      Re-open all worktree sessions that were open before
   webmux linear       Post a worktree conversation to a Linear issue/team
@@ -56,7 +57,7 @@ Environment:
 `);
 }
 
-type RootCommand = "serve" | "init" | "service" | "update" | "add" | "oneshot" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "prune" | "restore" | "linear" | "project" | "completion" | null;
+type RootCommand = "serve" | "init" | "service" | "update" | "add" | "oneshot" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" | "linear" | "project" | "completion" | null;
 
 interface ParsedRootArgs {
   port: number;
@@ -90,6 +91,7 @@ function isRootCommand(value: string): value is NonNullable<RootCommand> {
     || value === "send"
     || value === "tab"
     || value === "port"
+    || value === "artifact"
     || value === "prune"
     || value === "restore"
     || value === "linear"
@@ -163,11 +165,11 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     }
   }
 
-  // Inside a worktree shell (and for `webmux port`, which runs in agent shells),
+  // Inside a worktree shell (and for `webmux port` / `webmux artifact`, which run in agent shells),
   // an inherited PORT is the app's dev-server port, not webmux's — only an
   // explicit --port flag pins the server.
   const inWorktreeShell = Boolean(process.env.WEBMUX_WORKTREE_ID);
-  if ((inWorktreeShell || command === "port") && !portFromFlag) {
+  if ((inWorktreeShell || command === "port" || command === "artifact") && !portFromFlag) {
     port = 5111;
     portExplicit = false;
   }
@@ -182,7 +184,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   };
 }
 
-function isWorktreeCommand(command: RootCommand): command is "add" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "prune" | "restore" {
+function isWorktreeCommand(command: RootCommand): command is "add" | "list" | "open" | "close" | "refresh" | "archive" | "unarchive" | "label" | "profile" | "remove" | "merge" | "send" | "tab" | "port" | "artifact" | "prune" | "restore" {
   return command === "add"
     || command === "list"
     || command === "open"
@@ -197,6 +199,7 @@ function isWorktreeCommand(command: RootCommand): command is "add" | "list" | "o
     || command === "send"
     || command === "tab"
     || command === "port"
+    || command === "artifact"
     || command === "prune"
     || command === "restore";
 }

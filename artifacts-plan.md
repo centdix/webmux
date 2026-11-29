@@ -89,7 +89,7 @@ Ajouter `buildArtifactSystemPrompt()` à côté de `buildPortRegistrationSystemP
 - `lifecycle-service.ts:1240` ;
 - `claude-streaming-launch-service.ts`.
 
-> When you write a document meant for the user to read (plan, report, notes, HTML mockup), register it with `webmux artifact <path> [--title "…"]` so it shows up in the webmux dashboard. Re-running it on the same path is harmless; the viewer refreshes when the file changes. Prefer Markdown or self-contained HTML.
+> When you write a document meant for the user to read (plan, report, notes, HTML mockup), register it with `webmux artifact <path> [--title "…"]` so it shows up in the webmux dashboard.
 
 ## Découpage (stack de 3 PRs, gh-stack, drafts sur le fork)
 

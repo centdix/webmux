@@ -724,6 +724,7 @@ describe("LifecycleService", () => {
     expect(agentCommand).toContain("tmux capture-pane");
     expect(agentCommand).toContain("tmux split-window");
     expect(agentCommand).toContain("PORT=$(webmux port web) bun run dev");
+    expect(agentCommand).toContain("webmux artifact <path>");
   });
 
   it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {

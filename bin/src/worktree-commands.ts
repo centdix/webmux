@@ -1,6 +1,6 @@
 import * as p from "@clack/prompts";
 import { createProjectApi, type ProjectApi } from "@webmux/api-contract";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
 import { CommandUsageError, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, withServerConnection } from "./shared";
@@ -20,7 +20,7 @@ import { createPortRegistrationService, createWebmuxRuntime } from "../../backen
 import { loadCustomAgentsStore } from "../../backend/src/services/custom-agents-store";
 import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, CreateWorktreeProgress, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 
-/** The worktree a `webmux port` call targets: a `--worktree` branch (or the current git branch),
+/** The worktree a `webmux port` / `webmux artifact` call targets: a `--worktree` branch (or the current git branch),
  *  or the agent pane's `$WEBMUX_WORKTREE_ID`. Resolved to an id before calling the server. */
 export type PortTarget = { kind: "branch"; name: string } | { kind: "id"; id: string };
 
@@ -33,7 +33,7 @@ const PHASE_LABELS: Record<WorktreeCreationPhase, string> = {
   reconciling: "Reconciling",
 };
 
-export type WorktreeSubcommand = "add" | "list" | "open" | "close" | "refresh" | "remove" | "merge" | "send" | "prune" | "restore" | "archive" | "unarchive" | "label" | "profile" | "tab" | "port";
+export type WorktreeSubcommand = "add" | "list" | "open" | "close" | "refresh" | "remove" | "merge" | "send" | "prune" | "restore" | "archive" | "unarchive" | "label" | "profile" | "tab" | "port" | "artifact";
 
 type WorktreeListMode = "active" | "all" | "archived";
 
@@ -104,9 +104,11 @@ interface WorktreeCommandDependencies {
   /** Read the saved open-sessions snapshot (used by `restore`). Injectable so
    *  tests can drive restore without touching the filesystem. */
   readOpenSessions?: (gitDir: string) => Promise<OpenSessionsState>;
-  /** Worktree `port` targets when `--worktree` is omitted. Defaults to the agent's
+  /** Worktree `port` and `artifact` target when `--worktree` is omitted. Defaults to the agent's
    *  `$WEBMUX_WORKTREE_ID`, else the current git branch of `projectDir`. */
   resolveDefaultPortTarget?: (projectDir: string) => PortTarget | null;
+  /** Directory `artifact` paths are resolved against. Defaults to `process.cwd()`. */
+  cwd?: string;
   /** Branch argument → worktree id for the server-backed commands (send/tab/port).
    *  Defaults to the project's live git worktrees. */
   resolveWorktreeId?: (projectDir: string, branch: string) => Promise<string>;
@@ -214,6 +216,21 @@ export function getWorktreeCommandUsage(command: WorktreeSubcommand): string {
         "Options:",
         "  --port <n>               Register a port the service already uses",
         "  --keep                   Never release the port for being idle",
+        "  --worktree <branch>      Target worktree (defaults to the current one)",
+        "  --help                   Show this help message",
+      ].join("\n");
+    case "artifact":
+      return [
+        "Usage:",
+        "  webmux artifact <path> [--title <text>]   Register a file to show in the dashboard and print its id",
+        "  webmux artifact ls                        List registered artifacts",
+        "  webmux artifact rm <id|path>              Unregister an artifact (never deletes the file)",
+        "",
+        "\"ls\" and \"rm\" are reserved: register a file named \"ls\" as ./ls.",
+        "Registering the same path again updates the existing artifact.",
+        "",
+        "Options:",
+        "  --title <text>           Title shown in the dashboard (register only)",
         "  --worktree <branch>      Target worktree (defaults to the current one)",
         "  --help                   Show this help message",
       ].join("\n");
@@ -414,6 +431,16 @@ export function parseTabCommandArgs(args: string[]): ParsedTabCommand | null {
   return { branch, action: rawAction, ...(tabId ? { tabId } : {}) };
 }
 
+/** `--worktree <branch>` wins over the default target; shared by `port` and `artifact`. */
+function pickWorktreeTarget(branch: string | null, defaultTarget: PortTarget | null): PortTarget {
+  const target: PortTarget | null = branch !== null ? { kind: "branch", name: branch } : defaultTarget;
+  if (!target) {
+    throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <branch>");
+  }
+  if (target.kind === "branch" && !isValidWorktreeName(target.name)) throw new CommandUsageError("Invalid worktree name");
+  return target;
+}
+
 export type ParsedPortCommand =
   | { action: "register"; target: PortTarget; label: string; port?: number; keep?: true }
   | { action: "list"; target: PortTarget }
@@ -457,11 +484,7 @@ export function parsePortCommandArgs(args: string[], defaultTarget: PortTarget |
     positional.push(arg);
   }
 
-  const target: PortTarget | null = branch !== null ? { kind: "branch", name: branch } : defaultTarget;
-  if (!target) {
-    throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <branch>");
-  }
-  if (target.kind === "branch" && !isValidWorktreeName(target.name)) throw new CommandUsageError("Invalid worktree name");
+  const target = pickWorktreeTarget(branch, defaultTarget);
 
   const [first, second, ...rest] = positional;
   if (!first) throw new CommandUsageError("Missing required argument: <label>");
@@ -490,6 +513,80 @@ export function parsePortCommandArgs(args: string[], defaultTarget: PortTarget |
     ...(port !== undefined ? { port } : {}),
     ...(keep ? { keep: true as const } : {}),
   };
+}
+
+export type ParsedArtifactCommand =
+  | { action: "register"; target: PortTarget; path: string; title?: string }
+  | { action: "list"; target: PortTarget }
+  | { action: "remove"; target: PortTarget; arg: string };
+
+/** `<path>` is resolved against `cwd` (the caller's shell directory) so the server gets an absolute path. */
+export function parseArtifactCommandArgs(args: string[], defaultTarget: PortTarget | null, cwd: string): ParsedArtifactCommand | null {
+  const positional: string[] = [];
+  let branch: string | null = null;
+  let title: string | undefined;
+
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (!arg) continue;
+    if (arg === "--help" || arg === "-h") return null;
+
+    if (arg === "--worktree" || arg.startsWith("--worktree=")) {
+      const { value, nextIndex } = readOptionValue(args, index, "--worktree");
+      branch = value;
+      index = nextIndex;
+      continue;
+    }
+
+    if (arg === "--title" || arg.startsWith("--title=")) {
+      const { value, nextIndex } = readOptionValue(args, index, "--title");
+      title = value;
+      index = nextIndex;
+      continue;
+    }
+
+    if (arg.startsWith("-")) throw new CommandUsageError(`Unknown option: ${arg}`);
+    positional.push(arg);
+  }
+
+  const target = pickWorktreeTarget(branch, defaultTarget);
+
+  const [first, second, ...rest] = positional;
+  if (!first) throw new CommandUsageError("Missing required argument: <path>");
+
+  if (first === "ls") {
+    if (second || title !== undefined) throw new CommandUsageError("The \"ls\" action takes no arguments");
+    return { action: "list", target };
+  }
+
+  if (first === "rm") {
+    if (!second) throw new CommandUsageError("Missing required argument: <id|path>");
+    if (rest[0]) throw new CommandUsageError(`Unexpected argument: ${rest[0]}`);
+    if (title !== undefined) throw new CommandUsageError("The \"rm\" action does not take --title");
+    return { action: "remove", target, arg: second };
+  }
+
+  if (second) throw new CommandUsageError(`Unexpected argument: ${second}`);
+  return {
+    action: "register",
+    target,
+    path: resolve(cwd, first),
+    ...(title !== undefined ? { title } : {}),
+  };
+}
+
+/** Finds the artifact `rm <arg>` refers to: by id first, else by path (realpath, as the server stores it). */
+export function findArtifactByIdOrPath<T extends { id: string; path: string }>(artifacts: T[], arg: string, cwd: string): T | undefined {
+  const byId = artifacts.find((artifact) => artifact.id === arg);
+  if (byId) return byId;
+  const resolved = resolve(cwd, arg);
+  let real = resolved;
+  try {
+    real = realpathSync(resolved);
+  } catch {
+    // The file is gone: match on the path as typed.
+  }
+  return artifacts.find((artifact) => artifact.path === real);
 }
 
 /** The worktree `webmux port` targets without `--worktree`. An agent pane's
@@ -1416,6 +1513,41 @@ export async function runWorktreeCommand(
         for (const entry of ports) {
           const status = entry.running ? "running" : "idle";
           stdout(`${entry.label.padEnd(12)} ${String(entry.port).padEnd(6)} ${entry.keep ? `${status.padEnd(7)} kept` : status}`);
+        }
+      });
+      return 0;
+    }
+
+    if (context.command === "artifact") {
+      const resolveDefaultTarget = deps.resolveDefaultPortTarget ?? defaultResolvePortTarget;
+      const cwd = deps.cwd ?? process.cwd();
+      const parsed = parseArtifactCommandArgs(context.args, resolveDefaultTarget(context.projectDir), cwd);
+      if (!parsed) {
+        stdout(getWorktreeCommandUsage("artifact"));
+        return 0;
+      }
+
+      const api = await connectProjectApi();
+      const { target } = parsed;
+      const id = target.kind === "id" ? target.id : await resolveWorktreeId(target.name);
+      await withServerConnection(context.port, async () => {
+        if (parsed.action === "register") {
+          const body = { path: parsed.path, ...(parsed.title !== undefined ? { title: parsed.title } : {}) };
+          const artifact = await api.registerWorktreeArtifact({ params: { id }, body });
+          // Bare id on stdout so `ID=$(webmux artifact plan.md)` works.
+          stdout(artifact.id);
+          return;
+        }
+        const { artifacts } = await api.fetchWorktreeArtifacts({ params: { id } });
+        if (parsed.action === "remove") {
+          const found = findArtifactByIdOrPath(artifacts, parsed.arg, cwd);
+          if (!found) throw new CommandUsageError(`No artifact matches: ${parsed.arg}`);
+          await api.deleteWorktreeArtifact({ params: { id, artifactId: found.id } });
+          stdout(`Removed ${found.id}`);
+          return;
+        }
+        for (const entry of artifacts) {
+          stdout(`${entry.id}  ${entry.kind}  ${entry.title}  ${entry.path}${entry.exists ? "" : " (missing)"}`);
         }
       });
       return 0;
