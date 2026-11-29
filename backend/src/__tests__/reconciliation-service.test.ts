@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitGateway, GitWorktreeEntry, GitWorktreeStatus, TryGitCommandResult, UnpushedCommit } from "../adapters/git";
 import type { PortProbe } from "../adapters/port-probe";
-import type { TmuxGateway, TmuxWindowSummary } from "../adapters/tmux";
+import type { TmuxBatch, TmuxGateway, TmuxWindowSummary } from "../adapters/tmux";
 import {
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
@@ -133,6 +133,10 @@ class FakeTmuxGateway implements TmuxGateway {
   swapPanes(_source: string, _destination: string): void {}
 
   killPane(_target: string): void {}
+
+  batch(build: (tmux: TmuxBatch) => void): void {
+    build(this);
+  }
 
   ensureServer(): void {
     throw new Error("not implemented");

@@ -63,7 +63,16 @@ export interface TmuxGateway {
   swapPanes(source: string, destination: string): void;
   /** Remove a pane (used when deleting a tab). Tolerates an already-gone pane. */
   killPane(target: string): void;
+  /** Run every command `build` issues in a single tmux invocation: each tmux process
+   *  costs a fork and a server connection, and this runs synchronously. */
+  batch(build: (tmux: TmuxBatch) => void): void;
 }
+
+/** The commands a {@link TmuxGateway.batch} can queue. tmux stops a batch at the first failing command. */
+export type TmuxBatch = Pick<
+  TmuxGateway,
+  "createWindow" | "splitWindow" | "setWindowOption" | "setPaneOption" | "runCommand" | "selectPane"
+>;
 
 let cachedTmuxSpawnEnv: Record<string, string> | null = null;
 let cachedUtf8Locale: string | null = null;
@@ -215,7 +224,74 @@ export function parseWindowSummaries(output: string): TmuxWindowSummary[] {
     .filter((entry) => entry.sessionName.length > 0 && entry.windowName.length > 0);
 }
 
-export class BunTmuxGateway implements TmuxGateway {
+/** tmux ends the command at any argument ending in `;` and drops the `;`: escape it to keep it literal. */
+function escapeTrailingSemicolon(arg: string): string {
+  return arg.endsWith(";") ? `${arg.slice(0, -1)}\\;` : arg;
+}
+
+/** Issues the {@link TmuxBatch} commands through `runArgs`, which runs each one or queues it for a batch. */
+class TmuxBatchCommands implements TmuxBatch {
+  constructor(private readonly runArgs: (args: string[], action: string) => void) {}
+
+  private run(args: string[], action: string): void {
+    this.runArgs(args.map(escapeTrailingSemicolon), action);
+  }
+
+  createWindow(opts: {
+    sessionName: string;
+    windowName: string;
+    cwd: string;
+    command?: string;
+  }): void {
+    const args = ["new-window", "-d", "-t", opts.sessionName, "-n", opts.windowName, "-c", opts.cwd];
+    if (opts.command) args.push(opts.command);
+    this.run(args, `create tmux window ${opts.sessionName}:${opts.windowName}`);
+  }
+
+  splitWindow(opts: {
+    target: string;
+    split: PaneSplit;
+    sizePct?: number;
+    cwd: string;
+    command?: string;
+  }): void {
+    const args = ["split-window", "-t", opts.target, opts.split === "right" ? "-h" : "-v", "-c", opts.cwd];
+    if (opts.sizePct !== undefined) args.push("-l", `${opts.sizePct}%`);
+    if (opts.command) args.push(opts.command);
+    this.run(args, `split tmux window at ${opts.target}`);
+  }
+
+  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
+    this.run(
+      ["set-window-option", "-t", buildExactWindowTarget(sessionName, windowName), option, value],
+      `set tmux option ${option} on ${sessionName}:${windowName}`,
+    );
+  }
+
+  setPaneOption(target: string, option: string, value: string): void {
+    this.run(
+      ["set-option", "-p", "-t", target, option, value],
+      `set tmux pane option ${option} on ${target}`,
+    );
+  }
+
+  runCommand(target: string, command: string): void {
+    this.run(["send-keys", "-t", target, "-l", "--", command], `send tmux command to ${target}`);
+    this.run(["send-keys", "-t", target, "C-m"], `submit tmux command on ${target}`);
+  }
+
+  selectPane(target: string): void {
+    this.run(["select-pane", "-t", target], `select tmux pane ${target}`);
+  }
+}
+
+export class BunTmuxGateway extends TmuxBatchCommands implements TmuxGateway {
+  constructor() {
+    super((args, action) => {
+      assertTmuxOk(args, action);
+    });
+  }
+
   ensureServer(): void {
     assertTmuxOk(["start-server"], "tmux start-server");
   }
@@ -277,53 +353,6 @@ export class BunTmuxGateway implements TmuxGateway {
     }
   }
 
-  createWindow(opts: {
-    sessionName: string;
-    windowName: string;
-    cwd: string;
-    command?: string;
-  }): void {
-    const args = ["new-window", "-d", "-t", opts.sessionName, "-n", opts.windowName, "-c", opts.cwd];
-    if (opts.command) args.push(opts.command);
-    assertTmuxOk(args, `create tmux window ${opts.sessionName}:${opts.windowName}`);
-  }
-
-  splitWindow(opts: {
-    target: string;
-    split: PaneSplit;
-    sizePct?: number;
-    cwd: string;
-    command?: string;
-  }): void {
-    const args = ["split-window", "-t", opts.target, opts.split === "right" ? "-h" : "-v", "-c", opts.cwd];
-    if (opts.sizePct !== undefined) args.push("-l", `${opts.sizePct}%`);
-    if (opts.command) args.push(opts.command);
-    assertTmuxOk(args, `split tmux window at ${opts.target}`);
-  }
-
-  setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
-    assertTmuxOk(
-      ["set-window-option", "-t", buildExactWindowTarget(sessionName, windowName), option, value],
-      `set tmux option ${option} on ${sessionName}:${windowName}`,
-    );
-  }
-
-  setPaneOption(target: string, option: string, value: string): void {
-    assertTmuxOk(
-      ["set-option", "-p", "-t", target, option, value],
-      `set tmux pane option ${option} on ${target}`,
-    );
-  }
-
-  runCommand(target: string, command: string): void {
-    assertTmuxOk(["send-keys", "-t", target, "-l", "--", command], `send tmux command to ${target}`);
-    assertTmuxOk(["send-keys", "-t", target, "C-m"], `submit tmux command on ${target}`);
-  }
-
-  selectPane(target: string): void {
-    assertTmuxOk(["select-pane", "-t", target], `select tmux pane ${target}`);
-  }
-
   listWindows(): TmuxWindowSummary[] {
     const output = assertTmuxOk(
       [
@@ -375,5 +404,14 @@ export class BunTmuxGateway implements TmuxGateway {
     if (result.exitCode !== 0 && !result.stderr.includes("can't find pane") && !isIgnorableKillWindowError(result.stderr)) {
       throw new Error(`kill tmux pane ${target} failed: ${result.stderr}`);
     }
+  }
+
+  batch(build: (tmux: TmuxBatch) => void): void {
+    const commands: string[][] = [];
+    build(new TmuxBatchCommands((args) => {
+      commands.push(args);
+    }));
+    if (commands.length === 0) return;
+    assertTmuxOk(commands.flatMap((args, i) => (i === 0 ? args : [";", ...args])), "run tmux command batch");
   }
 }
