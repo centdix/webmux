@@ -34,6 +34,7 @@ interface LocalProjectConfigOverlay {
   github: Partial<GitHubIntegrationConfig> | null;
   autoPull: Partial<AutoPullConfig> | null;
   ide: IdeKind | null;
+  autoName: AutoNameConfig | null;
 }
 
 const DEFAULT_PANES: PaneTemplate[] = [
@@ -442,7 +443,7 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
   try {
     const text = readLocalConfigFile(root).trim();
     if (!text) {
-      return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null };
+      return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null, autoName: null };
     }
 
     const parsed = parseConfigDocument(text);
@@ -455,9 +456,10 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       github: parseLocalGitHubOverlay(parsed),
       autoPull: parseLocalAutoPullOverlay(parsed),
       ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
+      autoName: parseAutoName(parsed.auto_name),
     };
   } catch {
-    return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null };
+    return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null, autoName: null };
   }
 }
 
@@ -540,6 +542,7 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
     },
     lifecycleHooks: mergeLifecycleHooks(projectConfig.lifecycleHooks, localOverlay.lifecycleHooks),
     integrations,
+    autoName: localOverlay.autoName ?? projectConfig.autoName,
   };
 }
 

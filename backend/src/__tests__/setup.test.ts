@@ -385,6 +385,43 @@ describe("loadConfig", () => {
     expect(config.workspace.mainBranch).toBe("main");
   });
 
+  it("overrides auto_name from local yaml", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
+    tempDirs.push(dir);
+    Bun.spawnSync(["git", "init"], { cwd: dir });
+
+    await Bun.write(
+      join(dir, ".webmux.yaml"),
+      [
+        "auto_name:",
+        "  provider: claude",
+        "",
+      ].join("\n"),
+    );
+
+    await Bun.write(
+      join(dir, ".webmux.local.yaml"),
+      [
+        "auto_name:",
+        "  provider: codex",
+        "  model: gpt-5",
+        "",
+      ].join("\n"),
+    );
+
+    expect(loadConfig(dir).autoName).toEqual({ provider: "codex", model: "gpt-5" });
+  });
+
+  it("enables auto_name from local yaml alone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
+    tempDirs.push(dir);
+    Bun.spawnSync(["git", "init"], { cwd: dir });
+
+    await Bun.write(join(dir, ".webmux.local.yaml"), ["auto_name:", "  provider: claude", ""].join("\n"));
+
+    expect(loadConfig(dir).autoName).toEqual({ provider: "claude" });
+  });
+
   it("merges hook-only local overlays and fails fast before running the local hook", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
     tempDirs.push(dir);
