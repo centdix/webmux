@@ -59,7 +59,7 @@
   let renderedMarkdown = $derived(current.kind === "markdown" && content !== null ? renderMarkdown(content) : "");
 </script>
 
-<BaseDialog {onclose} maxWidth="min(1100px, 95vw)" className="artifact-dialog">
+<BaseDialog {onclose} maxWidth="90vw" className="artifact-dialog">
   <div class="mb-3 flex items-start justify-between gap-3">
     <div class="min-w-0">
       <h2 class="text-base truncate" title={current.title}>{current.title}</h2>
