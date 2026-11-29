@@ -10,6 +10,7 @@ import type {
   ServiceStatus,
   WorktreeCreationPhase,
   WorktreeSource,
+  WorktreeArtifact,
   WorktreeTab,
 } from "@webmux/api-contract";
 
@@ -77,6 +78,8 @@ export type {
   WorktreeListResponse,
   WorktreeSource,
   WorktreeTab,
+  ArtifactKind,
+  WorktreeArtifact,
 } from "@webmux/api-contract";
 export type { AgentsSendMessageRequest as AgentsUiSendMessageRequest } from "@webmux/api-contract";
 
@@ -106,22 +109,6 @@ export interface DiffDialogProps {
   branch: string;
   ideUrl?: string | null;
   onclose: () => void;
-}
-
-export type ArtifactKind = "markdown" | "html" | "text";
-
-/** A file an agent registered for a worktree with `webmux artifact <path>`.
- *  `exists`/`mtimeMs`/`size` come from a stat at read time. */
-export interface WorktreeArtifact {
-  id: string;
-  path: string;
-  title: string;
-  kind: ArtifactKind;
-  createdAt: string;
-  updatedAt: string;
-  exists: boolean;
-  mtimeMs: number | null;
-  size: number | null;
 }
 
 export interface ArtifactContent {

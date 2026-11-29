@@ -9,7 +9,6 @@ import {
   projectApiPaths,
   type ProjectApi,
 } from "@webmux/api-contract";
-import { mockArtifactContent, mockListArtifacts } from "./artifacts-mock";
 import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
@@ -118,13 +117,20 @@ export function deleteWorktreeTab(project: string, worktreeId: string, tabId: st
   return projectApi(project).deleteWorktreeTab({ params: { id: worktreeId, tabId } }).then(() => undefined);
 }
 
-// TODO(artifacts backend): swap the mocks for `projectApi(project)` calls.
-export function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {
-  return mockListArtifacts(project, worktreeId);
+export async function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {
+  const response = await projectApi(project).fetchWorktreeArtifacts({ params: { id: worktreeId } });
+  return response.artifacts;
 }
 
-export function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
-  return mockArtifactContent(project, worktreeId, artifactId);
+export async function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
+  const path = withWorktreeId(projectApiPaths.fetchWorktreeArtifactContent, worktreeId)
+    .replace(":artifactId", encodeURIComponent(artifactId));
+  const res = await fetch(`${projectApiBasePath(project)}${path}`);
+  if (!res.ok) {
+    const data: { error?: string } = await res.json().catch(() => ({}));
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return { content: await res.text(), mtimeMs: Number(res.headers.get("X-Artifact-Mtime")) };
 }
 
 export function postWorktreeToLinear(
