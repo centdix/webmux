@@ -11,7 +11,7 @@ interface ListBranchesDeps {
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
-const BRANCH_SUBCOMMANDS = new Set(["open", "close", "refresh", "archive", "unarchive", "label", "profile", "remove", "merge", "send"]);
+const BRANCH_SUBCOMMANDS = new Set(["open", "close", "refresh", "archive", "unarchive", "label", "profile", "remove", "merge", "send", "tab"]);
 
 // ── Pure logic ─────────────────────────────────────────────────────────────
 
@@ -134,6 +134,7 @@ _webmux() {
     'remove:Remove a worktree'
     'merge:Merge a worktree into main'
     'send:Send a prompt to a running worktree agent'
+    'tab:List, create, switch, or close agent tabs in a worktree'
     'port:Get, list, or release a dev-server port for a worktree'
     'artifact:Register, list, or unregister a file shown in the dashboard'
     'prune:Remove all closed (not open) worktrees in the current project'
@@ -148,7 +149,7 @@ _webmux() {
   fi
 
   case "\${words[2]}" in
-    open|close|refresh|archive|unarchive|label|profile|remove|merge|send)
+    open|close|refresh|archive|unarchive|label|profile|remove|merge|send|tab)
       if (( CURRENT == 3 )); then
         local -a branches
         branches=(\${(f)"$(webmux --completions "\${words[2]}" 2>/dev/null)"})
@@ -224,12 +225,12 @@ const BASH_SCRIPT = `_webmux() {
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
 
   if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send port artifact prune restore project completion" -- "\${cur}"))
+    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send tab port artifact prune restore project completion" -- "\${cur}"))
     return
   fi
 
   case "\${COMP_WORDS[1]}" in
-    open|close|refresh|archive|unarchive|label|profile|remove|merge|send)
+    open|close|refresh|archive|unarchive|label|profile|remove|merge|send|tab)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         local branches
         branches=$(webmux --completions "\${COMP_WORDS[1]}" 2>/dev/null)

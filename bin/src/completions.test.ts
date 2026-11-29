@@ -123,6 +123,7 @@ describe("runCompletionCommand", () => {
     expect(output).toContain("refresh:Refresh an agent terminal from saved chat");
     expect(output).toContain("label:Set or clear a workspace label");
     expect(output).toContain("prune:Remove all closed (not open) worktrees in the current project");
+    expect(output).toContain("tab:List, create, switch, or close agent tabs in a worktree");
     expect(output).toContain("artifact:Register, list, or unregister a file shown in the dashboard");
     expect(output).toContain("'rm:Unregister an artifact'");
     expect(output).not.toContain('_webmux "$@"');
@@ -136,7 +137,7 @@ describe("runCompletionCommand", () => {
     expect(code).toBe(0);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send tab port artifact prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects"'));
