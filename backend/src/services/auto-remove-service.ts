@@ -49,7 +49,7 @@ export async function runAutoRemove(deps: AutoRemoveDependencies): Promise<void>
     }
     if (deps.guards.isRemoving(worktreeId)) continue;
 
-    if (deps.git.readWorktreeStatus(entry.path).dirty) {
+    if ((await deps.git.readWorktreeStatus(entry.path)).dirty) {
       log.info(`[auto-remove] skipping dirty worktree: ${branch}`);
       continue;
     }

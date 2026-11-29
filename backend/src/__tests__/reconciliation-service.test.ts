@@ -60,7 +60,7 @@ class FakeGitGateway implements GitGateway {
     return [];
   }
 
-  readWorktreeStatus(cwd: string): GitWorktreeStatus {
+  async readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
     return this.statuses.get(cwd) ?? { dirty: false, aheadCount: 0, currentCommit: null };
   }
 

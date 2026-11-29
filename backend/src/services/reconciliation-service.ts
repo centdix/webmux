@@ -144,7 +144,7 @@ export class ReconciliationService {
       const meta = await readWorktreeMeta(gitDir);
       const branch = labelWorktreeBranch(entry, meta?.branch ?? null);
       const worktreeId = resolveWorktreeId(meta, entry.path);
-      const gitStatus = this.deps.git.readWorktreeStatus(entry.path);
+      const gitStatus = await this.deps.git.readWorktreeStatus(entry.path);
       const window = findWindow(windows, sessionName, worktreeId, branch);
       const parkingWindow = findWindow(windows, sessionName, worktreeId, branch, "parking");
 

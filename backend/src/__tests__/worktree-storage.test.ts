@@ -66,7 +66,7 @@ class FakeGitGateway implements GitGateway {
     return [];
   }
 
-  readWorktreeStatus() {
+  async readWorktreeStatus() {
     return {
       dirty: false,
       aheadCount: 0,

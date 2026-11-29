@@ -1,4 +1,4 @@
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
 
 export interface GitWorktreeEntry {
@@ -70,7 +70,7 @@ export interface GitGateway {
   listLiveWorktrees(cwd: string): GitWorktreeEntry[];
   listLocalBranches(cwd: string): string[];
   listRemoteBranches(cwd: string): string[];
-  readWorktreeStatus(cwd: string): GitWorktreeStatus;
+  readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus>;
   readStatus(cwd: string): string;
   createWorktree(opts: CreateGitWorktreeOptions): void;
   removeWorktree(opts: RemoveGitWorktreeOptions): void;
@@ -133,6 +133,23 @@ function tryRunGit(args: string[], cwd: string): TryGitCommandResult {
     ok: true,
     stdout: new TextDecoder().decode(result.stdout).trim(),
   };
+}
+
+/** Async twin of tryRunGit for hot paths: a spawnSync blocks the server's event loop
+ *  (terminal output included) for as long as git runs. */
+async function tryRunGitAsync(args: string[], cwd: string): Promise<TryGitCommandResult> {
+  let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
+  try {
+    proc = Bun.spawn(["git", ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  } catch (error) {
+    return { ok: false, stderr: `spawn error (cwd=${cwd}): ${errorMessage(error)}` };
+  }
+  const [exitCode, stdout, stderr] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
+  return exitCode === 0 ? { ok: true, stdout: stdout.trim() } : { ok: false, stderr: stderr.trim() };
 }
 
 function errorMessage(error: unknown): string {
@@ -201,7 +218,23 @@ export function resolveWorktreeRoot(cwd: string): string {
   return resolve(cwd, output);
 }
 
+/** The git dir named by `<cwd>/.git` (a directory, or a `gitdir:` file in a linked
+ *  worktree), or null when cwd is not a worktree root. */
+function readDotGitDir(cwd: string): string | null {
+  const dotGit = join(cwd, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return dotGit;
+    const match = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"));
+    return match?.[1] ? resolve(cwd, match[1].trim()) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveWorktreeGitDir(cwd: string): string {
+  // Reading .git avoids a git spawn on every reconcile and poll; rev-parse covers the rest.
+  const fromDotGit = readDotGitDir(cwd);
+  if (fromDotGit) return fromDotGit;
   const output = runGit(["rev-parse", "--git-dir"], cwd);
   return resolve(cwd, output);
 }
@@ -301,18 +334,25 @@ export function listRemoteGitBranches(cwd: string): string[] {
     .filter((name) => name !== "HEAD" && name !== "origin");
 }
 
-export function readGitWorktreeStatus(cwd: string): GitWorktreeStatus {
-  const dirtyOutput = runGit(["status", "--porcelain"], cwd);
-  const commit = tryRunGit(["rev-parse", "HEAD"], cwd);
-  let ahead = tryRunGit(["rev-list", "--count", "@{upstream}..HEAD"], cwd);
-  if (!ahead.ok) {
+export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
+  const readAhead = async (): Promise<TryGitCommandResult> => {
+    const upstream = await tryRunGitAsync(["rev-list", "--count", "@{upstream}..HEAD"], cwd);
+    if (upstream.ok) return upstream;
     // Fallback: counts commits not on any origin/* branch. May slightly over-count
     // on repos with many branches, but is a reasonable default when no upstream is set.
-    ahead = tryRunGit(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
+    return await tryRunGitAsync(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
+  };
+  const [status, commit, ahead] = await Promise.all([
+    tryRunGitAsync(["status", "--porcelain"], cwd),
+    tryRunGitAsync(["rev-parse", "HEAD"], cwd),
+    readAhead(),
+  ]);
+  if (!status.ok) {
+    throw new Error(`git status --porcelain failed: ${status.stderr || "exit 1"}`);
   }
 
   return {
-    dirty: dirtyOutput.length > 0,
+    dirty: status.stdout.length > 0,
     aheadCount: ahead.ok ? parseInt(ahead.stdout, 10) || 0 : 0,
     currentCommit: commit.ok && commit.stdout.length > 0 ? commit.stdout : null,
   };
@@ -373,8 +413,8 @@ export class BunGitGateway implements GitGateway {
     return listRemoteGitBranches(cwd);
   }
 
-  readWorktreeStatus(cwd: string): GitWorktreeStatus {
-    return readGitWorktreeStatus(cwd);
+  async readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
+    return await readGitWorktreeStatus(cwd);
   }
 
   readStatus(cwd: string): string {
