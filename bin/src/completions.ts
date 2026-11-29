@@ -175,7 +175,7 @@ function zshScript(): string {
       ...(guard ? [`      if ${guard}; then`] : []),
       `${indent}local -a opts`,
       `${indent}opts=(`,
-      ...visibleFlags(spec).map((flag) => `${indent}  ${zshDescribe(`--${flag.name}`, flag.completion ?? flag.help)}`),
+      ...visibleFlags(spec).map((flag) => `${indent}  ${zshDescribe(`--${flag.name}`, flag.help)}`),
       `${indent})`,
       `${indent}_describe 'option' opts`,
       ...(guard ? ["      fi"] : []),
@@ -236,11 +236,14 @@ function bashScript(): string {
     const words = completion.choices.map((choice) => choice.name).join(" ");
     lines.push(`    ${name})`);
     if (completion.files) {
+      // IFS is a newline so file names with spaces stay whole; compgen -W splits its word list on IFS too,
+      // so the choices are newline-separated as well.
+      const lineWords = completion.choices.map((choice) => choice.name).join("\\n");
       lines.push(
         "      compopt -o filenames 2>/dev/null",
         "      local IFS=$'\\n'",
         "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
-        `        COMPREPLY=($(compgen -W "${words}" -- "\${cur}") $(compgen -f -- "\${cur}"))`,
+        `        COMPREPLY=($(compgen -W $'${lineWords}' -- "\${cur}") $(compgen -f -- "\${cur}"))`,
         "      else",
         '        COMPREPLY=($(compgen -f -- "${cur}"))',
         "      fi",

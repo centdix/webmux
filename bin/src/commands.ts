@@ -17,8 +17,6 @@ export interface FlagSpec {
   /** Value placeholder shown in help; its presence makes the flag take a value. */
   value?: string;
   help: string | readonly string[];
-  /** Shorter description for shell completion (defaults to `help`). */
-  completion?: string;
   /** Accepted but not shown in help. */
   hidden?: boolean;
 }
@@ -126,7 +124,6 @@ export const COMMANDS = [
       {
         name: "all-projects",
         help: "List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)",
-        completion: "List worktrees of every registered project",
       },
     ],
     completion: { kind: "flags" },
