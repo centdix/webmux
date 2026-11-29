@@ -1098,8 +1098,7 @@
     defaultProfileName={createConfig.defaultProfileName}
     defaultAgentId={createConfig.defaultAgentId}
     autoNameEnabled={createConfig.autoName}
-    initialBranch={assignIssue?.branchName ?? ""}
-    initialPrompt={assignIssue ? `${assignIssue.title}${assignIssue.description ? '\n\n' + assignIssue.description : ''}` : ""}
+    linearIssue={assignIssue}
     bind:includeRemoteBranches
     {availableBranches}
     {availableBranchesLoading}

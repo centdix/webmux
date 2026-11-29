@@ -5,6 +5,7 @@
     AvailableBranch,
     BuiltInAgentId,
     CreateWorktreeRequest,
+    LinearIssue,
     ProfileConfig,
     WorktreeCreateMode,
   } from "./types";
@@ -20,8 +21,7 @@
     defaultProfileName = "",
     defaultAgentId = "claude",
     autoNameEnabled = false,
-    initialBranch = "",
-    initialPrompt = "",
+    linearIssue = null,
     availableBranches = [],
     availableBranchesLoading = false,
     availableBranchesError = null,
@@ -39,8 +39,8 @@
     defaultProfileName?: string;
     defaultAgentId?: BuiltInAgentId;
     autoNameEnabled?: boolean;
-    initialBranch?: string;
-    initialPrompt?: string;
+    /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
+    linearIssue?: LinearIssue | null;
     availableBranches?: AvailableBranch[];
     availableBranchesLoading?: boolean;
     availableBranchesError?: string | null;
@@ -112,10 +112,8 @@
       : (availableAgentOptions[0]?.id ?? ""),
   );
   let mode = $state<WorktreeCreateMode>("new");
-  // svelte-ignore state_referenced_locally
-  let newBranchName = $state(initialBranch);
-  // svelte-ignore state_referenced_locally
-  let prompt = $state(initialPrompt);
+  let newBranchName = $state("");
+  let prompt = $state("");
   let selectedExistingBranch = $state("");
   // svelte-ignore state_referenced_locally
   let selectedBaseBranch = $state(lockedBaseBranch ?? "");
@@ -198,8 +196,8 @@
 
   function openExistingBranchSelector(): void {
     mode = "existing";
-    if (!selectedExistingBranch && initialBranch.trim().length > 0) {
-      selectedExistingBranch = initialBranch.trim();
+    if (!selectedExistingBranch && linearIssue?.branchName) {
+      selectedExistingBranch = linearIssue.branchName;
     }
   }
 
@@ -234,8 +232,11 @@
       }
       const trimmedPrompt = prompt.trim();
       const branchName = mode === "existing" ? selectedExistingBranch : newBranchName.trim();
+      // Untouched Linear defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
+      const serverResolvesTarget = linearIssue !== null && mode === "new" && !branchName
+        && !selectedBaseBranch && !creatingMultipleAgents;
       oncreate({
-        mode,
+        ...(serverResolvesTarget ? {} : { mode }),
         ...(branchName ? { branch: branchName } : {}),
         ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
         profile,
@@ -255,7 +256,9 @@
         rows="4"
         use:focus
         class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y"
-        placeholder="Describe the task for the agent..."
+        placeholder={linearIssue
+          ? "Extra instructions; the issue title and description are included automatically"
+          : "Describe the task for the agent..."}
         bind:value={prompt}
         onkeydown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
@@ -274,11 +277,15 @@
           id="wt-name"
           type="text"
           class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-          placeholder={autoNameEnabled
-            ? "generated from prompt if empty"
-            : "auto-generated if empty"}
+          placeholder={linearIssue?.branchName
+            || (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
           bind:value={newBranchName}
         />
+        {#if linearIssue && !creatingMultipleAgents}
+          <p class="mt-2 text-[11px] text-muted">
+            Leave empty to use the issue's linked PR branch, else the one shown.
+          </p>
+        {/if}
         {#if creatingMultipleAgents}
           <div class="mt-2 text-[11px] text-muted">
             <p>A separate prefixed branch will be created for each selected agent.</p>

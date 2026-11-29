@@ -1956,6 +1956,55 @@ describe("App create selection", () => {
     expect(api.createWorktree).not.toHaveBeenCalled();
   });
 
+  /** Opens the create dialog from the Implement button of an issue with a description. */
+  async function implementLinearIssue(): Promise<void> {
+    vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse({
+      issues: [{ ...createLinearIssue("WEB-1", "Webmux issue"), description: "Issue details" }],
+    }));
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("web-1"));
+    renderApp();
+    await fireEvent.click(await screen.findByRole("button", { name: /^Linear \(1\) · webmux\b/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Implement" }));
+    await screen.findByText("New Worktree");
+  }
+
+  it("leaves the issue text, branch and mode of an untouched Linear Implement to the server", async () => {
+    await implementLinearIssue();
+
+    const prompt = screen.getByLabelText(/Prompt/i);
+    expect(prompt).toHaveValue("");
+    expect(prompt).toHaveAttribute("placeholder", expect.stringMatching(/title and description are included automatically/));
+    const branch = screen.getByLabelText(/Branch name/i);
+    expect(branch).toHaveValue("");
+    expect(branch).toHaveAttribute("placeholder", "web-1");
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body;
+    expect(body).toMatchObject({ fromLinear: { issueId: "WEB-1" } });
+    expect(body).not.toHaveProperty("mode");
+    expect(body).not.toHaveProperty("branch");
+    expect(body).not.toHaveProperty("prompt");
+  });
+
+  it("sends the branch and mode of a Linear Implement the user edited, with extra instructions", async () => {
+    await implementLinearIssue();
+
+    await fireEvent.input(screen.getByLabelText(/Prompt/i), { target: { value: "Add tests" } });
+    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "custom/web-1" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+    expect(api.createWorktree).toHaveBeenCalledWith({
+      body: expect.objectContaining({
+        fromLinear: { issueId: "WEB-1" },
+        mode: "new",
+        branch: "custom/web-1",
+        prompt: "Add tests",
+      }),
+    });
+  });
+
   it("shows the web chat UI on desktop when the local setting is enabled", async () => {
     const worktree = createWorktree("feature/chat", {
       mux: "✓",
