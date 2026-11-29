@@ -8,7 +8,7 @@ import type { WorktreeMeta, WorktreeSnapshot } from "../domain/model";
 import { ClaudeConversationService } from "../services/claude-conversation-service";
 
 class FakeGitGateway {
-  resolveWorktreeGitDir(cwd: string): string {
+  async resolveWorktreeGitDir(cwd: string): Promise<string> {
     return `${cwd}/.git`;
   }
 }

@@ -327,7 +327,7 @@ describe("oneshot-watcher-service", () => {
       git(["init", "-q", "-b", "main", repo], root);
       git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"], repo);
       git(["worktree", "add", "-q", "-b", "feat/a", worktreePath], repo);
-      await writeWorktreeMeta(resolveWorktreeGitDir(worktreePath), makeMeta({ autoCloseOnDone: true }));
+      await writeWorktreeMeta(await resolveWorktreeGitDir(worktreePath), makeMeta({ autoCloseOnDone: true }));
 
       const lc = makeLifecycle();
       await runOneshotWatch({

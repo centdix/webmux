@@ -169,8 +169,7 @@ export async function runLinearAutoCreateOnce(
   // Raw listWorktrees on purpose: a stale registration still holds its branch
   // in git's view, so we must treat it as taken to avoid re-creating a worktree
   // for an already-registered branch. listLiveWorktrees would skip it.
-  const existingBranches = deps.git
-    .listWorktrees(projectRoot)
+  const existingBranches = (await deps.git.listWorktrees(projectRoot))
     .filter((entry) => !entry.bare && entry.branch !== null)
     .map((entry) => entry.branch as string);
 

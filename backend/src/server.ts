@@ -659,9 +659,9 @@ async function hasValidControlToken(req: Request): Promise<boolean> {
 async function getWorktreeGitDirs(): Promise<Map<string, string>> {
   const gitDirs = new Map<string, string>();
   const projectRoot = resolve(PROJECT_DIR);
-  for (const entry of git.listLiveWorktrees(projectRoot)) {
+  for (const entry of await git.listLiveWorktrees(projectRoot)) {
     if (entry.bare || resolve(entry.path) === projectRoot || !entry.branch) continue;
-    gitDirs.set(entry.branch, git.resolveWorktreeGitDir(entry.path));
+    gitDirs.set(entry.branch, await git.resolveWorktreeGitDir(entry.path));
   }
   return gitDirs;
 }
@@ -787,7 +787,7 @@ function withClaudeLiveConversation(
 }
 
 async function setAgentTerminalStale(worktree: WorktreeSnapshot, stale: boolean): Promise<void> {
-  const gitDir = git.resolveWorktreeGitDir(worktree.path);
+  const gitDir = await git.resolveWorktreeGitDir(worktree.path);
   const meta = await readWorktreeMeta(gitDir);
   if (!meta) return;
 
@@ -823,7 +823,7 @@ async function resolveClaudeStreamingLaunchContext(
   ok: false;
   response: Response;
 }> {
-  const gitDir = git.resolveWorktreeGitDir(worktree.path);
+  const gitDir = await git.resolveWorktreeGitDir(worktree.path);
   const meta = await readWorktreeMeta(gitDir);
   if (!meta) {
     return {
@@ -1226,7 +1226,7 @@ async function apiRuntimeEvent(req: Request): Promise<Response> {
 
   if (event.type === "pr_opened" && event.url) {
     const { linkedRepos } = config.integrations.github;
-    if (await linkOpenedPr(git.resolveWorktreeGitDir(worktree.path), event.url, linkedRepos)) {
+    if (await linkOpenedPr(await git.resolveWorktreeGitDir(worktree.path), event.url, linkedRepos)) {
       void syncPrStatus(getWorktreeGitDirs, linkedRepos, PROJECT_DIR, prSyncState).catch((err: unknown) => {
         log.error(`[pr] sync after pr_opened failed: ${err}`);
       });
@@ -1246,13 +1246,13 @@ async function apiListBranches(req: Request): Promise<Response> {
 
   const includeRemote = parsed.data.includeRemote === true;
   return jsonResponse({
-    branches: lifecycleService.listAvailableBranches({ includeRemote }),
+    branches: await lifecycleService.listAvailableBranches({ includeRemote }),
   });
 }
 
 async function apiListBaseBranches(): Promise<Response> {
   return jsonResponse({
-    branches: lifecycleService.listBaseBranches(),
+    branches: await lifecycleService.listBaseBranches(),
   });
 }
 
@@ -1603,7 +1603,7 @@ async function apiPullMain(req: Request): Promise<Response> {
     if (!linkedRepo) return errorResponse(`Unknown linked repo: ${repo}`, 404);
     if (!linkedRepo.dir) return errorResponse(`Linked repo "${repo}" has no dir configured`, 400);
     const resolvedDir = resolve(PROJECT_DIR, linkedRepo.dir);
-    const repoRoot = git.resolveRepoRoot(resolvedDir);
+    const repoRoot = await git.resolveRepoRoot(resolvedDir);
     if (!repoRoot) return errorResponse(`Linked repo "${repo}" dir is not a git repository: ${resolvedDir}`, 400);
     projectRoot = repoRoot;
   }
@@ -1749,9 +1749,9 @@ const MAX_DIFF_BYTES = 200 * 1024;
 
 async function apiGetWorktreeDiff(id: string): Promise<Response> {
   const state = await resolveIdleRouteWorktree(id);
-  const uncommitted = git.readDiff(state.path);
-  const gitStatus = git.readStatus(state.path);
-  const unpushedCommits = git.listUnpushedCommits(state.path);
+  const uncommitted = await git.readDiff(state.path);
+  const gitStatus = await git.readStatus(state.path);
+  const unpushedCommits = await git.listUnpushedCommits(state.path);
 
   const truncated = uncommitted.length > MAX_DIFF_BYTES;
   return jsonResponse({

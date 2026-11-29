@@ -22,7 +22,7 @@ import { err, ok, type WorktreeConversationResult } from "./worktree-conversatio
 export interface ClaudeConversationServiceDependencies {
   claude: Pick<ClaudeCliGateway, "listSessions" | "readSession">;
   git: {
-    resolveWorktreeGitDir(cwd: string): string;
+    resolveWorktreeGitDir(cwd: string): Promise<string>;
   };
   now?: () => Date;
   readMeta?: (gitDir: string) => Promise<WorktreeMeta | null>;
@@ -137,7 +137,7 @@ export class ClaudeConversationService {
     }
 
     try {
-      const gitDir = this.deps.git.resolveWorktreeGitDir(worktree.path);
+      const gitDir = await this.deps.git.resolveWorktreeGitDir(worktree.path);
       const meta = await this.readMeta(gitDir);
       if (!meta) {
         return err(409, "Worktree metadata is missing");
@@ -171,7 +171,7 @@ export class ClaudeConversationService {
   private async resolveConversation(
     worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<ResolvedClaudeConversation>> {
-    const gitDir = this.deps.git.resolveWorktreeGitDir(worktree.path);
+    const gitDir = await this.deps.git.resolveWorktreeGitDir(worktree.path);
     const meta = await this.readMeta(gitDir);
     if (!meta) {
       return err(409, "Worktree metadata is missing");

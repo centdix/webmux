@@ -124,7 +124,7 @@ export class ReconciliationService {
   }
 
   private async runReconcile(normalizedRepoRoot: string): Promise<void> {
-    const worktrees = this.deps.git.listLiveWorktrees(normalizedRepoRoot);
+    const worktrees = await this.deps.git.listLiveWorktrees(normalizedRepoRoot);
     const sessionName = buildProjectSessionName(normalizedRepoRoot);
 
     let windows: TmuxWindowSummary[] = [];
@@ -140,7 +140,7 @@ export class ReconciliationService {
       !entry.bare && resolve(entry.path) !== normalizedRepoRoot
     );
     const reconciledStates = await mapWithConcurrency(candidateEntries, this.concurrency, async (entry) => {
-      const gitDir = this.deps.git.resolveWorktreeGitDir(entry.path);
+      const gitDir = await this.deps.git.resolveWorktreeGitDir(entry.path);
       const meta = await readWorktreeMeta(gitDir);
       const branch = labelWorktreeBranch(entry, meta?.branch ?? null);
       const worktreeId = resolveWorktreeId(meta, entry.path);

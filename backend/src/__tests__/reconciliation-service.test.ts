@@ -30,33 +30,33 @@ class FakeGitGateway implements GitGateway {
     private readonly liveWorktrees?: GitWorktreeEntry[],
   ) {}
 
-  resolveRepoRoot(dir: string): string | null {
+  async resolveRepoRoot(dir: string): Promise<string | null> {
     return dir;
   }
 
-  resolveWorktreeRoot(cwd: string): string {
+  async resolveWorktreeRoot(cwd: string): Promise<string> {
     return cwd;
   }
 
-  resolveWorktreeGitDir(cwd: string): string {
+  async resolveWorktreeGitDir(cwd: string): Promise<string> {
     const gitDir = this.gitDirs.get(cwd);
     if (!gitDir) throw new Error(`Missing git dir for ${cwd}`);
     return gitDir;
   }
 
-  listWorktrees(): GitWorktreeEntry[] {
+  async listWorktrees(): Promise<GitWorktreeEntry[]> {
     return this.worktrees;
   }
 
-  listLiveWorktrees(): GitWorktreeEntry[] {
+  async listLiveWorktrees(): Promise<GitWorktreeEntry[]> {
     return this.liveWorktrees ?? this.worktrees;
   }
 
-  listLocalBranches(): string[] {
+  async listLocalBranches(): Promise<string[]> {
     return [];
   }
 
-  listRemoteBranches(): string[] {
+  async listRemoteBranches(): Promise<string[]> {
     return [];
   }
 
@@ -64,7 +64,7 @@ class FakeGitGateway implements GitGateway {
     return this.statuses.get(cwd) ?? { dirty: false, aheadCount: 0, currentCommit: null };
   }
 
-  readStatus(): string {
+  async readStatus(): Promise<string> {
     return "";
   }
 
@@ -80,19 +80,19 @@ class FakeGitGateway implements GitGateway {
     throw new Error("not implemented");
   }
 
-  mergeBranch(): void {
+  async mergeBranch(): Promise<void> {
     throw new Error("not implemented");
   }
 
-  currentBranch(): string {
+  async currentBranch(): Promise<string> {
     return "main";
   }
 
-  readDiff(): string {
+  async readDiff(): Promise<string> {
     return "";
   }
 
-  listUnpushedCommits(): UnpushedCommit[] {
+  async listUnpushedCommits(): Promise<UnpushedCommit[]> {
     return [];
   }
 
@@ -100,11 +100,11 @@ class FakeGitGateway implements GitGateway {
     return { ok: true, stdout: "" };
   }
 
-  fastForwardMerge(_repoRoot: string, _ref: string): TryGitCommandResult {
+  async fastForwardMerge(_repoRoot: string, _ref: string): Promise<TryGitCommandResult> {
     return { ok: true, stdout: "" };
   }
 
-  hardReset(_repoRoot: string, _ref: string): TryGitCommandResult {
+  async hardReset(_repoRoot: string, _ref: string): Promise<TryGitCommandResult> {
     return { ok: true, stdout: "" };
   }
 }
@@ -775,9 +775,9 @@ describe("ReconciliationService", () => {
     const portProbe = new FakePortProbe();
     let listCalls = 0;
     class CountingGitGateway extends FakeGitGateway {
-      override listLiveWorktrees(): GitWorktreeEntry[] {
+      override async listLiveWorktrees(): Promise<GitWorktreeEntry[]> {
         listCalls += 1;
-        return super.listLiveWorktrees();
+        return await super.listLiveWorktrees();
       }
     }
     const git = new CountingGitGateway(

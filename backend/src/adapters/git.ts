@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
+import { createKeyedSerializer } from "../lib/async";
 
 export interface GitWorktreeEntry {
   path: string;
@@ -59,107 +60,76 @@ export type TryGitCommandResult =
 
 export interface RemoveGitWorktreeDeps {
   tryRunGit?: (args: string[], cwd: string) => Promise<TryGitCommandResult>;
-  listWorktrees?: (cwd: string) => GitWorktreeEntry[];
+  listWorktrees?: (cwd: string) => Promise<GitWorktreeEntry[]>;
   removeDirectory?: (path: string) => Promise<void>;
 }
 
 export interface GitGateway {
-  resolveRepoRoot(dir: string): string | null;
-  resolveWorktreeRoot(cwd: string): string;
-  resolveWorktreeGitDir(cwd: string): string;
-  listWorktrees(cwd: string): GitWorktreeEntry[];
-  listLiveWorktrees(cwd: string): GitWorktreeEntry[];
-  listLocalBranches(cwd: string): string[];
-  listRemoteBranches(cwd: string): string[];
+  resolveRepoRoot(dir: string): Promise<string | null>;
+  resolveWorktreeRoot(cwd: string): Promise<string>;
+  resolveWorktreeGitDir(cwd: string): Promise<string>;
+  listWorktrees(cwd: string): Promise<GitWorktreeEntry[]>;
+  listLiveWorktrees(cwd: string): Promise<GitWorktreeEntry[]>;
+  listLocalBranches(cwd: string): Promise<string[]>;
+  listRemoteBranches(cwd: string): Promise<string[]>;
   readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus>;
-  readStatus(cwd: string): string;
+  readStatus(cwd: string): Promise<string>;
   createWorktree(opts: CreateGitWorktreeOptions): Promise<void>;
   removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void>;
   deleteBranch(repoRoot: string, branch: string, force?: boolean): Promise<void>;
-  mergeBranch(opts: MergeGitBranchOptions): void;
-  currentBranch(repoRoot: string): string;
-  readDiff(cwd: string): string;
-  listUnpushedCommits(cwd: string): UnpushedCommit[];
+  mergeBranch(opts: MergeGitBranchOptions): Promise<void>;
+  currentBranch(repoRoot: string): Promise<string>;
+  readDiff(cwd: string): Promise<string>;
+  listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]>;
   fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult>;
-  fastForwardMerge(repoRoot: string, ref: string): TryGitCommandResult;
-  hardReset(repoRoot: string, ref: string): TryGitCommandResult;
+  fastForwardMerge(repoRoot: string, ref: string): Promise<TryGitCommandResult>;
+  hardReset(repoRoot: string, ref: string): Promise<TryGitCommandResult>;
 }
 
-function spawnGit(args: string[], cwd: string): { ok: true; result: Bun.SyncSubprocess<"pipe", "pipe"> } | { ok: false; stderr: string } {
-  try {
-    return {
-      ok: true,
-      result: Bun.spawnSync(["git", ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    };
-  } catch (error) {
-    // Bun.spawnSync throws synchronously when cwd doesn't exist (posix_spawn ENOENT).
-    return { ok: false, stderr: `spawn error (cwd=${cwd}): ${errorMessage(error)}` };
-  }
-}
+type GitProcessResult =
+  | { spawned: true; exitCode: number; stdout: string; stderr: string }
+  | { spawned: false; stderr: string };
 
-function runGit(args: string[], cwd: string): string {
-  const spawned = spawnGit(args, cwd);
-  if (!spawned.ok) {
-    throw new Error(`git ${args.join(" ")} failed: ${spawned.stderr}`);
-  }
-  const { result } = spawned;
-
-  if (result.exitCode !== 0) {
-    const stderr = new TextDecoder().decode(result.stderr).trim();
-    throw new Error(`git ${args.join(" ")} failed: ${stderr || `exit ${result.exitCode}`}`);
-  }
-
-  return new TextDecoder().decode(result.stdout).trim();
-}
-
-function tryRunGit(args: string[], cwd: string): TryGitCommandResult {
-  const spawned = spawnGit(args, cwd);
-  if (!spawned.ok) {
-    return { ok: false, stderr: spawned.stderr };
-  }
-  const { result } = spawned;
-
-  if (result.exitCode !== 0) {
-    return {
-      ok: false,
-      stderr: new TextDecoder().decode(result.stderr).trim(),
-    };
-  }
-
-  return {
-    ok: true,
-    stdout: new TextDecoder().decode(result.stdout).trim(),
-  };
-}
-
-/** Async twin of tryRunGit for hot paths: a spawnSync blocks the server's event loop
- *  (terminal output included) for as long as git runs. */
-async function tryRunGitAsync(args: string[], cwd: string): Promise<TryGitCommandResult> {
+/** Every git command runs through Bun.spawn: a spawnSync would block the server's
+ *  event loop (terminal output included) for as long as git runs. */
+async function spawnGit(args: string[], cwd: string): Promise<GitProcessResult> {
   let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
     proc = Bun.spawn(["git", ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   } catch (error) {
-    return { ok: false, stderr: `spawn error (cwd=${cwd}): ${errorMessage(error)}` };
+    // Bun.spawn throws synchronously when cwd doesn't exist (posix_spawn ENOENT).
+    return { spawned: false, stderr: `spawn error (cwd=${cwd}): ${errorMessage(error)}` };
   }
   const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
   ]);
-  return exitCode === 0 ? { ok: true, stdout: stdout.trim() } : { ok: false, stderr: stderr.trim() };
+  return { spawned: true, exitCode, stdout: stdout.trim(), stderr: stderr.trim() };
 }
 
-async function runGitAsync(args: string[], cwd: string): Promise<string> {
-  const result = await tryRunGitAsync(args, cwd);
-  if (!result.ok) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr || "exit 1"}`);
+async function runGit(args: string[], cwd: string): Promise<string> {
+  const result = await spawnGit(args, cwd);
+  if (!result.spawned) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr || `exit ${result.exitCode}`}`);
   }
   return result.stdout;
 }
+
+async function tryRunGit(args: string[], cwd: string): Promise<TryGitCommandResult> {
+  const result = await spawnGit(args, cwd);
+  if (!result.spawned || result.exitCode !== 0) {
+    return { ok: false, stderr: result.stderr };
+  }
+  return { ok: true, stdout: result.stdout };
+}
+
+/** Commands that move the main checkout (checkout, merge, reset) must not interleave
+ *  within one repo; module-level because several BunGitGateway instances share a repo. */
+const serializeCheckoutMutation = createKeyedSerializer();
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -177,8 +147,8 @@ async function removeDirectory(path: string): Promise<void> {
   });
 }
 
-function currentCheckoutRef(cwd: string): { ref: string; branch: string | null } {
-  const symbolicRef = tryRunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd);
+async function currentCheckoutRef(cwd: string): Promise<{ ref: string; branch: string | null }> {
+  const symbolicRef = await tryRunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd);
   if (symbolicRef.ok && symbolicRef.stdout.length > 0) {
     return {
       ref: symbolicRef.stdout,
@@ -187,7 +157,7 @@ function currentCheckoutRef(cwd: string): { ref: string; branch: string | null }
   }
 
   return {
-    ref: runGit(["rev-parse", "--verify", "HEAD"], cwd),
+    ref: await runGit(["rev-parse", "--verify", "HEAD"], cwd),
     branch: null,
   };
 }
@@ -198,8 +168,8 @@ function currentCheckoutRef(cwd: string): { ref: string; branch: string | null }
  * immediate children for a git worktree and resolves the main repo from there.
  * Returns null when no repo can be found.
  */
-export function resolveRepoRoot(dir: string): string | null {
-  const direct = tryRunGit(["rev-parse", "--show-toplevel"], dir);
+export async function resolveRepoRoot(dir: string): Promise<string | null> {
+  const direct = await tryRunGit(["rev-parse", "--show-toplevel"], dir);
   if (direct.ok) return resolve(dir, direct.stdout);
 
   // dir is not a git repo — check if it's a worktree container
@@ -216,14 +186,14 @@ export function resolveRepoRoot(dir: string): string | null {
     } catch {
       continue;
     }
-    const childResult = tryRunGit(["rev-parse", "--show-toplevel"], child);
+    const childResult = await tryRunGit(["rev-parse", "--show-toplevel"], child);
     if (childResult.ok) return resolve(child, childResult.stdout);
   }
   return null;
 }
 
-export function resolveWorktreeRoot(cwd: string): string {
-  const output = runGit(["rev-parse", "--show-toplevel"], cwd);
+export async function resolveWorktreeRoot(cwd: string): Promise<string> {
+  const output = await runGit(["rev-parse", "--show-toplevel"], cwd);
   return resolve(cwd, output);
 }
 
@@ -240,11 +210,11 @@ function readDotGitDir(cwd: string): string | null {
   }
 }
 
-export function resolveWorktreeGitDir(cwd: string): string {
+export async function resolveWorktreeGitDir(cwd: string): Promise<string> {
   // Reading .git avoids a git spawn on every reconcile and poll; rev-parse covers the rest.
   const fromDotGit = readDotGitDir(cwd);
   if (fromDotGit) return fromDotGit;
-  const output = runGit(["rev-parse", "--git-dir"], cwd);
+  const output = await runGit(["rev-parse", "--git-dir"], cwd);
   return resolve(cwd, output);
 }
 
@@ -302,8 +272,8 @@ export function parseGitWorktreePorcelain(output: string): GitWorktreeEntry[] {
   return entries;
 }
 
-export function listGitWorktrees(cwd: string): GitWorktreeEntry[] {
-  const output = runGit(["worktree", "list", "--porcelain"], cwd);
+export async function listGitWorktrees(cwd: string): Promise<GitWorktreeEntry[]> {
+  const output = await runGit(["worktree", "list", "--porcelain"], cwd);
   return parseGitWorktreePorcelain(output);
 }
 
@@ -319,21 +289,18 @@ export function filterLiveWorktreeEntries(entries: GitWorktreeEntry[]): GitWorkt
   return entries.filter(worktreeEntryPathExists);
 }
 
-export function listLocalGitBranches(cwd: string): string[] {
-  const output = runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads"], cwd);
+export async function listLocalGitBranches(cwd: string): Promise<string[]> {
+  const output = await runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads"], cwd);
   return output
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 }
 
-export function listRemoteGitBranches(cwd: string): string[] {
-  try {
-    runGit(["fetch", "--prune", "origin"], cwd);
-  } catch {
-    // Fetch failed (e.g. no network) — list whatever is cached locally
-  }
-  const output = runGit(["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"], cwd);
+export async function listRemoteGitBranches(cwd: string): Promise<string[]> {
+  // A failed fetch (e.g. no network) still lists whatever is cached locally.
+  await tryRunGit(["fetch", "--prune", "origin"], cwd);
+  const output = await runGit(["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"], cwd);
   return output
     .split("\n")
     .map((line) => line.trim())
@@ -345,15 +312,15 @@ export function listRemoteGitBranches(cwd: string): string[] {
 
 export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
   const readAhead = async (): Promise<TryGitCommandResult> => {
-    const upstream = await tryRunGitAsync(["rev-list", "--count", "@{upstream}..HEAD"], cwd);
+    const upstream = await tryRunGit(["rev-list", "--count", "@{upstream}..HEAD"], cwd);
     if (upstream.ok) return upstream;
     // Fallback: counts commits not on any origin/* branch. May slightly over-count
     // on repos with many branches, but is a reasonable default when no upstream is set.
-    return await tryRunGitAsync(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
+    return await tryRunGit(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
   };
   const [status, commit, ahead] = await Promise.all([
-    tryRunGitAsync(["status", "--porcelain"], cwd),
-    tryRunGitAsync(["rev-parse", "HEAD"], cwd),
+    tryRunGit(["status", "--porcelain"], cwd),
+    tryRunGit(["rev-parse", "HEAD"], cwd),
     readAhead(),
   ]);
   if (!status.ok) {
@@ -375,13 +342,13 @@ export async function removeGitWorktree(
   if (opts.force) args.push("--force");
   args.push(opts.worktreePath);
 
-  const result = await (deps.tryRunGit ?? tryRunGitAsync)(args, opts.repoRoot);
+  const result = await (deps.tryRunGit ?? tryRunGit)(args, opts.repoRoot);
   if (result.ok) {
     return;
   }
 
   const failure = `git ${args.join(" ")} failed: ${result.stderr || "exit 1"}`;
-  const remainingWorktrees = (deps.listWorktrees ?? listGitWorktrees)(opts.repoRoot);
+  const remainingWorktrees = await (deps.listWorktrees ?? listGitWorktrees)(opts.repoRoot);
   if (isRegisteredWorktree(remainingWorktrees, opts.worktreePath)) {
     throw new Error(failure);
   }
@@ -393,41 +360,78 @@ export async function removeGitWorktree(
   }
 }
 
+async function mergeGitBranch(opts: MergeGitBranchOptions): Promise<void> {
+  const current = await currentCheckoutRef(opts.repoRoot);
+  const shouldRestore = current.branch !== opts.targetBranch;
+  if (shouldRestore) {
+    await runGit(["checkout", opts.targetBranch], opts.repoRoot);
+  }
+
+  let mergeError: string | null = null;
+  const cleanupErrors: string[] = [];
+
+  try {
+    await runGit(["merge", "--no-ff", "--no-edit", opts.sourceBranch], opts.repoRoot);
+  } catch (error) {
+    mergeError = errorMessage(error);
+
+    const abort = await tryRunGit(["merge", "--abort"], opts.repoRoot);
+    if (!abort.ok && abort.stderr.length > 0 && !abort.stderr.includes("MERGE_HEAD missing")) {
+      cleanupErrors.push(`merge abort failed: ${abort.stderr}`);
+    }
+  }
+
+  if (shouldRestore) {
+    const restore = await tryRunGit(["checkout", current.ref], opts.repoRoot);
+    if (!restore.ok) {
+      cleanupErrors.push(`restore checkout failed: ${restore.stderr}`);
+    }
+  }
+
+  if (mergeError) {
+    const suffix = cleanupErrors.length > 0 ? `; ${cleanupErrors.join("; ")}` : "";
+    throw new Error(`${mergeError}${suffix}`);
+  }
+  if (cleanupErrors.length > 0) {
+    throw new Error(cleanupErrors.join("; "));
+  }
+}
+
 export class BunGitGateway implements GitGateway {
-  resolveRepoRoot(dir: string): string | null {
-    return resolveRepoRoot(dir);
+  async resolveRepoRoot(dir: string): Promise<string | null> {
+    return await resolveRepoRoot(dir);
   }
 
-  resolveWorktreeRoot(cwd: string): string {
-    return resolveWorktreeRoot(cwd);
+  async resolveWorktreeRoot(cwd: string): Promise<string> {
+    return await resolveWorktreeRoot(cwd);
   }
 
-  resolveWorktreeGitDir(cwd: string): string {
-    return resolveWorktreeGitDir(cwd);
+  async resolveWorktreeGitDir(cwd: string): Promise<string> {
+    return await resolveWorktreeGitDir(cwd);
   }
 
-  listWorktrees(cwd: string): GitWorktreeEntry[] {
-    return listGitWorktrees(cwd);
+  async listWorktrees(cwd: string): Promise<GitWorktreeEntry[]> {
+    return await listGitWorktrees(cwd);
   }
 
-  listLiveWorktrees(cwd: string): GitWorktreeEntry[] {
-    return filterLiveWorktreeEntries(listGitWorktrees(cwd));
+  async listLiveWorktrees(cwd: string): Promise<GitWorktreeEntry[]> {
+    return filterLiveWorktreeEntries(await listGitWorktrees(cwd));
   }
 
-  listLocalBranches(cwd: string): string[] {
-    return listLocalGitBranches(cwd);
+  async listLocalBranches(cwd: string): Promise<string[]> {
+    return await listLocalGitBranches(cwd);
   }
 
-  listRemoteBranches(cwd: string): string[] {
-    return listRemoteGitBranches(cwd);
+  async listRemoteBranches(cwd: string): Promise<string[]> {
+    return await listRemoteGitBranches(cwd);
   }
 
   async readWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
     return await readGitWorktreeStatus(cwd);
   }
 
-  readStatus(cwd: string): string {
-    return runGit(["status", "--short", "--untracked-files=all"], cwd);
+  async readStatus(cwd: string): Promise<string> {
+    return await runGit(["status", "--short", "--untracked-files=all"], cwd);
   }
 
   async createWorktree(opts: CreateGitWorktreeOptions): Promise<void> {
@@ -442,7 +446,7 @@ export class BunGitGateway implements GitGateway {
         args.push(opts.worktreePath, opts.branch);
       }
     }
-    await runGitAsync(args, opts.repoRoot);
+    await runGit(args, opts.repoRoot);
   }
 
   async removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void> {
@@ -450,60 +454,27 @@ export class BunGitGateway implements GitGateway {
   }
 
   async deleteBranch(repoRoot: string, branch: string, force = false): Promise<void> {
-    await runGitAsync(["branch", force ? "-D" : "-d", branch], repoRoot);
+    await runGit(["branch", force ? "-D" : "-d", branch], repoRoot);
   }
 
-  mergeBranch(opts: MergeGitBranchOptions): void {
-    const current = currentCheckoutRef(opts.repoRoot);
-    const shouldRestore = current.branch !== opts.targetBranch;
-    if (shouldRestore) {
-      runGit(["checkout", opts.targetBranch], opts.repoRoot);
-    }
-
-    let mergeError: string | null = null;
-    const cleanupErrors: string[] = [];
-
-    try {
-      runGit(["merge", "--no-ff", "--no-edit", opts.sourceBranch], opts.repoRoot);
-    } catch (error) {
-      mergeError = errorMessage(error);
-
-      const abort = tryRunGit(["merge", "--abort"], opts.repoRoot);
-      if (!abort.ok && abort.stderr.length > 0 && !abort.stderr.includes("MERGE_HEAD missing")) {
-        cleanupErrors.push(`merge abort failed: ${abort.stderr}`);
-      }
-    }
-
-    if (shouldRestore) {
-      const restore = tryRunGit(["checkout", current.ref], opts.repoRoot);
-      if (!restore.ok) {
-        cleanupErrors.push(`restore checkout failed: ${restore.stderr}`);
-      }
-    }
-
-    if (mergeError) {
-      const suffix = cleanupErrors.length > 0 ? `; ${cleanupErrors.join("; ")}` : "";
-      throw new Error(`${mergeError}${suffix}`);
-    }
-    if (cleanupErrors.length > 0) {
-      throw new Error(cleanupErrors.join("; "));
-    }
+  async mergeBranch(opts: MergeGitBranchOptions): Promise<void> {
+    await serializeCheckoutMutation(resolve(opts.repoRoot), () => mergeGitBranch(opts));
   }
 
-  currentBranch(repoRoot: string): string {
-    return runGit(["branch", "--show-current"], repoRoot);
+  async currentBranch(repoRoot: string): Promise<string> {
+    return await runGit(["branch", "--show-current"], repoRoot);
   }
 
-  readDiff(cwd: string): string {
-    const result = tryRunGit(["diff", "HEAD", "--no-color"], cwd);
+  async readDiff(cwd: string): Promise<string> {
+    const result = await tryRunGit(["diff", "HEAD", "--no-color"], cwd);
     return result.ok ? result.stdout : "";
   }
 
-  listUnpushedCommits(cwd: string): UnpushedCommit[] {
-    let result = tryRunGit(["log", "--oneline", "@{upstream}..HEAD"], cwd);
+  async listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]> {
+    let result = await tryRunGit(["log", "--oneline", "@{upstream}..HEAD"], cwd);
     if (!result.ok) {
       // Fallback: see comment in readGitWorktreeStatus for trade-off
-      result = tryRunGit(["log", "--oneline", "HEAD", "--not", "--remotes=origin"], cwd);
+      result = await tryRunGit(["log", "--oneline", "HEAD", "--not", "--remotes=origin"], cwd);
     }
     if (!result.ok || !result.stdout) return [];
     return result.stdout
@@ -519,14 +490,14 @@ export class BunGitGateway implements GitGateway {
   }
 
   async fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult> {
-    return await tryRunGitAsync(["fetch", remote, branch], repoRoot);
+    return await tryRunGit(["fetch", remote, branch], repoRoot);
   }
 
-  fastForwardMerge(repoRoot: string, ref: string): TryGitCommandResult {
-    return tryRunGit(["merge", "--ff-only", ref], repoRoot);
+  async fastForwardMerge(repoRoot: string, ref: string): Promise<TryGitCommandResult> {
+    return await serializeCheckoutMutation(resolve(repoRoot), () => tryRunGit(["merge", "--ff-only", ref], repoRoot));
   }
 
-  hardReset(repoRoot: string, ref: string): TryGitCommandResult {
-    return tryRunGit(["reset", "--hard", ref], repoRoot);
+  async hardReset(repoRoot: string, ref: string): Promise<TryGitCommandResult> {
+    return await serializeCheckoutMutation(resolve(repoRoot), () => tryRunGit(["reset", "--hard", ref], repoRoot));
   }
 }

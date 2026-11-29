@@ -692,7 +692,7 @@ export class WorktreeConversationService {
     worktree: WorktreeSnapshot,
     allowCreate: boolean,
   ): Promise<WorktreeConversationResult<ResolvedConversation>> {
-    const gitDir = this.deps.git.resolveWorktreeGitDir(worktree.path);
+    const gitDir = await this.deps.git.resolveWorktreeGitDir(worktree.path);
     const meta = await this.readMeta(gitDir);
     if (!meta) {
       return err(409, "Worktree metadata is missing");

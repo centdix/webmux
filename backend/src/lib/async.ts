@@ -60,3 +60,18 @@ export function startSerializedInterval<THandle = ReturnType<typeof setInterval>
     cancelSchedule(handle);
   };
 }
+
+/** Runs tasks sharing a key one at a time, in call order; tasks with different keys run concurrently.
+ *  A failed task does not block the ones queued after it. */
+export function createKeyedSerializer(): <T>(key: string, task: () => Promise<T>) => Promise<T> {
+  const tails = new Map<string, Promise<void>>();
+  return <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => undefined, () => undefined);
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return run;
+  };
+}

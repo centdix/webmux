@@ -7,7 +7,7 @@ import { resolveProjectRoot } from "./shared";
 export interface WorktreeIdSource {
   projectDir: string;
   git: Pick<GitGateway, "resolveWorktreeGitDir"> & {
-    listLiveWorktrees(cwd: string): Array<{ path: string; branch: string | null; bare: boolean }>;
+    listLiveWorktrees(cwd: string): Promise<Array<{ path: string; branch: string | null; bare: boolean }>>;
   };
 }
 
@@ -16,12 +16,12 @@ export interface WorktreeIdSource {
  *  Every CLI command resolves through here, against live git, since the in-process lifecycle
  *  commands run without a server. */
 export async function findWorktreeIdByBranch(source: WorktreeIdSource, branch: string): Promise<string | null> {
-  const entries = listLiveProjectWorktrees(source.git, source.projectDir);
+  const entries = await listLiveProjectWorktrees(source.git, source.projectDir);
   const onBranch = entries.find((entry) => entry.branch === branch);
   if (onBranch) return await readWorktreeIdAt(source.git, onBranch.path);
   // A worktree without a git branch (detached HEAD) is listed under its meta branch or directory name.
   for (const entry of entries.filter((candidate) => candidate.branch === null)) {
-    const meta = await readWorktreeMeta(source.git.resolveWorktreeGitDir(entry.path));
+    const meta = await readWorktreeMeta(await source.git.resolveWorktreeGitDir(entry.path));
     if (labelWorktreeBranch(entry, meta?.branch ?? null) === branch) return resolveWorktreeId(meta, entry.path);
   }
   return null;
