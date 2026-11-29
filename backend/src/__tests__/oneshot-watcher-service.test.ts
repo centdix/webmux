@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeWorktreeMeta } from "../adapters/fs";
+import { resolveWorktreeGitDir } from "../adapters/git";
 import {
   runOneshotWatch,
   resetOneshotWatcherState,
@@ -310,4 +315,31 @@ describe("oneshot-watcher-service", () => {
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
   });
 
+  it("reads meta from the worktree's git dir when no reader is injected", async () => {
+    const root = await mkdtemp(join(tmpdir(), "webmux-oneshot-watcher-"));
+    const git = (args: string[], cwd: string) => {
+      const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+      if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
+    };
+    try {
+      const repo = join(root, "repo");
+      const worktreePath = join(root, "wt");
+      git(["init", "-q", "-b", "main", repo], root);
+      git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"], repo);
+      git(["worktree", "add", "-q", "-b", "feat/a", worktreePath], repo);
+      await writeWorktreeMeta(resolveWorktreeGitDir(worktreePath), makeMeta({ autoCloseOnDone: true }));
+
+      const lc = makeLifecycle();
+      await runOneshotWatch({
+        projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", path: worktreePath, lifecycle: "stopped" })]),
+        lifecycleService: lc.service,
+        postToLinear: async () => {},
+      });
+
+      expect(lc.closeCalls).toEqual(["id-feat/a"]);
+      expect(lc.disarmCalls).toEqual(["id-feat/a"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
