@@ -28,7 +28,7 @@ import {
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
-import { ROOT_TAB_ID, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
+import { ROOT_TAB_ID, type OneshotMeta, type OneshotOutcome, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
 import {
   activeTabId as readActiveTabId,
   appendTab,
@@ -345,6 +345,7 @@ export class LifecycleService {
         : await this.initializeUnmanagedWorktree(resolved);
       if (options.oneshot) {
         const nextMeta: WorktreeMeta = { ...initialized.meta, oneshot: options.oneshot };
+        delete nextMeta.oneshotOutcome;
         await writeWorktreeMeta(initialized.paths.gitDir, nextMeta);
         initialized = { ...initialized, meta: nextMeta };
       }
@@ -729,10 +730,11 @@ export class LifecycleService {
     await writeWorktreeMeta(input.gitDir, nextMeta);
   }
 
-  /** Clears the oneshot watch state from a worktree's persisted meta, if present.
-   *  Idempotent: returns true when armed state was cleared, false otherwise.
-   *  The server-side oneshot watcher calls this on any browser-originated interaction. */
-  async disarmOneshot(worktreeId: string): Promise<boolean> {
+  /** Clears the oneshot watch state from a worktree's persisted meta, if present,
+   *  and records how the run ended. Idempotent: returns true when armed state was
+   *  cleared, false otherwise (the recorded outcome is then left untouched).
+   *  Called by the oneshot watcher and on any browser-originated interaction. */
+  async disarmOneshot(worktreeId: string, outcome: OneshotOutcome): Promise<boolean> {
     let resolved: ResolvedLifecycleWorktree;
     try {
       resolved = await this.resolveExistingWorktree(worktreeId);
@@ -740,7 +742,7 @@ export class LifecycleService {
       return false;
     }
     if (!resolved.meta?.oneshot) return false;
-    const nextMeta: WorktreeMeta = { ...resolved.meta };
+    const nextMeta: WorktreeMeta = { ...resolved.meta, oneshotOutcome: outcome };
     delete nextMeta.oneshot;
     await writeWorktreeMeta(resolved.gitDir, nextMeta);
     return true;

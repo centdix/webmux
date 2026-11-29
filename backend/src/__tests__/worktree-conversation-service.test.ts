@@ -200,6 +200,7 @@ function makeWorktree(): WorktreeSnapshot {
     creation: null,
     source: "ui",
     oneshot: null,
+    oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
   };

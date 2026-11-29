@@ -13,7 +13,7 @@ import {
 } from "../adapters/tmux";
 import { readWorktreeMeta, readWorktreePrs } from "../adapters/fs";
 import type { AgentId } from "../domain/config";
-import type { OneshotMeta, PrEntry, ServiceRuntimeState, WorktreeSource, WorktreeTab } from "../domain/model";
+import type { OneshotMeta, OneshotOutcome, PrEntry, ServiceRuntimeState, WorktreeSource, WorktreeTab } from "../domain/model";
 import { mapWithConcurrency } from "../lib/async";
 import type { RegisteredPort } from "./port-registration-service";
 import { ProjectRuntime } from "./project-runtime";
@@ -67,6 +67,7 @@ interface ReconciledWorktreeState {
   runtime: "host" | "docker";
   source: WorktreeSource;
   oneshot: OneshotMeta | null;
+  oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
   git: {
@@ -160,6 +161,7 @@ export class ReconciliationService {
         runtime: meta?.runtime ?? "host",
         source: meta?.source ?? "ui",
         oneshot: meta?.oneshot ?? null,
+        oneshotOutcome: meta?.oneshotOutcome ?? null,
         tabs: meta?.tabs ?? [],
         activeTabId: meta?.activeTabId ?? null,
         git: {
@@ -200,6 +202,7 @@ export class ReconciliationService {
         runtime: state.runtime,
         source: state.source,
         oneshot: state.oneshot,
+        oneshotOutcome: state.oneshotOutcome,
         tabs: state.tabs,
         activeTabId: state.activeTabId,
       });

@@ -188,6 +188,19 @@ describe("ProjectRuntime", () => {
     expect(runtime.getWorktreeByBranch("feature/search")?.label).toBe("Search ranking");
   });
 
+  it("keeps the oneshot outcome across upserts that do not carry one", () => {
+    const runtime = new ProjectRuntime();
+    const base = { worktreeId: "wt_a", branch: "feature/a", path: "/repo/__worktrees/feature-a" };
+    expect(runtime.upsertWorktree(base).oneshotOutcome).toBeNull();
+
+    runtime.setOneshot("wt_a", null, { kind: "userTookOver" });
+    expect(runtime.upsertWorktree(base).oneshotOutcome).toEqual({ kind: "userTookOver" });
+
+    const rearmed = runtime.setOneshot("wt_a", { autoCloseOnDone: true }, null);
+    expect(rearmed.oneshot).toEqual({ autoCloseOnDone: true });
+    expect(rearmed.oneshotOutcome).toBeNull();
+  });
+
   it("tracks whether the agent terminal needs a conversation refresh", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
