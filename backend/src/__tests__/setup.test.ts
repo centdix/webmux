@@ -133,7 +133,7 @@ describe("loadConfig", () => {
       expect(config.name).toBe("Legacy");
       expect(config).not.toHaveProperty("services");
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain("`services` is no longer supported; use `webmux port`");
+      expect(String(warn.mock.calls[0]?.[0])).toContain("`services` is no longer supported; use `webmux port get`");
     } finally {
       warn.mockRestore();
     }

@@ -315,7 +315,7 @@ function parseConfigDocument(text: string): Record<string, unknown> {
 
 function parseProjectConfig(parsed: Record<string, unknown>): ProjectConfig {
   if (parsed.services !== undefined) {
-    log.warn("[config] `services` is no longer supported; use `webmux port`");
+    log.warn("[config] `services` is no longer supported; use `webmux port get`");
   }
 
   return {
