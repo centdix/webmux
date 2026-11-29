@@ -91,7 +91,6 @@ describe("server.ts id routes resolve the worktree first", () => {
   });
 
   it.each([
-    "apiSyncWorktreePrs",
     "apiGetWorktreeDiff",
     "apiUploadFiles",
     "apiAttachAgentsWorktree",

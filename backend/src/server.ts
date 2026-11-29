@@ -1582,18 +1582,6 @@ async function apiPullMain(req: Request): Promise<Response> {
   return jsonResponse(result);
 }
 
-async function apiSyncWorktreePrs(id: string): Promise<Response> {
-  const { worktreeId } = await resolveRouteWorktree(id);
-  await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
-  const snapshot = await readProjectSnapshot();
-  const worktree = findSnapshotWorktree(snapshot, worktreeId);
-  if (!worktree) {
-    log.warn(`[api:404] syncWorktreePrs snapshot has no worktree: ${worktreeId}`);
-    return errorResponse(`Worktree not found: ${worktreeId}`, 404);
-  }
-  return jsonResponse(worktree);
-}
-
 async function apiGetLinearIssues(): Promise<Response> {
   const apiKey = Bun.env.LINEAR_API_KEY;
   const fetchResult = config.integrations.linear.enabled && apiKey?.trim()
@@ -1908,15 +1896,6 @@ function parseNotificationIdParam(params: Record<string, string>):
         if (!parsed.ok) return parsed.response;
         const { id } = parsed.data;
         return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { id }), () => apiSetWorktreeArchived(id, req));
-      },
-    },
-
-    [projectApiPaths.syncWorktreePrs]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.syncWorktreePrs, { id }), () => apiSyncWorktreePrs(id));
       },
     },
 

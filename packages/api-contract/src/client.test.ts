@@ -92,7 +92,6 @@ describe("createProjectApi", () => {
     await api.closeWorktree({ params });
     await api.refreshWorktreeAgentTerminal({ params });
     await api.setWorktreeArchived({ params, body: { archived: true } });
-    await api.syncWorktreePrs({ params });
     await api.setWorktreeLabel({ params, body: { label: null } });
     await api.setWorktreeProfile({ params, body: { profile: "full" } });
     await api.mergeWorktree({ params });
@@ -104,7 +103,6 @@ describe("createProjectApi", () => {
       `POST ${base}/close`,
       `POST ${base}/agent-terminal/refresh`,
       `PUT ${base}/archive`,
-      `POST ${base}/sync-prs`,
       `PUT ${base}/label`,
       `PUT ${base}/profile`,
       `POST ${base}/merge`,
