@@ -15,20 +15,27 @@ export { run, which, getGitRoot, detectProjectName, type RunResult } from "../..
  */
 export class CommandUsageError extends Error {}
 
+/** True for a failed connection to the server (fetch rejected before any HTTP response). Bun throws a
+ *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style
+ *  runtimes throw `TypeError: fetch failed`, whose `cause.code` is an errno such as `ECONNREFUSED`. */
+function isConnectionError(error: Error): boolean {
+  const codeOf = (value: unknown): unknown => (value as { code?: unknown } | null)?.code;
+  const code = codeOf(error) ?? codeOf(error.cause);
+  if (typeof code === "string") {
+    return code === "ConnectionRefused" || code === "ConnectionClosed" || code === "FailedToOpenSocket" || code.startsWith("ECONN");
+  }
+  return error instanceof TypeError && error.message === "fetch failed";
+}
+
 /**
  * When the webmux server isn't reachable the bare error message is unhelpful to
- * users. Older Bun threw a `TypeError: fetch failed`; current Bun throws
- * "Unable to connect. Is the computer able to access the url?" (code
- * ConnectionRefused). This returns a friendly "Is the server running?" hint for
- * either case and leaves HTTP/other errors untouched.
+ * users. Returns a friendly "Is the server running?" hint for connection
+ * failures (detected structurally, never by message text) and leaves every
+ * other error's message untouched.
  */
 export function formatServerError(error: unknown, port: number): string {
   if (error instanceof Error) {
-    if (error.message.startsWith("HTTP")) return error.message;
-    if (error.message.includes("fetch") || error.message.includes("Unable to connect")) {
-      return `Could not connect to webmux server on port ${port}. Is it running?`;
-    }
-    return error.message;
+    return isConnectionError(error) ? `Could not connect to webmux server on port ${port}. Is it running?` : error.message;
   }
   return String(error);
 }
@@ -118,7 +125,8 @@ export async function resolveProjectPrefix(port: number, projectDir: string = pr
 /** The worktree listed under `branch` by the served project, null when there is none. */
 export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot | null> {
   const { worktrees } = await api.fetchWorktrees();
-  return worktrees.find((worktree) => worktree.branch === branch) ?? null;
+  const matches = worktrees.filter((worktree) => worktree.branch === branch);
+  return matches.find((worktree) => worktree.creation === null) ?? matches[0] ?? null;
 }
 
 /** {@link findWorktreeOrNull}, throwing when no worktree has the branch. */

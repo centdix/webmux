@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectsRegistryFile } from "../../backend/src/adapters/projects-registry";
-import { buildExactWindowTarget, buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
+import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
 import type { TmuxTarget } from "@webmux/api-contract";
 import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 import { makeUnmanagedWorktreeId } from "../../backend/src/services/worktree-identity";
@@ -102,6 +102,7 @@ function stubProjectApi(
 ): ProjectApiCall[] {
   const calls: ProjectApiCall[] = [];
   stubFetch(async (input, init) => {
+    if (!String(input).startsWith(PROJECT_API_BASE)) throw new Error(`Unexpected request outside ${PROJECT_API_BASE}: ${String(input)}`);
     const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
     if (call === "GET /worktrees") {
       return Response.json({
@@ -115,8 +116,7 @@ function stubProjectApi(
 }
 
 function tmuxTargetFor(branch: string): TmuxTarget {
-  const session = buildProjectSessionName("/repo");
-  return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
+  return buildWorktreeTmuxTarget("/repo", branch);
 }
 
 const SEARCH_TMUX_TARGET: TmuxTarget = { session: "webmux-repo", windowTarget: "=webmux-repo:=wm-feature/search" };
@@ -456,6 +456,12 @@ describe("parseProfileCommandArgs", () => {
 });
 
 describe("runWorktreeCommand", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
   it("prints each creation phase of add, naming the branch first when only a prompt is given", async () => {
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
@@ -665,6 +671,22 @@ describe("runWorktreeCommand", () => {
     expect(switchCalls).toEqual([SEARCH_TMUX_TARGET]);
   });
 
+  it("reports a missing worktree whose branch contains 'fetch' as not found, not as a connection error", async () => {
+    stubProjectApi();
+    const stderr: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "close", args: ["fix/prefetch-cache"], projectDir: "/repo", port: 5111 },
+      {
+        resolveServedProject: async () => "myproject",
+        stderr: (message) => stderr.push(message),
+      },
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toEqual(["Error: Worktree not found: fix/prefetch-cache"]);
+  });
+
   it("refreshes the agent terminal through the API", async () => {
     const calls = stubProjectApi();
     const stdout: string[] = [];
@@ -674,7 +696,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -692,7 +713,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -710,7 +730,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -728,7 +747,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -746,7 +764,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -764,7 +781,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -782,7 +798,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -800,7 +815,6 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
@@ -843,12 +857,11 @@ describe("runWorktreeCommand", () => {
       {
         resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/merge" }, { call: "GET /config" }]);
+    expect(calls).toEqual([{ call: "GET /config" }, { call: "POST /worktrees/wt_search/merge" }]);
     expect(stdout).toEqual(["Merged feature/search into develop"]);
   });
 
@@ -1372,12 +1385,6 @@ describe("runWorktreeCommand", () => {
   });
 
   describe("send", () => {
-    const originalFetch = globalThis.fetch;
-
-    afterEach(() => {
-      globalThis.fetch = originalFetch;
-    });
-
     it("sends the correct HTTP request to the server, addressing the worktree by id", async () => {
       const calls = stubProjectApi();
 

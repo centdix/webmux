@@ -6,7 +6,7 @@ import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/sr
 import { CommandUsageError, findWorktree, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, withServerConnection } from "./shared";
 import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
 import type { OpenSessionsState, PrEntry } from "../../backend/src/domain/model";
-import { buildExactWindowTarget, buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
+import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
 import type { AgentId, AutoNameConfig } from "../../backend/src/domain/config";
 import type { WorktreeCreationPhase } from "../../backend/src/domain/model";
 import { compareWorktreeOrder, isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -986,12 +986,6 @@ async function defaultConfirmPrune(worktreeCount: number): Promise<boolean> {
   return !p.isCancel(response) && response;
 }
 
-/** Local tmux target of a worktree, for the commands (add/restore) that don't get one from the API yet. */
-function localTmuxTarget(projectDir: string, branch: string): TmuxTarget {
-  const session = buildProjectSessionName(resolve(projectDir));
-  return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
-}
-
 function defaultSwitchToTmuxWindow({ session, windowTarget }: TmuxTarget): void {
   const selectResult = Bun.spawnSync(["tmux", "select-window", "-t", windowTarget], {
     stdout: "pipe",
@@ -1275,7 +1269,7 @@ export async function runWorktreeCommand(
         stdout(`Created worktree ${branch}`);
       }
       if (!parsed.detach) {
-        switchToTmuxWindow(localTmuxTarget(runtime.projectDir, result.worktrees[0].branch));
+        switchToTmuxWindow(buildWorktreeTmuxTarget(resolve(runtime.projectDir), result.worktrees[0].branch));
       }
       return 0;
     }
@@ -1417,7 +1411,7 @@ export async function runWorktreeCommand(
       stdout(`${summaryParts.join(", ")}.`);
 
       if (firstRestored) {
-        switchToTmuxWindow(localTmuxTarget(runtime.projectDir, firstRestored));
+        switchToTmuxWindow(buildWorktreeTmuxTarget(resolve(runtime.projectDir), firstRestored));
       }
       return failed > 0 ? 1 : 0;
     }
@@ -1615,8 +1609,9 @@ export async function runWorktreeCommand(
         return 0;
       case "merge": {
         const { mainBranch } = await withWorktree(branch, async (api, { id }) => {
+          const config = await api.fetchConfig();
           await api.mergeWorktree({ params: { id } });
-          return await api.fetchConfig();
+          return config;
         });
         stdout(`Merged ${branch} into ${mainBranch}`);
         return 0;

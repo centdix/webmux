@@ -242,5 +242,6 @@ describe("webmux entrypoint", () => {
 
     expect(result.exitCode).toBe(1);
     expect(stderr).not.toContain("No .webmux.yaml found in this directory.");
+    expect(stderr).toContain("Could not connect to webmux server on port 1");
   });
 });
