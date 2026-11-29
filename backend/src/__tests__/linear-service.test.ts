@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:
 import {
   buildLinearIssuesResponse,
   createLinearIssue,
+  createTeamLinearIssue,
   fetchAssignedIssues,
   parseIssueCreateResponse,
   resetLinearCaches,
@@ -619,5 +620,43 @@ describe("buildLinearSummaryMarkdown", () => {
     // (--from-linear is still valid on `webmux add`, so don't assert against it.)
     expect(md).toContain("webmux oneshot --linear");
     expect(md).not.toContain("--resume-from-linear");
+  });
+});
+
+describe("createTeamLinearIssue", () => {
+  const created = { id: "issue-1", identifier: "ENG-42", title: "Fix login", url: "https://linear.app/eng/issue/ENG-42", branchName: "eng-42-fix-login" };
+
+  it("creates the issue in the team with an empty description and returns its identifier and url", async () => {
+    const inputs: unknown[] = [];
+    const result = await createTeamLinearIssue({ teamKey: "ENG", title: "Fix login" }, {
+      fetchTeam: async (key) => ({ ok: true, data: { id: "team-1", key, name: "Eng" } }),
+      createIssue: async (input) => {
+        inputs.push(input);
+        return { ok: true, data: created };
+      },
+    });
+
+    expect(inputs).toEqual([{ title: "Fix login", description: "", teamId: "team-1" }]);
+    expect(result).toEqual({ ok: true, data: { identifier: "ENG-42", url: created.url } });
+  });
+
+  it("passes a team lookup failure through without creating", async () => {
+    const result = await createTeamLinearIssue({ teamKey: "NOPE", title: "Fix login" }, {
+      fetchTeam: async () => ({ ok: false, error: "Linear team not found for key: NOPE", status: 404 }),
+      createIssue: async () => {
+        throw new Error("unexpected create");
+      },
+    });
+
+    expect(result).toEqual({ ok: false, error: "Linear team not found for key: NOPE", status: 404 });
+  });
+
+  it("answers 502 when Linear fails to create the issue", async () => {
+    const result = await createTeamLinearIssue({ teamKey: "ENG", title: "Fix login" }, {
+      fetchTeam: async (key) => ({ ok: true, data: { id: "team-1", key, name: "Eng" } }),
+      createIssue: async () => ({ ok: false, error: "Linear API error" }),
+    });
+
+    expect(result).toEqual({ ok: false, error: "Linear API error", status: 502 });
   });
 });

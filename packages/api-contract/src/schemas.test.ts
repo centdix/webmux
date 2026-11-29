@@ -1,11 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import {
   AllProjectWorktreesResponseSchema,
+  CreateLinearIssueRequestSchema,
   CreateWorktreeResponseSchema,
   LinearDuplicateCheckRequestSchema,
   OpenWorktreeResponseSchema,
   ProjectSnapshotSchema,
   ProjectWorktreeSnapshotSchema,
+  PruneWorktreesRequestSchema,
+  PruneWorktreesResponseSchema,
   RegisterWorktreeArtifactRequestSchema,
   RestoreSessionsResponseSchema,
   WorktreeArtifactSchema,
@@ -163,5 +166,33 @@ describe("worktree artifact schemas", () => {
     expect(WorktreeArtifactSchema.parse(artifact)).toEqual(artifact);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, kind: "pdf" }).success).toBe(false);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, size: undefined }).success).toBe(false);
+  });
+});
+
+describe("PruneWorktreesSchema", () => {
+  it("accepts the branches confirmed from a dry run", () => {
+    expect(PruneWorktreesRequestSchema.parse({ branches: ["feature/a"] })).toEqual({ branches: ["feature/a"] });
+    expect(PruneWorktreesRequestSchema.parse({ dryRun: true })).toEqual({ dryRun: true });
+  });
+
+  it("reports removed, skipped and failed branches", () => {
+    const response = {
+      branches: ["feature/a"],
+      skipped: [{ branch: "feature/b", reason: "reopened" }],
+      failed: [{ branch: "feature/c", error: "boom" }],
+    };
+    expect(PruneWorktreesResponseSchema.parse(response)).toEqual(response);
+    expect(PruneWorktreesResponseSchema.safeParse({ branches: [] }).success).toBe(false);
+  });
+});
+
+describe("CreateLinearIssueRequestSchema", () => {
+  it("normalizes the team key and requires a title", () => {
+    expect(CreateLinearIssueRequestSchema.parse({ teamKey: " eng ", title: "Fix login" })).toEqual({
+      teamKey: "ENG",
+      title: "Fix login",
+    });
+    expect(CreateLinearIssueRequestSchema.safeParse({ teamKey: "ENG", title: " " }).success).toBe(false);
+    expect(CreateLinearIssueRequestSchema.safeParse({ teamKey: "ENG-1", title: "Fix login" }).success).toBe(false);
   });
 });

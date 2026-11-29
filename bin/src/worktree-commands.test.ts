@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectsRegistryFile } from "../../backend/src/adapters/projects-registry";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
-import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult } from "../../backend/src/services/lifecycle-service";
+import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 import { makeUnmanagedWorktreeId } from "../../backend/src/services/worktree-identity";
 import {
   findArtifactByIdOrPath,
@@ -68,9 +68,9 @@ function stubLifecycleService(calls: Array<{ method: string; value: unknown }>) 
     async mergeWorktree(worktreeId: string): Promise<void> {
       calls.push({ method: "mergeWorktree", value: worktreeId });
     },
-    async pruneWorktrees(): Promise<{ removedBranches: string[] }> {
+    async pruneWorktrees(): Promise<PruneWorktreesResult> {
       calls.push({ method: "pruneWorktrees", value: null });
-      return { removedBranches: ["feature/search", "feature/api"] };
+      return { removedBranches: ["feature/search", "feature/api"], skipped: [], failed: [] };
     },
   };
 }

@@ -6,6 +6,7 @@ import {
   saveOpenSessionsSnapshot,
 } from "../services/session-restore-service";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../adapters/tmux";
+import { WorktreeBusyError } from "../services/lifecycle-service";
 import { OPEN_SESSIONS_STATE_VERSION, type OpenSessionsState } from "../domain/model";
 import type { GitWorktreeEntry } from "../adapters/git";
 import type { TmuxWindowSummary } from "../adapters/tmux";
@@ -131,26 +132,29 @@ describe("restoreOpenSessions", () => {
     "feature-open": { worktreeId: "wt-open", open: true },
     "feature-closed": { worktreeId: "wt-closed", open: false },
     "feature-broken": { worktreeId: "wt-broken", open: false },
+    "feature-busy": { worktreeId: "wt-busy", open: false },
   };
 
   it("opens closed saved sessions and reports the skipped and failed ones", async () => {
     const opened: string[] = [];
     const result = await restoreOpenSessions({
-      readSavedBranches: async () => ["feature-open", "feature-gone", "feature-broken", "feature-closed"],
+      readSavedBranches: async () => ["feature-open", "feature-gone", "feature-broken", "feature-busy", "feature-closed"],
       findWorktree: (branch) => worktrees[branch] ?? null,
       openWorktree: async (worktreeId) => {
         opened.push(worktreeId);
         if (worktreeId === "wt-broken") throw new Error("tmux exploded");
+        if (worktreeId === "wt-busy") throw new WorktreeBusyError("Worktree is being removed: feature-busy");
         return { session: "wm-repo", windowTarget: `wm-repo:=${worktreeId}` };
       },
     });
 
-    expect(opened).toEqual(["wt-broken", "wt-closed"]);
+    expect(opened).toEqual(["wt-broken", "wt-busy", "wt-closed"]);
     expect(result).toEqual({
       restored: [{ branch: "feature-closed", tmux: { session: "wm-repo", windowTarget: "wm-repo:=wt-closed" } }],
       skipped: [
         { branch: "feature-open", reason: "already open" },
         { branch: "feature-gone", reason: "worktree no longer exists" },
+        { branch: "feature-busy", reason: "busy" },
       ],
       failed: [{ branch: "feature-broken", error: "tmux exploded" }],
     });

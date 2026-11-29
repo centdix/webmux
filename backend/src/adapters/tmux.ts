@@ -178,11 +178,16 @@ async function assertTmuxOk(args: string[], action: string): Promise<string> {
  *  Module-level because several BunTmuxGateway instances share one tmux server. */
 const serializeTmuxCreate = createKeyedSerializer();
 
+/** Whether tmux failed because no server is running (so there are no sessions or windows). */
+export function isTmuxNoServerError(message: string): boolean {
+  return message.includes("no server running")
+    || (message.includes("error connecting to") && message.includes("No such file or directory"));
+}
+
 function isIgnorableKillWindowError(stderr: string): boolean {
   return stderr.includes("can't find window")
     || stderr.includes("can't find session")
-    || stderr.includes("no server running")
-    || (stderr.includes("error connecting to") && stderr.includes("No such file or directory"));
+    || isTmuxNoServerError(stderr);
 }
 
 export function sanitizeTmuxNameSegment(value: string, maxLength = 24): string {

@@ -62,9 +62,10 @@ shared by the dashboard and the CLI.
 
 | Endpoint | Shape |
 |---|---|
-| `POST /worktrees/prune` | body `{ dryRun?: boolean }` → `{ branches: string[] }` (dry run: would-be-removed; otherwise removed) |
+| `POST /worktrees/prune` | body `{ dryRun?: boolean, branches?: string[] }` → `{ branches: string[], skipped: Array<{ branch, reason }>, failed: Array<{ branch, error }> }` (dry run: would-be-removed; otherwise removed). `branches` in the body is the set confirmed from the dry run: only those still closed are removed |
 | `POST /sessions/restore` | → `{ restored: string[], skipped: Array<{ branch, reason }>, failed: Array<{ branch, error }> }` |
 | `POST /linear/duplicate-check` | body `{ prompt, teamKey }` → `{ title, duplicate: LinearIssue \| null }` |
+| `POST /linear/issues` | body `{ teamKey, title }` → `{ identifier, url }` (empty description) |
 | tmux target | `openWorktree` / `createWorktree` / restore responses (or snapshot) include `{ session, window }` so the CLI stops importing tmux naming helpers |
 | remove `fromLinear.conversationContext` | only the CLI pre-resolved the seed; the server resolves it |
 
@@ -86,8 +87,9 @@ shared by the dashboard and the CLI.
 4. **cli: `list`, `list --all-projects`, `prune`, `restore` via API**
    - list renders snapshot rows (no local git/tmux/fs reads, no re-sort).
 5. **cleanup**
-   - `oneshot` Linear flow via `duplicate-check` + `createLinearTicket` /
-     `fromLinear`; drop `conversationContext`.
+   - `oneshot` Linear flow: `duplicate-check` → user choice → (`POST /linear/issues`
+     | existing issue) → `createWorktree` with `fromLinear: { issueId }`; drop
+     `conversationContext`.
    - `runtime.ts`: drop CLI-only paths (undefined prefix, `onCreateProgress`
      option, CLI docs on `portRegistrations` / `customAgents`).
    - drop `LifecycleServiceLike`, `WorktreeRuntimeLike`, `createRuntime` /

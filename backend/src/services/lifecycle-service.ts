@@ -22,6 +22,7 @@ import {
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
   buildWorktreeWindowName,
+  isTmuxNoServerError,
   type TmuxGateway,
   type TmuxWindowSummary,
 } from "../adapters/tmux";
@@ -200,18 +201,25 @@ interface ResolvedCreateLifecycleWorktreeInput extends Omit<CreateLifecycleWorkt
   worktreeId: string;
 }
 
+type PruneRemoval = "removed" | "reopened";
+
 export interface PruneWorktreesOptions {
   /** Only list the closed worktrees that would be removed. */
   dryRun?: boolean;
+  /** Only consider these branches (the set confirmed from a dry run). */
+  branches?: string[];
   /** Worktrees to leave alone (e.g. busy with another request). */
   skip?: (worktreeId: string) => boolean;
   /** Runs each removal, so the caller can guard it. */
-  guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<void>) => Promise<void>;
+  guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<PruneRemoval>) => Promise<PruneRemoval>;
 }
 
 export interface PruneWorktreesResult {
   /** Branches removed, or with `dryRun` the ones that would be. */
   removedBranches: string[];
+  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  skipped: Array<{ branch: string; reason: string }>;
+  failed: Array<{ branch: string; error: string }>;
 }
 
 export interface ListAvailableBranchesOptions {
@@ -229,6 +237,13 @@ export class LifecycleError extends Error {
     readonly status: number,
   ) {
     super(message);
+  }
+}
+
+/** 409 for a worktree busy with another in-flight operation. */
+export class WorktreeBusyError extends LifecycleError {
+  constructor(message: string) {
+    super(message, 409);
   }
 }
 
@@ -754,21 +769,42 @@ export class LifecycleService {
   async pruneWorktrees(options: PruneWorktreesOptions = {}): Promise<PruneWorktreesResult> {
     try {
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
-      const windows = await this.listTmuxWindows();
+      const isClosed = (windows: TmuxWindowSummary[], resolved: ResolvedLifecycleWorktree): boolean =>
+        !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch);
+      const confirmed = options.branches ? new Set(options.branches) : null;
+      const windows = await this.listTmuxWindowsOrThrow();
       const closed = (await this.resolveAllWorktrees()).filter((resolved) =>
-        !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch)
-        && !options.skip?.(resolved.worktreeId)
+        isClosed(windows, resolved) && (!confirmed || confirmed.has(resolved.branch))
       );
-      if (options.dryRun) return { removedBranches: closed.map((resolved) => resolved.branch) };
 
+      const result: PruneWorktreesResult = { removedBranches: [], skipped: [], failed: [] };
       const guardRemoval = options.guardRemoval ?? ((_worktreeId, _branch, remove) => remove());
-      const removedBranches: string[] = [];
       for (const resolved of closed) {
-        await guardRemoval(resolved.worktreeId, resolved.branch, () => this.removeResolvedWorktree(resolved));
-        removedBranches.push(resolved.branch);
+        const { worktreeId, branch } = resolved;
+        if (options.skip?.(worktreeId)) {
+          result.skipped.push({ branch, reason: "busy" });
+          continue;
+        }
+        if (options.dryRun) {
+          result.removedBranches.push(branch);
+          continue;
+        }
+        try {
+          // The worktree may have been reopened since the windows were listed.
+          const removal = await guardRemoval(worktreeId, branch, async () => {
+            if (!isClosed(await this.listTmuxWindowsOrThrow(), resolved)) return "reopened";
+            await this.removeResolvedWorktree(resolved);
+            return "removed";
+          });
+          if (removal === "removed") result.removedBranches.push(branch);
+          else result.skipped.push({ branch, reason: "reopened" });
+        } catch (error) {
+          if (error instanceof WorktreeBusyError) result.skipped.push({ branch, reason: "busy" });
+          else result.failed.push({ branch, error: toErrorMessage(error) });
+        }
       }
 
-      return { removedBranches };
+      return result;
     } catch (error) {
       throw this.wrapOperationError(error);
     }
@@ -1146,6 +1182,16 @@ export class LifecycleService {
       return await this.deps.tmux.listWindows();
     } catch {
       return [];
+    }
+  }
+
+  /** Like `listTmuxWindows`, but only a missing tmux server means no windows; other errors throw. */
+  private async listTmuxWindowsOrThrow(): Promise<TmuxWindowSummary[]> {
+    try {
+      return await this.deps.tmux.listWindows();
+    } catch (error) {
+      if (isTmuxNoServerError(toErrorMessage(error))) return [];
+      throw error;
     }
   }
 

@@ -31,6 +31,7 @@ import {
   LifecycleService,
   type CreateWorktreeProgress,
   type LifecycleServiceDependencies,
+  WorktreeBusyError,
 } from "../services/lifecycle-service";
 import { PortRegistrationService } from "../services/port-registration-service";
 import { WorktreeCreationTracker } from "../services/worktree-creation-service";
@@ -164,7 +165,11 @@ class FakeTmuxGateway implements TmuxGateway {
 
   async selectPane(_target: string): Promise<void> {}
 
+  /** When set, `listWindows` fails with it. */
+  listWindowsError: Error | null = null;
+
   async listWindows(): Promise<TmuxWindowSummary[]> {
+    if (this.listWindowsError) throw this.listWindowsError;
     return this.snapshotWindows();
   }
 
@@ -2570,14 +2575,115 @@ describe("LifecycleService", () => {
       skip: (worktreeId) => worktreeId === busyId,
       guardRemoval: async (worktreeId, branch, remove) => {
         guarded.push(`${worktreeId}:${branch}`);
-        await remove();
+        return await remove();
       },
     });
 
-    expect(result.removedBranches).toEqual(["feature-idle"]);
+    expect(result).toEqual({ removedBranches: ["feature-idle"], skipped: [{ branch: "feature-busy", reason: "busy" }], failed: [] });
     expect(guarded).toEqual([`${idleId}:feature-idle`]);
     expect(run(["git", "branch", "--list", "feature-busy"], repoRoot)).not.toBe("");
     expect(run(["git", "branch", "--list", "feature-idle"], repoRoot)).toBe("");
+  });
+
+  it("skips a worktree reopened before its removal", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const hooks = new FakeHookRunner();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), hooks);
+
+    await lifecycle.createWorktree({ branch: "feature-reopened" });
+    const reopenedId = await worktreeIdOf(repoRoot, "feature-reopened");
+    await lifecycle.closeWorktree(reopenedId);
+
+    const result = await lifecycle.pruneWorktrees({
+      guardRemoval: async (worktreeId, _branch, remove) => {
+        await lifecycle.openWorktree(worktreeId);
+        return await remove();
+      },
+    });
+
+    expect(result).toEqual({ removedBranches: [], skipped: [{ branch: "feature-reopened", reason: "reopened" }], failed: [] });
+    expect(hooks.calls.filter((call) => call.name === "preRemove")).toEqual([]);
+    expect(run(["git", "branch", "--list", "feature-reopened"], repoRoot)).not.toBe("");
+  });
+
+  it("keeps pruning past a failed or busy removal and reports each", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner());
+
+    for (const branch of ["feature-a-broken", "feature-b-busy", "feature-c-idle"]) {
+      await lifecycle.createWorktree({ branch });
+      await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, branch));
+    }
+
+    const result = await lifecycle.pruneWorktrees({
+      guardRemoval: async (_worktreeId, branch, remove) => {
+        if (branch === "feature-a-broken") throw new Error("hook exploded");
+        if (branch === "feature-b-busy") throw new WorktreeBusyError(`Worktree is being removed: ${branch}`);
+        return await remove();
+      },
+    });
+
+    expect(result).toEqual({
+      removedBranches: ["feature-c-idle"],
+      skipped: [{ branch: "feature-b-busy", reason: "busy" }],
+      failed: [{ branch: "feature-a-broken", error: "hook exploded" }],
+    });
+    expect(run(["git", "branch", "--list", "feature-c-idle"], repoRoot)).toBe("");
+  });
+
+  it("only removes the confirmed branches that are still closed", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner());
+
+    for (const branch of ["feature-confirmed", "feature-unconfirmed", "feature-open"]) {
+      await lifecycle.createWorktree({ branch });
+    }
+    await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-confirmed"));
+    await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-unconfirmed"));
+
+    const result = await lifecycle.pruneWorktrees({ branches: ["feature-confirmed", "feature-open"] });
+
+    expect(result).toEqual({ removedBranches: ["feature-confirmed"], skipped: [], failed: [] });
+    expect(run(["git", "branch", "--list", "feature-unconfirmed"], repoRoot)).not.toBe("");
+    expect(run(["git", "branch", "--list", "feature-open"], repoRoot)).not.toBe("");
+  });
+
+  it("aborts instead of treating every worktree as closed when tmux fails to list windows", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const hooks = new FakeHookRunner();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), hooks);
+
+    await lifecycle.createWorktree({ branch: "feature-open" });
+    tmux.listWindowsError = new Error("list tmux windows failed: server exited unexpectedly");
+
+    await expect(lifecycle.pruneWorktrees()).rejects.toMatchObject({
+      status: 422,
+      message: "list tmux windows failed: server exited unexpectedly",
+    });
+    expect(hooks.calls.filter((call) => call.name === "preRemove")).toEqual([]);
+    expect(run(["git", "branch", "--list", "feature-open"], repoRoot)).not.toBe("");
+  });
+
+  it("prunes every worktree when no tmux server is running", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner());
+
+    await lifecycle.createWorktree({ branch: "feature-no-server" });
+    tmux.listWindowsError = new Error("list tmux windows failed: no server running on /tmp/tmux-1000/default");
+
+    const result = await lifecycle.pruneWorktrees({ dryRun: true });
+
+    expect(result).toEqual({ removedBranches: ["feature-no-server"], skipped: [], failed: [] });
   });
 
   it("prunes nothing when all worktrees are open", async () => {

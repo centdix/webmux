@@ -194,11 +194,16 @@ export const CreateWorktreeResponseSchema = z.object({
 
 export const PruneWorktreesRequestSchema = z.object({
   dryRun: z.boolean().optional(),
+  /** The branches confirmed from a dry run; only those still closed are removed. */
+  branches: z.array(z.string()).optional(),
 });
 
 export const PruneWorktreesResponseSchema = z.object({
   /** Closed worktrees removed, or with `dryRun` the ones that would be. */
   branches: z.array(z.string()),
+  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
+  failed: z.array(z.object({ branch: z.string(), error: z.string() })),
 });
 
 export const RestoreSessionsResponseSchema = z.object({
@@ -375,6 +380,16 @@ export const LinearDuplicateCheckResponseSchema = z.object({
   titleSource: LinearTitleSourceSchema,
   /** An existing team issue describing the same task; only searched when autoName is configured. */
   duplicate: z.object({ identifier: z.string(), title: z.string(), url: z.string() }).nullable(),
+});
+
+export const CreateLinearIssueRequestSchema = z.object({
+  teamKey: LinearTeamKeyInputSchema,
+  title: z.string().trim().min(1),
+});
+
+export const CreateLinearIssueResponseSchema = z.object({
+  identifier: z.string(),
+  url: z.string(),
 });
 
 export const WorktreeCreationStateSchema = z.object({
@@ -846,6 +861,8 @@ export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSche
 export type LinearDuplicateCheckRequest = z.infer<typeof LinearDuplicateCheckRequestSchema>;
 export type LinearTitleSource = z.infer<typeof LinearTitleSourceSchema>;
 export type LinearDuplicateCheckResponse = z.infer<typeof LinearDuplicateCheckResponseSchema>;
+export type CreateLinearIssueRequest = z.infer<typeof CreateLinearIssueRequestSchema>;
+export type CreateLinearIssueResponse = z.infer<typeof CreateLinearIssueResponseSchema>;
 export type SetWorktreeArchivedRequest = z.infer<typeof SetWorktreeArchivedRequestSchema>;
 export type SetWorktreeArchivedResponse = z.infer<typeof SetWorktreeArchivedResponseSchema>;
 export type SetWorktreeLabelRequest = z.infer<typeof SetWorktreeLabelRequestSchema>;

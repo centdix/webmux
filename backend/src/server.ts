@@ -11,6 +11,7 @@ import {
   projectApiPaths,
   AllProjectWorktreesQuerySchema,
   AvailableBranchesQuerySchema,
+  CreateLinearIssueRequestSchema,
   CreateWorktreeRequestSchema,
   LinearDuplicateCheckRequestSchema,
   NotificationIdParamsSchema,
@@ -97,6 +98,7 @@ import {
   createLinearIssue,
   fetchAssignedIssues,
   fetchIssueWithAttachments,
+  createTeamLinearIssue,
   fetchTeamByKey,
   uploadAttachmentFile,
 } from "./services/linear-service";
@@ -1478,15 +1480,16 @@ async function apiPruneWorktrees(req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, PruneWorktreesRequestSchema);
   if (!parsed.ok) return parsed.response;
   const dryRun = parsed.data.dryRun === true;
-  log.info(`[worktree:prune]${dryRun ? " dryRun=true" : ""}`);
+  log.info(`[worktree:prune]${dryRun ? " dryRun=true" : ""}${parsed.data.branches ? ` confirmed=${parsed.data.branches.join(",")}` : ""}`);
   const startedAt = Date.now();
   const result = await lifecycleService.pruneWorktrees({
     dryRun,
+    ...(parsed.data.branches ? { branches: parsed.data.branches } : {}),
     skip: (worktreeId) => busyGuards.isBusy(worktreeId),
     guardRemoval: (worktreeId, branch, remove) => busyGuards.withRemoving(worktreeId, branch, remove),
   });
-  log.info(`[worktree:prune] done branches=${result.removedBranches.join(",")} ms=${Date.now() - startedAt}`);
-  return jsonResponse({ branches: result.removedBranches });
+  log.info(`[worktree:prune] done branches=${result.removedBranches.join(",")} skipped=${result.skipped.length} failed=${result.failed.length} ms=${Date.now() - startedAt}`);
+  return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
 }
 
 async function apiRestoreSessions(): Promise<Response> {
@@ -1679,19 +1682,21 @@ type WorktreePostToLinearOutcome =
   | { ok: true; data: { issueId: string; issueUrl: string; commentUrl: string | null; attachmentUrl: string } }
   | { ok: false; error: string; status: number };
 
+/** Why the Linear API can't be called: the integration is disabled (400) or LINEAR_API_KEY is missing (503). */
+function linearUnavailable(): { error: string; status: number } | null {
+  if (!config.integrations.linear.enabled) return { error: "Linear integration is disabled", status: 400 };
+  if (!Bun.env.LINEAR_API_KEY?.trim()) return { error: "LINEAR_API_KEY not set", status: 503 };
+  return null;
+}
+
 /** Shared between the HTTP handler and the server-side oneshot watcher. Resolves
  *  the worktree's conversation and exports it via `exportConversationToLinear`. */
 async function postWorktreeConversationToLinear(
   worktreeId: string,
   target: PostWorktreeToLinearTarget,
 ): Promise<WorktreePostToLinearOutcome> {
-  if (!config.integrations.linear.enabled) {
-    return { ok: false, error: "Linear integration is disabled", status: 400 };
-  }
-  const apiKey = Bun.env.LINEAR_API_KEY;
-  if (!apiKey?.trim()) {
-    return { ok: false, error: "LINEAR_API_KEY not set", status: 503 };
-  }
+  const unavailable = linearUnavailable();
+  if (unavailable) return { ok: false, ...unavailable };
 
   const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) {
@@ -1774,12 +1779,24 @@ async function apiGetLinearIssues(): Promise<Response> {
 async function apiCheckLinearDuplicate(req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, LinearDuplicateCheckRequestSchema);
   if (!parsed.ok) return parsed.response;
-  if (!config.integrations.linear.enabled) return errorResponse("Linear integration is disabled", 400);
-  if (!Bun.env.LINEAR_API_KEY?.trim()) return errorResponse("LINEAR_API_KEY not set", 503);
+  const unavailable = linearUnavailable();
+  if (unavailable) return errorResponse(unavailable.error, unavailable.status);
 
   const result = await checkLinearDuplicate({ ...parsed.data, autoName: config.autoName });
   if (!result.ok) return errorResponse(result.error, result.status);
   log.info(`[linear:duplicate-check] team=${parsed.data.teamKey} titleSource=${result.data.titleSource} duplicate=${result.data.duplicate?.identifier ?? "none"}`);
+  return jsonResponse(result.data);
+}
+
+async function apiCreateLinearIssue(req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, CreateLinearIssueRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const unavailable = linearUnavailable();
+  if (unavailable) return errorResponse(unavailable.error, unavailable.status);
+
+  const result = await createTeamLinearIssue(parsed.data);
+  if (!result.ok) return errorResponse(result.error, result.status);
+  log.info(`[linear:create-issue] team=${parsed.data.teamKey} issue=${result.data.identifier}`);
   return jsonResponse(result.data);
 }
 
@@ -2253,6 +2270,7 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.fetchLinearIssues]: {
       GET: () => catching(routeLabel("GET", projectApiPaths.fetchLinearIssues), () => apiGetLinearIssues()),
+      POST: (req) => catching(routeLabel("POST", projectApiPaths.createLinearIssue), () => apiCreateLinearIssue(req)),
     },
 
     [projectApiPaths.checkLinearDuplicate]: {

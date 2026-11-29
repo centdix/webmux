@@ -11,6 +11,7 @@ import { readOpenSessionsState, writeOpenSessionsState } from "../adapters/fs";
 import { OPEN_SESSIONS_STATE_VERSION, type OpenSessionsState } from "../domain/model";
 import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
+import { WorktreeBusyError } from "./lifecycle-service";
 
 /** The branch of a live worktree entry (mirrors the CLI/list convention of
  *  falling back to the directory name when git can't report a branch). */
@@ -144,7 +145,8 @@ export async function restoreOpenSessions(
     try {
       result.restored.push({ branch, tmux: await deps.openWorktree(worktree.worktreeId, branch) });
     } catch (error) {
-      result.failed.push({ branch, error: error instanceof Error ? error.message : String(error) });
+      if (error instanceof WorktreeBusyError) result.skipped.push({ branch, reason: "busy" });
+      else result.failed.push({ branch, error: error instanceof Error ? error.message : String(error) });
     }
   }
   return result;

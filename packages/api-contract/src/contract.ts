@@ -21,6 +21,8 @@ import {
   RestoreSessionsResponseSchema,
   LinearDuplicateCheckRequestSchema,
   LinearDuplicateCheckResponseSchema,
+  CreateLinearIssueRequestSchema,
+  CreateLinearIssueResponseSchema,
   EnabledResponseSchema,
   ErrorResponseSchema,
   OkResponseSchema,
@@ -127,6 +129,7 @@ export const projectApiPaths = {
   mergeWorktree: "/worktrees/:id/merge",
   fetchWorktreeDiff: "/worktrees/:id/diff",
   fetchLinearIssues: "/linear/issues",
+  createLinearIssue: "/linear/issues",
   checkLinearDuplicate: "/linear/duplicate-check",
   fetchAutoNameConfig: "/project/auto-name",
   setLinearAutoCreate: "/linear/auto-create",
@@ -468,6 +471,15 @@ export const projectContract = c.router({
       200: LinearIssuesResponseSchema,
       500: ErrorResponseSchema,
       502: ErrorResponseSchema,
+    },
+  },
+  createLinearIssue: {
+    method: "POST",
+    path: projectApiPaths.createLinearIssue,
+    body: CreateLinearIssueRequestSchema,
+    responses: {
+      200: CreateLinearIssueResponseSchema,
+      ...commonErrorResponses,
     },
   },
   checkLinearDuplicate: {

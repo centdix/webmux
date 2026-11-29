@@ -322,11 +322,12 @@ export async function checkLinearDuplicate(
   input: CheckLinearDuplicateInput,
   deps: CheckLinearDuplicateDependencies = defaultCheckLinearDuplicateDeps,
 ): Promise<CheckLinearDuplicateResult> {
-  const polished = await deps.polishTitle({ prompt: input.prompt, autoName: input.autoName });
-  if (!polished) return { ok: false, error: "Linear issue title could not be derived from the prompt", status: 400 };
-
+  // The team lookup is cheap and can 404, so it runs before the slow title polish.
   const team = await deps.fetchTeam(input.teamKey);
   if (!team.ok) return { ok: false, error: team.error, status: team.status };
+
+  const polished = await deps.polishTitle({ prompt: input.prompt, autoName: input.autoName });
+  if (!polished) return { ok: false, error: "Linear issue title could not be derived from the prompt", status: 400 };
 
   const duplicate = input.autoName
     ? await deps.findDuplicate({

@@ -387,10 +387,15 @@ describe("checkLinearDuplicate", () => {
     expect(result).toEqual({ ok: false, error: "Linear issue title could not be derived from the prompt", status: 400 });
   });
 
-  it("passes the team lookup failure through", async () => {
+  it("passes the team lookup failure through before polishing the title", async () => {
     const result = await checkLinearDuplicate(
       { prompt: "fix the login redirect", teamKey: "NOPE", autoName },
-      deps({ fetchTeam: async () => ({ ok: false, error: "Linear team not found for key: NOPE", status: 404 }) }),
+      deps({
+        fetchTeam: async () => ({ ok: false, error: "Linear team not found for key: NOPE", status: 404 }),
+        polishTitle: async () => {
+          throw new Error("unexpected polish");
+        },
+      }),
     );
 
     expect(result).toEqual({ ok: false, error: "Linear team not found for key: NOPE", status: 404 });

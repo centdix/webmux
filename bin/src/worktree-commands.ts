@@ -1351,14 +1351,15 @@ export async function runWorktreeCommand(
       }
 
       const result = await runtime.lifecycleService.pruneWorktrees();
+      for (const { branch, error } of result.failed) stderr(`Failed to prune ${branch}: ${error}`);
       if (result.removedBranches.length === 0) {
-        stdout("No closed worktrees to prune.");
-        return 0;
+        if (result.failed.length === 0) stdout("No closed worktrees to prune.");
+        return result.failed.length > 0 ? 1 : 0;
       }
       stdout(
         `Pruned ${result.removedBranches.length} worktree${result.removedBranches.length === 1 ? "" : "s"}: ${result.removedBranches.join(", ")}`,
       );
-      return 0;
+      return result.failed.length > 0 ? 1 : 0;
     }
 
     if (context.command === "restore") {
