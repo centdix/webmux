@@ -2671,8 +2671,6 @@ manager = new ProjectManager({
     return {
       startLight: (): void => app.startLight(),
       stopLight: (): void => app.stopLight(),
-      startHeavy: (): void => {},
-      stopHeavy: (): void => {},
       dispose: (): void => {
         apps.delete(project.prefix);
         notificationHub.removeSource(project.prefix);

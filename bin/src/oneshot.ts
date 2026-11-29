@@ -1,5 +1,5 @@
 import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
-import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
+import { CommandUsageError, findWorktreeOrNull, formatServerError, readOptionValue, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -48,19 +48,6 @@ export function getOneshotUsage(): string {
     "  --keep-open              Don't auto-close the worktree session when the agent finishes",
     "  --help                   Show this help message",
   ].join("\n");
-}
-
-function readOptionValue(args: string[], index: number, flag: string): {
-  value: string;
-  nextIndex: number;
-} {
-  const arg = args[index];
-  if (!arg) throw new CommandUsageError(`${flag} requires a value`);
-  const prefix = `${flag}=`;
-  if (arg.startsWith(prefix)) return { value: arg.slice(prefix.length), nextIndex: index };
-  const value = args[index + 1];
-  if (value === undefined) throw new CommandUsageError(`${flag} requires a value`);
-  return { value, nextIndex: index + 1 };
 }
 
 export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
@@ -581,27 +568,6 @@ function pollProjectState(
   };
 }
 
-async function ensureWorktreeReady(
-  worktreeId: string,
-  branch: string,
-  port: number,
-  stderr: (line: string) => void,
-): Promise<{ ready: true; worktree: ProjectWorktreeSnapshot } | { ready: false }> {
-  // `closed` is the default lifecycle for a freshly upserted worktree before
-  // the agent's first event arrives — don't return ready in that window or
-  // the watcher (also driven by `closed`) and our own poller could race on
-  // a cold-start session.
-  const worktree = await waitForWorktree(
-    oneshotApi(port),
-    worktreeId,
-    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
-    { intervalMs: 500, timeoutMs: 60_000 },
-  );
-  if (worktree) return { ready: true, worktree };
-  stderr(`[${timestamp()}] [error] timed out waiting for ${branch} session to start`);
-  return { ready: false };
-}
-
 /** Whether this agent has a transcript the dashboard can stream. Unknown agents answer "no". */
 export function agentStreamsConversation(agents: AgentSummary[], agentName: string | null): boolean {
   if (!agentName) return false;
@@ -733,8 +699,20 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     return 1;
   }
 
-  const ready = await ensureWorktreeReady(worktreeId, branch, port, stderr);
-  if (!ready.ready) return 1;
+  // `closed` is the default lifecycle for a freshly upserted worktree before
+  // the agent's first event arrives — don't treat it as ready in that window or
+  // the watcher (also driven by `closed`) and our own poller could race on
+  // a cold-start session.
+  const worktree = await waitForWorktree(
+    oneshotApi(port),
+    worktreeId,
+    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
+    { intervalMs: 500, timeoutMs: 60_000 },
+  );
+  if (!worktree) {
+    stderr(`[${timestamp()}] [error] timed out waiting for ${branch} session to start`);
+    return 1;
+  }
 
   const conversationState: ConversationPrintState = {
     printedMessageIds: new Set(),
@@ -748,9 +726,9 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   // Agents without a readable transcript (opencode, pi, custom agents) have no conversation to
   // stream: the server rejects the socket, so opening it would retry itself into a failure.
   // The run is still driven to completion by the project-state poller below.
-  const streamsConversation = await agentHasConversationHistory(ready.worktree.agentName, port);
+  const streamsConversation = await agentHasConversationHistory(worktree.agentName, port);
   if (!streamsConversation) {
-    stdout(`[${timestamp()}] [event] ${ready.worktree.agentLabel ?? "this agent"} has no readable transcript — reporting run events only`);
+    stdout(`[${timestamp()}] [event] ${worktree.agentLabel ?? "this agent"} has no readable transcript — reporting run events only`);
   }
 
   // Print initial history once before opening the WS so the user sees their prompt right away.
@@ -790,7 +768,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   // History polling is only needed for Claude — Codex publishes live deltas via WS,
   // so polling there just spams the server every 2s for no benefit. Claude also
   // streams over WS now, but polling remains a fallback for terminal-routed runs.
-  if (ready.worktree.agentName === "claude") {
+  if (worktree.agentName === "claude") {
     historyPoller = pollConversationHistory(worktreeId, port, conversationState);
   }
 

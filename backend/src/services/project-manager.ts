@@ -16,18 +16,15 @@ export interface ManagedProject<R extends RuntimeLike = WebmuxRuntime> {
   prefix: string;
   entry: ProjectEntry;
   runtime: R;
-  /** Whether a client currently has this project open (drives heavy loops). */
+  /** Whether a client currently has this project open. */
   active: boolean;
 }
 
-/** Background work for one project, split into the two liveness tiers:
- *  light loops (PR/CI poll, Linear auto-create, auto-pull) run for every known
- *  project; heavy loops (reconciliation cadence, attach) run only while active. */
+/** Background loops (PR/CI poll, Linear auto-create, auto-pull) that run for
+ *  every known project. */
 export interface ProjectLoopController {
   startLight(): void;
   stopLight(): void;
-  startHeavy(): void;
-  stopHeavy(): void;
   /** Undo what `createLoops` registered outside the loops (served routes,
    *  notification hub source). Runs once, from `remove()`, after the loops stop. */
   dispose(): void;
@@ -36,8 +33,6 @@ export interface ProjectLoopController {
 const NOOP_LOOPS: ProjectLoopController = {
   startLight(): void {},
   stopLight(): void {},
-  startHeavy(): void {},
-  stopHeavy(): void {},
   dispose(): void {},
 };
 
@@ -118,7 +113,6 @@ export class ProjectManager<R extends RuntimeLike = WebmuxRuntime> {
     const project = this.projects.get(prefix);
     if (!project) return;
     const controller = this.loops.get(prefix);
-    controller?.stopHeavy();
     controller?.stopLight();
     controller?.dispose();
     this.projects.delete(prefix);
@@ -126,15 +120,10 @@ export class ProjectManager<R extends RuntimeLike = WebmuxRuntime> {
     this.registry.remove(project.entry.path);
   }
 
-  /** Mark a project active/idle. Toggling starts/stops its heavy loops; light
-   *  loops are unaffected and keep running for every known project. */
+  /** Mark a project active/idle (a client has it open). Its loops keep running either way. */
   setActive(prefix: string, active: boolean): void {
     const project = this.projects.get(prefix);
-    if (!project || project.active === active) return;
-    project.active = active;
-    const controller = this.loops.get(prefix);
-    if (active) controller?.startHeavy();
-    else controller?.stopHeavy();
+    if (project) project.active = active;
   }
 
   private findByRoot(root: string): ManagedProject<R> | null {

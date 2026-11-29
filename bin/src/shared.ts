@@ -15,6 +15,20 @@ export { run, which, getGitRoot, detectProjectName, type RunResult } from "../..
  */
 export class CommandUsageError extends Error {}
 
+/** Read a flag's value from `--flag value` or `--flag=value`; `nextIndex` is the last index consumed. */
+export function readOptionValue(args: string[], index: number, flag: string): {
+  value: string;
+  nextIndex: number;
+} {
+  const arg = args[index];
+  if (!arg) throw new CommandUsageError(`${flag} requires a value`);
+  const prefix = `${flag}=`;
+  if (arg.startsWith(prefix)) return { value: arg.slice(prefix.length), nextIndex: index };
+  const value = args[index + 1];
+  if (value === undefined) throw new CommandUsageError(`${flag} requires a value`);
+  return { value, nextIndex: index + 1 };
+}
+
 /** True for a failed connection to the server (fetch rejected before any HTTP response). Bun throws a
  *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style
  *  runtimes throw `TypeError: fetch failed`, whose `cause.code` is an errno such as `ECONNREFUSED`. */
