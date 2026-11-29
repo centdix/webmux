@@ -261,6 +261,15 @@ export const COMMANDS = [
 
 export type CommandName = (typeof COMMANDS)[number]["name"];
 
+/** Commands with their own entry point; every other command is handled by `worktree-commands.ts`. */
+export const STANDALONE_COMMANDS = ["serve", "init", "service", "update", "oneshot", "project", "completion"] as const satisfies readonly CommandName[];
+
+export type WorktreeCommandName = Exclude<CommandName, (typeof STANDALONE_COMMANDS)[number]>;
+
+export function isWorktreeCommandName(name: CommandName): name is WorktreeCommandName {
+  return !(STANDALONE_COMMANDS as readonly CommandName[]).includes(name);
+}
+
 const HELP_FLAG: FlagSpec = { name: "help", short: "h", help: "Show this help message" };
 
 /** Global options, accepted before the command (and after `serve`). */
@@ -392,6 +401,7 @@ export function parseCommandArgs(name: CommandName, args: string[]): ParsedComma
   const known = new Map(flags.map((flag) => [flag.name, flag]));
   const tokens: ArgToken[] = [];
   for (const rawToken of tokenizeArgs(args, flags)) {
+    if (rawToken.kind === "positional" && rawToken.value === "") continue;
     const token = checkToken(rawToken, args, known);
     if (token.kind === "option" && token.name === HELP_FLAG.name) return null;
     tokens.push(token);

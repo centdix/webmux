@@ -7,8 +7,7 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
-import { COMMANDS, ROOT_FLAGS, formatFlagRows, formatRows, isCommandName, tokenizeArgs, type CommandName } from "./commands";
-import type { WorktreeSubcommand } from "./worktree-commands";
+import { COMMANDS, ROOT_FLAGS, formatFlagRows, formatRows, isCommandName, isWorktreeCommandName, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -62,6 +61,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   for (const token of tokenizeArgs(args, ROOT_FLAGS)) {
     const arg = args[token.index] ?? "";
     if (command !== null && command !== "serve") break;
+    if (token.kind === "positional" && token.value === "") continue;
 
     // Only the exact spellings: `--port=N`, `--app=x` and grouped `-Vh` are not global options.
     if (token.kind !== "option" || !rootFlagNames.has(token.name) || arg !== token.rawName) {
@@ -124,11 +124,8 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   };
 }
 
-/** Commands with their own entry point; every other command is a worktree command. */
-const STANDALONE_COMMANDS: ReadonlySet<CommandName> = new Set(["serve", "init", "service", "update", "oneshot", "project", "completion"]);
-
-function isWorktreeCommand(command: RootCommand): command is WorktreeSubcommand {
-  return command !== null && !STANDALONE_COMMANDS.has(command);
+function isWorktreeCommand(command: RootCommand): command is WorktreeCommandName {
+  return command !== null && isWorktreeCommandName(command);
 }
 
 // ── Load env files from CWD (.env.local overrides .env) ─────────────────────

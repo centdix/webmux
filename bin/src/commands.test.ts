@@ -19,6 +19,12 @@ describe("parseCommandArgs", () => {
     }
   });
 
+  it("skips empty positional arguments but keeps empty option values", () => {
+    const parsed = parseCommandArgs("send", ["", "b", "", "--prompt", ""]);
+    expect(parsed?.positionals).toEqual(["b"]);
+    expect(parsed?.string("prompt")).toBe("");
+  });
+
   it("reports a missing value", () => {
     expect(() => parseCommandArgs("add", ["--base"])).toThrow(new CommandUsageError("--base requires a value"));
   });

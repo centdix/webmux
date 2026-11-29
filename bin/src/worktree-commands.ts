@@ -2,7 +2,7 @@ import * as p from "@clack/prompts";
 import { createHubApi, createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getCommandUsage, parseCommandArgs, parseEnvOverrides } from "./commands";
+import { getCommandUsage, parseCommandArgs, parseEnvOverrides, type WorktreeCommandName } from "./commands";
 import { CommandUsageError, findWorktree, formatServerError, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -27,7 +27,7 @@ const CREATION_FOLLOW_TIMEOUT_MS = 10 * 60_000;
 /** Commands that take only a `<branch>`. */
 type BranchSubcommand = "open" | "close" | "refresh" | "archive" | "unarchive" | "remove" | "merge";
 
-export type WorktreeSubcommand = BranchSubcommand | "add" | "list" | "send" | "prune" | "restore" | "label" | "profile" | "tab" | "port" | "artifact";
+export type WorktreeSubcommand = WorktreeCommandName;
 
 type WorktreeListMode = "active" | "all" | "archived";
 
@@ -275,7 +275,7 @@ function requireBranch(branch: string | undefined): string {
   return branch;
 }
 
-export function parseBranchCommandArgs(args: string[], command: BranchSubcommand = "open"): string | null {
+export function parseBranchCommandArgs(args: string[], command: BranchSubcommand): string | null {
   const parsed = parseCommandArgs(command, args);
   if (!parsed) return null;
   const [branch, extra] = parsed.positionals;
