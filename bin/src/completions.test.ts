@@ -1,5 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { extractBranches, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
+import { BRANCH_COMMANDS, COMMANDS } from "./commands";
+import { extractBranches, generateCompletionScript, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
 
 describe("extractBranches", () => {
   const porcelain = [
@@ -82,6 +83,31 @@ describe("listWorktreeBranches", () => {
     });
 
     expect(branches).toEqual([]);
+  });
+});
+
+describe("generateCompletionScript", () => {
+  const zsh = generateCompletionScript("zsh");
+  const bash = generateCompletionScript("bash");
+
+  it("lists every command of the table in both scripts", () => {
+    const bashCommands = bash.match(/COMP_CWORD} -eq 1 ]]; then\n\s+COMPREPLY=\(\$\(compgen -W "([^"]+)"/)?.[1]?.split(" ");
+    expect(bashCommands).toEqual(COMMANDS.map((command) => command.name));
+    for (const command of COMMANDS) {
+      expect(zsh).toContain(`    '${command.name}:${command.summary}'`);
+    }
+  });
+
+  it("completes branches for every branch command in both scripts", () => {
+    const arm = `    ${BRANCH_COMMANDS.join("|")})`;
+    expect(BRANCH_COMMANDS).toContain("tab");
+    expect(zsh).toContain(arm);
+    expect(bash).toContain(arm);
+  });
+
+  it("completes every choice of the table, including service restart", () => {
+    expect(zsh).toContain("'restart:Restart the service'");
+    expect(bash).toContain('compgen -W "install uninstall restart status logs"');
   });
 });
 

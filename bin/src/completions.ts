@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from "node:path";
 import { parseGitWorktreePorcelain } from "../../backend/src/adapters/git";
+import { BRANCH_COMMANDS, COMMANDS, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -8,10 +9,6 @@ type CompletionShell = "bash" | "zsh";
 interface ListBranchesDeps {
   runGit: (args: string[]) => { exitCode: number; stdout: string };
 }
-
-// ── Constants ──────────────────────────────────────────────────────────────
-
-const BRANCH_SUBCOMMANDS = new Set(["open", "close", "refresh", "archive", "unarchive", "label", "profile", "remove", "merge", "send", "tab"]);
 
 // ── Pure logic ─────────────────────────────────────────────────────────────
 
@@ -57,7 +54,7 @@ export function listWorktreeBranches(
 export function handleCompletions(args: string[]): void {
   const subcommand = args[0];
 
-  if (!subcommand || !BRANCH_SUBCOMMANDS.has(subcommand)) {
+  if (!subcommand || !BRANCH_COMMANDS.includes(subcommand)) {
     return;
   }
 
@@ -101,177 +98,162 @@ export function runCompletionCommand(args: string[]): number {
   return 0;
 }
 
-function generateCompletionScript(shell: CompletionShell): string {
+export function generateCompletionScript(shell: CompletionShell): string {
   switch (shell) {
     case "zsh":
-      return ZSH_SCRIPT;
+      return zshScript();
     case "bash":
-      return BASH_SCRIPT;
+      return bashScript();
   }
 }
 
-// ── Shell scripts ──────────────────────────────────────────────────────────
+// ── Shell scripts (generated from the command table) ───────────────────────
 
-const ZSH_SCRIPT = `#compdef webmux
+type ChoicesCompletion = Extract<CommandCompletion, { kind: "choices" }>;
 
-_webmux() {
-  local -a commands
-  commands=(
-    'serve:Start the dashboard server'
-    'init:Interactive project setup'
-    'service:Manage webmux as a system service'
-    'update:Update webmux to the latest version'
-    'add:Create a worktree'
-    'oneshot:Run a worktree start-to-finish, streaming logs to stdout'
-    'list:List worktrees and their status'
-    'open:Open an existing worktree session'
-    'close:Close a worktree session'
-    'refresh:Refresh an agent terminal from saved chat'
-    'archive:Hide a worktree from the default list'
-    'unarchive:Show an archived worktree again'
-    'label:Set or clear a workspace label'
-    'profile:Switch a worktree to another profile'
-    'remove:Remove a worktree'
-    'merge:Merge a worktree into main'
-    'send:Send a prompt to a running worktree agent'
-    'tab:List, create, switch, or close agent tabs in a worktree'
-    'port:Get, list, or release a dev-server port for a worktree'
-    'artifact:Register, list, or unregister a file shown in the dashboard'
-    'prune:Remove all closed (not open) worktrees in the current project'
-    'restore:Re-open all worktree sessions that were open before'
-    'project:List, add, or remove projects served by the dashboard'
-    'completion:Generate shell completion script'
-  )
-
-  if (( CURRENT == 2 )); then
-    _describe 'command' commands
-    return
-  fi
-
-  case "\${words[2]}" in
-    open|close|refresh|archive|unarchive|label|profile|remove|merge|send|tab)
-      if (( CURRENT == 3 )); then
-        local -a branches
-        branches=(\${(f)"$(webmux --completions "\${words[2]}" 2>/dev/null)"})
-        if (( \${#branches} )); then
-          _describe 'worktree' branches
-        fi
-      fi
-      ;;
-    list)
-      if [[ "\${words[CURRENT-1]}" != "--search" ]]; then
-        local -a opts
-        opts=(
-          '--all:Include archived worktrees'
-          '--archived:Show only archived worktrees'
-          '--search:Filter worktrees by branch/profile/agent'
-          '--all-projects:List worktrees of every registered project'
-        )
-        _describe 'option' opts
-      fi
-      ;;
-    port)
-      if (( CURRENT == 3 )); then
-        local -a subs
-        subs=('ls:List registered ports' 'rm:Release a port')
-        _describe 'port subcommand' subs
-      fi
-      ;;
-    artifact)
-      if (( CURRENT == 3 )); then
-        local -a subs
-        subs=('ls:List artifacts' 'rm:Unregister an artifact')
-        _describe 'artifact subcommand' subs
-        _files
-      else
-        _files
-      fi
-      ;;
-    project)
-      if (( CURRENT == 3 )); then
-        local -a subs
-        subs=('ls:List projects' 'add:Add a project' 'rm:Remove a project by prefix')
-        _describe 'project subcommand' subs
-      fi
-      ;;
-    completion)
-      if (( CURRENT == 3 )); then
-        local -a shells
-        shells=('bash:Bash completion script' 'zsh:Zsh completion script')
-        _describe 'shell' shells
-      fi
-      ;;
-    service)
-      if (( CURRENT == 3 )); then
-        local -a actions
-        actions=(
-          'install:Install webmux as a system service'
-          'uninstall:Remove the system service'
-          'status:Show service status'
-          'logs:Show service logs'
-        )
-        _describe 'action' actions
-      fi
-      ;;
-  esac
+/** Commands by completion kind, in table order; branch commands share one case arm. */
+function completionCases(): { branch: string[]; flags: CommandSpec[]; choices: { name: string; completion: ChoicesCompletion }[] } {
+  const specs: readonly CommandSpec[] = COMMANDS;
+  return {
+    branch: [...BRANCH_COMMANDS],
+    flags: specs.filter((spec) => spec.completion?.kind === "flags"),
+    choices: specs.flatMap((spec) => spec.completion?.kind === "choices" ? [{ name: spec.name, completion: spec.completion }] : []),
+  };
 }
 
-compdef _webmux webmux`;
-
-const BASH_SCRIPT = `_webmux() {
-  local cur prev
-  COMPREPLY=()
-  cur="\${COMP_WORDS[COMP_CWORD]}"
-  prev="\${COMP_WORDS[COMP_CWORD-1]}"
-
-  if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send tab port artifact prune restore project completion" -- "\${cur}"))
-    return
-  fi
-
-  case "\${COMP_WORDS[1]}" in
-    open|close|refresh|archive|unarchive|label|profile|remove|merge|send|tab)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        local branches
-        branches=$(webmux --completions "\${COMP_WORDS[1]}" 2>/dev/null)
-        COMPREPLY=($(compgen -W "\${branches}" -- "\${cur}"))
-      fi
-      ;;
-    list)
-      if [[ "\${prev}" != "--search" ]]; then
-        COMPREPLY=($(compgen -W "--all --archived --search --all-projects" -- "\${cur}"))
-      fi
-      ;;
-    port)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "ls rm" -- "\${cur}"))
-      fi
-      ;;
-    artifact)
-      compopt -o filenames 2>/dev/null
-      local IFS=$'\n'
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "ls rm" -- "\${cur}") $(compgen -f -- "\${cur}"))
-      else
-        COMPREPLY=($(compgen -f -- "\${cur}"))
-      fi
-      ;;
-    project)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "ls add rm" -- "\${cur}"))
-      fi
-      ;;
-    completion)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "bash zsh" -- "\${cur}"))
-      fi
-      ;;
-    service)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=($(compgen -W "install uninstall status logs" -- "\${cur}"))
-      fi
-      ;;
-  esac
+function visibleFlags(spec: CommandSpec): FlagSpec[] {
+  return (spec.flags ?? []).filter((flag) => !flag.hidden);
 }
 
-complete -F _webmux webmux`;
+function zshQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function zshDescribe(name: string, help: string | readonly string[]): string {
+  const text = typeof help === "string" ? help : help.join(" ");
+  return zshQuote(`${name}:${text}`);
+}
+
+/** A test that the previous word is not a flag expecting a value. */
+function notAfterValueFlag(spec: CommandSpec, previousWord: string): string | null {
+  const valueFlags = visibleFlags(spec).filter((flag) => flag.value);
+  return valueFlags.length > 0 ? valueFlags.map((flag) => `[[ "${previousWord}" != "--${flag.name}" ]]`).join(" && ") : null;
+}
+
+function zshScript(): string {
+  const { branch, flags, choices } = completionCases();
+  const lines = [
+    "#compdef webmux",
+    "",
+    "_webmux() {",
+    "  local -a commands",
+    "  commands=(",
+    ...COMMANDS.map((command) => `    ${zshDescribe(command.name, command.summary)}`),
+    "  )",
+    "",
+    "  if (( CURRENT == 2 )); then",
+    "    _describe 'command' commands",
+    "    return",
+    "  fi",
+    "",
+    '  case "${words[2]}" in',
+    `    ${branch.join("|")})`,
+    "      if (( CURRENT == 3 )); then",
+    "        local -a branches",
+    '        branches=(${(f)"$(webmux --completions "${words[2]}" 2>/dev/null)"})',
+    "        if (( ${#branches} )); then",
+    "          _describe 'worktree' branches",
+    "        fi",
+    "      fi",
+    "      ;;",
+  ];
+  for (const spec of flags) {
+    const guard = notAfterValueFlag(spec, "${words[CURRENT-1]}");
+    const indent = guard ? "        " : "      ";
+    lines.push(
+      `    ${spec.name})`,
+      ...(guard ? [`      if ${guard}; then`] : []),
+      `${indent}local -a opts`,
+      `${indent}opts=(`,
+      ...visibleFlags(spec).map((flag) => `${indent}  ${zshDescribe(`--${flag.name}`, flag.completion ?? flag.help)}`),
+      `${indent})`,
+      `${indent}_describe 'option' opts`,
+      ...(guard ? ["      fi"] : []),
+      "      ;;",
+    );
+  }
+  for (const { name, completion } of choices) {
+    lines.push(
+      `    ${name})`,
+      "      if (( CURRENT == 3 )); then",
+      "        local -a choices",
+      `        choices=(${completion.choices.map((choice) => zshDescribe(choice.name, choice.help)).join(" ")})`,
+      `        _describe ${zshQuote(completion.label)} choices`,
+      ...(completion.files ? ["        _files", "      else", "        _files"] : []),
+      "      fi",
+      "      ;;",
+    );
+  }
+  lines.push("  esac", "}", "", "compdef _webmux webmux");
+  return lines.join("\n");
+}
+
+function bashScript(): string {
+  const { branch, flags, choices } = completionCases();
+  const lines = [
+    "_webmux() {",
+    "  local cur prev",
+    "  COMPREPLY=()",
+    '  cur="${COMP_WORDS[COMP_CWORD]}"',
+    '  prev="${COMP_WORDS[COMP_CWORD-1]}"',
+    "",
+    "  if [[ ${COMP_CWORD} -eq 1 ]]; then",
+    `    COMPREPLY=($(compgen -W "${COMMANDS.map((command) => command.name).join(" ")}" -- "\${cur}"))`,
+    "    return",
+    "  fi",
+    "",
+    '  case "${COMP_WORDS[1]}" in',
+    `    ${branch.join("|")})`,
+    "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
+    "        local branches",
+    '        branches=$(webmux --completions "${COMP_WORDS[1]}" 2>/dev/null)',
+    '        COMPREPLY=($(compgen -W "${branches}" -- "${cur}"))',
+    "      fi",
+    "      ;;",
+  ];
+  for (const spec of flags) {
+    const guard = notAfterValueFlag(spec, "${prev}");
+    const indent = guard ? "        " : "      ";
+    lines.push(
+      `    ${spec.name})`,
+      ...(guard ? [`      if ${guard}; then`] : []),
+      `${indent}COMPREPLY=($(compgen -W "${visibleFlags(spec).map((flag) => `--${flag.name}`).join(" ")}" -- "\${cur}"))`,
+      ...(guard ? ["      fi"] : []),
+      "      ;;",
+    );
+  }
+  for (const { name, completion } of choices) {
+    const words = completion.choices.map((choice) => choice.name).join(" ");
+    lines.push(`    ${name})`);
+    if (completion.files) {
+      lines.push(
+        "      compopt -o filenames 2>/dev/null",
+        "      local IFS=$'\\n'",
+        "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
+        `        COMPREPLY=($(compgen -W "${words}" -- "\${cur}") $(compgen -f -- "\${cur}"))`,
+        "      else",
+        '        COMPREPLY=($(compgen -f -- "${cur}"))',
+        "      fi",
+      );
+    } else {
+      lines.push(
+        "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
+        `        COMPREPLY=($(compgen -W "${words}" -- "\${cur}"))`,
+        "      fi",
+      );
+    }
+    lines.push("      ;;");
+  }
+  lines.push("  esac", "}", "", "complete -F _webmux webmux");
+  return lines.join("\n");
+}
