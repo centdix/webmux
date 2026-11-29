@@ -28,7 +28,7 @@ import {
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
-import { ROOT_TAB_ID, type ControlEnvMap, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
+import { ROOT_TAB_ID, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
 import {
   activeTabId as readActiveTabId,
   appendTab,
@@ -129,7 +129,7 @@ export function buildCreateWorktreeTargets<T extends { agent: AgentId }>(
 }
 
 /** The project's linked worktrees whose directory still exists (the main checkout and bare entries excluded). */
-export async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
+async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
   git: { listLiveWorktrees(cwd: string): Promise<T[]> },
   projectRoot: string,
 ): Promise<T[]> {
@@ -149,9 +149,7 @@ export type CreateWorktreeProgress = WorktreeCreationProgress;
 
 export interface LifecycleServiceDependencies {
   projectRoot: string;
-  /** Absent when control reporting isn't configured (e.g. a CLI runtime that
-   *  couldn't resolve the project's route prefix). No control.env is written. */
-  controlBaseUrl?: string;
+  controlBaseUrl: string;
   getControlToken: () => Promise<string>;
   config: ProjectConfig;
   /** The machine-wide custom agents, read live so edits apply to the next launch. */
@@ -182,14 +180,14 @@ export interface CreateLifecycleWorktreeInput {
   oneshot?: OneshotMeta;
 }
 
-export interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
+interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
   agents?: AgentId[];
   agent?: AgentId;
   /** Id of the primary worktree; generated when absent. */
   worktreeId?: string;
 }
 
-export interface CreateLifecycleWorktreesResult {
+interface CreateLifecycleWorktreesResult {
   /** The created worktrees, primary first. */
   worktrees: Array<{ branch: string; worktreeId: string }>;
 }
@@ -203,7 +201,7 @@ interface ResolvedCreateLifecycleWorktreeInput extends Omit<CreateLifecycleWorkt
 
 type PruneRemoval = "removed" | "reopened";
 
-export interface PruneWorktreesOptions {
+interface PruneWorktreesOptions {
   /** Only list the closed worktrees that would be removed. */
   dryRun?: boolean;
   /** Only consider these branches (the set confirmed from a dry run). */
@@ -214,7 +212,7 @@ export interface PruneWorktreesOptions {
   guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<PruneRemoval>) => Promise<PruneRemoval>;
 }
 
-export interface PruneWorktreesResult {
+interface PruneWorktreesResult {
   /** Branches removed, or with `dryRun` the ones that would be. */
   removedBranches: string[];
   /** Closed worktrees left alone: busy, or reopened before their removal. */
@@ -1143,17 +1141,13 @@ export class LifecycleService {
     }, dotenvValues);
     await writeRuntimeEnv(input.gitDir, runtimeEnv);
 
-    const controlUrl = this.controlUrl();
-    let controlEnv: ControlEnvMap | null = null;
-    if (controlUrl) {
-      controlEnv = buildControlEnvMap({
-        controlUrl,
-        controlToken: await this.deps.getControlToken(),
-        worktreeId: input.meta.worktreeId,
-        branch: input.meta.branch,
-      });
-      await writeControlEnv(input.gitDir, controlEnv);
-    }
+    const controlEnv = buildControlEnvMap({
+      controlUrl: this.controlUrl(),
+      controlToken: await this.deps.getControlToken(),
+      worktreeId: input.meta.worktreeId,
+      branch: input.meta.branch,
+    });
+    await writeControlEnv(input.gitDir, controlEnv);
 
     return {
       meta: input.meta,
@@ -1406,18 +1400,14 @@ export class LifecycleService {
 
   /** Same URL for host and docker runtimes: containers share the host network,
    *  so a loopback base URL reaches the server from inside them too. */
-  private controlUrl(): string | undefined {
-    if (!this.deps.controlBaseUrl) return undefined;
+  private controlUrl(): string {
     return `${trimTrailingSlashes(this.deps.controlBaseUrl)}${projectApiPaths.postRuntimeEvent}`;
   }
 
-  /** Control URL + token, paired so they're always both set or both absent
-   *  (initializeManagedWorktree rejects one without the other). Empty when
-   *  control reporting isn't configured. */
-  private async controlEnvFields(): Promise<{ controlUrl?: string; controlToken?: string }> {
-    const controlUrl = this.controlUrl();
-    if (!controlUrl) return {};
-    return { controlUrl, controlToken: await this.deps.getControlToken() };
+  /** Control URL + token, always set together (initializeManagedWorktree
+   *  rejects one without the other). */
+  private async controlEnvFields(): Promise<{ controlUrl: string; controlToken: string }> {
+    return { controlUrl: this.controlUrl(), controlToken: await this.deps.getControlToken() };
   }
 
   private async removeResolvedWorktree(

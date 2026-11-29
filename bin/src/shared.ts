@@ -51,7 +51,7 @@ export async function withServerConnection<T>(port: number, fn: () => Promise<T>
 /** Resolve a directory to its canonical project (git) root — the shared root
  *  even from a linked worktree — matching the server's `projectRoot()`. Returns
  *  null when the dir isn't a git work tree (or git is unavailable). */
-export function resolveProjectRoot(cwd: string = process.cwd()): string | null {
+function resolveProjectRoot(cwd: string = process.cwd()): string | null {
   try {
     const common = run("git", ["rev-parse", "--git-common-dir"], { cwd });
     if (common.success) {
