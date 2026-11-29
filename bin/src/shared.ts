@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { createHubApi, type PendingWorktreeCreation, type ProjectApi, type ProjectWorktreeSnapshot, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
 import { CommandUsageError } from "./commands";
-import { isConnectionError, NotFoundError, ServerUnreachableError } from "./errors";
+import { ConflictError, isConnectionError, NotFoundError, ServerUnreachableError } from "./errors";
 
 // Generic process/git/repo primitives live in the backend lib so backend code
 // (e.g. project setup) can share them; re-export here so existing CLI imports
@@ -12,7 +12,7 @@ export { run, which, getGitRoot, detectProjectName, type RunResult } from "../..
 
 // Defined next to the command table so the CLI entry point can parse without loading the API client.
 export { CommandUsageError };
-export { isConnectionError, NotFoundError, ServerUnreachableError };
+export { ConflictError, isConnectionError, NotFoundError, ServerUnreachableError };
 
 /**
  * When the webmux server isn't reachable the bare error message is unhelpful to
@@ -107,16 +107,22 @@ async function fetchWorktreesWhere(api: ProjectApi, predicate: (worktree: Projec
   return worktrees.filter(predicate);
 }
 
-/** The worktree listed under `branch` by the served project, null when there is none. */
-export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot | null> {
-  const matches = await fetchWorktreesWhere(api, (worktree) => worktree.branch === branch);
-  return matches.find((worktree) => worktree.creation === null) ?? matches[0] ?? null;
+/** The worktree `ref` names (an exact id, else a branch), null when there is none.
+ *  Throws a ConflictError listing the ids when several worktrees share the branch. */
+export async function findWorktreeOrNull(api: ProjectApi, ref: string): Promise<ProjectWorktreeSnapshot | null> {
+  const matches = await fetchWorktreesWhere(api, (worktree) => worktree.id === ref || worktree.branch === ref);
+  const byId = matches.find((worktree) => worktree.id === ref);
+  if (byId) return byId;
+  if (matches.length > 1) {
+    throw new ConflictError(`Several worktrees match "${ref}": ${matches.map((worktree) => worktree.id).join(", ")}. Pass a worktree id.`);
+  }
+  return matches[0] ?? null;
 }
 
-/** {@link findWorktreeOrNull}, throwing when no worktree has the branch. */
-export async function findWorktree(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot> {
-  const worktree = await findWorktreeOrNull(api, branch);
-  if (!worktree) throw new NotFoundError(`Worktree not found: ${branch}`);
+/** {@link findWorktreeOrNull}, throwing a NotFoundError when no worktree matches. */
+export async function findWorktree(api: ProjectApi, ref: string): Promise<ProjectWorktreeSnapshot> {
+  const worktree = await findWorktreeOrNull(api, ref);
+  if (!worktree) throw new NotFoundError(`Worktree not found: ${ref}`);
   return worktree;
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { ApiError } from "@webmux/api-contract";
 import { CommandUsageError } from "./commands";
-import { formatErrorLines, NotFoundError, reportError, ServerUnreachableError, toCliError } from "./errors";
+import { ConflictError, formatErrorLines, NotFoundError, reportError, ServerUnreachableError, toCliError } from "./errors";
 
 describe("toCliError", () => {
   it("maps typed errors to their kind and exit code", () => {
@@ -10,6 +10,10 @@ describe("toCliError", () => {
     expect(toCliError(new ServerUnreachableError("down"))).toEqual({ code: 5, kind: "unreachable", message: "down" });
     expect(toCliError(new Error("git failed"))).toEqual({ code: 1, kind: "failed", message: "git failed" });
     expect(toCliError("weird")).toEqual({ code: 1, kind: "failed", message: "weird" });
+  });
+
+  it("maps a ConflictError to exit 4", () => {
+    expect(toCliError(new ConflictError("two match"))).toEqual({ code: 4, kind: "conflict", message: "two match" });
   });
 
   it("maps HTTP statuses: 400 usage, 404 not found, 409 conflict, anything else failed", () => {
@@ -36,8 +40,8 @@ describe("formatErrorLines", () => {
 describe("reportError", () => {
   it("prints to stderr and returns the exit code", () => {
     const lines: string[] = [];
-    expect(reportError(new CommandUsageError("Missing required argument: <branch>"), { command: "close", stderr: (line) => lines.push(line) })).toBe(2);
-    expect(lines).toEqual(["error: Missing required argument: <branch>", "usage: webmux close <branch>"]);
+    expect(reportError(new CommandUsageError("Missing required argument: <worktree>"), { command: "close", stderr: (line) => lines.push(line) })).toBe(2);
+    expect(lines).toEqual(["error: Missing required argument: <worktree>", "usage: webmux close <worktree>"]);
   });
 
   it("prints one JSON object on stdout with json, and nothing on stderr", () => {

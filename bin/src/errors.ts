@@ -6,6 +6,9 @@ import { formatJson } from "./output";
 /** The target of a command (worktree, artifact, project, service…) does not exist. */
 export class NotFoundError extends Error {}
 
+/** A target matches several things and cannot be chosen without more input. */
+export class ConflictError extends Error {}
+
 /** The webmux server could not be reached. */
 export class ServerUnreachableError extends Error {}
 
@@ -38,6 +41,7 @@ function kindOfHttpStatus(status: number): ErrorKind {
 function kindOf(error: Error): ErrorKind {
   if (error instanceof CommandUsageError) return "usage";
   if (error instanceof NotFoundError) return "not_found";
+  if (error instanceof ConflictError) return "conflict";
   if (error instanceof ServerUnreachableError || isConnectionError(error)) return "unreachable";
   if (error instanceof ApiError) return kindOfHttpStatus(error.status);
   return "failed";
