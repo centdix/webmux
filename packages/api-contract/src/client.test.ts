@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createHubApi, createProjectApi } from "./client";
 import { projectApiPaths } from "./contract";
+import { ApiError } from "./errors";
 
 function success(body: unknown): { status: number; body: unknown; headers: Headers } {
   return {
@@ -167,6 +168,19 @@ describe("createProjectApi", () => {
     });
 
     await expect(api.fetchCiLogs({ params: { runId: 99 } })).rejects.toThrow("Gateway unavailable");
+  });
+
+  it("exposes the HTTP status on the thrown ApiError, declared by the route or not", async () => {
+    for (const status of [404, 409, 418]) {
+      const api = createProjectApi("myproject", {
+        origin: "https://example.com",
+        api: async () => ({ status, body: { error: `status ${status}` }, headers: new Headers() }),
+      });
+
+      const error = await api.fetchWorktrees().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status, message: `status ${status}` });
+    }
   });
 });
 
