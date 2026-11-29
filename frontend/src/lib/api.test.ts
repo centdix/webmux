@@ -145,6 +145,7 @@ function snapshot(branch: string): ProjectWorktreeSnapshot {
     creation: null,
     source: "ui",
     oneshot: null,
+    oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
   };

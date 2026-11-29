@@ -38,6 +38,21 @@ export const OneshotConfigSchema = z.object({
   autoCloseOnDone: z.boolean().optional(),
 });
 
+/** How the latest oneshot run on a worktree ended, decided by the server-side
+ *  oneshot watcher. `agentFinished`: the agent went idle/stopped/errored/closed
+ *  (`prOpened` after a forced PR sync). `sessionClosed`: the session vanished
+ *  while the agent was still running. `userTookOver`: a user interaction
+ *  disarmed the watcher. */
+export const OneshotOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("agentFinished"),
+    agentStatus: z.enum(["idle", "stopped", "error", "closed"]),
+    prOpened: z.boolean(),
+  }),
+  z.object({ kind: z.literal("sessionClosed") }),
+  z.object({ kind: z.literal("userTookOver") }),
+]);
+
 export const AgentCapabilitiesSchema = z.object({
   terminal: z.literal(true),
   inAppChat: z.boolean(),
@@ -370,9 +385,11 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   creation: WorktreeCreationStateSchema.nullable(),
   source: WorktreeSourceSchema,
   /** Present when the server-side oneshot watcher is armed for this worktree.
-   *  Cleared by `disarmOneshot` on the first browser-originated interaction.
-   *  CLI clients read this to detect "user took over" mid-run. */
+   *  Cleared by `disarmOneshot` on the first browser-originated interaction. */
   oneshot: OneshotConfigSchema.nullable(),
+  /** Outcome of the latest oneshot run; null while it runs or when there was none.
+   *  Cleared when a new run is armed. Default keeps older servers valid. */
+  oneshotOutcome: OneshotOutcomeSchema.nullable().default(null),
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
   activeTabId: z.string().nullable().default(null),
@@ -759,6 +776,7 @@ export type WorktreeCreateMode = z.infer<typeof WorktreeCreateModeSchema>;
 export type LinearIssueId = z.infer<typeof LinearIssueIdSchema>;
 export type FromLinearInput = z.infer<typeof FromLinearInputSchema>;
 export type OneshotConfig = z.infer<typeof OneshotConfigSchema>;
+export type OneshotOutcome = z.infer<typeof OneshotOutcomeSchema>;
 export type WorktreeCreationPhase = z.infer<typeof WorktreeCreationPhaseSchema>;
 export type AvailableBranch = z.infer<typeof AvailableBranchSchema>;
 // Keep this manual so frontend callers pass booleans instead of raw `"true"`/`"false"` query literals.

@@ -50,7 +50,7 @@ import {
 } from "./adapters/terminal";
 import { loadControlToken } from "./adapters/control-token";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
-import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
+import { readWorktreeMeta, readWorktreePrs, writeWorktreeMeta } from "./adapters/fs";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient, type CodexAppServerNotification } from "./adapters/codex-app-server";
 import {
@@ -373,18 +373,19 @@ function normalizeOneshotConfig(input: OneshotConfig | undefined): OneshotMeta |
   return { autoCloseOnDone: input.autoCloseOnDone ?? true };
 }
 
-/** Clear the worktree's oneshot watch state, if armed. Called from every
- *  user-interaction endpoint so any browser action ("the human took over")
- *  short-circuits the server-side auto-close. Also updates
- *  the in-memory runtime state so the next snapshot reflects the disarm without
- *  waiting for a reconciliation pass — the CLI relies on that for its
- *  user-took-over exit path. */
+/** Clear the worktree's oneshot watch state, if armed, recording the run's
+ *  outcome as `userTookOver`. Called from every user-interaction endpoint so any
+ *  browser action ("the human took over") short-circuits the server-side
+ *  auto-close. Also updates the in-memory runtime state so the next snapshot
+ *  carries the outcome without waiting for a reconciliation pass — the CLI
+ *  exits on it. */
 async function disarmOneshotIfArmed(worktreeId: string, reason: string): Promise<void> {
   try {
-    const disarmed = await lifecycleService.disarmOneshot(worktreeId);
+    const outcome = { kind: "userTookOver" } as const;
+    const disarmed = await lifecycleService.disarmOneshot(worktreeId, outcome);
     if (!disarmed) return;
     log.info(`[oneshot-watcher] ${worktreeId}: disarmed by ${reason}`);
-    if (projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, null);
+    if (projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, null, outcome);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     log.warn(`[oneshot-watcher] disarm failed for ${worktreeId} (${reason}): ${msg}`);
@@ -1359,6 +1360,9 @@ async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
   // at the agent's progress", not "I'm taking over". The actual interaction
   // (terminal input, chat send, upload, etc.) is what fires disarm.
   const tmuxTarget = await openGuardedWorktree(worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
+  // Drop the previous run's outcome before answering, so a resumed run is not
+  // reported as already finished by a snapshot read before the next reconcile.
+  if (oneshot && projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, oneshot, null);
   return jsonResponse({ ok: true, tmux: tmuxTarget });
 }
 
@@ -1576,18 +1580,6 @@ async function apiPullMain(req: Request): Promise<Response> {
 
   log.info(`[pull-main] ${repo || "main"} ${force ? "force " : ""}pull: ${result.status}`);
   return jsonResponse(result);
-}
-
-async function apiSyncWorktreePrs(id: string): Promise<Response> {
-  const { worktreeId } = await resolveRouteWorktree(id);
-  await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
-  const snapshot = await readProjectSnapshot();
-  const worktree = findSnapshotWorktree(snapshot, worktreeId);
-  if (!worktree) {
-    log.warn(`[api:404] syncWorktreePrs snapshot has no worktree: ${worktreeId}`);
-    return errorResponse(`Worktree not found: ${worktreeId}`, 404);
-  }
-  return jsonResponse(worktree);
 }
 
 async function apiGetLinearIssues(): Promise<Response> {
@@ -1904,15 +1896,6 @@ function parseNotificationIdParam(params: Record<string, string>):
         if (!parsed.ok) return parsed.response;
         const { id } = parsed.data;
         return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { id }), () => apiSetWorktreeArchived(id, req));
-      },
-    },
-
-    [projectApiPaths.syncWorktreePrs]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.syncWorktreePrs, { id }), () => apiSyncWorktreePrs(id));
       },
     },
 
@@ -2254,7 +2237,16 @@ function parseNotificationIdParam(params: Record<string, string>):
     if (linearAutoCreateEnabled) {
       startLinearAutoCreate();
     }
-    stopOneshotWatcher = startOneshotWatcher({ projectRuntime, lifecycleService });
+    stopOneshotWatcher = startOneshotWatcher({
+      projectRuntime,
+      lifecycleService,
+      refreshPrs: async (worktree) => {
+        await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
+        const prs = await readWorktreePrs(await git.resolveWorktreeGitDir(worktree.path));
+        if (projectRuntime.getWorktree(worktree.worktreeId)) projectRuntime.setPrs(worktree.worktreeId, prs);
+        return prs;
+      },
+    });
     if (config.workspace.autoPull.enabled) {
       stopAutoPullMonitor = startAutoPullMonitor(
         { git, projectRoot: PROJECT_DIR, mainBranch: config.workspace.mainBranch },

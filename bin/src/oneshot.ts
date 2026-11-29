@@ -1,4 +1,4 @@
-import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { CommandUsageError, findWorktreeOrNull, formatServerError, readOptionValue, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
@@ -431,18 +431,20 @@ function streamConversation(
 interface PollState {
   seenPrUrls: Set<string>;
   seenMergedUrls: Set<string>;
-  hadOpenSession: boolean;
-  consecutiveClosedReadings: number;
-  idleSinceMs: number | null;
-  /** True once we observed `oneshot` armed on the snapshot. Used to detect the
-   *  disarm transition (snapshot.oneshot goes from set → null) that signals the
-   *  human took over from the browser. */
-  watcherWasArmed: boolean;
+  sawWorktree: boolean;
+  /** True once the snapshot showed the run armed. */
+  sawArmed: boolean;
+  /** Consecutive readings disarmed with no outcome, after `sawArmed`. */
+  disarmedWithoutOutcomeReadings: number;
 }
 
-// `idle` can be transient (agent is between tool calls), so wait a beat before
-// declaring the run done. `stopped`/`error` are terminal and don't get a grace.
-const IDLE_GRACE_MS = 15_000;
+/** How the CLI reports the run outcome decided by the server-side oneshot watcher. */
+function reportOneshotOutcome(outcome: OneshotOutcome): { stream: "stdout" | "stderr"; line: string; exitCode: number } {
+  const description = describeOneshotOutcome(outcome);
+  return outcome.kind === "agentFinished" && !outcome.prOpened
+    ? { stream: "stderr", line: `[error] ${description}`, exitCode: 1 }
+    : { stream: "stdout", line: `[event] ${description} — exiting`, exitCode: 0 };
+}
 
 function recordPrEvents(
   state: PollState,
@@ -466,31 +468,15 @@ function pollProjectState(
   port: number,
   state: PollState,
   callbacks: {
-    onSessionClosed: () => void;
     onWorktreeRemoved: () => void;
     onPrEvent: (line: string) => void;
-    onAgentStuck: (reason: string) => void;
-    onAgentDone: (reason: string) => void;
-    onUserTookOver: () => void;
+    onOutcome: (outcome: OneshotOutcome) => void;
+    onDisarmedWithoutOutcome: () => void;
   },
-  stderr: (line: string) => void,
 ): { stop: () => void } {
   const api = oneshotApi(port);
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-
-  const forcePrSync = async (): Promise<void> => {
-    try {
-      const refreshed = await api.syncWorktreePrs({ params: { id: worktreeId } });
-      recordPrEvents(state, refreshed, callbacks.onPrEvent);
-    } catch (err: unknown) {
-      // Surface the cause: a silent swallow would let us mis-classify the run
-      // as "agent stuck without opening a PR" when the real issue was that
-      // syncWorktreePrs couldn't reach the server.
-      const msg = err instanceof Error ? err.message : String(err);
-      stderr(`[${timestamp()}] [warn] failed to sync PRs from server: ${msg}`);
-    }
-  };
 
   const tick = async (): Promise<void> => {
     if (stopped) return;
@@ -498,58 +484,29 @@ function pollProjectState(
       const response = await api.fetchWorktrees();
       const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.id === worktreeId);
       if (!worktree) {
-        if (state.hadOpenSession) {
+        if (state.sawWorktree) {
           callbacks.onWorktreeRemoved();
           return;
         }
       } else {
-        if (worktree.mux) {
-          state.hadOpenSession = true;
-          state.consecutiveClosedReadings = 0;
-        }
+        state.sawWorktree = true;
         recordPrEvents(state, worktree, callbacks.onPrEvent);
-        // Track the watcher's arm/disarm transition. Disarm + still-running mux
-        // means the human took over via the browser; disarm + closed mux means
-        // the watcher itself fired close/post — let the onSessionClosed path
-        // handle it so we don't print a misleading "user took over" message.
-        if (worktree.oneshot) {
-          state.watcherWasArmed = true;
-        } else if (state.watcherWasArmed && worktree.mux) {
-          callbacks.onUserTookOver();
+        // The server-side oneshot watcher decides when and how the run ended.
+        if (worktree.oneshotOutcome) {
+          callbacks.onOutcome(worktree.oneshotOutcome);
           return;
         }
-        // A single mux=false reading can be a transient tmux/server hiccup;
-        // require two consecutive readings before declaring the session closed.
-        // With the 3s poll cadence this adds ~3-6s lag between the watcher
-        // closing the session and the CLI exiting — small price for not
-        // emitting spurious "session closed" events on reconcile gaps.
-        if (state.hadOpenSession && !worktree.mux) {
-          state.consecutiveClosedReadings += 1;
-          if (state.consecutiveClosedReadings >= 2) {
-            callbacks.onSessionClosed();
+        // Disarmed with no outcome (a server without outcomes, or a lost meta
+        // write): nothing will ever end the run, so give up after a second reading.
+        if (worktree.oneshot) {
+          state.sawArmed = true;
+          state.disarmedWithoutOutcomeReadings = 0;
+        } else if (state.sawArmed) {
+          state.disarmedWithoutOutcomeReadings += 1;
+          if (state.disarmedWithoutOutcomeReadings >= 2) {
+            callbacks.onDisarmedWithoutOutcome();
             return;
           }
-        }
-        const status = worktree.status;
-        // The agent's job is over once it goes idle/stopped/error. Exit
-        // success if a PR was opened, failure otherwise.
-        const isTerminal = status === "stopped" || status === "error";
-        const isIdle = status === "idle";
-        if (isTerminal || isIdle) {
-          if (state.idleSinceMs === null) state.idleSinceMs = Date.now();
-          const isStable = isTerminal || (Date.now() - state.idleSinceMs >= IDLE_GRACE_MS);
-          if (isStable) {
-            // Force one PR sync to catch a PR the agent may have just opened.
-            await forcePrSync();
-            if (state.seenPrUrls.size > 0) {
-              callbacks.onAgentDone(`agent ${status} after opening PR`);
-            } else {
-              callbacks.onAgentStuck(`agent ${status} without opening a PR`);
-            }
-            return;
-          }
-        } else {
-          state.idleSinceMs = null;
         }
       }
     } catch {
@@ -775,17 +732,12 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   const pollState: PollState = {
     seenPrUrls: new Set(),
     seenMergedUrls: new Set(),
-    hadOpenSession: false,
-    consecutiveClosedReadings: 0,
-    idleSinceMs: null,
-    watcherWasArmed: false,
+    sawWorktree: false,
+    sawArmed: false,
+    disarmedWithoutOutcomeReadings: 0,
   };
 
   poller = pollProjectState(worktreeId, port, pollState, {
-    onSessionClosed: () => {
-      stdout(`[${timestamp()}] [event] session closed — exiting`);
-      finalize(0);
-    },
     onWorktreeRemoved: () => {
       stdout(`[${timestamp()}] [event] worktree removed — exiting`);
       finalize(0);
@@ -794,22 +746,18 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
       flushStreamingLine(conversationState);
       stdout(`[${timestamp()}] [event] ${line}`);
     },
-    onAgentDone: (reason) => {
+    onOutcome: (outcome) => {
       flushStreamingLine(conversationState);
-      stdout(`[${timestamp()}] [event] ${reason} — exiting`);
-      finalize(0);
+      const { stream, line, exitCode } = reportOneshotOutcome(outcome);
+      (stream === "stdout" ? stdout : stderr)(`[${timestamp()}] ${line}`);
+      finalize(exitCode);
     },
-    onAgentStuck: (reason) => {
+    onDisarmedWithoutOutcome: () => {
       flushStreamingLine(conversationState);
-      stderr(`[${timestamp()}] [error] ${reason}`);
+      stderr(`[${timestamp()}] [error] oneshot watcher disarmed without an outcome`);
       finalize(1);
     },
-    onUserTookOver: () => {
-      flushStreamingLine(conversationState);
-      stdout(`[${timestamp()}] [event] user took over from the browser — exiting`);
-      finalize(0);
-    },
-  }, stderr);
+  });
 
   const onSignal = (): void => {
     stdout(`\n[${timestamp()}] [event] interrupted — worktree ${branch} keeps running`);

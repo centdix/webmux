@@ -11,6 +11,8 @@ import {
 import type {
   AgentLifecycle,
   ManagedWorktreeRuntimeState,
+  OneshotOutcome,
+  PrEntry,
   WorktreeMeta,
   WorktreeSource,
 } from "../domain/model";
@@ -25,6 +27,8 @@ function makeWorktree(overrides: {
   source?: WorktreeSource;
   lifecycle?: AgentLifecycle;
   prs?: ManagedWorktreeRuntimeState["prs"];
+  sessionExists?: boolean;
+  oneshot?: ManagedWorktreeRuntimeState["oneshot"];
 }): ManagedWorktreeRuntimeState {
   const path = overrides.path ?? `/tmp/wt-${overrides.branch}`;
   return {
@@ -36,10 +40,11 @@ function makeWorktree(overrides: {
     profile: "default",
     agentName: "claude",
     source: overrides.source ?? "oneshot",
-    oneshot: null,
+    oneshot: overrides.oneshot ?? null,
+    oneshotOutcome: null,
     agentTerminalStale: false,
     git: { exists: true, branch: overrides.branch, dirty: false, aheadCount: 0, currentCommit: null },
-    session: { exists: true, sessionName: null, windowName: overrides.branch, paneCount: 1 },
+    session: { exists: overrides.sessionExists ?? true, sessionName: null, windowName: overrides.branch, paneCount: 1 },
     agent: {
       runtime: "host",
       lifecycle: overrides.lifecycle ?? "running",
@@ -75,9 +80,16 @@ function makeRuntime(worktrees: ManagedWorktreeRuntimeState[]): ProjectRuntime {
     listWorktrees: () => worktrees,
     getWorktree: (worktreeId: string) =>
       worktrees.find((wt) => wt.worktreeId === worktreeId) ?? null,
-    setOneshot: (worktreeId: string, oneshot: ManagedWorktreeRuntimeState["oneshot"]) => {
+    setOneshot: (
+      worktreeId: string,
+      oneshot: ManagedWorktreeRuntimeState["oneshot"],
+      outcome: ManagedWorktreeRuntimeState["oneshotOutcome"],
+    ) => {
       const target = worktrees.find((wt) => wt.worktreeId === worktreeId);
-      if (target) target.oneshot = oneshot;
+      if (target) {
+        target.oneshot = oneshot;
+        target.oneshotOutcome = outcome;
+      }
       return target ?? null;
     },
   } as unknown as ProjectRuntime;
@@ -87,19 +99,22 @@ function makeLifecycle(): {
   service: OneshotLifecycleMock;
   closeCalls: string[];
   disarmCalls: string[];
+  outcomes: OneshotOutcome[];
 } {
   const closeCalls: string[] = [];
   const disarmCalls: string[] = [];
+  const outcomes: OneshotOutcome[] = [];
   const service: OneshotLifecycleMock = {
     closeWorktree: mock(async (worktreeId: string) => {
       closeCalls.push(worktreeId);
     }),
-    disarmOneshot: mock(async (worktreeId: string) => {
+    disarmOneshot: mock(async (worktreeId: string, outcome: OneshotOutcome) => {
       disarmCalls.push(worktreeId);
+      outcomes.push(outcome);
       return true;
     }),
   };
-  return { service, closeCalls, disarmCalls };
+  return { service, closeCalls, disarmCalls, outcomes };
 }
 
 describe("oneshot-watcher-service", () => {
@@ -237,6 +252,130 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch(deps);
     expect(lc.closeCalls).toEqual(["id-feat/a"]);
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
+  });
+
+  it("records the outcome on the snapshot state before closing the session", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped" });
+    const outcomesWhenClosing: ManagedWorktreeRuntimeState["oneshotOutcome"][] = [];
+    lc.service.closeWorktree = mock(async () => {
+      outcomesWhenClosing.push(worktree.oneshotOutcome);
+    });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    const expected: OneshotOutcome = { kind: "agentFinished", agentStatus: "stopped", prOpened: false };
+    expect(lc.outcomes).toEqual([expected]);
+    expect(worktree.oneshotOutcome).toEqual(expected);
+    expect(outcomesWhenClosing).toEqual([expected]);
+  });
+
+  it("decides prOpened from a forced PR sync", async () => {
+    const lc = makeLifecycle();
+    const pr: PrEntry = {
+      repo: "o/r",
+      number: 7,
+      state: "open",
+      isDraft: false,
+      reviewDecision: "none",
+      url: "https://github.com/o/r/pull/7",
+      updatedAt: "t0",
+      ciStatus: "none",
+      ciChecks: [],
+      comments: [],
+    };
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "idle" });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      refreshPrs: async () => [pr],
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "idle", prOpened: true });
+  });
+
+  it("falls back to the known PRs when the forced sync fails", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "idle" });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      refreshPrs: async () => { throw new Error("gh down"); },
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "idle", prOpened: false });
+  });
+
+  it("records sessionClosed once a running agent's session has been gone for the grace", async () => {
+    const lc = makeLifecycle();
+    let nowMs = 1_000;
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "running", sessionExists: false });
+    const deps = {
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 5_000,
+      now: () => nowMs,
+    };
+    await runOneshotWatch(deps);
+    expect(lc.disarmCalls).toEqual([]);
+    nowMs += 6_000;
+    await runOneshotWatch(deps);
+    expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
+    expect(lc.disarmCalls).toEqual(["id-feat/a"]);
+    expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("watches a ui-created worktree reopened in oneshot mode", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "stopped", oneshot: { autoCloseOnDone: true } });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "stopped", prOpened: false });
+    expect(lc.closeCalls).toEqual(["id-feat/a"]);
+  });
+
+  it("leaves the outcome and session alone when the run was disarmed during the PR sync", async () => {
+    const lc = makeLifecycle();
+    lc.service.disarmOneshot = mock(async () => false);
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped" });
+    worktree.oneshotOutcome = { kind: "userTookOver" };
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "userTookOver" });
+    expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("reports sessionClosed when the session is gone as the run ends, whatever the agent status", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped", sessionExists: false });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
+    expect(lc.closeCalls).toEqual([]);
   });
 
   it("reads meta from the worktree's git dir when no reader is injected", async () => {

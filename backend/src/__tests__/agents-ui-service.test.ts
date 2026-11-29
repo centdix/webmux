@@ -44,6 +44,7 @@ describe("buildAgentsUiWorktreeSummary", () => {
       },
       source: "ui",
       oneshot: null,
+      oneshotOutcome: null,
       tabs: [],
       activeTabId: null,
     }, {
@@ -120,6 +121,7 @@ describe("buildAgentsUiWorktreeSummary", () => {
       creation: null,
       source: "ui",
       oneshot: null,
+      oneshotOutcome: null,
       tabs: [],
       activeTabId: null,
     }, null);

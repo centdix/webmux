@@ -52,6 +52,13 @@ export interface OneshotMeta {
   autoCloseOnDone: boolean;
 }
 
+/** How the latest oneshot run ended, decided by the oneshot watcher (or a user
+ *  interaction that disarmed it). Persisted so it survives restarts. */
+export type OneshotOutcome =
+  | { kind: "agentFinished"; agentStatus: "idle" | "stopped" | "error" | "closed"; prOpened: boolean }
+  | { kind: "sessionClosed" }
+  | { kind: "userTookOver" };
+
 export interface WorktreeMeta {
   schemaVersion: number;
   worktreeId: string;
@@ -65,6 +72,7 @@ export interface WorktreeMeta {
   startupEnvValues: Record<string, string>;
   source?: WorktreeSource;
   oneshot?: OneshotMeta;
+  oneshotOutcome?: OneshotOutcome;
   conversation?: WorktreeConversationMeta | null;
   agentTerminalStale?: boolean;
   /** Agent-pane tabs. `tabs[0]` is always the root. Absent on worktrees created
@@ -248,6 +256,7 @@ export interface ManagedWorktreeRuntimeState {
   agentName: AgentId | null;
   source: WorktreeSource;
   oneshot: OneshotMeta | null;
+  oneshotOutcome: OneshotOutcome | null;
   agentTerminalStale: boolean;
   tabs: WorktreeTab[];
   activeTabId: string | null;
@@ -291,6 +300,7 @@ export interface WorktreeSnapshot {
   creation: WorktreeCreationSnapshot | null;
   source: WorktreeSource;
   oneshot: OneshotMeta | null;
+  oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
 }

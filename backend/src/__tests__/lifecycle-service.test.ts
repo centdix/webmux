@@ -2797,7 +2797,7 @@ describe("LifecycleService", () => {
     expect(await Bun.file(join(repoRoot, "README.md")).text()).toContain("merged ahead change");
   });
 
-  it("disarmOneshot clears the oneshot block from meta and preserves other fields", async () => {
+  it("disarmOneshot clears the oneshot block, records the outcome, and preserves other fields", async () => {
     const repoRoot = await initRepo();
     const lifecycle = makeLifecycleService(
       repoRoot,
@@ -2817,17 +2817,40 @@ describe("LifecycleService", () => {
     });
     expect((await readWorktreeMeta(gitDir))?.oneshot).toBeDefined();
 
-    const disarmed = await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"));
+    const disarmed = await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"), {
+      kind: "agentFinished",
+      agentStatus: "idle",
+      prOpened: true,
+    });
 
     expect(disarmed).toBe(true);
     const after = await readWorktreeMeta(gitDir);
     expect(after?.oneshot).toBeUndefined();
+    expect(after?.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "idle", prOpened: true });
     expect(after?.branch).toBe(baseMeta.branch);
     expect(after?.profile).toBe(baseMeta.profile);
     expect(after?.startupEnvValues).toEqual(baseMeta.startupEnvValues);
 
-    // Idempotent: a second call returns false because there is nothing to clear.
-    expect(await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"))).toBe(false);
+    // Idempotent: a second call returns false because there is nothing to clear,
+    // and keeps the outcome of the run that actually ended.
+    expect(await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"), { kind: "userTookOver" })).toBe(false);
+    expect((await readWorktreeMeta(gitDir))?.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "idle", prOpened: true });
+  });
+
+  it("re-arming a oneshot run on open drops the previous run's outcome", async () => {
+    const repoRoot = await initRepo();
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime(), new FakeDockerGateway());
+    await lifecycle.createWorktree({ branch: "feature/rearm" });
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature", "rearm"));
+    const baseMeta = await readWorktreeMeta(gitDir);
+    if (!baseMeta) throw new Error("expected meta after createWorktree");
+    await writeWorktreeMeta(gitDir, { ...baseMeta, oneshotOutcome: { kind: "userTookOver" } });
+
+    await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature/rearm"), { oneshot: { autoCloseOnDone: true } });
+
+    const after = await readWorktreeMeta(gitDir);
+    expect(after?.oneshot).toEqual({ autoCloseOnDone: true });
+    expect(after?.oneshotOutcome).toBeUndefined();
   });
 
   function makeTabLifecycle(

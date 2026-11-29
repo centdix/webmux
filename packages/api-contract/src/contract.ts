@@ -31,7 +31,6 @@ import {
   SendWorktreePromptRequestSchema,
   SetWorktreeArchivedRequestSchema,
   SetWorktreeArchivedResponseSchema,
-  ProjectWorktreeSnapshotSchema,
   SetWorktreeLabelRequestSchema,
   SetWorktreeLabelResponseSchema,
   SetWorktreeProfileRequestSchema,
@@ -106,7 +105,6 @@ export const projectApiPaths = {
   closeWorktree: "/worktrees/:id/close",
   refreshWorktreeAgentTerminal: "/worktrees/:id/agent-terminal/refresh",
   setWorktreeArchived: "/worktrees/:id/archive",
-  syncWorktreePrs: "/worktrees/:id/sync-prs",
   setWorktreeLabel: "/worktrees/:id/label",
   setWorktreeProfile: "/worktrees/:id/profile",
   sendWorktreePrompt: "/worktrees/:id/send",
@@ -296,16 +294,6 @@ export const projectContract = c.router({
     body: SetWorktreeArchivedRequestSchema,
     responses: {
       200: SetWorktreeArchivedResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  syncWorktreePrs: {
-    method: "POST",
-    path: projectApiPaths.syncWorktreePrs,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: ProjectWorktreeSnapshotSchema,
       ...commonErrorResponses,
     },
   },

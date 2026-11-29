@@ -13,6 +13,7 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
     agentName: "codex",
     source: "ui",
     oneshot: null,
+    oneshotOutcome: null,
     agentTerminalStale: false,
     git: {
       exists: true,
