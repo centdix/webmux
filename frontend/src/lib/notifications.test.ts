@@ -7,7 +7,7 @@ import { dismissNotification } from "./api";
 import { NotificationCenter } from "./notifications.svelte";
 
 function notification(project: string, id: number, branch = "main"): AppNotification {
-  return { id, project, branch, type: "agent_stopped", message: `${project} #${id}`, timestamp: 1 };
+  return { id, project, worktreeId: `wt-${branch}`, branch, type: "agent_stopped", message: `${project} #${id}`, timestamp: 1 };
 }
 
 const originalNotification = globalThis.Notification;
@@ -63,8 +63,8 @@ describe("NotificationCenter", () => {
     center.receive(notification("alpha", 1, "feat/x"), false);
     center.receive(notification("beta", 2, "feat/x"), true);
 
-    expect([...center.unreadWorktrees]).toEqual(["alpha:feat/x"]);
-    center.markRead({ project: "alpha", branch: "feat/x" });
+    expect([...center.unreadWorktrees]).toEqual(["alpha:wt-feat/x"]);
+    center.markRead({ project: "alpha", id: "wt-feat/x" });
     expect(center.unreadWorktrees.size).toBe(0);
   });
 

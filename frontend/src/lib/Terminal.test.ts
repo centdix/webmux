@@ -63,6 +63,12 @@ vi.mock("@xterm/addon-web-links", () => ({
   WebLinksAddon: class MockWebLinksAddon {},
 }));
 
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  uploadFiles: vi.fn(async () => ({ files: [{ path: "/tmp/webmux-uploads/shot.png" }] })),
+}));
+
+import { uploadFiles } from "./api";
 import Terminal from "./Terminal.svelte";
 
 class MockWebSocket {
@@ -142,11 +148,11 @@ describe("Terminal reconnect", () => {
   });
 
   it("reconnects immediately after a visible-tab socket close", () => {
-    render(Terminal, { props: { project: "myproject", worktree: "feature/reconnect", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, { props: { project: "myproject", worktreeId: "wt-reconnect", terminalTheme: getTheme("github-dark").terminal } });
 
     expect(MockWebSocket.instances).toHaveLength(1);
     const firstSocket = MockWebSocket.instances[0]!;
-    expect(firstSocket.url).toBe(`ws://${location.host}/api/projects/myproject/ws/feature%2Freconnect`);
+    expect(firstSocket.url).toBe(`ws://${location.host}/api/projects/myproject/ws/wt-reconnect`);
     firstSocket.emitOpen();
     firstSocket.emitMessage({ type: "attached" });
 
@@ -156,6 +162,8 @@ describe("Terminal reconnect", () => {
 
     expect(MockWebSocket.instances).toHaveLength(2);
     const secondSocket = MockWebSocket.instances[1]!;
+    // Reconnects to the same worktree by id, whatever its branch is now.
+    expect(secondSocket.url).toBe(firstSocket.url);
     secondSocket.emitOpen();
     secondSocket.emitMessage({ type: "attached" });
 
@@ -165,7 +173,7 @@ describe("Terminal reconnect", () => {
   });
 
   it("only retries once automatically for a visible-tab close", () => {
-    render(Terminal, { props: { project: "myproject", worktree: "feature/retry-once", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, { props: { project: "myproject", worktreeId: "wt-retry-once", terminalTheme: getTheme("github-dark").terminal } });
 
     const firstSocket = MockWebSocket.instances[0]!;
     firstSocket.emitOpen();
@@ -182,7 +190,7 @@ describe("Terminal reconnect", () => {
   });
 
   it("waits for the tab to become visible before reconnecting hidden closes", () => {
-    render(Terminal, { props: { project: "myproject", worktree: "feature/visible", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, { props: { project: "myproject", worktreeId: "wt-visible", terminalTheme: getTheme("github-dark").terminal } });
 
     const firstSocket = MockWebSocket.instances[0]!;
     firstSocket.emitOpen();
@@ -204,7 +212,7 @@ describe("Terminal reconnect", () => {
     const rendered = render(Terminal, {
       props: {
         project: "myproject",
-        worktree: "feature/theme",
+        worktreeId: "wt-theme",
         terminalTheme: initialTheme,
       },
     });
@@ -213,7 +221,7 @@ describe("Terminal reconnect", () => {
     expect(terminal.options.theme).toBe(initialTheme);
 
     await rendered.rerender({
-      worktree: "feature/theme",
+      worktreeId: "wt-theme",
       terminalTheme: nextTheme,
     });
 
@@ -225,7 +233,7 @@ describe("Terminal reconnect", () => {
     render(Terminal, {
       props: {
         project: "myproject",
-        worktree: "feature/stale",
+        worktreeId: "wt-stale",
         terminalTheme: getTheme("github-dark").terminal,
         agentTerminalStale: true,
         onrefreshagentterminal,
@@ -237,5 +245,32 @@ describe("Terminal reconnect", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 
     expect(onrefreshagentterminal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Terminal uploads", () => {
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket;
+    globalThis.ResizeObserver = MockResizeObserver as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("uploads a dropped image to the worktree by its id", async () => {
+    const { container } = render(Terminal, { props: { project: "myproject", worktreeId: "wt-upload", terminalTheme: getTheme("github-dark").terminal } });
+    const dropZone = container.querySelector("div");
+    if (!dropZone) throw new Error("expected the terminal container");
+
+    await fireEvent.drop(dropZone, {
+      dataTransfer: {
+        files: [],
+        getData: (type: string) => type === "text/uri-list" ? "data:image/png;base64,iVBORw0KGgo=" : "",
+      },
+    });
+
+    await vi.waitFor(() => expect(uploadFiles).toHaveBeenCalledWith("myproject", "wt-upload", [expect.any(File)]));
   });
 });

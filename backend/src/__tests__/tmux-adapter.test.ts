@@ -668,4 +668,35 @@ describe("BunTmuxGateway", () => {
       await rm(testRoot, { recursive: true, force: true });
     }
   });
+
+  it("never kills or renames a window whose name only starts with the missing target", async () => {
+    const testRoot = await mkdtemp(join(tmpdir(), "webmux-tmux-exact-window-"));
+    const projectRoot = join(testRoot, "repo");
+    const runnerPath = join(testRoot, "exact-window.ts");
+    const tmuxModuleUrl = new URL("../adapters/tmux.ts", import.meta.url).href;
+    await mkdir(projectRoot, { recursive: true });
+    await Bun.write(
+      runnerPath,
+      [
+        `import { BunTmuxGateway } from ${JSON.stringify(tmuxModuleUrl)};`,
+        "",
+        "const projectRoot = process.argv[2];",
+        'if (!projectRoot) throw new Error("expected projectRoot");',
+        "const gateway = new BunTmuxGateway();",
+        'gateway.ensureSession("wm-exact", projectRoot);',
+        'gateway.createWindow({ sessionName: "wm-exact", windowName: "wm-b5ui2", cwd: projectRoot });',
+        'gateway.killWindow("wm-exact", "wm-b5ui");',
+        'gateway.renameWindow("wm-exact", "wm-b5ui", "wm-renamed");',
+        'console.log(JSON.stringify(gateway.listWindows().filter((w) => w.sessionName === "wm-exact").map((w) => w.windowName).sort()));',
+      ].join("\n"),
+    );
+
+    try {
+      const result = JSON.parse(readWithIsolatedTmux(["bun", runnerPath, projectRoot])) as string[];
+      expect(result).toContain("wm-b5ui2");
+      expect(result).not.toContain("wm-renamed");
+    } finally {
+      await rm(testRoot, { recursive: true, force: true });
+    }
+  });
 });

@@ -101,19 +101,21 @@ export interface AskUserQuestionInput {
 
 export interface DiffDialogProps {
   project: string;
+  worktreeId: string;
   branch: string;
   ideUrl?: string | null;
   onclose: () => void;
 }
 
-/** Identity of a worktree across projects: branch names are only unique per project. */
+/** Identity of a worktree across projects: its runtime id, which stays the
+ *  same when its branch is renamed or checked out. */
 export interface WorktreeRef {
   project: string;
-  branch: string;
+  id: string;
 }
 
 export interface WorktreeInfo extends WorktreeRef {
-  id: string;
+  branch: string;
   label: string | null;
   baseBranch?: string;
   archived: boolean;
@@ -146,6 +148,10 @@ export interface WorktreeInfo extends WorktreeRef {
 export interface PendingCreationInfo extends PendingWorktreeCreation {
   project: string;
 }
+
+/** A worktree named before its project's list has loaded: by the URL hash
+ *  (a branch) or by the saved selection (an id). */
+export type PendingSelection = { project: string; branch: string } | { project: string; id: string };
 
 /** One project's worktrees from the hub listing; `error` is that project's fetch failure. */
 export interface ProjectWorktreeList {

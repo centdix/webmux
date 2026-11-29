@@ -37,11 +37,9 @@ import {
   ToggleEnabledRequestSchema,
   WorktreeDiffResponseSchema,
   WorktreeListResponseSchema,
-  WorktreeNameParamsSchema,
   WorktreeTabParamsSchema,
-  WorktreePortParamsSchema,
   WorktreeIdParamsSchema,
-  WorktreeIdPortParamsSchema,
+  WorktreePortParamsSchema,
   RegisterWorktreePortRequestSchema,
   RegisterWorktreePortResponseSchema,
   WorktreePortListResponseSchema,
@@ -88,33 +86,31 @@ export const projectApiPaths = {
   fetchAvailableBranches: "/branches",
   fetchBaseBranches: "/base-branches",
   fetchProject: "/project",
-  attachAgentsWorktreeConversation: "/agents/worktrees/:name/attach",
-  fetchAgentsWorktreeConversationHistory: "/agents/worktrees/:name/history",
-  sendAgentsWorktreeConversationMessage: "/agents/worktrees/:name/messages",
-  interruptAgentsWorktreeConversation: "/agents/worktrees/:name/interrupt",
-  streamAgentsWorktreeConversation: "/ws/agents/worktrees/:name",
+  attachAgentsWorktreeConversation: "/agents/worktrees/:id/attach",
+  fetchAgentsWorktreeConversationHistory: "/agents/worktrees/:id/history",
+  sendAgentsWorktreeConversationMessage: "/agents/worktrees/:id/messages",
+  interruptAgentsWorktreeConversation: "/agents/worktrees/:id/interrupt",
+  streamAgentsWorktreeConversation: "/ws/agents/worktrees/:id",
   fetchWorktrees: "/worktrees",
   createWorktree: "/worktrees",
-  removeWorktree: "/worktrees/:name",
-  openWorktree: "/worktrees/:name/open",
-  fetchNativeTerminalLaunch: "/worktrees/:name/terminal-launch",
-  closeWorktree: "/worktrees/:name/close",
-  refreshWorktreeAgentTerminal: "/worktrees/:name/agent-terminal/refresh",
-  setWorktreeArchived: "/worktrees/:name/archive",
-  syncWorktreePrs: "/worktrees/:name/sync-prs",
-  postWorktreeToLinear: "/worktrees/:name/linear/post",
-  setWorktreeLabel: "/worktrees/:name/label",
-  setWorktreeProfile: "/worktrees/:name/profile",
-  sendWorktreePrompt: "/worktrees/:name/send",
-  createWorktreeTab: "/worktrees/:name/tabs",
-  selectWorktreeTab: "/worktrees/:name/tabs/:tabId/select",
-  deleteWorktreeTab: "/worktrees/:name/tabs/:tabId",
-  worktreePorts: "/worktrees/:name/ports",
-  deleteWorktreePort: "/worktrees/:name/ports/:label",
-  worktreePortsById: "/worktree-ids/:id/ports",
-  deleteWorktreePortById: "/worktree-ids/:id/ports/:label",
-  mergeWorktree: "/worktrees/:name/merge",
-  fetchWorktreeDiff: "/worktrees/:name/diff",
+  removeWorktree: "/worktrees/:id",
+  openWorktree: "/worktrees/:id/open",
+  fetchNativeTerminalLaunch: "/worktrees/:id/terminal-launch",
+  closeWorktree: "/worktrees/:id/close",
+  refreshWorktreeAgentTerminal: "/worktrees/:id/agent-terminal/refresh",
+  setWorktreeArchived: "/worktrees/:id/archive",
+  syncWorktreePrs: "/worktrees/:id/sync-prs",
+  postWorktreeToLinear: "/worktrees/:id/linear/post",
+  setWorktreeLabel: "/worktrees/:id/label",
+  setWorktreeProfile: "/worktrees/:id/profile",
+  sendWorktreePrompt: "/worktrees/:id/send",
+  createWorktreeTab: "/worktrees/:id/tabs",
+  selectWorktreeTab: "/worktrees/:id/tabs/:tabId/select",
+  deleteWorktreeTab: "/worktrees/:id/tabs/:tabId",
+  worktreePorts: "/worktrees/:id/ports",
+  deleteWorktreePort: "/worktrees/:id/ports/:label",
+  mergeWorktree: "/worktrees/:id/merge",
+  fetchWorktreeDiff: "/worktrees/:id/diff",
   fetchLinearIssues: "/linear/issues",
   fetchAutoNameConfig: "/project/auto-name",
   setLinearAutoCreate: "/linear/auto-create",
@@ -122,8 +118,8 @@ export const projectApiPaths = {
   pullMain: "/pull-main",
   fetchCiLogs: "/ci-logs/:runId",
   dismissNotification: "/notifications/:id/dismiss",
-  streamTerminal: "/ws/:worktree",
-  uploadWorktreeFiles: "/worktrees/:name/upload",
+  streamTerminal: "/ws/:id",
+  uploadWorktreeFiles: "/worktrees/:id/upload",
   postRuntimeEvent: "/runtime/events",
 } as const;
 
@@ -174,7 +170,7 @@ export const projectContract = c.router({
   attachAgentsWorktreeConversation: {
     method: "POST",
     path: projectApiPaths.attachAgentsWorktreeConversation,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: AgentsUiWorktreeConversationResponseSchema,
@@ -184,7 +180,7 @@ export const projectContract = c.router({
   fetchAgentsWorktreeConversationHistory: {
     method: "GET",
     path: projectApiPaths.fetchAgentsWorktreeConversationHistory,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     responses: {
       200: AgentsUiWorktreeConversationResponseSchema,
       ...commonErrorResponses,
@@ -193,7 +189,7 @@ export const projectContract = c.router({
   sendAgentsWorktreeConversationMessage: {
     method: "POST",
     path: projectApiPaths.sendAgentsWorktreeConversationMessage,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: AgentsSendMessageRequestSchema,
     responses: {
       200: AgentsUiSendMessageResponseSchema,
@@ -203,7 +199,7 @@ export const projectContract = c.router({
   interruptAgentsWorktreeConversation: {
     method: "POST",
     path: projectApiPaths.interruptAgentsWorktreeConversation,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: AgentsUiInterruptResponseSchema,
@@ -231,7 +227,7 @@ export const projectContract = c.router({
   removeWorktree: {
     method: "DELETE",
     path: projectApiPaths.removeWorktree,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     responses: {
       200: OkResponseSchema,
       ...commonErrorResponses,
@@ -240,7 +236,7 @@ export const projectContract = c.router({
   openWorktree: {
     method: "POST",
     path: projectApiPaths.openWorktree,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: OpenWorktreeRequestSchema,
     responses: {
       200: OkResponseSchema,
@@ -250,7 +246,7 @@ export const projectContract = c.router({
   closeWorktree: {
     method: "POST",
     path: projectApiPaths.closeWorktree,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: OkResponseSchema,
@@ -260,7 +256,7 @@ export const projectContract = c.router({
   refreshWorktreeAgentTerminal: {
     method: "POST",
     path: projectApiPaths.refreshWorktreeAgentTerminal,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: OkResponseSchema,
@@ -270,7 +266,7 @@ export const projectContract = c.router({
   setWorktreeArchived: {
     method: "PUT",
     path: projectApiPaths.setWorktreeArchived,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: SetWorktreeArchivedRequestSchema,
     responses: {
       200: SetWorktreeArchivedResponseSchema,
@@ -280,7 +276,7 @@ export const projectContract = c.router({
   postWorktreeToLinear: {
     method: "POST",
     path: projectApiPaths.postWorktreeToLinear,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: PostWorktreeToLinearRequestSchema,
     responses: {
       200: PostWorktreeToLinearResponseSchema,
@@ -290,7 +286,7 @@ export const projectContract = c.router({
   syncWorktreePrs: {
     method: "POST",
     path: projectApiPaths.syncWorktreePrs,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: ProjectWorktreeSnapshotSchema,
@@ -300,7 +296,7 @@ export const projectContract = c.router({
   setWorktreeLabel: {
     method: "PUT",
     path: projectApiPaths.setWorktreeLabel,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: SetWorktreeLabelRequestSchema,
     responses: {
       200: SetWorktreeLabelResponseSchema,
@@ -310,7 +306,7 @@ export const projectContract = c.router({
   setWorktreeProfile: {
     method: "PUT",
     path: projectApiPaths.setWorktreeProfile,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: SetWorktreeProfileRequestSchema,
     responses: {
       200: SetWorktreeProfileResponseSchema,
@@ -320,7 +316,7 @@ export const projectContract = c.router({
   sendWorktreePrompt: {
     method: "POST",
     path: projectApiPaths.sendWorktreePrompt,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: SendWorktreePromptRequestSchema,
     responses: {
       200: OkResponseSchema,
@@ -330,7 +326,7 @@ export const projectContract = c.router({
   createWorktreeTab: {
     method: "POST",
     path: projectApiPaths.createWorktreeTab,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       201: CreateTabResponseSchema,
@@ -359,7 +355,7 @@ export const projectContract = c.router({
   registerWorktreePort: {
     method: "POST",
     path: projectApiPaths.worktreePorts,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: RegisterWorktreePortRequestSchema,
     responses: {
       200: RegisterWorktreePortResponseSchema,
@@ -369,7 +365,7 @@ export const projectContract = c.router({
   fetchWorktreePorts: {
     method: "GET",
     path: projectApiPaths.worktreePorts,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     responses: {
       200: WorktreePortListResponseSchema,
       ...commonErrorResponses,
@@ -384,38 +380,10 @@ export const projectContract = c.router({
       ...commonErrorResponses,
     },
   },
-  registerWorktreePortById: {
-    method: "POST",
-    path: projectApiPaths.worktreePortsById,
-    pathParams: WorktreeIdParamsSchema,
-    body: RegisterWorktreePortRequestSchema,
-    responses: {
-      200: RegisterWorktreePortResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchWorktreePortsById: {
-    method: "GET",
-    path: projectApiPaths.worktreePortsById,
-    pathParams: WorktreeIdParamsSchema,
-    responses: {
-      200: WorktreePortListResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  deleteWorktreePortById: {
-    method: "DELETE",
-    path: projectApiPaths.deleteWorktreePortById,
-    pathParams: WorktreeIdPortParamsSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
   mergeWorktree: {
     method: "POST",
     path: projectApiPaths.mergeWorktree,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     body: c.noBody(),
     responses: {
       200: OkResponseSchema,
@@ -425,7 +393,7 @@ export const projectContract = c.router({
   fetchWorktreeDiff: {
     method: "GET",
     path: projectApiPaths.fetchWorktreeDiff,
-    pathParams: WorktreeNameParamsSchema,
+    pathParams: WorktreeIdParamsSchema,
     responses: {
       200: WorktreeDiffResponseSchema,
       ...commonErrorResponses,

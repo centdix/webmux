@@ -1,5 +1,5 @@
-import { basename, resolve } from "node:path";
-import type { GitGateway, GitWorktreeEntry } from "../adapters/git";
+import { resolve } from "node:path";
+import type { GitGateway } from "../adapters/git";
 import type { PortProbe } from "../adapters/port-probe";
 import {
   buildProjectSessionName,
@@ -17,10 +17,7 @@ import type { OneshotMeta, PrEntry, ServiceRuntimeState, WorktreeSource, Worktre
 import { mapWithConcurrency } from "../lib/async";
 import type { RegisteredPort } from "./port-registration-service";
 import { ProjectRuntime } from "./project-runtime";
-
-export function makeUnmanagedWorktreeId(path: string): string {
-  return `unmanaged:${resolve(path)}`;
-}
+import { findWindow, labelWorktreeBranch, resolveWorktreeId } from "./worktree-identity";
 
 async function buildServiceStates(
   deps: Pick<ReconciliationServiceDependencies, "portProbe" | "portRegistrations">,
@@ -35,39 +32,6 @@ async function buildServiceStates(
     url: null,
   })));
   return registered.filter((service) => service.running);
-}
-
-/** Locate a worktree's window by its stable id anchor, falling back to the legacy name match for
- *  windows created before the anchor existed (they get backfilled by healWindowNames). Matching on
- *  the anchor is what survives an in-worktree `git checkout -b`, which changes the branch — and so
- *  the expected window name — while the live window keeps the name it was born with. */
-function findWindow(
-  windows: TmuxWindowSummary[],
-  sessionName: string,
-  worktreeId: string,
-  branch: string,
-  role: TmuxWindowRole = "main",
-): TmuxWindowSummary | null {
-  const anchored = windows.find((window) =>
-    window.sessionName === sessionName
-    && window.worktreeId === worktreeId
-    && window.role === role
-  );
-  if (anchored) return anchored;
-
-  const windowName = role === "parking"
-    ? buildWorktreeParkingWindowName(branch)
-    : buildWorktreeWindowName(branch);
-  return windows.find((window) =>
-    window.sessionName === sessionName
-    && window.windowName === windowName
-    && window.worktreeId === null
-  ) ?? null;
-}
-
-function resolveBranch(entry: GitWorktreeEntry, metaBranch: string | null): string {
-  const fallback = basename(entry.path);
-  return entry.branch ?? metaBranch ?? (fallback.length > 0 ? fallback : "unknown");
 }
 
 export interface ReconciliationServiceDependencies {
@@ -178,8 +142,8 @@ export class ReconciliationService {
     const reconciledStates = await mapWithConcurrency(candidateEntries, this.concurrency, async (entry) => {
       const gitDir = this.deps.git.resolveWorktreeGitDir(entry.path);
       const meta = await readWorktreeMeta(gitDir);
-      const branch = resolveBranch(entry, meta?.branch ?? null);
-      const worktreeId = meta?.worktreeId ?? makeUnmanagedWorktreeId(entry.path);
+      const branch = labelWorktreeBranch(entry, meta?.branch ?? null);
+      const worktreeId = resolveWorktreeId(meta, entry.path);
       const gitStatus = this.deps.git.readWorktreeStatus(entry.path);
       const window = findWindow(windows, sessionName, worktreeId, branch);
       const parkingWindow = findWindow(windows, sessionName, worktreeId, branch, "parking");

@@ -176,6 +176,12 @@ export function buildProjectSessionName(projectRoot: string): string {
   return `wm-${base}-${hash}`;
 }
 
+/** Target for the window named exactly `windowName`; without the `=`, tmux falls back to a
+ *  window whose name merely starts with it (`wm-fix` would hit `wm-fix-2` or `wm-fix-tabs`). */
+export function buildExactWindowTarget(sessionName: string, windowName: string): string {
+  return `${sessionName}:=${windowName}`;
+}
+
 export function buildWorktreeWindowName(branch: string): string {
   return `wm-${branch}`;
 }
@@ -258,14 +264,14 @@ export class BunTmuxGateway implements TmuxGateway {
   }
 
   killWindow(sessionName: string, windowName: string): void {
-    const result = runTmux(["kill-window", "-t", `${sessionName}:${windowName}`]);
+    const result = runTmux(["kill-window", "-t", buildExactWindowTarget(sessionName, windowName)]);
     if (result.exitCode !== 0 && !isIgnorableKillWindowError(result.stderr)) {
       throw new Error(`kill tmux window ${sessionName}:${windowName} failed: ${result.stderr}`);
     }
   }
 
   renameWindow(sessionName: string, windowName: string, newName: string): void {
-    const result = runTmux(["rename-window", "-t", `${sessionName}:${windowName}`, newName]);
+    const result = runTmux(["rename-window", "-t", buildExactWindowTarget(sessionName, windowName), newName]);
     if (result.exitCode !== 0 && !isIgnorableKillWindowError(result.stderr)) {
       throw new Error(`rename tmux window ${sessionName}:${windowName} failed: ${result.stderr}`);
     }
@@ -297,7 +303,7 @@ export class BunTmuxGateway implements TmuxGateway {
 
   setWindowOption(sessionName: string, windowName: string, option: string, value: string): void {
     assertTmuxOk(
-      ["set-window-option", "-t", `${sessionName}:${windowName}`, option, value],
+      ["set-window-option", "-t", buildExactWindowTarget(sessionName, windowName), option, value],
       `set tmux option ${option} on ${sessionName}:${windowName}`,
     );
   }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { AllProjectWorktreesResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
+import { AllProjectWorktreesResponseSchema, CreateWorktreeResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
 
 const worktree = {
-  id: "unmanaged:/repo/__worktrees/feature-search",
+  id: "u-0123456789abcdef",
   branch: "feature/search",
   label: null,
   path: "/repo/__worktrees/feature-search",
@@ -28,7 +28,7 @@ const worktree = {
 
 describe("ProjectWorktreeSnapshotSchema", () => {
   it("carries the runtime worktree id", () => {
-    expect(ProjectWorktreeSnapshotSchema.parse(worktree).id).toBe("unmanaged:/repo/__worktrees/feature-search");
+    expect(ProjectWorktreeSnapshotSchema.parse(worktree).id).toBe("u-0123456789abcdef");
   });
 
   it("requires the id", () => {
@@ -81,5 +81,19 @@ describe("pending creations", () => {
         notifications: [],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("CreateWorktreeResponseSchema", () => {
+  it("carries each created worktree's id with its branch, primary first", () => {
+    const response = {
+      worktrees: [
+        { worktreeId: "wt-claude", branch: "claude-feature/search" },
+        { worktreeId: "wt-codex", branch: "codex-feature/search" },
+      ],
+    };
+    expect(CreateWorktreeResponseSchema.parse(response)).toEqual(response);
+    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [] }).success).toBe(false);
+    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ branch: "a" }] }).success).toBe(false);
   });
 });

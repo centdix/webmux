@@ -18,7 +18,13 @@ import {
 } from "../adapters/fs";
 import { expandTemplate, getDefaultProfileName, isDockerProfile, type DockerProfileConfig } from "../adapters/config";
 import { type DockerGateway } from "../adapters/docker";
-import { buildProjectSessionName, buildWorktreeParkingWindowName, buildWorktreeWindowName, type TmuxGateway } from "../adapters/tmux";
+import {
+  buildProjectSessionName,
+  buildWorktreeParkingWindowName,
+  buildWorktreeWindowName,
+  type TmuxGateway,
+  type TmuxWindowSummary,
+} from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
 import { ROOT_TAB_ID, type ControlEnvMap, type OneshotMeta, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
@@ -46,7 +52,8 @@ import {
 } from "./agent-service";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
-import { makeUnmanagedWorktreeId, type ReconciliationService } from "./reconciliation-service";
+import type { ReconciliationService } from "./reconciliation-service";
+import { findWindow, labelWorktreeBranch, makeUnmanagedWorktreeId, resolveWorktreeId } from "./worktree-identity";
 import { buildTmuxPaneSystemPrompt, ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "./session-service";
 import { buildPortRegistrationSystemPrompt } from "./port-prompt";
 import { ArchiveStateService } from "./archive-state-service";
@@ -120,8 +127,19 @@ export function buildCreateWorktreeTargets<T extends { agent: AgentId }>(
   }));
 }
 
+/** The project's linked worktrees whose directory still exists (the main checkout and bare entries excluded). */
+export function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
+  git: { listLiveWorktrees(cwd: string): T[] },
+  projectRoot: string,
+): T[] {
+  const root = resolve(projectRoot);
+  return git.listLiveWorktrees(root).filter((entry) => !entry.bare && resolve(entry.path) !== root);
+}
+
 interface ResolvedLifecycleWorktree {
   entry: GitWorktreeEntry;
+  branch: string;
+  worktreeId: string;
   gitDir: string;
   meta: WorktreeMeta | null;
 }
@@ -166,11 +184,13 @@ export interface CreateLifecycleWorktreeInput {
 export interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
   agents?: AgentId[];
   agent?: AgentId;
+  /** Id of the primary worktree; generated when absent. */
+  worktreeId?: string;
 }
 
 export interface CreateLifecycleWorktreesResult {
-  primaryBranch: string;
-  branches: string[];
+  /** The created worktrees, primary first. */
+  worktrees: Array<{ branch: string; worktreeId: string }>;
 }
 
 interface ResolvedCreateLifecycleWorktreeInput extends Omit<CreateLifecycleWorktreeInput, "mode" | "branch" | "agent"> {
@@ -212,7 +232,10 @@ export class LifecycleService {
       throw new LifecycleError("Creating multiple agents is only supported for new worktrees", 400);
     }
 
-    const pendingTargets = agentIds.map((agent) => ({ agent, worktreeId: randomUUID() }));
+    const pendingTargets = agentIds.map((agent, index) => ({
+      agent,
+      worktreeId: index === 0 && input.worktreeId ? input.worktreeId : randomUUID(),
+    }));
     const reported = new Set<string>();
     try {
       const branch = await this.resolveBranch(
@@ -228,7 +251,7 @@ export class LifecycleService {
         agent: target.agent,
         worktreeId: target.worktreeId,
       }));
-      const createdBranches: string[] = [];
+      const created: Array<{ branch: string; worktreeId: string }> = [];
 
       try {
         // Every target shows as a creating row with its branch as soon as the
@@ -238,22 +261,18 @@ export class LifecycleService {
           await this.reportCreateProgress({ ...this.createProgressBase(target), phase: "creating_worktree" });
         }
         for (const target of targets) {
-          const created = await this.createResolvedWorktree(target);
+          created.push(await this.createResolvedWorktree(target));
           reported.delete(target.worktreeId);
-          createdBranches.push(created.branch);
         }
       } catch (error) {
-        const rollbackError = await this.rollbackCreatedWorktrees(createdBranches);
+        const rollbackError = await this.rollbackCreatedWorktrees(created);
         if (rollbackError) {
           throw this.wrapOperationError(new Error(`${toErrorMessage(error)}; ${rollbackError}`));
         }
         throw this.wrapOperationError(error);
       }
 
-      return {
-        primaryBranch: createdBranches[0],
-        branches: createdBranches,
-      };
+      return { worktrees: created };
     } finally {
       await this.finishReported(reported);
     }
@@ -289,14 +308,15 @@ export class LifecycleService {
   }
 
   async openWorktree(
-    branch: string,
+    worktreeId: string,
     options: { prompt?: string; oneshot?: OneshotMeta } = {},
   ): Promise<{
     branch: string;
     worktreeId: string;
   }> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      const { branch } = resolved;
       let initialized = resolved.meta
         ? await this.refreshManagedArtifacts(resolved)
         : await this.initializeUnmanagedWorktree(resolved);
@@ -314,6 +334,9 @@ export class LifecycleService {
         worktreePath: resolved.entry.path,
       });
 
+      // Drop the windows found by id first: after an in-worktree branch rename they keep the
+      // old name, which the new layout (named after the current branch) would not replace.
+      this.killWorktreeWindows(resolved.worktreeId, branch);
       await this.materializeRuntimeSession({
         branch,
         profileName,
@@ -352,12 +375,13 @@ export class LifecycleService {
     }
   }
 
-  async refreshAgentTerminal(branch: string): Promise<{
+  async refreshAgentTerminal(worktreeId: string): Promise<{
     branch: string;
     worktreeId: string;
   }> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      const { branch } = resolved;
       if (!resolved.meta) {
         throw new LifecycleError(`Worktree ${branch} has no managed metadata to refresh`, 409);
       }
@@ -394,6 +418,9 @@ export class LifecycleService {
         worktreePath: resolved.entry.path,
       });
 
+      // Drop the windows found by id first: after an in-worktree branch rename they keep the
+      // old name, which the new layout (named after the current branch) would not replace.
+      this.killWorktreeWindows(resolved.worktreeId, branch);
       await this.materializeRuntimeSession({
         branch,
         profileName,
@@ -432,9 +459,9 @@ export class LifecycleService {
     }
   }
 
-  async createWorktreeTab(branch: string): Promise<{ tab: WorktreeTab }> {
+  async createWorktreeTab(worktreeId: string): Promise<{ tab: WorktreeTab }> {
     try {
-      const ctx = await this.prepareTabContext(branch);
+      const ctx = await this.prepareTabContext(worktreeId);
       const rootSessionId = await this.ensureRootSessionId(ctx);
       if (!rootSessionId) {
         throw new LifecycleError(
@@ -452,7 +479,7 @@ export class LifecycleService {
         runtimeEnvPath: ctx.initialized.paths.runtimeEnvPath,
         repoRoot: this.deps.projectRoot,
         worktreePath: ctx.worktreePath,
-        branch,
+        branch: ctx.branch,
         profileName: ctx.profileName,
         yolo: ctx.profile.yolo === true,
         launchMode: "fork",
@@ -490,9 +517,9 @@ export class LifecycleService {
     }
   }
 
-  async selectWorktreeTab(branch: string, tabId: string): Promise<void> {
+  async selectWorktreeTab(worktreeId: string, tabId: string): Promise<void> {
     try {
-      const ctx = await this.prepareTabContext(branch);
+      const ctx = await this.prepareTabContext(worktreeId);
       const target = findTab(ctx.meta, tabId);
       if (!target) throw new LifecycleError(`Tab not found: ${tabId}`, 404);
       const outgoingActiveId = readActiveTabId(ctx.meta);
@@ -510,9 +537,9 @@ export class LifecycleService {
     }
   }
 
-  async deleteWorktreeTab(branch: string, tabId: string): Promise<void> {
+  async deleteWorktreeTab(worktreeId: string, tabId: string): Promise<void> {
     try {
-      const ctx = await this.prepareTabContext(branch);
+      const ctx = await this.prepareTabContext(worktreeId);
       const target = findTab(ctx.meta, tabId);
       if (!target) throw new LifecycleError(`Tab not found: ${tabId}`, 404);
       if (target.kind === "root") throw new LifecycleError("The root tab cannot be deleted", 400);
@@ -539,8 +566,9 @@ export class LifecycleService {
     return meta;
   }
 
-  private async prepareTabContext(branch: string): Promise<{
+  private async prepareTabContext(worktreeId: string): Promise<{
     resolved: ResolvedLifecycleWorktree;
+    branch: string;
     initialized: InitializeManagedWorktreeResult;
     meta: WorktreeMeta;
     worktreePath: string;
@@ -552,14 +580,18 @@ export class LifecycleService {
     windowName: string;
     parkingWindow: string;
   }> {
-    const resolved = await this.resolveExistingWorktree(branch);
+    const resolved = await this.resolveExistingWorktree(worktreeId);
+    const { branch } = resolved;
     if (!resolved.meta) throw new LifecycleError(`Worktree ${branch} has no managed metadata`, 409);
 
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
-    const windowName = buildWorktreeWindowName(branch);
-    if (!this.deps.tmux.hasWindow(sessionName, windowName)) {
+    const windows = this.listTmuxWindows();
+    const window = findWindow(windows, sessionName, worktreeId, branch);
+    if (!window) {
       throw new LifecycleError(`Worktree ${branch} is not open`, 409);
     }
+    const parkingWindow = findWindow(windows, sessionName, worktreeId, branch, "parking")?.windowName
+      ?? buildWorktreeParkingWindowName(branch);
 
     const { profileName, profile } = this.resolveProfile(resolved.meta.profile);
     if (profile.runtime === "docker") {
@@ -573,6 +605,7 @@ export class LifecycleService {
     const initialized = await this.refreshManagedArtifacts(resolved);
     return {
       resolved,
+      branch,
       initialized,
       meta: initialized.meta,
       worktreePath: resolved.entry.path,
@@ -581,8 +614,8 @@ export class LifecycleService {
       profile,
       profileName,
       sessionName,
-      windowName,
-      parkingWindow: buildWorktreeParkingWindowName(branch),
+      windowName: window.windowName,
+      parkingWindow,
     };
   }
 
@@ -623,8 +656,10 @@ export class LifecycleService {
     if (!listTabs(meta).some((tab) => tab.kind === "fork")) return;
 
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
+    const windows = this.listTmuxWindows();
     const windowName = buildWorktreeWindowName(input.branch);
-    const parkingWindow = buildWorktreeParkingWindowName(input.branch);
+    const parkingWindow = findWindow(windows, sessionName, meta.worktreeId, input.branch, "parking")?.windowName
+      ?? buildWorktreeParkingWindowName(input.branch);
     // A parking window may still exist (e.g. the agent terminal was refreshed without a
     // full close/reopen): tear it down so we rebuild parked panes from a clean slate
     // instead of duplicating them. killWindow tolerates an absent window.
@@ -674,10 +709,10 @@ export class LifecycleService {
   /** Clears the oneshot watch state from a worktree's persisted meta, if present.
    *  Idempotent: returns true when armed state was cleared, false otherwise.
    *  The server-side oneshot watcher calls this on any browser-originated interaction. */
-  async disarmOneshot(branch: string): Promise<boolean> {
+  async disarmOneshot(worktreeId: string): Promise<boolean> {
     let resolved: ResolvedLifecycleWorktree;
     try {
-      resolved = await this.resolveExistingWorktree(branch);
+      resolved = await this.resolveExistingWorktree(worktreeId);
     } catch {
       return false;
     }
@@ -688,18 +723,18 @@ export class LifecycleService {
     return true;
   }
 
-  async closeWorktree(branch: string): Promise<void> {
+  async closeWorktree(worktreeId: string): Promise<void> {
     try {
-      await this.resolveExistingWorktree(branch);
-      await this.closeBranchWindow(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      await this.closeWorktreeWindows(resolved);
     } catch (error) {
       throw this.wrapOperationError(error);
     }
   }
 
-  async removeWorktree(branch: string): Promise<void> {
+  async removeWorktree(worktreeId: string): Promise<void> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
       await this.removeResolvedWorktree(resolved);
     } catch (error) {
       throw this.wrapOperationError(error);
@@ -710,11 +745,12 @@ export class LifecycleService {
     try {
       const resolvedWorktrees = await this.resolveAllWorktrees();
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
+      const windows = this.listTmuxWindows();
       const removedBranches: string[] = [];
 
       for (const resolved of resolvedWorktrees) {
-        const branch = resolved.entry.branch ?? resolved.entry.path;
-        if (this.deps.tmux.hasWindow(sessionName, buildWorktreeWindowName(branch))) {
+        const { branch } = resolved;
+        if (findWindow(windows, sessionName, resolved.worktreeId, branch)) {
           continue;
         }
         await this.removeResolvedWorktree(resolved);
@@ -727,15 +763,19 @@ export class LifecycleService {
     }
   }
 
-  async mergeWorktree(branch: string): Promise<void> {
+  async mergeWorktree(worktreeId: string): Promise<void> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      const { branch } = resolved;
+      if (!resolved.entry.branch) {
+        throw new LifecycleError(`Cannot merge a detached worktree: ${branch}`, 409);
+      }
       this.ensureNoUncommittedChanges(resolved.entry);
 
       mergeManagedWorktree(
         {
           repoRoot: this.deps.projectRoot,
-          sourceBranch: branch,
+          sourceBranch: resolved.entry.branch,
           targetBranch: this.deps.config.workspace.mainBranch,
         },
         this.deps.git,
@@ -754,11 +794,11 @@ export class LifecycleService {
     }
   }
 
-  async setWorktreeArchived(branch: string, archived: boolean): Promise<void> {
+  async setWorktreeArchived(worktreeId: string, archived: boolean): Promise<void> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
       if (archived) {
-        await this.closeBranchWindow(branch);
+        await this.closeWorktreeWindows(resolved);
       }
       await this.updateWorktreeArchivedState(resolved.entry.path, archived);
     } catch (error) {
@@ -766,12 +806,12 @@ export class LifecycleService {
     }
   }
 
-  async setWorktreeLabel(branch: string, label: string | null): Promise<{ label: string | null }> {
+  async setWorktreeLabel(worktreeId: string, label: string | null): Promise<{ label: string | null }> {
     try {
       const normalizedLabel = normalizeWorktreeLabel(label);
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
       if (!resolved.meta) {
-        throw new LifecycleError(`Worktree ${branch} has no managed metadata to label`, 409);
+        throw new LifecycleError(`Worktree ${resolved.branch} has no managed metadata to label`, 409);
       }
       const nextMeta = this.withUpdatedLabel(resolved.meta, normalizedLabel);
       await writeWorktreeMeta(resolved.gitDir, nextMeta);
@@ -785,12 +825,13 @@ export class LifecycleService {
   /** Switch a worktree to another profile. When the worktree is open its tmux
    *  window is rebuilt from the new profile's pane templates (resuming the agent
    *  conversation); when it is closed the new profile applies on the next open. */
-  async setWorktreeProfile(branch: string, profileName: string): Promise<{
+  async setWorktreeProfile(worktreeId: string, profileName: string): Promise<{
     profile: string;
     restarted: boolean;
   }> {
     try {
-      const resolved = await this.resolveExistingWorktree(branch);
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      const { branch } = resolved;
       if (!resolved.meta) {
         throw new LifecycleError(`Worktree ${branch} has no managed metadata to reprofile`, 409);
       }
@@ -813,7 +854,7 @@ export class LifecycleService {
       });
 
       if (wasOpen) {
-        await this.openWorktree(branch);
+        await this.openWorktree(worktreeId);
       } else {
         await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
       }
@@ -983,21 +1024,13 @@ export class LifecycleService {
   }
 
   private listProjectWorktrees(): GitWorktreeEntry[] {
-    const projectRoot = resolve(this.deps.projectRoot);
-    return this.deps.git.listLiveWorktrees(projectRoot).filter((entry) =>
-      !entry.bare && resolve(entry.path) !== projectRoot
-    );
+    return listLiveProjectWorktrees(this.deps.git, this.deps.projectRoot);
   }
 
-  private async resolveExistingWorktree(branch: string): Promise<ResolvedLifecycleWorktree> {
-    const entry = this.listProjectWorktrees().find((candidate) => candidate.branch === branch);
-    if (!entry) {
-      throw new LifecycleError(`Worktree not found: ${branch}`, 404);
-    }
-
-    const gitDir = this.deps.git.resolveWorktreeGitDir(entry.path);
-    const meta = await readWorktreeMeta(gitDir);
-    return { entry, gitDir, meta };
+  private async resolveExistingWorktree(worktreeId: string): Promise<ResolvedLifecycleWorktree> {
+    const resolved = (await this.resolveAllWorktrees()).find((candidate) => candidate.worktreeId === worktreeId);
+    if (!resolved) throw new LifecycleError(`Worktree not found: ${worktreeId}`, 404);
+    return resolved;
   }
 
   private async resolveAllWorktrees(): Promise<ResolvedLifecycleWorktree[]> {
@@ -1008,7 +1041,13 @@ export class LifecycleService {
     return await Promise.all(entries.map(async (entry) => {
       const gitDir = this.deps.git.resolveWorktreeGitDir(entry.path);
       const meta = await readWorktreeMeta(gitDir);
-      return { entry, gitDir, meta };
+      return {
+        entry,
+        branch: labelWorktreeBranch(entry, meta?.branch ?? null),
+        worktreeId: resolveWorktreeId(meta, entry.path),
+        gitDir,
+        meta,
+      };
     }));
   }
 
@@ -1020,7 +1059,8 @@ export class LifecycleService {
     const dotenvValues = await loadDotenvLocal(resolved.entry.path);
     return initializeManagedWorktree({
       gitDir: resolved.gitDir,
-      branch: resolved.entry.branch ?? resolved.entry.path,
+      worktreeId: makeUnmanagedWorktreeId(resolved.entry.path),
+      branch: resolved.branch,
       profile: profileName,
       agent: this.deps.config.workspace.defaultAgent,
       runtime: profile.runtime,
@@ -1090,17 +1130,29 @@ export class LifecycleService {
     return nextMeta;
   }
 
-  /** Tear down a worktree's tmux windows: the main agent window and the hidden
-   *  parking window that holds its forked tab panes. killWindow tolerates a missing
-   *  window, so this is safe for root-only worktrees that never created a parking window. */
-  private killWorktreeWindows(branch: string): void {
-    const sessionName = buildProjectSessionName(this.deps.projectRoot);
-    this.deps.tmux.killWindow(sessionName, buildWorktreeWindowName(branch));
-    this.deps.tmux.killWindow(sessionName, buildWorktreeParkingWindowName(branch));
+  private listTmuxWindows(): TmuxWindowSummary[] {
+    try {
+      return this.deps.tmux.listWindows();
+    } catch {
+      return [];
+    }
   }
 
-  private async closeBranchWindow(branch: string): Promise<void> {
-    this.killWorktreeWindows(branch);
+  /** Tear down a worktree's tmux windows: the main agent window and the hidden
+   *  parking window that holds its forked tab panes. Windows are found by the worktree
+   *  id they are stamped with, so this still works after the branch (and so the name
+   *  webmux would give the window) changed; only a window not stamped yet is found by name. */
+  private killWorktreeWindows(worktreeId: string, branch: string): void {
+    const sessionName = buildProjectSessionName(this.deps.projectRoot);
+    const windows = this.listTmuxWindows();
+    for (const role of ["main", "parking"] as const) {
+      const window = findWindow(windows, sessionName, worktreeId, branch, role);
+      if (window) this.deps.tmux.killWindow(sessionName, window.windowName);
+    }
+  }
+
+  private async closeWorktreeWindows(resolved: ResolvedLifecycleWorktree): Promise<void> {
+    this.killWorktreeWindows(resolved.worktreeId, resolved.branch);
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
   }
 
@@ -1254,6 +1306,7 @@ export class LifecycleService {
   }
 
   private async cleanupFailedCreate(
+    worktreeId: string,
     branch: string,
     worktreePath: string,
     runtime: RuntimeKind,
@@ -1270,7 +1323,7 @@ export class LifecycleService {
     }
 
     try {
-      this.killWorktreeWindows(branch);
+      this.killWorktreeWindows(worktreeId, branch);
     } catch (error) {
       cleanupErrors.push(`tmux cleanup failed: ${toErrorMessage(error)}`);
     }
@@ -1327,17 +1380,17 @@ export class LifecycleService {
       worktreePath: resolved.entry.path,
     });
 
-    const branch = resolved.entry.branch ?? resolved.entry.path;
+    const { branch } = resolved;
     if (resolved.meta?.runtime === "docker") {
       await this.deps.docker.removeContainer(branch);
     }
 
-    this.killWorktreeWindows(branch);
+    this.killWorktreeWindows(resolved.worktreeId, branch);
     removeManagedWorktree(
       {
         repoRoot: this.deps.projectRoot,
         worktreePath: resolved.entry.path,
-        branch,
+        branch: resolved.entry.branch ?? undefined,
         force: true,
         deleteBranch: true,
         deleteBranchForce: true,
@@ -1347,7 +1400,7 @@ export class LifecycleService {
     await this.updateWorktreeArchivedState(resolved.entry.path, false);
     this.deps.portRegistrations.releaseWorktree(
       resolve(this.deps.projectRoot),
-      resolved.meta?.worktreeId ?? makeUnmanagedWorktreeId(resolved.entry.path),
+      resolved.worktreeId,
     );
 
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
@@ -1427,12 +1480,14 @@ export class LifecycleService {
     };
   }
 
-  private async rollbackCreatedWorktrees(branches: string[]): Promise<string | null> {
+  private async rollbackCreatedWorktrees(
+    created: Array<{ branch: string; worktreeId: string }>,
+  ): Promise<string | null> {
     const cleanupErrors: string[] = [];
 
-    for (const branch of [...branches].reverse()) {
+    for (const { branch, worktreeId } of [...created].reverse()) {
       try {
-        await this.removeWorktree(branch);
+        await this.removeWorktree(worktreeId);
       } catch (error) {
         cleanupErrors.push(`rollback failed for ${branch}: ${toErrorMessage(error)}`);
       }
@@ -1549,6 +1604,7 @@ export class LifecycleService {
     } catch (error) {
       if (initialized) {
         const cleanupError = await this.cleanupFailedCreate(
+          initialized.meta.worktreeId,
           input.branch,
           worktreePath,
           profile.runtime,

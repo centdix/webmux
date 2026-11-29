@@ -1,5 +1,6 @@
 import { log } from "../lib/log";
 import { stripProjectEnv } from "./project-env";
+import { buildExactWindowTarget } from "./tmux";
 
 interface PtyProcess {
   pid: number;
@@ -151,7 +152,8 @@ function groupedName(): string {
 }
 
 function buildAttachCmd(opts: AttachCmdOptions): string {
-  const paneTarget = `${opts.gName}:${opts.windowName}.${opts.initialPane ?? 0}`;
+  const windowTarget = buildExactWindowTarget(opts.gName, opts.windowName);
+  const paneTarget = `${windowTarget}.${opts.initialPane ?? 0}`;
   return [
     `tmux new-session -d -s "${opts.gName}" -t "${opts.ownerSessionName}"`,
     `tmux set-option -t "${opts.ownerSessionName}" window-size latest`,
@@ -159,9 +161,9 @@ function buildAttachCmd(opts: AttachCmdOptions): string {
     `tmux set-option -t "${opts.gName}" set-clipboard on`,
     // The dashboard shows windows in its own UI; the tmux status bar only takes a row
     `tmux set-option -t "${opts.gName}" status off`,
-    `tmux select-window -t "${opts.gName}:${opts.windowName}"`,
+    `tmux select-window -t "${windowTarget}"`,
     // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions)
-    `if [ "$(tmux display-message -t '${opts.gName}:${opts.windowName}' -p '#{window_zoomed_flag}')" = "1" ]; then tmux resize-pane -Z -t '${opts.gName}:${opts.windowName}'; fi`,
+    `if [ "$(tmux display-message -t '${windowTarget}' -p '#{window_zoomed_flag}')" = "1" ]; then tmux resize-pane -Z -t '${windowTarget}'; fi`,
     `tmux select-pane -t "${paneTarget}"`,
     // On mobile, zoom the selected pane to fill the window
     ...(opts.initialPane !== undefined ? [`tmux resize-pane -Z -t "${paneTarget}"`] : []),
@@ -350,14 +352,14 @@ export function write(attachId: string, data: string): void {
 export async function sendKeys(attachId: string, hexBytes: string[]): Promise<void> {
   const session = sessions.get(attachId);
   if (!session) return;
-  const windowTarget = `${session.groupedSessionName}:${session.windowName}`;
+  const windowTarget = buildExactWindowTarget(session.groupedSessionName, session.windowName);
   await tmuxExec(["tmux", "send-keys", "-t", windowTarget, "-H", ...hexBytes]);
 }
 
 export async function resize(attachId: string, cols: number, rows: number): Promise<void> {
   const session = sessions.get(attachId);
   if (!session) return;
-  const windowTarget = `${session.groupedSessionName}:${session.windowName}`;
+  const windowTarget = buildExactWindowTarget(session.groupedSessionName, session.windowName);
   const result = await tmuxExec(["tmux", "resize-window", "-t", windowTarget, "-x", String(cols), "-y", String(rows)]);
   if (result.exitCode !== 0) log.warn(`[term] resize failed: ${result.stderr}`);
 }
@@ -384,7 +386,7 @@ export async function selectPane(attachId: string, paneIndex: number): Promise<v
     log.debug(`[term] selectPane(${attachId}) no session found`);
     return;
   }
-  const target = `${session.groupedSessionName}:${session.windowName}.${paneIndex}`;
+  const target = `${buildExactWindowTarget(session.groupedSessionName, session.windowName)}.${paneIndex}`;
   log.debug(`[term] selectPane(${attachId}) pane=${paneIndex} target=${target}`);
   const [r1, r2] = await Promise.all([
     tmuxExec(["tmux", "select-pane", "-t", target]),
@@ -409,7 +411,7 @@ export async function sendPrompt(
   preamble?: string,
   submitDelayMs = 0,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const paneTarget = `${target.ownerSessionName}:${target.windowName}.${paneIndex}`;
+  const paneTarget = `${buildExactWindowTarget(target.ownerSessionName, target.windowName)}.${paneIndex}`;
   log.debug(`[term] sendPrompt(${worktreeId}) target=${paneTarget} textBytes=${text.length}`);
 
   if (preamble) {
@@ -450,7 +452,7 @@ export async function interruptPrompt(
   target: TerminalAttachTarget,
   paneIndex = 0,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const paneTarget = `${target.ownerSessionName}:${target.windowName}.${paneIndex}`;
+  const paneTarget = `${buildExactWindowTarget(target.ownerSessionName, target.windowName)}.${paneIndex}`;
   const result = await tmuxExec(["tmux", "send-keys", "-t", paneTarget, "C-c"]);
   if (result.exitCode !== 0) {
     return { ok: false, error: `send-keys C-c failed${result.stderr ? `: ${result.stderr}` : ""}` };

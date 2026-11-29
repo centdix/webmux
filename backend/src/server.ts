@@ -26,9 +26,9 @@ import {
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
   UpsertCustomAgentRequestSchema,
-  WorktreeNameParamsSchema,
   WorktreeIdParamsSchema,
-  WorktreeIdPortParamsSchema,
+  WorktreePortParamsSchema,
+  WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
 import { log } from "./lib/log";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
@@ -130,6 +130,8 @@ import { classifyAgentsTerminalWorktreeError } from "./services/agents-ui-action
 import { buildProjectSnapshot } from "./services/snapshot-service";
 import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-projects-worktrees-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
+import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
+import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
 import {
   ClaudeConversationService,
   isPendingClaudeConversationId,
@@ -150,7 +152,7 @@ import type {
   AgentsUiWorktreeConversationResponse,
 } from "./domain/agents-ui";
 import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
-import { isValidBranchName, isValidWorktreeName } from "./domain/policies";
+import { isValidBranchName } from "./domain/policies";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createPortRegistrationService, createWebmuxRuntime, type WebmuxRuntime } from "./runtime";
 import {
@@ -158,7 +160,6 @@ import {
   listWorktreePorts,
   registerWorktreePort,
   type WorktreePortApiDeps,
-  type WorktreeRef,
 } from "./services/worktree-port-api";
 import { createInstanceRegistry } from "./adapters/instance-registry";
 import { createProjectsRegistry } from "./adapters/projects-registry";
@@ -194,8 +195,7 @@ function isGitRepo(dir: string): boolean {
 interface TerminalWsData {
   kind: "terminal";
   prefix: string;
-  branch: string;
-  worktreeId: string | null;
+  worktreeId: string;
   attachId: string | null;
   attached: boolean;
 }
@@ -203,7 +203,7 @@ interface TerminalWsData {
 interface AgentsWsData {
   kind: "agents";
   prefix: string;
-  branch: string;
+  worktreeId: string;
   conversationId: string | null;
   unsubscribe: (() => void) | null;
 }
@@ -269,8 +269,7 @@ const claudeConversationService = new ClaudeConversationService({
 const claudeConversationStreamService = new ClaudeConversationStreamService({
   claude: claudeCliClient,
 });
-const removingBranches = new Set<string>();
-const mutatingTabBranches = new Set<string>();
+const busyGuards = new WorktreeBusyGuards((worktreeId) => worktreeCreationTracker.has(worktreeId));
 const lifecycleService = runtime.lifecycleService;
 let linearAutoCreateEnabled = config.integrations.linear.autoCreateWorktrees;
 let stopLinearAutoCreate: (() => void) | null = null;
@@ -379,16 +378,15 @@ function normalizeOneshotConfig(input: OneshotConfig | undefined): OneshotMeta |
  *  the in-memory runtime state so the next snapshot reflects the disarm without
  *  waiting for a reconciliation pass — the CLI relies on that for its
  *  user-took-over exit path. */
-async function disarmOneshotIfArmed(branch: string, reason: string): Promise<void> {
+async function disarmOneshotIfArmed(worktreeId: string, reason: string): Promise<void> {
   try {
-    const disarmed = await lifecycleService.disarmOneshot(branch);
+    const disarmed = await lifecycleService.disarmOneshot(worktreeId);
     if (!disarmed) return;
-    log.info(`[oneshot-watcher] ${branch}: disarmed by ${reason}`);
-    const state = projectRuntime.getWorktreeByBranch(branch);
-    if (state) projectRuntime.setOneshot(state.worktreeId, null);
+    log.info(`[oneshot-watcher] ${worktreeId}: disarmed by ${reason}`);
+    if (projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, null);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    log.warn(`[oneshot-watcher] disarm failed for ${branch} (${reason}): ${msg}`);
+    log.warn(`[oneshot-watcher] disarm failed for ${worktreeId} (${reason}): ${msg}`);
   }
 }
 
@@ -404,9 +402,7 @@ const autoRemoveDeps: AutoRemoveDependencies = {
   git,
   projectRoot: PROJECT_DIR,
   notifications: runtimeNotifications,
-  isRemoving: (branch: string) => removingBranches.has(branch),
-  markRemoving: (branch: string) => removingBranches.add(branch),
-  unmarkRemoving: (branch: string) => removingBranches.delete(branch),
+  guards: busyGuards,
   getBranchPrStates: () =>
     fetchBranchPrStates(config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState),
 };
@@ -546,70 +542,44 @@ function catching(label: string, fn: () => Promise<Response>): Promise<Response>
   });
 }
 
-function ensureBranchNotRemoving(branch: string): void {
-  if (removingBranches.has(branch)) {
-    throw new LifecycleError(`Worktree is being removed: ${branch}`, 409);
-  }
+const routeWorktreeResolverDeps = {
+  runtime: projectRuntime,
+  reconcile: () => reconciliationService.reconcile(PROJECT_DIR, { force: true }),
+  guards: busyGuards,
+};
+
+/** A route's worktree, checked against the runtime. */
+async function resolveRouteWorktree(worktreeId: string): Promise<ManagedWorktreeRuntimeState> {
+  return await resolveRouteWorktreeWith(worktreeId, routeWorktreeResolverDeps, { requireIdle: false });
 }
 
-function ensureBranchNotCreating(branch: string): void {
+/** Like `resolveRouteWorktree`, and also 409 while the worktree is being created, removed, or has its tabs updated. */
+async function resolveIdleRouteWorktree(worktreeId: string): Promise<ManagedWorktreeRuntimeState> {
+  return await resolveRouteWorktreeWith(worktreeId, routeWorktreeResolverDeps, { requireIdle: true });
+}
+
+/** A create request names its target branch: 409 while another creation targets it, or while the
+ *  worktree currently on it is busy. */
+function ensureCreateTargetNotBusy(branch: string): void {
   if (worktreeCreationTracker.hasBranch(branch)) {
     throw new LifecycleError(`Worktree is being created: ${branch}`, 409);
   }
+  const existing = projectRuntime.getWorktreeByBranch(branch);
+  if (existing) busyGuards.ensureNotBusy(existing.worktreeId, branch);
 }
 
-function ensureBranchNotMutatingTab(branch: string): void {
-  if (mutatingTabBranches.has(branch)) {
-    throw new LifecycleError(`Worktree tabs are being updated: ${branch}`, 409);
-  }
-}
-
-function ensureBranchNotBusy(branch: string): void {
-  ensureBranchNotRemoving(branch);
-  ensureBranchNotCreating(branch);
-  ensureBranchNotMutatingTab(branch);
-}
-
-async function withRemovingBranch<T>(branch: string, fn: () => Promise<T>): Promise<T> {
-  ensureBranchNotBusy(branch);
-  removingBranches.add(branch);
-  try {
-    return await fn();
-  } finally {
-    removingBranches.delete(branch);
-  }
-}
-
-// Tab create/select/delete each read-modify-write the worktree meta. Open and
-// agent-terminal refresh also rewrite the whole tabs array (via restoreWorktreeTabs).
-// Serialize them all per branch (and mutually exclude with remove/create) so concurrent
-// requests from the CLI or multiple clients can't clobber each other's tab bookkeeping.
-async function withMutatingTab<T>(branch: string, fn: () => Promise<T>): Promise<T> {
-  ensureBranchNotBusy(branch);
-  mutatingTabBranches.add(branch);
-  try {
-    return await fn();
-  } finally {
-    mutatingTabBranches.delete(branch);
-  }
-}
-
-async function resolveTerminalWorktree(branch: string): Promise<{
+async function resolveTerminalWorktree(worktreeId: string): Promise<{
   worktreeId: string;
   attachTarget: TerminalAttachTarget;
   agentName: WorktreeSnapshot["agentName"];
 }> {
-  ensureBranchNotBusy(branch);
-  let state = projectRuntime.getWorktreeByBranch(branch);
-  if (!state || !state.session.exists || !state.session.sessionName) {
+  let state = await resolveIdleRouteWorktree(worktreeId);
+  if (!state.session.exists || !state.session.sessionName) {
     await reconciliationService.reconcile(PROJECT_DIR);
-    state = projectRuntime.getWorktreeByBranch(branch);
-  }
-  if (!state) {
-    throw new Error(`Worktree not found: ${branch}`);
+    state = await resolveIdleRouteWorktree(worktreeId);
   }
   if (!state.session.exists || !state.session.sessionName) {
-    throw new Error(`No open tmux window found for worktree: ${branch}`);
+    throw new Error(`No open tmux window found for worktree: ${state.branch}`);
   }
 
   return {
@@ -622,7 +592,7 @@ async function resolveTerminalWorktree(branch: string): Promise<{
   };
 }
 
-async function resolveAgentsTerminalWorktree(branch: string): Promise<{
+async function resolveAgentsTerminalWorktree(worktreeId: string): Promise<{
   ok: true;
   data: {
     worktreeId: string;
@@ -635,7 +605,7 @@ async function resolveAgentsTerminalWorktree(branch: string): Promise<{
   try {
     return {
       ok: true,
-      data: await resolveTerminalWorktree(branch),
+      data: await resolveTerminalWorktree(worktreeId),
     };
   } catch (error) {
     const classified = classifyAgentsTerminalWorktreeError(error);
@@ -647,12 +617,12 @@ async function resolveAgentsTerminalWorktree(branch: string): Promise<{
   }
 }
 
-async function apiGetNativeTerminalLaunch(branch: string): Promise<Response> {
-  ensureBranchNotBusy(branch);
+async function apiGetNativeTerminalLaunch(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   await reconciliationService.reconcile(PROJECT_DIR);
   const launch = buildNativeTerminalLaunch({
     branch,
-    state: projectRuntime.getWorktreeByBranch(branch),
+    state: projectRuntime.getWorktree(worktreeId),
     tmuxCommand: buildNativeTerminalTmuxCommand(Bun.env),
     sessionPrefix: `wm-native-${PORT}-`,
   });
@@ -751,11 +721,11 @@ async function apiGetWorktrees(): Promise<Response> {
   return jsonResponse({ worktrees: (await readWorktrees()).worktrees });
 }
 
-function findSnapshotWorktree(snapshot: ProjectSnapshot, branch: string): WorktreeSnapshot | null {
-  return snapshot.worktrees.find((worktree) => worktree.branch === branch) ?? null;
+function findSnapshotWorktree(snapshot: ProjectSnapshot, worktreeId: string): WorktreeSnapshot | null {
+  return snapshot.worktrees.find((worktree) => worktree.id === worktreeId) ?? null;
 }
 
-async function resolveAgentsWorktree(branch: string): Promise<{
+async function resolveAgentsWorktree(worktreeId: string): Promise<{
   ok: true;
   worktree: WorktreeSnapshot;
 } | {
@@ -763,11 +733,11 @@ async function resolveAgentsWorktree(branch: string): Promise<{
   response: Response;
 }> {
   const snapshot = await readProjectSnapshot();
-  const worktree = findSnapshotWorktree(snapshot, branch);
+  const worktree = findSnapshotWorktree(snapshot, worktreeId);
   if (!worktree) {
     return {
       ok: false,
-      response: errorResponse(`Worktree not found: ${branch}`, 404),
+      response: errorResponse(`Worktree not found: ${worktreeId}`, 404),
     };
   }
 
@@ -831,11 +801,10 @@ async function setAgentTerminalStale(worktree: WorktreeSnapshot, stale: boolean)
  *  gate blocks the next web message even though nothing is running. The owned
  *  run's start/settle is authoritative, so we set it directly. */
 function setWorktreeAgentLifecycle(worktree: WorktreeSnapshot, lifecycle: "running" | "stopped"): void {
-  const state = projectRuntime.getWorktreeByBranch(worktree.branch);
-  if (!state) return;
+  if (!projectRuntime.getWorktree(worktree.id)) return;
   projectRuntime.applyEvent({
     type: "agent_status_changed",
-    worktreeId: state.worktreeId,
+    worktreeId: worktree.id,
     lifecycle,
   });
 }
@@ -929,8 +898,9 @@ async function sendClaudeStreamingMessage(input: {
   });
 }
 
-async function apiAttachAgentsWorktree(branch: string): Promise<Response> {
-  const resolved = await resolveAgentsWorktree(branch);
+async function apiAttachAgentsWorktree(id: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) return resolved.response;
 
   const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
@@ -946,8 +916,9 @@ async function apiAttachAgentsWorktree(branch: string): Promise<Response> {
     : errorResponse(result.error, result.status);
 }
 
-async function apiGetAgentsWorktreeHistory(branch: string): Promise<Response> {
-  const resolved = await resolveAgentsWorktree(branch);
+async function apiGetAgentsWorktreeHistory(id: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) return resolved.response;
 
   const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
@@ -963,12 +934,13 @@ async function apiGetAgentsWorktreeHistory(branch: string): Promise<Response> {
     : errorResponse(result.error, result.status);
 }
 
-async function apiSendAgentsWorktreeMessage(branch: string, req: Request): Promise<Response> {
-  await disarmOneshotIfArmed(branch, "agents-send-message");
+async function apiSendAgentsWorktreeMessage(id: string, req: Request): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  await disarmOneshotIfArmed(worktreeId, "agents-send-message");
   const parsed = await parseJsonBody(req, AgentsSendMessageRequestSchema);
   if (!parsed.ok) return parsed.response;
 
-  const resolved = await resolveAgentsWorktree(branch);
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) return resolved.response;
   if (!resolved.worktree.mux) {
     return errorResponse("Open this worktree in the main dashboard before sending messages here", 409);
@@ -1003,7 +975,7 @@ async function apiSendAgentsWorktreeMessage(branch: string, req: Request): Promi
   });
   if (streamingResponse) return streamingResponse;
 
-  const terminalWorktree = await resolveAgentsTerminalWorktree(branch);
+  const terminalWorktree = await resolveAgentsTerminalWorktree(worktreeId);
   if (!terminalWorktree.ok) return terminalWorktree.response;
   const sendResult = await sendTerminalPrompt(
     terminalWorktree.data.worktreeId,
@@ -1026,9 +998,10 @@ async function apiSendAgentsWorktreeMessage(branch: string, req: Request): Promi
   });
 }
 
-async function apiInterruptAgentsWorktree(branch: string): Promise<Response> {
-  await disarmOneshotIfArmed(branch, "agents-interrupt");
-  const resolved = await resolveAgentsWorktree(branch);
+async function apiInterruptAgentsWorktree(id: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  await disarmOneshotIfArmed(worktreeId, "agents-interrupt");
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) return resolved.response;
   if (!resolved.worktree.mux) {
     return errorResponse("Open this worktree in the main dashboard before interrupting it here", 409);
@@ -1063,7 +1036,7 @@ async function apiInterruptAgentsWorktree(branch: string): Promise<Response> {
     });
   }
 
-  const terminalWorktree = await resolveAgentsTerminalWorktree(branch);
+  const terminalWorktree = await resolveAgentsTerminalWorktree(worktreeId);
   if (!terminalWorktree.ok) return terminalWorktree.response;
   const interruptResult = await interruptPrompt(terminalWorktree.data.attachTarget, 0);
   if (!interruptResult.ok) {
@@ -1078,15 +1051,16 @@ async function apiInterruptAgentsWorktree(branch: string): Promise<Response> {
   });
 }
 
-async function apiRefreshWorktreeAgentTerminal(branch: string): Promise<Response> {
-  return withMutatingTab(branch, async () => {
-    await lifecycleService.refreshAgentTerminal(branch);
+async function apiRefreshWorktreeAgentTerminal(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    await lifecycleService.refreshAgentTerminal(worktreeId);
     return jsonResponse({ ok: true });
   });
 }
 
 async function loadAgentsConversationInitialState(
-  branch: string,
+  id: string,
 ): Promise<{
   ok: true;
   data: AgentsUiWorktreeConversationResponse;
@@ -1094,7 +1068,13 @@ async function loadAgentsConversationInitialState(
   ok: false;
   message: string;
 }> {
-  const resolved = await resolveAgentsWorktree(branch);
+  let worktreeId: string;
+  try {
+    ({ worktreeId } = await resolveRouteWorktree(id));
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) {
     return {
       ok: false,
@@ -1166,7 +1146,7 @@ async function openAgentsSocket(
     unsubscribeClaudeStream?.();
   };
 
-  const initialState = await loadAgentsConversationInitialState(data.branch);
+  const initialState = await loadAgentsConversationInitialState(data.worktreeId);
   if (socketClosed) return;
   if (!initialState.ok) {
     unsubscribeNotifications();
@@ -1299,6 +1279,10 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     return errorResponse("Invalid base branch name", 400);
   }
 
+  if (body.worktreeId && (projectRuntime.getWorktree(body.worktreeId) || worktreeCreationTracker.has(body.worktreeId))) {
+    return errorResponse(`Worktree already exists: ${body.worktreeId}`, 409);
+  }
+
   if (createLinearTicket && mode === "existing") {
     return errorResponse("Linear ticket creation is only supported for new branches", 400);
   }
@@ -1398,7 +1382,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   if (resolvedBranch) {
     const targetBranches = buildCreateWorktreeTargets(resolvedBranch, selectedAgents.map((agent) => ({ agent }))).map((target) => target.branch);
     for (const targetBranch of targetBranches) {
-      ensureBranchNotBusy(targetBranch);
+      ensureCreateTargetNotBusy(targetBranch);
     }
 
     if (baseBranch && targetBranches.some((targetBranch) => targetBranch === baseBranch)) {
@@ -1420,120 +1404,122 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     envOverrides,
     ...(body.source ? { source: body.source } : {}),
     ...(oneshot ? { oneshot } : {}),
+    ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
   });
-  log.debug(`[worktree:add] done branches=${result.branches.join(",")}`);
-  return jsonResponse({
-    primaryBranch: result.primaryBranch,
-    branches: result.branches,
-  }, 201);
+  log.debug(`[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")}`);
+  return jsonResponse({ worktrees: result.worktrees }, 201);
 }
 
-async function apiDeleteWorktree(name: string): Promise<Response> {
-  return withRemovingBranch(name, async () => {
-    log.info(`[worktree:rm] name=${name}`);
-    await lifecycleService.removeWorktree(name);
-    log.debug(`[worktree:rm] done name=${name}`);
+async function apiDeleteWorktree(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  return busyGuards.withRemoving(worktreeId, branch, async () => {
+    log.info(`[worktree:rm] branch=${branch} worktreeId=${worktreeId}`);
+    await lifecycleService.removeWorktree(worktreeId);
+    log.debug(`[worktree:rm] done branch=${branch}`);
     return jsonResponse({ ok: true });
   });
 }
 
-async function apiOpenWorktree(name: string, req: Request): Promise<Response> {
-  ensureBranchNotBusy(name);
+async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
   const parsed = await parseJsonBody(req, OpenWorktreeRequestSchema);
   if (!parsed.ok) return parsed.response;
   const prompt = parsed.data.prompt?.trim() ? parsed.data.prompt.trim() : undefined;
   const oneshot = normalizeOneshotConfig(parsed.data.oneshot);
-  log.info(`[worktree:open] name=${name}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`);
+  log.info(`[worktree:open] branch=${branch}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`);
   // Intentionally NOT disarming here: opening a closed session is "let me peek
   // at the agent's progress", not "I'm taking over". The actual interaction
   // (terminal input, chat send, upload, etc.) is what fires disarm.
-  return withMutatingTab(name, async () => {
-    const result = await lifecycleService.openWorktree(name, { prompt, ...(oneshot ? { oneshot } : {}) });
-    log.debug(`[worktree:open] done name=${name} worktreeId=${result.worktreeId}`);
+  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    const result = await lifecycleService.openWorktree(worktreeId, { prompt, ...(oneshot ? { oneshot } : {}) });
+    log.debug(`[worktree:open] done branch=${branch} worktreeId=${result.worktreeId}`);
     return jsonResponse({ ok: true });
   });
 }
 
-async function apiCloseWorktree(name: string): Promise<Response> {
-  ensureBranchNotBusy(name);
-  log.info(`[worktree:close] name=${name}`);
-  await disarmOneshotIfArmed(name, "close-worktree");
-  await lifecycleService.closeWorktree(name);
-  log.debug(`[worktree:close] done name=${name}`);
+async function apiCloseWorktree(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+  log.info(`[worktree:close] branch=${branch}`);
+  await disarmOneshotIfArmed(worktreeId, "close-worktree");
+  await lifecycleService.closeWorktree(worktreeId);
+  log.debug(`[worktree:close] done branch=${branch}`);
   return jsonResponse({ ok: true });
 }
 
-async function apiSetWorktreeArchived(name: string, req: Request): Promise<Response> {
-  ensureBranchNotBusy(name);
+async function apiSetWorktreeArchived(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   const parsed = await parseJsonBody(req, SetWorktreeArchivedRequestSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  log.info(`[worktree:archive] name=${name} archived=${body.archived}`);
-  await disarmOneshotIfArmed(name, "archive-worktree");
-  await lifecycleService.setWorktreeArchived(name, body.archived);
-  log.debug(`[worktree:archive] done name=${name} archived=${body.archived}`);
+  log.info(`[worktree:archive] branch=${branch} archived=${body.archived}`);
+  await disarmOneshotIfArmed(worktreeId, "archive-worktree");
+  await lifecycleService.setWorktreeArchived(worktreeId, body.archived);
+  log.debug(`[worktree:archive] done branch=${branch} archived=${body.archived}`);
   return jsonResponse({ ok: true, archived: body.archived });
 }
 
-async function apiCreateWorktreeTab(name: string): Promise<Response> {
-  return withMutatingTab(name, async () => {
-    log.info(`[worktree:tab:create] name=${name}`);
-    const result = await lifecycleService.createWorktreeTab(name);
+async function apiCreateWorktreeTab(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    log.info(`[worktree:tab:create] branch=${branch}`);
+    const result = await lifecycleService.createWorktreeTab(worktreeId);
     return jsonResponse({ tab: result.tab }, 201);
   });
 }
 
-async function apiSelectWorktreeTab(name: string, tabId: string): Promise<Response> {
-  return withMutatingTab(name, async () => {
-    log.info(`[worktree:tab:select] name=${name} tab=${tabId}`);
-    await lifecycleService.selectWorktreeTab(name, tabId);
+async function apiSelectWorktreeTab(id: string, tabId: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    log.info(`[worktree:tab:select] branch=${branch} tab=${tabId}`);
+    await lifecycleService.selectWorktreeTab(worktreeId, tabId);
     return jsonResponse({ ok: true });
   });
 }
 
-async function apiDeleteWorktreeTab(name: string, tabId: string): Promise<Response> {
-  return withMutatingTab(name, async () => {
-    log.info(`[worktree:tab:delete] name=${name} tab=${tabId}`);
-    await lifecycleService.deleteWorktreeTab(name, tabId);
+async function apiDeleteWorktreeTab(id: string, tabId: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+    log.info(`[worktree:tab:delete] branch=${branch} tab=${tabId}`);
+    await lifecycleService.deleteWorktreeTab(worktreeId, tabId);
     return jsonResponse({ ok: true });
   });
 }
 
-async function apiSetWorktreeLabel(name: string, req: Request): Promise<Response> {
-  ensureBranchNotBusy(name);
+async function apiSetWorktreeLabel(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   const parsed = await parseJsonBody(req, SetWorktreeLabelRequestSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  log.info(`[worktree:label] name=${name} label=${body.label ? JSON.stringify(body.label) : "null"}`);
-  const result = await lifecycleService.setWorktreeLabel(name, body.label);
-  log.debug(`[worktree:label] done name=${name} label=${result.label ? JSON.stringify(result.label) : "null"}`);
+  log.info(`[worktree:label] branch=${branch} label=${body.label ? JSON.stringify(body.label) : "null"}`);
+  const result = await lifecycleService.setWorktreeLabel(worktreeId, body.label);
+  log.debug(`[worktree:label] done branch=${branch} label=${result.label ? JSON.stringify(result.label) : "null"}`);
   return jsonResponse({ ok: true, label: result.label });
 }
 
-async function apiSetWorktreeProfile(name: string, req: Request): Promise<Response> {
-  ensureBranchNotBusy(name);
+async function apiSetWorktreeProfile(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
   const parsed = await parseJsonBody(req, SetWorktreeProfileRequestSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  log.info(`[worktree:profile] name=${name} profile=${body.profile}`);
-  const result = await lifecycleService.setWorktreeProfile(name, body.profile);
-  log.debug(`[worktree:profile] done name=${name} profile=${result.profile} restarted=${result.restarted}`);
+  log.info(`[worktree:profile] branch=${branch} profile=${body.profile}`);
+  const result = await lifecycleService.setWorktreeProfile(worktreeId, body.profile);
+  log.debug(`[worktree:profile] done branch=${branch} profile=${result.profile} restarted=${result.restarted}`);
   return jsonResponse({ ok: true, profile: result.profile, restarted: result.restarted });
 }
 
-async function apiSendPrompt(name: string, req: Request): Promise<Response> {
-  ensureBranchNotBusy(name);
+async function apiSendPrompt(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
   const parsed = await parseJsonBody(req, SendWorktreePromptRequestSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
   const text = body.text;
   const preamble = body.preamble;
-  log.info(`[worktree:send] name=${name} text="${text.slice(0, 80)}"`);
-  await disarmOneshotIfArmed(name, "send-prompt");
-  const terminalWorktree = await resolveTerminalWorktree(name);
+  log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
+  await disarmOneshotIfArmed(worktreeId, "send-prompt");
+  const terminalWorktree = await resolveTerminalWorktree(worktreeId);
   const submitDelayMs = resolveWorktreeTerminalSubmitDelayMs(terminalWorktree.agentName);
   const result = await sendTerminalPrompt(
     terminalWorktree.worktreeId,
@@ -1547,12 +1533,12 @@ async function apiSendPrompt(name: string, req: Request): Promise<Response> {
   return jsonResponse({ ok: true });
 }
 
-async function apiMergeWorktree(name: string): Promise<Response> {
-  ensureBranchNotBusy(name);
-  log.info(`[worktree:merge] name=${name}`);
-  await disarmOneshotIfArmed(name, "merge-worktree");
-  await lifecycleService.mergeWorktree(name);
-  log.debug(`[worktree:merge] done name=${name}`);
+async function apiMergeWorktree(id: string): Promise<Response> {
+  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+  log.info(`[worktree:merge] branch=${branch}`);
+  await disarmOneshotIfArmed(worktreeId, "merge-worktree");
+  await lifecycleService.mergeWorktree(worktreeId);
+  log.debug(`[worktree:merge] done branch=${branch}`);
   return jsonResponse({ ok: true });
 }
 
@@ -1625,7 +1611,7 @@ type WorktreePostToLinearOutcome =
 /** Shared between the HTTP handler and the server-side oneshot watcher. Resolves
  *  the worktree's conversation and exports it via `exportConversationToLinear`. */
 async function postWorktreeConversationToLinear(
-  branch: string,
+  worktreeId: string,
   target: PostWorktreeToLinearTarget,
 ): Promise<WorktreePostToLinearOutcome> {
   if (!config.integrations.linear.enabled) {
@@ -1636,13 +1622,9 @@ async function postWorktreeConversationToLinear(
     return { ok: false, error: "LINEAR_API_KEY not set", status: 503 };
   }
 
-  await reconciliationService.reconcile(PROJECT_DIR);
-  const state = projectRuntime.getWorktreeByBranch(branch);
-  if (!state) return { ok: false, error: `Worktree not found: ${branch}`, status: 404 };
-
-  const resolved = await resolveAgentsWorktree(branch);
+  const resolved = await resolveAgentsWorktree(worktreeId);
   if (!resolved.ok) {
-    return { ok: false, error: `Worktree not found: ${branch}`, status: 404 };
+    return { ok: false, error: `Worktree not found: ${worktreeId}`, status: 404 };
   }
 
   const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
@@ -1653,12 +1635,12 @@ async function postWorktreeConversationToLinear(
     : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
   if (!conversationResult.ok) return { ok: false, error: conversationResult.error, status: conversationResult.status };
 
-  const prUrl = (state.prs ?? []).find((pr) => pr.state === "open" || pr.state === "merged")?.url ?? null;
+  const prUrl = resolved.worktree.prs.find((pr) => pr.state === "open" || pr.state === "merged")?.url ?? null;
 
   const exportInput: ExportConversationInput = {
     target,
-    branch,
-    baseBranch: state.baseBranch ?? null,
+    branch: resolved.worktree.branch,
+    baseBranch: resolved.worktree.baseBranch ?? null,
     agent: resolved.worktree.agentName ?? null,
     prUrl,
     conversation: conversationResult.data.conversation,
@@ -1677,10 +1659,11 @@ async function postWorktreeConversationToLinear(
   return { ok: true, data: result.data };
 }
 
-async function apiPostWorktreeToLinear(name: string, req: Request): Promise<Response> {
+async function apiPostWorktreeToLinear(id: string, req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, PostWorktreeToLinearRequestSchema);
   if (!parsed.ok) return parsed.response;
-  const outcome = await postWorktreeConversationToLinear(name, parsed.data.target);
+  const { worktreeId } = await resolveRouteWorktree(id);
+  const outcome = await postWorktreeConversationToLinear(worktreeId, parsed.data.target);
   if (!outcome.ok) return errorResponse(outcome.error, outcome.status);
   return jsonResponse({
     ok: true,
@@ -1691,11 +1674,12 @@ async function apiPostWorktreeToLinear(name: string, req: Request): Promise<Resp
   });
 }
 
-async function apiSyncWorktreePrs(name: string): Promise<Response> {
+async function apiSyncWorktreePrs(id: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
   await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
   const snapshot = await readProjectSnapshot();
-  const worktree = snapshot.worktrees.find((w) => w.branch === name);
-  if (!worktree) return errorResponse(`Worktree not found: ${name}`, 404);
+  const worktree = findSnapshotWorktree(snapshot, worktreeId);
+  if (!worktree) return errorResponse(`Worktree not found: ${worktreeId}`, 404);
   return jsonResponse(worktree);
 }
 
@@ -1726,23 +1710,29 @@ function apiGetAutoNameConfig(): Response {
 const worktreePortApiDeps: WorktreePortApiDeps = {
   projectDir: PROJECT_DIR,
   portRegistrations: portRegistrationService,
-  projectRuntime,
-  reconcile: () => reconciliationService.reconcile(PROJECT_DIR),
 };
 
-async function apiRegisterWorktreePort(ref: WorktreeRef, req: Request): Promise<Response> {
+async function apiListWorktreePorts(id: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  return listWorktreePorts(worktreePortApiDeps, worktreeId);
+}
+
+async function apiRegisterWorktreePort(id: string, req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, RegisterWorktreePortRequestSchema);
   if (!parsed.ok) return parsed.response;
-  return registerWorktreePort(worktreePortApiDeps, ref, parsed.data);
+  const { worktreeId } = await resolveRouteWorktree(id);
+  return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
+}
+
+async function apiDeleteWorktreePort(id: string, label: string): Promise<Response> {
+  const { worktreeId } = await resolveRouteWorktree(id);
+  return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
 }
 
 const MAX_DIFF_BYTES = 200 * 1024;
 
-async function apiGetWorktreeDiff(name: string): Promise<Response> {
-  await reconciliationService.reconcile(PROJECT_DIR);
-  const state = projectRuntime.getWorktreeByBranch(name);
-  if (!state) return errorResponse(`Worktree not found: ${name}`, 404);
-
+async function apiGetWorktreeDiff(id: string): Promise<Response> {
+  const state = await resolveIdleRouteWorktree(id);
   const uncommitted = git.readDiff(state.path);
   const gitStatus = git.readStatus(state.path);
   const unpushedCommits = git.listUnpushedCommits(state.path);
@@ -1784,10 +1774,9 @@ function sanitizeFilename(name: string): string {
   return base.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload";
 }
 
-async function apiUploadFiles(name: string, req: Request): Promise<Response> {
-  const state = projectRuntime.getWorktreeByBranch(name);
-  if (!state) return errorResponse(`Worktree not found: ${name}`, 404);
-  await disarmOneshotIfArmed(name, "upload-files");
+async function apiUploadFiles(id: string, req: Request): Promise<Response> {
+  const { worktreeId, branch } = await resolveRouteWorktree(id);
+  await disarmOneshotIfArmed(worktreeId, "upload-files");
 
   let formData: FormData;
   try {
@@ -1799,7 +1788,7 @@ async function apiUploadFiles(name: string, req: Request): Promise<Response> {
   const entries = formData.getAll("files");
   if (entries.length === 0) return errorResponse("No files provided", 400);
 
-  const uploadDir = `/tmp/webmux-uploads/${sanitizeFilename(name)}`;
+  const uploadDir = `/tmp/webmux-uploads/${worktreeId}`;
   mkdirSync(uploadDir, { recursive: true });
 
   const results: Array<{ path: string }> = [];
@@ -1820,25 +1809,8 @@ async function apiUploadFiles(name: string, req: Request): Promise<Response> {
     results.push({ path: destPath });
   }
 
-  log.info(`[upload] branch=${name} files=${results.length}`);
+  log.info(`[upload] branch=${branch} files=${results.length}`);
   return jsonResponse({ files: results });
-}
-
-function parseWorktreeNameParam(params: Record<string, string>):
-  | { ok: true; data: string }
-  | { ok: false; response: Response } {
-  const parsed = parseParams(params, WorktreeNameParamsSchema);
-  if (!parsed.ok) return parsed;
-  if (!isValidWorktreeName(parsed.data.name)) {
-    return {
-      ok: false,
-      response: errorResponse("Invalid worktree name", 400),
-    };
-  }
-  return {
-    ok: true,
-    data: parsed.data.name,
-  };
 }
 
 function parseRunIdParam(params: Record<string, string>):
@@ -1867,16 +1839,20 @@ function parseNotificationIdParam(params: Record<string, string>):
 
   const routes: ProjectRoutes = {
     [projectApiPaths.streamAgentsWorktreeConversation]: (req, server) => {
-      const branch = decodeURIComponent(req.params.name);
-      return server.upgrade(req, { data: { kind: "agents", prefix: instancePrefix, branch, conversationId: null, unsubscribe: null } })
+      const parsed = parseParams(req.params, WorktreeIdParamsSchema);
+      if (!parsed.ok) return parsed.response;
+      const worktreeId = parsed.data.id;
+      return server.upgrade(req, { data: { kind: "agents", prefix: instancePrefix, worktreeId, conversationId: null, unsubscribe: null } })
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
     },
 
     [projectApiPaths.streamTerminal]: (req, server) => {
-      const branch = decodeURIComponent(req.params.worktree);
+      const parsed = parseParams(req.params, WorktreeIdParamsSchema);
+      if (!parsed.ok) return parsed.response;
+      const worktreeId = parsed.data.id;
       return server.upgrade(req, {
-        data: { kind: "terminal", prefix: instancePrefix, branch, worktreeId: null, attachId: null, attached: false },
+        data: { kind: "terminal", prefix: instancePrefix, worktreeId, attachId: null, attached: false },
       })
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
@@ -1900,42 +1876,42 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.attachAgentsWorktreeConversation]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.attachAgentsWorktreeConversation, { name }), () => apiAttachAgentsWorktree(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.attachAgentsWorktreeConversation, { id }), () => apiAttachAgentsWorktree(id));
       },
     },
 
     [projectApiPaths.fetchAgentsWorktreeConversationHistory]: {
       GET: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, { name }), () => apiGetAgentsWorktreeHistory(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, { id }), () => apiGetAgentsWorktreeHistory(id));
       },
     },
 
     [projectApiPaths.sendAgentsWorktreeConversationMessage]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
+        const { id } = parsed.data;
         return catching(
-          routeLabel("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, { name }),
-          () => apiSendAgentsWorktreeMessage(name, req),
+          routeLabel("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, { id }),
+          () => apiSendAgentsWorktreeMessage(id, req),
         );
       },
     },
 
     [projectApiPaths.interruptAgentsWorktreeConversation]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
+        const { id } = parsed.data;
         return catching(
-          routeLabel("POST", projectApiPaths.interruptAgentsWorktreeConversation, { name }),
-          () => apiInterruptAgentsWorktree(name),
+          routeLabel("POST", projectApiPaths.interruptAgentsWorktreeConversation, { id }),
+          () => apiInterruptAgentsWorktree(id),
         );
       },
     },
@@ -1951,205 +1927,178 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.removeWorktree]: {
       DELETE: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.removeWorktree, { name }), () => apiDeleteWorktree(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("DELETE", projectApiPaths.removeWorktree, { id }), () => apiDeleteWorktree(id));
       },
     },
 
     [projectApiPaths.openWorktree]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.openWorktree, { name }), () => apiOpenWorktree(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.openWorktree, { id }), () => apiOpenWorktree(id, req));
       },
     },
 
     [projectApiPaths.fetchNativeTerminalLaunch]: {
       GET: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchNativeTerminalLaunch, { name }), () => apiGetNativeTerminalLaunch(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.fetchNativeTerminalLaunch, { id }), () => apiGetNativeTerminalLaunch(id));
       },
     },
 
     [projectApiPaths.closeWorktree]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.closeWorktree, { name }), () => apiCloseWorktree(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.closeWorktree, { id }), () => apiCloseWorktree(id));
       },
     },
 
     [projectApiPaths.refreshWorktreeAgentTerminal]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.refreshWorktreeAgentTerminal, { name }), () => apiRefreshWorktreeAgentTerminal(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.refreshWorktreeAgentTerminal, { id }), () => apiRefreshWorktreeAgentTerminal(id));
       },
     },
 
     [projectApiPaths.setWorktreeArchived]: {
       PUT: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { name }), () => apiSetWorktreeArchived(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { id }), () => apiSetWorktreeArchived(id, req));
       },
     },
 
     [projectApiPaths.postWorktreeToLinear]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.postWorktreeToLinear, { name }), () => apiPostWorktreeToLinear(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.postWorktreeToLinear, { id }), () => apiPostWorktreeToLinear(id, req));
       },
     },
 
     [projectApiPaths.syncWorktreePrs]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.syncWorktreePrs, { name }), () => apiSyncWorktreePrs(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.syncWorktreePrs, { id }), () => apiSyncWorktreePrs(id));
       },
     },
 
     [projectApiPaths.setWorktreeLabel]: {
       PUT: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeLabel, { name }), () => apiSetWorktreeLabel(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("PUT", projectApiPaths.setWorktreeLabel, { id }), () => apiSetWorktreeLabel(id, req));
       },
     },
 
     [projectApiPaths.setWorktreeProfile]: {
       PUT: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeProfile, { name }), () => apiSetWorktreeProfile(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("PUT", projectApiPaths.setWorktreeProfile, { id }), () => apiSetWorktreeProfile(id, req));
       },
     },
 
     [projectApiPaths.sendWorktreePrompt]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.sendWorktreePrompt, { name }), () => apiSendPrompt(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.sendWorktreePrompt, { id }), () => apiSendPrompt(id, req));
       },
     },
 
     [projectApiPaths.uploadWorktreeFiles]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.uploadWorktreeFiles, { name }), () => apiUploadFiles(name, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.uploadWorktreeFiles, { id }), () => apiUploadFiles(id, req));
       },
     },
 
     [projectApiPaths.createWorktreeTab]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.createWorktreeTab, { name }), () => apiCreateWorktreeTab(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.createWorktreeTab, { id }), () => apiCreateWorktreeTab(id));
       },
     },
 
     [projectApiPaths.selectWorktreeTab]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeTabParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        const tabId = decodeURIComponent(req.params.tabId ?? "");
-        return catching(routeLabel("POST", projectApiPaths.selectWorktreeTab, { name, tabId }), () => apiSelectWorktreeTab(name, tabId));
+        const { id, tabId } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.selectWorktreeTab, { id, tabId }), () => apiSelectWorktreeTab(id, tabId));
       },
     },
 
     [projectApiPaths.deleteWorktreeTab]: {
       DELETE: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeTabParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        const tabId = decodeURIComponent(req.params.tabId ?? "");
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreeTab, { name, tabId }), () => apiDeleteWorktreeTab(name, tabId));
+        const { id, tabId } = parsed.data;
+        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreeTab, { id, tabId }), () => apiDeleteWorktreeTab(id, tabId));
       },
     },
 
     [projectApiPaths.worktreePorts]: {
       GET: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.worktreePorts, { name }), () => listWorktreePorts(worktreePortApiDeps, { kind: "branch", name }));
+        const { id } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.worktreePorts, { id }), () => apiListWorktreePorts(id));
       },
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.worktreePorts, { name }), () => apiRegisterWorktreePort({ kind: "branch", name }, req));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.worktreePorts, { id }), () => apiRegisterWorktreePort(id, req));
       },
     },
 
     [projectApiPaths.deleteWorktreePort]: {
       DELETE: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
-        if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        const label = decodeURIComponent(req.params.label ?? "");
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreePort, { name, label }), () => deleteWorktreePort(worktreePortApiDeps, { kind: "branch", name }, label));
-      },
-    },
-
-    [projectApiPaths.worktreePortsById]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.worktreePortsById, { id }), () => listWorktreePorts(worktreePortApiDeps, { kind: "id", id }));
-      },
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.worktreePortsById, { id }), () => apiRegisterWorktreePort({ kind: "id", id }, req));
-      },
-    },
-
-    [projectApiPaths.deleteWorktreePortById]: {
-      DELETE: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdPortParamsSchema);
+        const parsed = parseParams(req.params, WorktreePortParamsSchema);
         if (!parsed.ok) return parsed.response;
         const { id, label } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreePortById, { id, label }), () => deleteWorktreePort(worktreePortApiDeps, { kind: "id", id }, label));
+        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreePort, { id, label }), () => apiDeleteWorktreePort(id, label));
       },
     },
 
     [projectApiPaths.mergeWorktree]: {
       POST: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.mergeWorktree, { name }), () => apiMergeWorktree(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.mergeWorktree, { id }), () => apiMergeWorktree(id));
       },
     },
 
     [projectApiPaths.fetchWorktreeDiff]: {
       GET: (req) => {
-        const parsed = parseWorktreeNameParam(req.params);
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
-        const name = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchWorktreeDiff, { name }), () => apiGetWorktreeDiff(name));
+        const { id } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.fetchWorktreeDiff, { id }), () => apiGetWorktreeDiff(id));
       },
     },
 
@@ -2197,18 +2146,18 @@ function parseNotificationIdParam(params: Record<string, string>):
     open(ws) {
       const data = ws.data;
       if (data.kind === "terminal") {
-        log.debug(`[ws] open branch=${data.branch}`);
+        log.debug(`[ws] open worktreeId=${data.worktreeId}`);
         return;
       }
 
-      log.debug(`[ws:agents] open branch=${data.branch}`);
+      log.debug(`[ws:agents] open worktreeId=${data.worktreeId}`);
       void openAgentsSocket(ws, data);
     },
 
     async message(ws, message) {
       const data = ws.data;
       if (data.kind === "agents") {
-        log.debug(`[ws:agents] ignoring inbound message branch=${data.branch}`);
+        log.debug(`[ws:agents] ignoring inbound message worktreeId=${data.worktreeId}`);
         return;
       }
 
@@ -2217,7 +2166,7 @@ function parseNotificationIdParam(params: Record<string, string>):
         sendWs(ws, { type: "error", message: "malformed message" });
         return;
       }
-      const { branch } = data;
+      const { worktreeId } = data;
 
       switch (msg.type) {
         case "input": {
@@ -2225,8 +2174,8 @@ function parseNotificationIdParam(params: Record<string, string>):
           if (!attachId) return;
           // Cheap path: in-memory check first — disk read + write only when
           // actually armed. Survives a re-arm on the same WS (no stale cache).
-          if (projectRuntime.getWorktreeByBranch(branch)?.oneshot) {
-            void disarmOneshotIfArmed(branch, "terminal-ws-input");
+          if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
+            void disarmOneshotIfArmed(worktreeId, "terminal-ws-input");
           }
           write(attachId, msg.data);
           break;
@@ -2234,8 +2183,8 @@ function parseNotificationIdParam(params: Record<string, string>):
         case "sendKeys": {
           const attachId = getAttachedSessionId(data, ws);
           if (!attachId) return;
-          if (projectRuntime.getWorktreeByBranch(branch)?.oneshot) {
-            void disarmOneshotIfArmed(branch, "terminal-ws-send-keys");
+          if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
+            void disarmOneshotIfArmed(worktreeId, "terminal-ws-send-keys");
           }
           await sendKeys(attachId, msg.hexBytes);
           break;
@@ -2244,7 +2193,7 @@ function parseNotificationIdParam(params: Record<string, string>):
           {
             const attachId = getAttachedSessionId(data, ws);
             if (!attachId) return;
-            log.debug(`[ws] selectPane pane=${msg.pane} branch=${branch} attachId=${attachId}`);
+            log.debug(`[ws] selectPane pane=${msg.pane} worktreeId=${worktreeId} attachId=${attachId}`);
             await selectPane(attachId, msg.pane);
           }
           break;
@@ -2252,14 +2201,13 @@ function parseNotificationIdParam(params: Record<string, string>):
           if (!data.attached) {
             // First resize = client reporting actual dimensions. Attach now.
             data.attached = true;
-            log.debug(`[ws] first resize (attaching) branch=${branch} cols=${msg.cols} rows=${msg.rows}`);
+            log.debug(`[ws] first resize (attaching) worktreeId=${worktreeId} cols=${msg.cols} rows=${msg.rows}`);
             try {
               if (msg.initialPane !== undefined) {
-                log.debug(`[ws] initialPane=${msg.initialPane} branch=${branch}`);
+                log.debug(`[ws] initialPane=${msg.initialPane} worktreeId=${worktreeId}`);
               }
-              const terminalWorktree = await resolveTerminalWorktree(branch);
+              const terminalWorktree = await resolveTerminalWorktree(worktreeId);
               const attachId = `${terminalWorktree.worktreeId}:${randomUUID()}`;
-              data.worktreeId = terminalWorktree.worktreeId;
               data.attachId = attachId;
               await attach(
                 attachId,
@@ -2273,7 +2221,7 @@ function parseNotificationIdParam(params: Record<string, string>):
               sendWs(ws, { type: "attached" });
               const scrollback = getScrollback(attachId);
               log.debug(
-                `[ws] attached branch=${branch} worktreeId=${terminalWorktree.worktreeId} attachId=${attachId} scrollback=${scrollback.length} bytes`,
+                `[ws] attached worktreeId=${worktreeId} attachId=${attachId} scrollback=${scrollback.length} bytes`,
               );
               if (scrollback.length > 0) {
                 sendWs(ws, { type: "scrollback", data: scrollback });
@@ -2281,9 +2229,8 @@ function parseNotificationIdParam(params: Record<string, string>):
             } catch (err: unknown) {
               const errMsg = err instanceof Error ? err.message : String(err);
               data.attached = false;
-              data.worktreeId = null;
               data.attachId = null;
-              log.error(`[ws] attach failed branch=${branch}: ${errMsg}`);
+              log.error(`[ws] attach failed worktreeId=${worktreeId}: ${errMsg}`);
               sendWs(ws, { type: "error", message: errMsg });
               ws.close(1011, errMsg.slice(0, 123)); // 1011 = Internal Error
             }
@@ -2299,14 +2246,14 @@ function parseNotificationIdParam(params: Record<string, string>):
     async close(ws, code, reason) {
       const data = ws.data;
       if (data.kind === "agents") {
-        log.debug(`[ws:agents] close branch=${data.branch} code=${code} reason=${reason}`);
+        log.debug(`[ws:agents] close worktreeId=${data.worktreeId} code=${code} reason=${reason}`);
         data.unsubscribe?.();
         data.unsubscribe = null;
         return;
       }
 
       log.debug(
-        `[ws] close branch=${data.branch} code=${code} reason=${reason} attached=${data.attached} worktreeId=${data.worktreeId} attachId=${data.attachId}`,
+        `[ws] close code=${code} reason=${reason} attached=${data.attached} worktreeId=${data.worktreeId} attachId=${data.attachId}`,
       );
       if (data.attachId) {
         clearCallbacks(data.attachId);
@@ -2345,8 +2292,8 @@ function parseNotificationIdParam(params: Record<string, string>):
     stopOneshotWatcher = startOneshotWatcher({
       projectRuntime,
       lifecycleService,
-      postToLinear: async (branch, target) => {
-        const outcome = await postWorktreeConversationToLinear(branch, target);
+      postToLinear: async (worktreeId, target) => {
+        const outcome = await postWorktreeConversationToLinear(worktreeId, target);
         if (!outcome.ok) throw new Error(outcome.error);
       },
     });

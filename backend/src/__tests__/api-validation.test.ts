@@ -1,15 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { CreateWorktreeRequestSchema, NotificationIdParamsSchema, RunIdParamsSchema, WorktreeNameParamsSchema } from "@webmux/api-contract";
+import { CreateWorktreeRequestSchema, NotificationIdParamsSchema, RunIdParamsSchema, WorktreeIdParamsSchema } from "@webmux/api-contract";
 import { z } from "zod";
 import { parseParams } from "../api-validation";
 
 describe("parseParams", () => {
-  it("decodes encoded worktree names before validation", () => {
-    const parsed = parseParams({ name: "feature%2Fsearch" }, WorktreeNameParamsSchema);
+  it("decodes encoded path params before validation", () => {
+    const parsed = parseParams({ id: "wt%3A1%2Fa" }, WorktreeIdParamsSchema);
 
     expect(parsed).toEqual({
       ok: true,
-      data: { name: "feature/search" },
+      data: { id: "wt:1/a" },
     });
   });
 
@@ -28,7 +28,7 @@ describe("parseParams", () => {
   });
 
   it("returns a 400 response for malformed path encoding", async () => {
-    const parsed = parseParams({ name: "%E0%A4%A" }, WorktreeNameParamsSchema);
+    const parsed = parseParams({ id: "%E0%A4%A" }, WorktreeIdParamsSchema);
 
     expect(parsed.ok).toBe(false);
     if (parsed.ok) throw new Error("Expected malformed path parameters to fail");
@@ -86,5 +86,13 @@ describe("CreateWorktreeRequestSchema linearTeamKey", () => {
     const parsed = CreateWorktreeRequestSchema.safeParse({});
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data.linearTeamKey).toBeUndefined();
+  });
+});
+
+describe("CreateWorktreeRequestSchema worktreeId", () => {
+  it("accepts a UUID and rejects anything else", () => {
+    expect(CreateWorktreeRequestSchema.safeParse({ worktreeId: "0c8f7e2a-1b3d-4c5e-9f60-7a8b9c0d1e2f" }).success).toBe(true);
+    expect(CreateWorktreeRequestSchema.safeParse({ worktreeId: "u-0123456789abcdef" }).success).toBe(false);
+    expect(CreateWorktreeRequestSchema.safeParse({ worktreeId: "../escape" }).success).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentSummary } from "@webmux/api-contract";
-import { agentStreamsConversation, parseOneshotArgs } from "./oneshot";
+import { agentStreamsConversation, parseOneshotArgs, runOneshot } from "./oneshot";
 
 describe("parseOneshotArgs", () => {
   it("requires --prompt for new oneshots", () => {
@@ -134,5 +134,91 @@ describe("agentStreamsConversation", () => {
     expect(agentStreamsConversation(agents, "pi")).toBe(false);
     expect(agentStreamsConversation(agents, "gemini")).toBe(false);
     expect(agentStreamsConversation(agents, null)).toBe(false);
+  });
+});
+
+describe("runOneshot --resume", () => {
+  const originalFetch = globalThis.fetch;
+  const originalWrite = process.stderr.write;
+  const originalStdoutWrite = process.stdout.write;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    process.stderr.write = originalWrite;
+    process.stdout.write = originalStdoutWrite;
+  });
+
+  /** Fake server: opening a worktree fails so the run stops right after the open call. */
+  function stubServer(calls: string[]): void {
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+      return Response.json({ error: "stop here" }, { status: 409 });
+    }, { preconnect: originalFetch.preconnect });
+  }
+
+  /** One served project `myproject` with one worktree `feature/search` whose id is `wt_1`. */
+  const deps = {
+    resolveServedProject: async (): Promise<string> => "myproject",
+    findWorktreeId: async (branch: string): Promise<string | null> => branch === "feature/search" ? "wt_1" : null,
+  };
+
+  function captureStderr(): string[] {
+    const lines: string[] = [];
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: string) => {
+      lines.push(chunk);
+      return true;
+    }) as typeof process.stderr.write;
+    return lines;
+  }
+
+  it("opens the resumed worktree by its id", async () => {
+    const calls: string[] = [];
+    stubServer(calls);
+    captureStderr();
+    const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
+    if (!parsed) throw new Error("expected parsed args");
+
+    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
+    expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/open");
+  });
+
+  it("names the typed branch when no worktree matches it", async () => {
+    const calls: string[] = [];
+    stubServer(calls);
+    const stderr = captureStderr();
+    const parsed = parseOneshotArgs(["--resume", "feature/missing", "--prompt", "Keep going"]);
+    if (!parsed) throw new Error("expected parsed args");
+
+    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
+    expect(calls.some((call) => call.endsWith("/open"))).toBe(false);
+    expect(stderr.join("")).toContain("Worktree not found: feature/missing");
+  });
+
+  it("follows the run by worktree id after its branch is renamed", async () => {
+    const calls: string[] = [];
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${url.pathname}`);
+      if (method === "POST" && url.pathname.endsWith("/open")) return Response.json({ ok: true });
+      if (url.pathname.endsWith("/worktrees")) {
+        return Response.json({
+          worktrees: [
+            { id: "wt_other", branch: "feature/search", mux: "✓", status: "running", prs: [], oneshot: null, agentName: null },
+            { id: "wt_1", branch: "feature/renamed", mux: "✓", status: "stopped", prs: [], oneshot: null, agentName: null },
+          ],
+        });
+      }
+      return Response.json({ error: "unavailable" }, { status: 503 });
+    }, { preconnect: originalFetch.preconnect });
+    const stderr = captureStderr();
+    const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
+    if (!parsed) throw new Error("expected parsed args");
+
+    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
+    expect(stderr.join("")).toContain("agent stopped without opening a PR");
+    expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/sync-prs");
   });
 });

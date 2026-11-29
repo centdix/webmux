@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack, type Component } from "svelte";
+  import { onMount, type Component } from "svelte";
   import WorktreeList from "./lib/WorktreeList.svelte";
   import TopBar from "./lib/TopBar.svelte";
   import Terminal from "./lib/Terminal.svelte";
@@ -40,7 +40,8 @@
     errorMessage,
     worktreeCreationPhaseLabel,
     loadSavedTheme,
-    resolveSelectedBranch,
+    resolveSelectedId,
+    randomUuid,
     applyTheme,
     loadSavedSidebarWidth,
     saveSidebarWidth,
@@ -62,14 +63,14 @@
   import { setToastController } from "./lib/toast-context";
   import { projectApi, subscribeNotifications } from "./lib/api";
   import TabBar from "./lib/TabBar.svelte";
-  import { parseWorktreeKey, sameWorktree, worktreeKey } from "./lib/worktree-ref";
+  import { notificationWorktree, parseWorktreeKey, refOf, sameWorktree, worktreeKey } from "./lib/worktree-ref";
   import {
     ACTIVE_CREATE_POLL_INTERVAL_MS,
     DEFAULT_POLL_INTERVAL_MS,
     WorktreesStore,
   } from "./lib/worktrees-store.svelte";
-  import { neighborBranch, stepBranch, type WorktreeSelection } from "./lib/worktree-selection.svelte";
-  import { readLocationHash, resolveHashTarget, writeLocationHash } from "./lib/project-location";
+  import { neighborKey, stepKey, type WorktreeSelection } from "./lib/worktree-selection.svelte";
+  import { readLocationHash, resolveHashTarget } from "./lib/project-location";
   import { WorktreeActions } from "./lib/worktree-actions.svelte";
   import { NotificationCenter } from "./lib/notifications.svelte";
   import { ProjectCache } from "./lib/project-cache.svelte";
@@ -137,9 +138,7 @@
   let linearIssues = $derived(linearData?.issues ?? []);
   let linearAvailability = $derived(linearData?.availability ?? "disabled");
   let hasLoadedWorktrees = $derived(store.hasLoaded(activeProject));
-  let selectedBranch = $derived(selection.branch);
-  // The boot project inherits the unscoped legacy favorites.
-  let favoriteKeys = $state(untrack(() => loadFavoriteWorktreeKeys(selection.project)));
+  let favoriteKeys = $state(loadFavoriteWorktreeKeys());
 
   function worktreeSupportsChat(worktree: WorktreeInfo | undefined): boolean {
     return supportsWorktreeChat(config.agents, worktree);
@@ -147,11 +146,6 @@
 
   function worktreeSupportsTabs(worktree: WorktreeInfo | undefined): boolean {
     return supportsWorktreeTabs(config.agents, worktree);
-  }
-
-  /** A branch of the current project as a ref. */
-  function refOf(branch: string): WorktreeRef {
-    return { project: activeProject, branch };
   }
 
   let removeRef = $state<WorktreeRef | null>(null);
@@ -179,15 +173,14 @@
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
   let showAddProjectDialog = $state(false);
   let pendingCreateCount = $state(0);
-  let latestAutoSelectCreateId = -1;
-  let nextCreateRequestId = 0;
   let nextAvailableBranchFetchId = 0;
   let nextBaseBranchFetchId = 0;
   let sshHost = $state(localStorage.getItem(SSH_STORAGE_KEY) ?? "");
   let currentTheme = $state<ThemeKey>(loadSavedTheme());
   let useWebChatUi = $state(loadUseWebChatUi());
   let terminalTheme = $derived(getTheme(currentTheme).terminal);
-  let pendingCreate = $state<{ project: string; branchHint: string | null } | null>(null);
+  /** Auto-select target of a create in flight: the id this client chose for its primary worktree. */
+  let pendingCreate = $state<WorktreeRef | null>(null);
   let availableBranches = $state<AvailableBranch[]>([]);
   let availableBranchesLoading = $state(false);
   let availableBranchesError = $state<string | null>(null);
@@ -270,8 +263,7 @@
   function handleNotification(n: AppNotification): void {
     // Only suppress the unread dot when the user is actually looking at this
     // worktree (selected and tab visible); otherwise a finished run should still surface.
-    const selected = selection.selected;
-    const viewing = selected?.project === n.project && selected.branch === n.branch && !document.hidden;
+    const viewing = sameWorktree(notificationWorktree(n), selection.selected) && !document.hidden;
     notifications.receive(n, viewing);
   }
 
@@ -308,7 +300,7 @@
     if (!toast || toast.source !== "notification") return;
 
     notifications.dismissToast(id);
-    selectWorktree(toast.notification);
+    selectNotification(toast.notification);
   }
 
   setToastController({
@@ -384,20 +376,22 @@
     selection.selected && !store.removing.has(selection.selected) ? store.find(selection.selected) : undefined,
   );
   let selectedVisibleWorktree = $derived(
-    selectedWorktree && visibleWorktrees.some((w) => w.branch === selectedWorktree.branch) ? selectedWorktree : undefined,
+    selectedWorktree && visibleWorktrees.some((w) => w.id === selectedWorktree.id) ? selectedWorktree : undefined,
   );
+  let removeWorktree = $derived(removeRef ? store.find(removeRef) : undefined);
   let labelWorktree = $derived(labelRef ? store.find(labelRef) : undefined);
   let profileWorktree = $derived(profileRef ? store.find(profileRef) : undefined);
-  let canConnect = $derived(!!selectedBranch && selectedWorktree?.mux === "✓" && !selectedWorktree?.creating);
+  let postToLinearWorktree = $derived(postToLinearRef ? store.find(postToLinearRef) : undefined);
+  let canConnect = $derived(selectedWorktree?.mux === "✓" && !selectedWorktree.creating);
   let showWebChat = $derived(useWebChatUi && canConnect && worktreeSupportsChat(selectedWorktree));
   // Tabs are only meaningful for the built-in terminal agents that have a forkable session.
   let showTabBar = $derived(canConnect && !showWebChat && worktreeSupportsTabs(selectedWorktree));
-  let isSelectedOpening = $derived(selectedBranch ? store.opening.has(refOf(selectedBranch)) : false);
-  let isSelectedArchiving = $derived(selectedBranch ? store.archiving.has(refOf(selectedBranch)) : false);
+  let isSelectedOpening = $derived(selection.selected ? store.opening.has(selection.selected) : false);
+  let isSelectedArchiving = $derived(selection.selected ? store.archiving.has(selection.selected) : false);
   let isSelectedAgentTerminalRefreshing = $derived(
-    selectedBranch ? store.refreshingAgentTerminal.has(refOf(selectedBranch)) : false,
+    selection.selected ? store.refreshingAgentTerminal.has(selection.selected) : false,
   );
-  let selectedTerminalKey = $derived(selectedBranch ? actions.terminalKey(refOf(selectedBranch)) : "");
+  let selectedTerminalKey = $derived(selection.selected ? actions.terminalKey(selection.selected) : "");
   let pollIntervalMs = $derived(
     pendingCreateCount > 0 || store.hasCreating ? ACTIVE_CREATE_POLL_INTERVAL_MS : DEFAULT_POLL_INTERVAL_MS,
   );
@@ -405,14 +399,18 @@
   let linearCollapsed = $state(true);
 
   $effect(() => {
-    const nextSelectedBranch = resolveSelectedBranch(
-      selectedBranch,
+    if (hasLoadedWorktrees && selection.pending) {
+      selection.resolvePending(store.worktreesOf(activeProject));
+      return;
+    }
+    const nextSelectedId = resolveSelectedId(
+      selection.id,
       trimmedWorktreeSearch ? selectedWorktree : selectedVisibleWorktree,
       selectableWorktrees,
       hasLoadedWorktrees,
     );
-    if (nextSelectedBranch !== selectedBranch) {
-      selection.selectBranch(nextSelectedBranch);
+    if (nextSelectedId !== selection.id) {
+      selection.selectId(nextSelectedId);
     }
   });
 
@@ -422,17 +420,9 @@
   });
 
   $effect(() => {
-    if (pendingCreateCount === 0 || latestAutoSelectCreateId === -1 || !pendingCreate) return;
-    const { project: createProject, branchHint } = pendingCreate;
-    const candidates = store.worktreesOf(createProject);
-    const creating = candidates.filter((w) => w.creating);
-    const target = branchHint
-      ? candidates.find((w) => w.branch === branchHint)
-      : creating.length === 1
-        ? creating[0]
-        : undefined;
-    if (!target) return;
-    selectWorktree(target);
+    if (!pendingCreate) return;
+    const target = store.find(pendingCreate);
+    if (target) selectWorktree(target);
   });
 
   $effect(() => {
@@ -550,7 +540,7 @@
 
   function openSubworktreeDialog(parent: WorktreeRef): void {
     openCreateDialog(parent.project);
-    lockedBaseBranch = parent.branch;
+    lockedBaseBranch = store.find(parent)?.branch ?? null;
   }
 
   function closeCreateDialog(): void {
@@ -573,7 +563,6 @@
 
   async function handleCreate(request: CreateWorktreeRequest) {
     const targetProject = createProject;
-    const requestId = nextCreateRequestId++;
     const shouldAutoSelectCreatedWorktree = selectedWorktree == null;
     const requestedAgentIds = request.agents && request.agents.length > 0
       ? request.agents
@@ -581,22 +570,19 @@
         ? [request.agent]
         : [createConfig.defaultAgentId];
     const expectedCreatedCount = requestedAgentIds.length;
-    if (shouldAutoSelectCreatedWorktree) {
-      latestAutoSelectCreateId = requestId;
-    }
     pendingCreateCount += expectedCreatedCount;
+    const created: WorktreeRef = { project: targetProject, id: randomUuid() };
     if (shouldAutoSelectCreatedWorktree) {
-      pendingCreate = {
-        project: targetProject,
-        branchHint: expectedCreatedCount > 1 ? null : request.branch ?? null,
-      };
+      pendingCreate = created;
     }
     // When the dialog was opened from a LinearPanel click, route the create
     // through the `fromLinear` seed so the backend injects the issue header
     // and any prior webmux attachment as context.
-    const finalRequest: CreateWorktreeRequest = assignIssue
-      ? { ...request, fromLinear: { issueId: assignIssue.identifier } }
-      : request;
+    const finalRequest: CreateWorktreeRequest = {
+      ...request,
+      ...(assignIssue ? { fromLinear: { issueId: assignIssue.identifier } } : {}),
+      worktreeId: created.id,
+    };
     showCreateDialog = false;
     assignIssue = null;
     lockedBaseBranch = null;
@@ -604,39 +590,32 @@
     try {
       const createPromise = projectApi(targetProject).createWorktree({ body: finalRequest });
       void store.refresh();
-      const result = await createPromise;
-      if (shouldAutoSelectCreatedWorktree && requestId === latestAutoSelectCreateId) {
-        pendingCreate = { project: targetProject, branchHint: result.primaryBranch };
-      }
+      await createPromise;
       invalidateBranchCaches();
       await store.refresh();
       if (request.createLinearTicket) {
         linear.invalidate(targetProject);
         linear.ensure(targetProject);
       }
-      if (shouldAutoSelectCreatedWorktree && requestId === latestAutoSelectCreateId) {
-        selectWorktree({ project: targetProject, branch: result.primaryBranch });
+      if (sameWorktree(pendingCreate, created) && store.find(created)) {
+        selectWorktree(created);
       }
     } catch (err) {
       showToast({ tone: "error", message: `Failed to create: ${errorMessage(err)}` });
     } finally {
       pendingCreateCount = Math.max(0, pendingCreateCount - expectedCreatedCount);
-      if (shouldAutoSelectCreatedWorktree && requestId === latestAutoSelectCreateId) {
-        pendingCreate = null;
-        latestAutoSelectCreateId = -1;
-      }
+      if (sameWorktree(pendingCreate, created)) pendingCreate = null;
     }
   }
 
   /** The user moved elsewhere: a create in flight no longer steals the selection. */
   function cancelCreateAutoSelect(): void {
     pendingCreate = null;
-    latestAutoSelectCreateId = -1;
   }
 
   function selectNeighborOf(ref: WorktreeRef): void {
     if (!sameWorktree(ref, selection.selected)) return;
-    const neighbor = neighborBranch(visibleKeys, worktreeKey(ref), store.removing.keys);
+    const neighbor = neighborKey(visibleKeys, worktreeKey(ref), store.removing.keys);
     selection.select(neighbor ? parseWorktreeKey(neighbor) : null);
   }
 
@@ -669,12 +648,16 @@
   /** Select a worktree of any project (sidebar row, toast, bell): its project
    *  becomes current, without remounting anything. */
   function selectWorktree(ref: WorktreeRef): void {
-    const target = { project: ref.project, branch: ref.branch };
+    const target = refOf(ref);
     if (pendingCreate && pendingCreate.project !== target.project) cancelCreateAutoSelect();
     revealWorktreeInFilters(target);
     selection.select(target);
     notifications.markRead(target);
     if (isMobile) sidebarOpen = false;
+  }
+
+  function selectNotification(n: AppNotification): void {
+    selectWorktree(notificationWorktree(n));
   }
 
   function handleProjectAdded(): void {
@@ -705,7 +688,7 @@
   }
 
   function openLabelDialog(ref: WorktreeRef): void {
-    labelRef = { project: ref.project, branch: ref.branch };
+    labelRef = refOf(ref);
     labelError = "";
   }
 
@@ -747,7 +730,7 @@
   }
 
   function openSelectedWorktree(): void {
-    if (selectedBranch) void actions.open(refOf(selectedBranch));
+    if (selection.selected) void actions.open(selection.selected);
   }
 
   function handlePostToLinear(ref: WorktreeRef): void {
@@ -775,7 +758,7 @@
   function handleKeydown(e: KeyboardEvent) {
     // Ignore shortcuts when a dialog is open (let dialog handle its own keys)
     if (
-      createDialogOpen || removeRef || pull.target || removal.target || showAddProjectDialog || postToLinkedConfirm
+      createDialogOpen || removeWorktree || pull.target || removal.target || showAddProjectDialog || postToLinkedConfirm
       || detailIssue || showSettingsDialog
     ) return;
 
@@ -787,19 +770,19 @@
       if (isTextEntryTarget(e.target)) return;
       e.preventDefault();
       const prefixes = railItems.map((item) => item.prefix);
-      const next = stepBranch(prefixes, activeProject, e.key === "ArrowUp" ? -1 : 1);
+      const next = stepKey(prefixes, activeProject, e.key === "ArrowUp" ? -1 : 1);
       if (next && next !== activeProject) switchToProject(next);
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       const current = selection.selected ? worktreeKey(selection.selected) : null;
-      const next = stepBranch(navigableKeys, current, e.key === "ArrowUp" ? -1 : 1);
+      const next = stepKey(navigableKeys, current, e.key === "ArrowUp" ? -1 : 1);
       if (next !== current) selection.select(next ? parseWorktreeKey(next) : null);
     } else if (e.key === "k" || e.key === "K") {
       e.preventDefault();
       openCreateDialog(activeProject);
     } else if (e.key === "d" || e.key === "D") {
       e.preventDefault();
-      if (selectedBranch) removeRef = refOf(selectedBranch);
+      if (selection.selected) removeRef = selection.selected;
     } else if (e.key === "Enter") {
       if (selectedWorktree && selectedWorktree.mux !== "✓" && !selectedWorktree.creating && !isSelectedOpening) {
         e.preventDefault();
@@ -819,12 +802,12 @@
     const target = resolveHashTarget(
       readLocationHash(),
       (prefix) => store.projects.some((entry) => entry.prefix === prefix),
-      (ref) => store.find(ref) !== undefined,
+      (project, branch) => store.findByBranch(project, branch),
     );
     if (target?.kind === "worktree") selectWorktree(target.ref);
     else if (target?.kind === "project") switchToProject(target.project);
     // An unknown target keeps the selection; the hash goes back to naming it.
-    writeLocationHash(selection.project, selection.branch);
+    selection.writeHash(selectedWorktree);
   }
 
   onMount(() => {
@@ -1011,13 +994,13 @@
       unreadCount={notifications.unreadCount}
       ontogglesidebar={() => (sidebarOpen = !sidebarOpen)}
       onclose={() => {
-        if (selectedBranch) void actions.close(refOf(selectedBranch));
+        if (selection.selected) void actions.close(selection.selected);
       }}
       onarchive={() => {
-        if (selectedBranch) void actions.toggleArchived(refOf(selectedBranch));
+        if (selection.selected) void actions.toggleArchived(selection.selected);
       }}
       onremove={() => {
-        if (selectedBranch) removeRef = refOf(selectedBranch);
+        if (selection.selected) removeRef = selection.selected;
       }}
       oneditlabel={() => {
         if (selectedWorktree) openLabelDialog(selectedWorktree);
@@ -1027,7 +1010,7 @@
       onCiClick={(pr) => (ciDetailsPr = pr)}
       onReviewsClick={(pr) => (commentReviewPr = pr)}
       onbellopen={() => notifications.markAllSeen()}
-      onnotificationselect={selectWorktree}
+      onnotificationselect={selectNotification}
       archiving={isSelectedArchiving}
     />
 
@@ -1046,27 +1029,27 @@
           activeTabId={selectedWorktree.activeTabId}
           busy={actions.tabBusy}
           oncreate={() => {
-            if (selectedBranch) void actions.createTab(refOf(selectedBranch));
+            if (selection.selected) void actions.createTab(selection.selected);
           }}
           onselect={(tabId) => {
-            if (selectedBranch) void actions.selectTab(refOf(selectedBranch), tabId);
+            if (selection.selected) void actions.selectTab(selection.selected, tabId);
           }}
           ondelete={(tabId) => {
-            if (selectedBranch) void actions.deleteTab(refOf(selectedBranch), tabId);
+            if (selection.selected) void actions.deleteTab(selection.selected, tabId);
           }}
         />
       {/if}
       {#key selectedTerminalKey}
         <Terminal
           project={activeProject}
-          worktree={selectedBranch!}
+          worktreeId={selectedWorktree!.id}
           {isMobile}
           initialPane={isMobile ? activePane : undefined}
           {terminalTheme}
           agentTerminalStale={selectedWorktree?.agentTerminalStale ?? false}
           refreshingAgentTerminal={isSelectedAgentTerminalRefreshing}
           onrefreshagentterminal={() => {
-            if (selectedBranch) void actions.refreshAgentTerminal(refOf(selectedBranch));
+            if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
           }}
           bind:this={terminalRef}
         />
@@ -1191,9 +1174,9 @@
   />
 {/if}
 
-{#if removeRef}
+{#if removeRef && removeWorktree}
   <ConfirmDialog
-    message={`Remove worktree "${removeRef.branch}" from ${store.nameOf(removeRef.project) ?? removeRef.project}? This action cannot be undone.`}
+    message={`Remove worktree "${removeWorktree.branch}" from ${store.nameOf(removeRef.project) ?? removeRef.project}? This action cannot be undone.`}
     onconfirm={handleRemove}
     oncancel={() => (removeRef = null)}
   />
@@ -1252,11 +1235,11 @@
   />
 {/if}
 
-{#if ciDetailsPr}
+{#if ciDetailsPr && selectedWorktree}
   <CiDetailsDialog
     project={activeProject}
     pr={ciDetailsPr}
-    branch={selectedWorktree?.branch ?? ""}
+    worktreeId={selectedWorktree.id}
     onclose={() => (ciDetailsPr = null)}
     onfixsuccess={() => {
       ciDetailsPr = null;
@@ -1264,11 +1247,11 @@
   />
 {/if}
 
-{#if commentReviewPr}
+{#if commentReviewPr && selectedWorktree}
   <CommentReviewDialog
     project={activeProject}
     pr={commentReviewPr}
-    branch={selectedWorktree?.branch ?? ""}
+    worktreeId={selectedWorktree.id}
     onclose={() => (commentReviewPr = null)}
     onsendsuccess={() => {
       commentReviewPr = null;
@@ -1276,10 +1259,11 @@
   />
 {/if}
 
-{#if showDiffDialog && selectedBranch && DiffDialogComponent}
+{#if showDiffDialog && selectedWorktree && DiffDialogComponent}
   <DiffDialogComponent
     project={activeProject}
-    branch={selectedBranch}
+    worktreeId={selectedWorktree.id}
+    branch={selectedWorktree.branch}
     ideUrl={makeIdeUrl(selectedWorktree?.dir, sshHost, config.ide)}
     onclose={() => (showDiffDialog = false)}
   />
@@ -1293,10 +1277,10 @@
   />
 {/if}
 
-{#if postToLinearRef}
+{#if postToLinearRef && postToLinearWorktree}
   {@const ref = postToLinearRef}
   <LinearPostDialog
-    branch={ref.branch}
+    branch={postToLinearWorktree.branch}
     onsubmit={async (target) => {
       await actions.postToLinear(ref, target);
     }}

@@ -10,7 +10,7 @@ import type {
   UiToastItem,
   WorktreeRef,
 } from "./types";
-import { notificationKey, worktreeKey } from "./worktree-ref";
+import { notificationKey, notificationWorktree, worktreeKey } from "./worktree-ref";
 
 const AUTO_DISMISS_MS = 4000;
 const MAX_HISTORY = 10;
@@ -60,7 +60,7 @@ export class NotificationCenter {
   receive(notification: AppNotification, viewing: boolean): void {
     this.#seen.add(notificationKey(notification));
     this.active = [...this.active, notification];
-    if (!viewing) this.unreadWorktrees.add(worktreeKey(notification));
+    if (!viewing) this.unreadWorktrees.add(worktreeKey(notificationWorktree(notification)));
     this.history = [notification, ...this.history].slice(0, MAX_HISTORY);
     this.unreadCount++;
     setTimeout(() => {

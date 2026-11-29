@@ -163,6 +163,8 @@ export const CreateWorktreeRequestSchema = z.object({
   fromLinear: FromLinearInputSchema.optional(),
   source: WorktreeSourceSchema.optional(),
   oneshot: OneshotConfigSchema.optional(),
+  /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
+  worktreeId: z.string().uuid().optional(),
 });
 
 export const OpenWorktreeRequestSchema = z.object({
@@ -171,8 +173,8 @@ export const OpenWorktreeRequestSchema = z.object({
 });
 
 export const CreateWorktreeResponseSchema = z.object({
-  primaryBranch: z.string(),
-  branches: z.array(z.string()),
+  /** The created worktrees, primary first. */
+  worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string() })).min(1),
 });
 
 export const SetWorktreeArchivedRequestSchema = z.object({
@@ -338,6 +340,7 @@ export const AppNotificationSchema = z.object({
   id: z.number(),
   /** Prefix of the project that emitted it; ids are only unique per project. */
   project: z.string(),
+  worktreeId: z.string(),
   branch: z.string(),
   type: z.enum(["agent_stopped", "pr_opened", "runtime_error", "worktree_auto_removed"]),
   message: z.string(),
@@ -362,7 +365,8 @@ export const WorktreeTabSchema = z.object({
 });
 
 export const ProjectWorktreeSnapshotSchema = z.object({
-  /** Runtime worktree id: a UUID for managed worktrees, `unmanaged:<path>` otherwise. */
+  /** Runtime worktree id: a UUID for worktrees created by webmux, `u-<hash of path>` for
+   *  worktrees created outside webmux (kept when webmux adopts them). */
   id: z.string(),
   branch: z.string(),
   label: z.string().nullable(),
@@ -593,12 +597,8 @@ export const CiLogsResponseSchema = z.object({
   logs: z.string(),
 });
 
-export const WorktreeNameParamsSchema = z.object({
-  name: z.string(),
-});
-
 export const WorktreeTabParamsSchema = z.object({
-  name: z.string(),
+  id: z.string().min(1),
   tabId: z.string(),
 });
 
@@ -606,16 +606,11 @@ export const CreateTabResponseSchema = z.object({
   tab: WorktreeTabSchema,
 });
 
-export const WorktreePortParamsSchema = z.object({
-  name: z.string(),
-  label: z.string(),
-});
-
 export const WorktreeIdParamsSchema = z.object({
   id: z.string().min(1),
 });
 
-export const WorktreeIdPortParamsSchema = z.object({
+export const WorktreePortParamsSchema = z.object({
   id: z.string().min(1),
   label: z.string(),
 });
@@ -794,9 +789,8 @@ export type ProjectWorktreeSnapshot = z.infer<typeof ProjectWorktreeSnapshotSche
 export type WorktreeTab = z.infer<typeof WorktreeTabSchema>;
 export type WorktreeTabParams = z.infer<typeof WorktreeTabParamsSchema>;
 export type CreateTabResponse = z.infer<typeof CreateTabResponseSchema>;
-export type WorktreePortParams = z.infer<typeof WorktreePortParamsSchema>;
 export type WorktreeIdParams = z.infer<typeof WorktreeIdParamsSchema>;
-export type WorktreeIdPortParams = z.infer<typeof WorktreeIdPortParamsSchema>;
+export type WorktreePortParams = z.infer<typeof WorktreePortParamsSchema>;
 export type RegisterWorktreePortRequest = z.infer<typeof RegisterWorktreePortRequestSchema>;
 export type RegisterWorktreePortResponse = z.infer<typeof RegisterWorktreePortResponseSchema>;
 export type WorktreePortListResponse = z.infer<typeof WorktreePortListResponseSchema>;

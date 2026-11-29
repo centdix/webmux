@@ -4,6 +4,7 @@ import { createLinearIssue, fetchTeamByKey, type LinearIssue } from "../../backe
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
 import { findDuplicateLinearIssue, polishLinearIssueTitle } from "../../backend/src/services/linear-title-service";
 import { CommandUsageError, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
+import { findWorktreeIdInProject } from "./worktree-id";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -437,7 +438,7 @@ const MAX_CONSECUTIVE_RECONNECTS = 30;
 const RECONNECT_WARN_AT: readonly [number, number] = [3, 15];
 
 function streamConversation(
-  branch: string,
+  worktreeId: string,
   port: number,
   state: ConversationPrintState,
   stderr: (line: string) => void,
@@ -450,7 +451,7 @@ function streamConversation(
 
   const connect = (): void => {
     if (closed) return;
-    const url = `ws://localhost:${port}${projectApiBasePath(requireOneshotProject())}${projectApiPaths.streamAgentsWorktreeConversation.replace(":name", encodeURIComponent(branch))}`;
+    const url = `ws://localhost:${port}${projectApiBasePath(requireOneshotProject())}${projectApiPaths.streamAgentsWorktreeConversation.replace(":id", encodeURIComponent(worktreeId))}`;
     const ws = new WebSocket(url);
     socket = ws;
     ws.addEventListener("open", () => {
@@ -532,7 +533,7 @@ function recordPrEvents(
 }
 
 function pollProjectState(
-  branch: string,
+  worktreeId: string,
   port: number,
   state: PollState,
   callbacks: {
@@ -551,7 +552,7 @@ function pollProjectState(
 
   const forcePrSync = async (): Promise<void> => {
     try {
-      const refreshed = await api.syncWorktreePrs({ params: { name: branch } });
+      const refreshed = await api.syncWorktreePrs({ params: { id: worktreeId } });
       recordPrEvents(state, refreshed, callbacks.onPrEvent);
     } catch (err: unknown) {
       // Surface the cause: a silent swallow would let us mis-classify the run
@@ -566,7 +567,7 @@ function pollProjectState(
     if (stopped) return;
     try {
       const response = await api.fetchWorktrees();
-      const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.branch === branch);
+      const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.id === worktreeId);
       if (!worktree) {
         if (state.hadOpenSession) {
           callbacks.onWorktreeRemoved();
@@ -639,6 +640,7 @@ function pollProjectState(
 }
 
 async function ensureWorktreeReady(
+  worktreeId: string,
   branch: string,
   port: number,
   stderr: (line: string) => void,
@@ -648,7 +650,7 @@ async function ensureWorktreeReady(
   while (Date.now() < deadline) {
     try {
       const response = await api.fetchWorktrees();
-      const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.branch === branch);
+      const worktree = response.worktrees.find((w: ProjectWorktreeSnapshot) => w.id === worktreeId);
       // `closed` is the default lifecycle for a freshly upserted worktree before
       // the agent's first event arrives — don't return ready in that window or
       // the watcher (also driven by `closed`) and our own poller could race on
@@ -700,7 +702,7 @@ function printConversationHistory(
  * deltas.
  */
 function pollConversationHistory(
-  branch: string,
+  worktreeId: string,
   port: number,
   state: ConversationPrintState,
 ): { stop: () => void } {
@@ -711,7 +713,7 @@ function pollConversationHistory(
   const tick = async (): Promise<void> => {
     if (stopped) return;
     try {
-      const response = await api.fetchAgentsWorktreeConversationHistory({ params: { name: branch } });
+      const response = await api.fetchAgentsWorktreeConversationHistory({ params: { id: worktreeId } });
       printNewMessages(state, response.conversation.messages);
     } catch {
       // History may briefly 4xx during initialization — keep polling.
@@ -770,7 +772,13 @@ async function promptDuplicateChoice(
   return choice;
 }
 
-export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Promise<number> {
+export interface OneshotDependencies {
+  resolveServedProject?: (port: number) => Promise<string>;
+  /** The id of the worktree on a branch, null when none (see `findWorktreeIdByBranch`). */
+  findWorktreeId?: (branch: string) => Promise<string | null>;
+}
+
+export async function runOneshot(parsed: ParsedOneshotCommand, port: number, deps: OneshotDependencies = {}): Promise<number> {
   const stdout = (line: string): void => {
     process.stdout.write(`${line}\n`);
   };
@@ -779,13 +787,14 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
   };
 
   try {
-    oneshotProject = await resolveServedProjectPrefix(port);
+    oneshotProject = await (deps.resolveServedProject ?? resolveServedProjectPrefix)(port);
   } catch (error) {
     stderr(`[${timestamp()}] [error] ${formatServerError(error, port)}`);
     return 1;
   }
   const api = oneshotApi(port);
   let branch = parsed.branch;
+  let worktreeId: string | null = null;
   const body: CreateWorktreeRequest = { ...parsed.body };
   let fromLinearIssueId = parsed.fromLinearIssueId;
   let postToLinearTarget = parsed.postToLinearTarget;
@@ -918,9 +927,8 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
     // --continue keeps the existing JSONL session, so we deliberately skip
     // the Linear conversation seed — the agent already has that history in
     // its own session and re-injecting it would just duplicate content.
-    const existingWorktree = branch
-      ? (await api.fetchWorktrees()).worktrees.find((w) => w.branch === branch)
-      : undefined;
+    const findWorktreeId = deps.findWorktreeId ?? ((name: string) => findWorktreeIdInProject(process.cwd(), name));
+    const existingWorktreeId = branch ? await findWorktreeId(branch) : null;
 
     // Hand the server the close+post responsibilities so the run can finish
     // safely even if this CLI is killed. The watcher disarms itself the moment
@@ -930,8 +938,10 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
       ...(postToLinearTarget ? { postToLinearOnDone: postToLinearTarget } : {}),
     };
 
-    if (parsed.resume || existingWorktree) {
+    if (parsed.resume || existingWorktreeId) {
       if (!branch) throw new Error("resume requires a branch name");
+      if (!existingWorktreeId) throw new Error(`Worktree not found: ${branch}`);
+      worktreeId = existingWorktreeId;
       const reason = parsed.resume ? "resuming" : `worktree exists, resuming ${branch}`;
       stdout(`[${timestamp()}] [event] ${reason}`);
       if (fromLinearIssueId) {
@@ -942,7 +952,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
       // before the TUI starts. Avoids the paste/Enter race against Claude's
       // input loop.
       await api.openWorktree({
-        params: { name: branch },
+        params: { id: worktreeId },
         body: {
           ...(parsed.prompt ? { prompt: parsed.prompt } : {}),
           oneshot: oneshotConfig,
@@ -954,7 +964,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
       const result = await api.createWorktree({
         body: { ...body, source: "oneshot", oneshot: oneshotConfig },
       });
-      branch = result.primaryBranch;
+      ({ branch, worktreeId } = result.worktrees[0]);
       stdout(`[${timestamp()}] [event] created ${branch}`);
     }
   } catch (error) {
@@ -962,12 +972,12 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
     return 1;
   }
 
-  if (!branch) {
+  if (!branch || !worktreeId) {
     stderr(`[${timestamp()}] [error] could not resolve branch`);
     return 1;
   }
 
-  const ready = await ensureWorktreeReady(branch, port, stderr);
+  const ready = await ensureWorktreeReady(worktreeId, branch, port, stderr);
   if (!ready.ready) return 1;
 
   const conversationState: ConversationPrintState = {
@@ -990,7 +1000,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
   // Print initial history once before opening the WS so the user sees their prompt right away.
   if (streamsConversation) {
     try {
-      const initial = await api.fetchAgentsWorktreeConversationHistory({ params: { name: branch } });
+      const initial = await api.fetchAgentsWorktreeConversationHistory({ params: { id: worktreeId } });
       printConversationHistory(initial, conversationState);
     } catch {
       // History may not exist yet on a fresh worktree — fall through to streaming.
@@ -1016,7 +1026,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
   };
 
   if (streamsConversation) {
-    stream = streamConversation(branch, port, conversationState, stderr, (reason) => {
+    stream = streamConversation(worktreeId, port, conversationState, stderr, (reason) => {
       stderr(`[${timestamp()}] [fatal] ${reason}`);
       finalize(1);
     });
@@ -1025,7 +1035,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
   // so polling there just spams the server every 2s for no benefit. Claude also
   // streams over WS now, but polling remains a fallback for terminal-routed runs.
   if (ready.worktree.agentName === "claude") {
-    historyPoller = pollConversationHistory(branch, port, conversationState);
+    historyPoller = pollConversationHistory(worktreeId, port, conversationState);
   }
 
   const pollState: PollState = {
@@ -1037,7 +1047,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number): Pr
     watcherWasArmed: false,
   };
 
-  poller = pollProjectState(branch, port, pollState, {
+  poller = pollProjectState(worktreeId, port, pollState, {
     onSessionClosed: () => {
       stdout(`[${timestamp()}] [event] session closed — exiting`);
       finalize(0);
