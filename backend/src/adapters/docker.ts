@@ -5,7 +5,7 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { chmod, mkdir, rename, stat } from "node:fs/promises";
+import { chmod, cp, mkdir, rename, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type DockerProfileConfig } from "./config";
 import { webmuxRuntimeStateDir } from "./webmux-paths";
@@ -249,10 +249,17 @@ export interface DockerRunContext {
   hostEnv: Record<string, string | undefined>;
   credentials: SandboxCredentials;
   /** Git files mounted read-only over the writable `.git` and worktree, so the
-   *  sandbox cannot make the host's next git command run code (hooks,
-   *  `core.fsmonitor`, a redirected gitfile or commondir). Empty when the repo
-   *  layout is not the standard `<repo>/.git` directory. */
+   *  sandbox cannot make the host's next git command run code
+   *  (`core.fsmonitor`, a redirected gitfile or commondir). `.git/config`
+   *  can't get a writable copy like hooks: git replaces it by renaming
+   *  `config.lock` over it, which fails on a bind-mounted file. Empty when the
+   *  repo layout is not the standard `<repo>/.git` directory. */
   protectedGitPaths: string[];
+  /** A per-container copy of `.git/hooks`, mounted over the original. The
+   *  sandbox can install hooks (`lefthook install` in an npm `prepare`
+   *  script) without the host's next git command running them. Empty in the
+   *  same cases as `protectedGitPaths`. */
+  gitShadows: GitShadow[];
   /** Sandbox specs of every built-in agent: their existing home config is
    *  mounted and their auth env forwarded, so the worktree can switch agents
    *  without a new container. */
@@ -371,6 +378,9 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
   args.push("-v", `${wtDir}:${wtDir}`);
   args.push("-v", `${mainRepoDir}/.git:${mainRepoDir}/.git`);
   args.push("-v", `${mainRepoDir}:${mainRepoDir}:ro`);
+  for (const { hostPath, shadowPath } of ctx.gitShadows) {
+    args.push("-v", `${shadowPath}:${hostPath}`);
+  }
   for (const path of ctx.protectedGitPaths) {
     args.push("-v", `${path}:${path}:ro`);
   }
@@ -445,7 +455,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
       return existing;
     }
     log.info(`[docker] replacing container ${existing} for branch ${branch}: not started by the current entrypoint`);
-    await Bun.spawn(["docker", "rm", "-f", existing], { stdout: "ignore", stderr: "ignore" }).exited;
+    await forceRemoveContainer(existing);
   }
 
   const name = containerName(branch);
@@ -457,7 +467,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
     writeSandboxEntrypoint(),
     resolveSandboxCredentials(opts.mainRepoDir),
   ]);
-  const protectedGitPaths = await resolveProtectedGitPaths(opts.mainRepoDir, opts.wtDir);
+  const { protectedGitPaths, gitShadows } = await prepareGitHardening(opts.mainRepoDir, opts.wtDir, name);
   const agentSpecs = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandbox);
   const existingPaths = new Set(
     agentHomeMountPaths(agentSpecs).map((path) => join(home, path)).filter((path) => existsSync(path)),
@@ -471,6 +481,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
     hostEnv: Bun.env,
     credentials,
     protectedGitPaths,
+    gitShadows,
     agentSpecs,
     existingPaths,
     webmuxCli,
@@ -483,7 +494,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
   const result = await runCommand(run.argv, { timeoutMs: DOCKER_RUN_TIMEOUT_MS, env: run.env });
   if (result.exitCode !== 0) {
     // Clean up any stopped container docker may have left behind.
-    await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
+    await forceRemoveContainer(name);
     throw new Error(result.exitCode === "timeout"
       ? `docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`
       : `docker run failed (exit ${result.exitCode}): ${result.stderr}`);
@@ -493,7 +504,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
   try {
     await waitForSandboxReady(name);
   } catch (error) {
-    await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
+    await forceRemoveContainer(name);
     throw error;
   }
 
@@ -524,6 +535,19 @@ export function pickSshAuthSock(
   return isSocket(sock) ? sock : null;
 }
 
+export interface GitShadow {
+  /** Original path in the host repo, also the mount target in the container. */
+  hostPath: string;
+  /** The container's private copy on the host. */
+  shadowPath: string;
+}
+
+/** The git paths the sandbox gets private copies of (see
+ *  `DockerRunContext.gitShadows`), with copies under `shadowDir`. */
+export function buildGitShadows(mainRepoDir: string, shadowDir: string): GitShadow[] {
+  return [{ hostPath: join(mainRepoDir, ".git", "hooks"), shadowPath: join(shadowDir, "hooks") }];
+}
+
 /** Git files that must stay read-only in the sandbox (see
  *  `DockerRunContext.protectedGitPaths`), given which candidates exist. */
 export function buildProtectedGitPaths(
@@ -532,10 +556,8 @@ export function buildProtectedGitPaths(
   worktreeAdminDir: string | null,
   exists: (path: string) => boolean,
 ): string[] {
-  const gitDir = join(mainRepoDir, ".git");
   const candidates = [
-    join(gitDir, "hooks"),
-    join(gitDir, "config"),
+    join(mainRepoDir, ".git", "config"),
     join(wtDir, ".git"),
     ...(worktreeAdminDir
       ? ["commondir", "gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file))
@@ -584,9 +606,18 @@ async function resolveSandboxCredentials(repoDir: string): Promise<SandboxCreden
   };
 }
 
-/** Resolve the read-only git paths for a standard `<repo>/.git` layout. With a
- *  gitfile repo (`--separate-git-dir`, submodule) hardening is skipped. */
-async function resolveProtectedGitPaths(mainRepoDir: string, wtDir: string): Promise<string[]> {
+function gitShadowDir(containerName: string): string {
+  return join(webmuxRuntimeStateDir(), "docker", "git-shadow", containerName);
+}
+
+/** Resolve the git hardening for a standard `<repo>/.git` layout: copy hooks
+ *  for the container, and list the read-only paths. With a gitfile
+ *  repo (`--separate-git-dir`, submodule) hardening is skipped. */
+async function prepareGitHardening(
+  mainRepoDir: string,
+  wtDir: string,
+  containerName: string,
+): Promise<{ protectedGitPaths: string[]; gitShadows: GitShadow[] }> {
   const gitDir = join(mainRepoDir, ".git");
   let isDir = false;
   try {
@@ -594,15 +625,26 @@ async function resolveProtectedGitPaths(mainRepoDir: string, wtDir: string): Pro
   } catch { /* handled below */ }
   if (!isDir) {
     log.warn(`[docker] ${gitDir} is not a directory; git hooks/config stay writable in the sandbox`);
-    return [];
+    return { protectedGitPaths: [], gitShadows: [] };
   }
-  // A missing hooks dir would make its read-only bind mount fail.
-  await mkdir(join(gitDir, "hooks"), { recursive: true });
+  const gitShadows = buildGitShadows(mainRepoDir, gitShadowDir(containerName));
+  await Promise.all(gitShadows.map(async ({ hostPath, shadowPath }) => {
+    await rm(shadowPath, { recursive: true, force: true });
+    // A repo without hooks still gets an (empty) dir to mount over.
+    if (existsSync(hostPath)) await cp(hostPath, shadowPath, { recursive: true });
+    else await mkdir(shadowPath, { recursive: true });
+  }));
   const gitfile = await Bun.file(join(wtDir, ".git")).text().catch(() => "");
   const gitdir = /^gitdir:\s*(.+)$/m.exec(gitfile)?.[1]?.trim();
   // The gitdir may be relative (`worktree.useRelativePaths`).
   const adminDir = gitdir ? resolve(wtDir, gitdir) : null;
-  return buildProtectedGitPaths(mainRepoDir, wtDir, adminDir, existsSync);
+  return { protectedGitPaths: buildProtectedGitPaths(mainRepoDir, wtDir, adminDir, existsSync), gitShadows };
+}
+
+/** `docker rm -f` a container and drop its git shadow copies. */
+async function forceRemoveContainer(name: string): Promise<void> {
+  await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
+  await rm(gitShadowDir(name), { recursive: true, force: true });
 }
 
 interface CommandResult {
@@ -844,7 +886,9 @@ export async function removeContainer(branch: string): Promise<void> {
       ]);
       if (rmExit !== 0) {
         log.error(`[docker] failed to remove container ${cname}: ${rmErr}`);
+        return;
       }
+      await rm(gitShadowDir(cname), { recursive: true, force: true });
     }),
   );
 }

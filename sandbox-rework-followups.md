@@ -34,3 +34,8 @@ Out of scope for the 4-PR stack in `sandbox-rework-plan.md`. Each item says wher
 ## Concurrent launches
 
 - **`webmux add` runs the lifecycle in the CLI process, outside the server.** While a CLI-created worktree is starting, the dashboard shows it as closed. Opening it then makes the server launch its own session in resume mode (`claude --continue`), which replaces the fresh session and its prompt. The branch lock now prevents the duplicate container, but not the replaced session. This was seen in a monchef test, where the ~50 s default image build left a wide window. Fix: route `webmux add` through the live server when one is running, so the dashboard knows a creation is in flight.
+
+## Git hooks copy (PR after the monchef test)
+
+- **`.git/config` stays read-only.** Git replaces the file by renaming `config.lock` over it, and a rename onto a bind-mounted file fails (`EBUSY`) even when the mount is writable, so config can't get a per-container copy the way hooks do. husky's `prepare` (`git config core.hooksPath .husky/_`) therefore fails in the sandbox. husky prints the error without failing the install. Option: run git in the container with a writable copy of the whole `.git` dir except objects/refs, which would need an overlay.
+- **The hooks copy is made per container, at launch.** Hooks installed on the host afterwards are not seen inside a running container until it is recreated.
