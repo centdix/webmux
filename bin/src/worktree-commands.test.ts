@@ -505,9 +505,9 @@ describe("runWorktreeCommand", () => {
 
     const { exitCode, stdout, stderr, switchCalls } = await runAdd(["--from-linear", "ENG-12"]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(3);
     expect(stdout).toEqual(["Resolving Linear issue ENG-12...", "Naming branch"]);
-    expect(stderr).toEqual(["Error: Linear seed lookup failed: Issue not found"]);
+    expect(stderr).toEqual(["error: Linear seed lookup failed: Issue not found"]);
     expect(switchCalls).toEqual([]);
   });
 
@@ -543,8 +543,8 @@ describe("runWorktreeCommand", () => {
       },
     );
 
-    expect(exitCode).toBe(1);
-    expect(stderr).toEqual(["Error: Worktree not found: fix/prefetch-cache"]);
+    expect(exitCode).toBe(3);
+    expect(stderr).toEqual(["error: Worktree not found: fix/prefetch-cache"]);
   });
 
   it("closes the worktree through the API", async () => {
@@ -765,9 +765,9 @@ describe("runWorktreeCommand", () => {
       },
     );
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(4);
     expect(stdout).toEqual([]);
-    expect(stderr).toEqual(["Error: Worktree has uncommitted changes: feature/search"]);
+    expect(stderr).toEqual(["error: Worktree has uncommitted changes: feature/search"]);
   });
 
   it("reports an unknown branch without calling the API", async () => {
@@ -783,9 +783,9 @@ describe("runWorktreeCommand", () => {
       },
     );
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(3);
     expect(calls).toEqual([]);
-    expect(stderr).toEqual(["Error: Worktree not found: feature/missing"]);
+    expect(stderr).toEqual(["error: Worktree not found: feature/missing"]);
   });
 
   it("rejects invalid branch arguments before calling the API", async () => {
@@ -804,9 +804,9 @@ describe("runWorktreeCommand", () => {
       },
     );
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(2);
     expect(calls).toEqual([]);
-    expect(stderr).toEqual(["Error: Invalid worktree name"]);
+    expect(stderr).toEqual(["error: Invalid worktree name", "usage: webmux open <branch>"]);
   });
 
   describe("list", () => {
@@ -996,9 +996,9 @@ describe("runWorktreeCommand", () => {
         throw new TypeError("fetch failed");
       });
 
-      expect(exitCode).toBe(1);
+      expect(exitCode).toBe(5);
       expect(stdout).toEqual([]);
-      expect(stderr).toEqual(["Error: Could not connect to webmux server on port 5111. Is it running?"]);
+      expect(stderr).toEqual(["error: Could not connect to webmux server on port 5111. Is it running?"]);
     });
 
     it("prints a hint when no project is registered", async () => {
@@ -1068,8 +1068,8 @@ describe("runWorktreeCommand", () => {
         },
       );
 
-      expect(exitCode).toBe(1);
-      expect(stderr).toEqual(["Error: Worktree is being created: wt_search"]);
+      expect(exitCode).toBe(4);
+      expect(stderr).toEqual(["error: Worktree is being created: wt_search"]);
     });
 
     it("reports an unknown branch without calling the server", async () => {
@@ -1084,9 +1084,9 @@ describe("runWorktreeCommand", () => {
         },
       );
 
-      expect(exitCode).toBe(1);
+      expect(exitCode).toBe(3);
       expect(calls).toEqual([]);
-      expect(stderr).toEqual(["Error: Worktree not found: no-such"]);
+      expect(stderr).toEqual(["error: Worktree not found: no-such"]);
     });
 
     it("shows a friendly message when the server is unreachable", async () => {
@@ -1108,8 +1108,8 @@ describe("runWorktreeCommand", () => {
         },
       );
 
-      expect(exitCode).toBe(1);
-      expect(stderr).toEqual(["Error: Could not connect to webmux server on port 9999. Is it running?"]);
+      expect(exitCode).toBe(5);
+      expect(stderr).toEqual(["error: Could not connect to webmux server on port 9999. Is it running?"]);
     });
 
     it("prints send help without making a request", async () => {
@@ -1573,14 +1573,14 @@ describe("runWorktreeCommand artifact", () => {
     ]);
 
     const missing = await runArtifact(["rm", "nope.md"]);
-    expect(missing.exitCode).toBe(1);
-    expect(missing.stderr).toEqual(["Error: No artifact matches: nope.md"]);
+    expect(missing.exitCode).toBe(3);
+    expect(missing.stderr).toEqual(["error: No artifact matches: nope.md"]);
   });
 
-  it("exits 1 with the server message when registering fails", async () => {
+  it("exits 3 with the server message when registering a missing file", async () => {
     stubProjectApi(() => Response.json({ error: "File not found: /work/plan.md" }, { status: 404 }));
     const { exitCode, stderr } = await runArtifact(["plan.md"]);
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(3);
     expect(stderr.join("\n")).toContain("File not found: /work/plan.md");
   });
 

@@ -3,7 +3,8 @@ import { createHubApi, createProjectApi, type CreateWorktreeRequest, type Projec
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getCommandUsage, parseCommandArgs, parseEnvOverrides, type WorktreeCommandName } from "./commands";
-import { CommandUsageError, findWorktree, formatServerError, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
+import { reportError } from "./errors";
+import { CommandUsageError, findWorktree, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
@@ -745,7 +746,7 @@ export async function runWorktreeCommand(
         const { artifacts } = await api.fetchWorktreeArtifacts({ params: { id } });
         if (parsed.action === "remove") {
           const found = findArtifactByIdOrPath(artifacts, parsed.arg, cwd);
-          if (!found) throw new CommandUsageError(`No artifact matches: ${parsed.arg}`);
+          if (!found) throw new NotFoundError(`No artifact matches: ${parsed.arg}`);
           await api.deleteWorktreeArtifact({ params: { id, artifactId: found.id } });
           stdout(`Removed ${found.id}`);
           return;
@@ -797,7 +798,6 @@ export async function runWorktreeCommand(
         return 0;
     }
   } catch (error) {
-    stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
-    return 1;
+    return reportError(error, { command: context.command, stderr });
   }
 }

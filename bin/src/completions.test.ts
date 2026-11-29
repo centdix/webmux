@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCH_COMMANDS, COMMANDS } from "./commands";
+import { BRANCH_COMMANDS, COMMANDS, CommandUsageError } from "./commands";
 import { extractBranches, generateCompletionScript, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
 
 describe("extractBranches", () => {
@@ -125,8 +125,14 @@ describe("generateCompletionScript", () => {
   });
 
   it("completes every choice of the table, including service restart", () => {
-    expect(zsh).toContain("'restart:Restart the service'");
+    expect(zsh).toContain("'restart:Restart the service (e.g. to reload config env)'");
     expect(bash).toContain('compgen -W "install uninstall restart status logs"');
+  });
+
+  it("completes command names after help", () => {
+    const names = COMMANDS.map((command) => command.name).join(" ");
+    expect(zsh).toContain("    help)\n      if (( CURRENT == 3 )); then\n        _describe 'command' commands");
+    expect(bash).toContain(`    help)\n      if [[ \${COMP_CWORD} -eq 2 ]]; then\n        COMPREPLY=($(compgen -W "${names}" -- "\${cur}"))`);
   });
 });
 
@@ -149,12 +155,9 @@ describe("runCompletionCommand", () => {
     spy.mockRestore();
   });
 
-  it("rejects unknown shells", () => {
-    const spy = spyOn(console, "error").mockImplementation(() => {});
-    const code = runCompletionCommand(["fish"]);
-    expect(code).toBe(1);
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("Unknown shell"));
-    spy.mockRestore();
+  it("rejects a missing or unknown shell as a usage error", () => {
+    expect(() => runCompletionCommand([])).toThrow(new CommandUsageError("Missing required argument: <bash|zsh>"));
+    expect(() => runCompletionCommand(["fish"])).toThrow(new CommandUsageError("Unknown shell: fish. Supported: bash, zsh"));
   });
 
   it("outputs zsh completion script", () => {

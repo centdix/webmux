@@ -139,7 +139,7 @@ describe("runOneshot --resume", () => {
     const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
     if (!parsed) throw new Error("expected parsed args");
 
-    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
+    expect(await runOneshot(parsed, 5111, deps)).toBe(4);
     expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/open");
   });
 
@@ -150,9 +150,9 @@ describe("runOneshot --resume", () => {
     const parsed = parseOneshotArgs(["--resume", "feature/missing", "--prompt", "Keep going"]);
     if (!parsed) throw new Error("expected parsed args");
 
-    expect(await runOneshot(parsed, 5111, deps)).toBe(1);
+    expect(await runOneshot(parsed, 5111, deps)).toBe(3);
     expect(calls.some((call) => call.endsWith("/open"))).toBe(false);
-    expect(stderr.join("")).toContain("Worktree not found: feature/missing");
+    expect(stderr.join("")).toBe("error: Worktree not found: feature/missing\n");
   });
 
   /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`

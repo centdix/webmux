@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { createHubApi, type PendingWorktreeCreation, type ProjectApi, type ProjectWorktreeSnapshot, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
 import { CommandUsageError } from "./commands";
+import { isConnectionError, NotFoundError, ServerUnreachableError } from "./errors";
 
 // Generic process/git/repo primitives live in the backend lib so backend code
 // (e.g. project setup) can share them; re-export here so existing CLI imports
@@ -11,18 +12,7 @@ export { run, which, getGitRoot, detectProjectName, type RunResult } from "../..
 
 // Defined next to the command table so the CLI entry point can parse without loading the API client.
 export { CommandUsageError };
-
-/** True for a failed connection to the server (fetch rejected before any HTTP response). Bun throws a
- *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style
- *  runtimes throw `TypeError: fetch failed`, whose `cause.code` is an errno such as `ECONNREFUSED`. */
-export function isConnectionError(error: Error): boolean {
-  const codeOf = (value: unknown): unknown => (value as { code?: unknown } | null)?.code;
-  const code = codeOf(error) ?? codeOf(error.cause);
-  if (typeof code === "string") {
-    return code === "ConnectionRefused" || code === "ConnectionClosed" || code === "FailedToOpenSocket" || code.startsWith("ECONN");
-  }
-  return error instanceof TypeError && error.message === "fetch failed";
-}
+export { isConnectionError, NotFoundError, ServerUnreachableError };
 
 /**
  * When the webmux server isn't reachable the bare error message is unhelpful to
@@ -37,11 +27,18 @@ export function formatServerError(error: unknown, port: number): string {
   return String(error);
 }
 
+/** A failed connection as a {@link ServerUnreachableError} naming `port`; any other error unchanged. */
+export function toServerError(error: unknown, port: number): unknown {
+  return error instanceof Error && isConnectionError(error)
+    ? new ServerUnreachableError(formatServerError(error, port), { cause: error })
+    : error;
+}
+
 export async function withServerConnection<T>(port: number, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {
-    throw new Error(formatServerError(error, port));
+    throw toServerError(error, port);
   }
 }
 
@@ -86,7 +83,7 @@ export function serverOrigin(port: number): string {
  *  per-project route lives under `/api/projects/<prefix>`, so a server-backed CLI
  *  command needs it to build its project client.
  *  Throws a CommandUsageError when `projectDir` isn't a git repo (no project to
- *  scope to) or when its root resolves but isn't a served project. */
+ *  scope to) and a NotFoundError when its root resolves but isn't a served project. */
 export async function resolveServedProjectPrefix(port: number, projectDir: string = process.cwd()): Promise<string> {
   const root = resolveProjectRoot(projectDir);
   if (!root) {
@@ -98,7 +95,7 @@ export async function resolveServedProjectPrefix(port: number, projectDir: strin
   const target = canonicalizePath(root);
   const match = projects.find((project) => canonicalizePath(project.path) === target);
   if (!match) {
-    throw new CommandUsageError(
+    throw new NotFoundError(
       `This project (${root}) isn't served by webmux on port ${port}. Run \`webmux project add\` or start \`webmux serve\` in it first.`,
     );
   }
@@ -115,7 +112,7 @@ export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promi
 /** {@link findWorktreeOrNull}, throwing when no worktree has the branch. */
 export async function findWorktree(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot> {
   const worktree = await findWorktreeOrNull(api, branch);
-  if (!worktree) throw new Error(`Worktree not found: ${branch}`);
+  if (!worktree) throw new NotFoundError(`Worktree not found: ${branch}`);
   return worktree;
 }
 

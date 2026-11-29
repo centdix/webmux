@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CommandUsageError } from "./commands";
 import { parseRootArgs } from "./webmux";
 
 const tempDirs: string[] = [];
@@ -71,6 +72,11 @@ describe("webmux entrypoint", () => {
 
     expect(parseRootArgs(["", "list", "--all"])).toMatchObject({ command: "list", commandArgs: ["--all"] });
     expect(parseRootArgs(["serve", "", "--debug"])).toMatchObject({ command: "serve", debug: true, commandArgs: [] });
+  });
+
+  it("throws usage errors for an unknown command or a non-numeric --port", () => {
+    expect(() => parseRootArgs(["bogus"])).toThrow(new CommandUsageError("Unknown command or option: bogus"));
+    expect(() => parseRootArgs(["--port", "abc", "list"])).toThrow(new CommandUsageError("--port requires a numeric value"));
   });
 
   it("parses --app flag", () => {
@@ -221,8 +227,8 @@ describe("webmux entrypoint", () => {
     });
     const stderr = decoder.decode(result.stderr).trim();
 
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(5);
     expect(stderr).not.toContain("No .webmux.yaml found in this directory.");
-    expect(stderr).toContain("Could not connect to webmux server on port 1");
+    expect(stderr).toContain("error: Could not connect to webmux server on port 1. Is it running?");
   });
 });

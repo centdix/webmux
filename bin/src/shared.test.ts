@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectApi } from "@webmux/api-contract";
-import { CommandUsageError, formatServerError, resolveServedProjectPrefix, waitForWorktree } from "./shared";
+import { CommandUsageError, formatServerError, resolveServedProjectPrefix, ServerUnreachableError, toServerError, waitForWorktree } from "./shared";
 
 describe("formatServerError", () => {
   test("passes HTTP errors through untouched", () => {
@@ -36,6 +36,19 @@ describe("formatServerError", () => {
 
   test("leaves unrelated errors untouched", () => {
     expect(formatServerError(new Error("Linear team not found"), 5111)).toBe("Linear team not found");
+  });
+});
+
+describe("toServerError", () => {
+  test("turns a connection failure into a ServerUnreachableError naming the port", () => {
+    const error = toServerError(new TypeError("fetch failed"), 5112);
+    expect(error).toBeInstanceOf(ServerUnreachableError);
+    if (error instanceof Error) expect(error.message).toBe("Could not connect to webmux server on port 5112. Is it running?");
+  });
+
+  test("leaves every other error untouched", () => {
+    const usage = new CommandUsageError("bad");
+    expect(toServerError(usage, 5111)).toBe(usage);
   });
 });
 

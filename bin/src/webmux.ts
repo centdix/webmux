@@ -7,29 +7,13 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
-import { COMMANDS, ROOT_FLAGS, formatFlagRows, formatRows, isCommandName, isWorktreeCommandName, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
+import { CommandUsageError, ROOT_FLAGS, getCommandUsage, isCommandName, isWorktreeCommandName, parseCommandArgs, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
+import { reportError } from "./errors";
+import { getRootUsage } from "./help";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
-function usage() {
-  console.log([
-    "",
-    "webmux — Dev dashboard for managing Git worktrees",
-    "",
-    "Usage:",
-    ...formatRows(COMMANDS.map((command) => ({ label: `webmux ${command.name}`, help: command.summary })), 20),
-    "",
-    "Options:",
-    ...formatFlagRows(ROOT_FLAGS, 20),
-    "",
-    "Environment:",
-    "  PORT             Same as --port (flag takes precedence). Ignored inside a",
-    "                   webmux worktree shell, where it is the app's dev-server port.",
-    "",
-  ].join("\n"));
-}
 
 type RootCommand = CommandName | null;
 
@@ -71,7 +55,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
         command = arg;
         commandIndex = token.index;
       } else {
-        throw new Error(`Unknown command or option: ${arg}\nRun webmux --help for usage.`);
+        throw new CommandUsageError(`Unknown command or option: ${arg}`);
       }
       continue;
     }
@@ -80,7 +64,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
       case "port":
         port = parseInt(token.value ?? "", 10);
         if (Number.isNaN(port)) {
-          throw new Error("Error: --port requires a numeric value");
+          throw new CommandUsageError("--port requires a numeric value");
         }
         portExplicit = true;
         portFromFlag = true;
@@ -96,7 +80,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
         process.exit(0);
         break;
       case "help":
-        usage();
+        console.log(command === "serve" ? getCommandUsage("serve") : getRootUsage());
         process.exit(0);
     }
   }
@@ -126,6 +110,57 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
 
 function isWorktreeCommand(command: RootCommand): command is WorktreeCommandName {
   return command !== null && isWorktreeCommandName(command);
+}
+
+/** Runs a command entry point and exits with its code, or with the code of the error it throws. */
+async function exitWith(command: CommandName, run: () => number | Promise<number>): Promise<never> {
+  let code: number;
+  try {
+    code = await run();
+  } catch (error) {
+    code = reportError(error, { command });
+  }
+  process.exit(code);
+}
+
+/** Parses a command that takes no arguments; false means `--help` was printed. */
+function parseNoArgs(command: CommandName, args: string[]): boolean {
+  const parsed = parseCommandArgs(command, args);
+  if (!parsed) {
+    console.log(getCommandUsage(command));
+    return false;
+  }
+  if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
+  return true;
+}
+
+async function runUpdate(): Promise<number> {
+  console.log("Updating webmux to the latest version...");
+  const proc = Bun.spawn(["bun", "install", "--global", "webmux@latest"], {
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  const code = await proc.exited;
+  if (code !== 0) return code;
+  const { listInstalledServices, updateInstalledService } = await import("./service-restart.ts");
+  const services = listInstalledServices();
+  if (services.length === 0) return 0;
+  const whichResult = Bun.spawnSync(["which", "webmux"], { stdout: "pipe", stderr: "pipe" });
+  const webmuxPath = whichResult.success ? whichResult.stdout.toString().trim() : "";
+  console.log(`\nRefreshing ${services.length} installed webmux service(s) to pick up the new version...`);
+  for (const svc of services) {
+    const outcome = await updateInstalledService(svc, webmuxPath);
+    const parts: string[] = [];
+    if (outcome.regenerated) parts.push("regenerated unit");
+    if (outcome.restarted) parts.push("restarted");
+    if (!outcome.regenerated && !outcome.restarted && !outcome.error) parts.push("no change");
+    const status = outcome.error
+      ? `failed — ${outcome.error}`
+      : parts.join(", ");
+    console.log(`  ${svc.name}: ${status}`);
+  }
+  return code;
 }
 
 // ── Load env files from CWD (.env.local overrides .env) ─────────────────────
@@ -234,18 +269,24 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   try {
     parsed = parseRootArgs(args);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    process.exit(reportError(error, { command: null }));
+  }
+
+  if (parsed.command === "help") {
+    const { runHelpCommand } = await import("./help.ts");
+    await exitWith("help", () => runHelpCommand(parsed.commandArgs));
   }
 
   if (parsed.command === "completion") {
     const { runCompletionCommand } = await import("./completions.ts");
-    process.exit(runCompletionCommand(parsed.commandArgs));
+    await exitWith("completion", () => runCompletionCommand(parsed.commandArgs));
   }
 
   if (parsed.command === "init") {
-    await import("./init.ts");
-    process.exit(0);
+    await exitWith("init", async () => {
+      if (parseNoArgs("init", parsed.commandArgs)) await import("./init.ts");
+      return 0;
+    });
   }
 
   if (parsed.command === "service") {
@@ -255,34 +296,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   if (parsed.command === "update") {
-    console.log("Updating webmux to the latest version...");
-    const proc = Bun.spawn(["bun", "install", "--global", "webmux@latest"], {
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    const code = await proc.exited;
-    if (code === 0) {
-      const { listInstalledServices, updateInstalledService } = await import("./service-restart.ts");
-      const services = listInstalledServices();
-      if (services.length > 0) {
-        const whichResult = Bun.spawnSync(["which", "webmux"], { stdout: "pipe", stderr: "pipe" });
-        const webmuxPath = whichResult.success ? whichResult.stdout.toString().trim() : "";
-        console.log(`\nRefreshing ${services.length} installed webmux service(s) to pick up the new version...`);
-        for (const svc of services) {
-          const outcome = await updateInstalledService(svc, webmuxPath);
-          const parts: string[] = [];
-          if (outcome.regenerated) parts.push("regenerated unit");
-          if (outcome.restarted) parts.push("restarted");
-          if (!outcome.regenerated && !outcome.restarted && !outcome.error) parts.push("no change");
-          const status = outcome.error
-            ? `failed — ${outcome.error}`
-            : parts.join(", ");
-          console.log(`  ${svc.name}: ${status}`);
-        }
-      }
-    }
-    process.exit(code);
+    await exitWith("update", async () => parseNoArgs("update", parsed.commandArgs) ? await runUpdate() : 0);
   }
 
   const projectEnvKeys = new Set<string>();
@@ -335,8 +349,12 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   if (parsed.command === null) {
-    usage();
+    console.log(getRootUsage());
     process.exit(0);
+  }
+
+  if (parsed.commandArgs[0] !== undefined) {
+    process.exit(reportError(new CommandUsageError(`Unexpected argument: ${parsed.commandArgs[0]}`), { command: "serve" }));
   }
 
   // No `.webmux.yaml` requirement here: the server serves every known project
