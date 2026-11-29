@@ -1,21 +1,11 @@
 import * as p from "@clack/prompts";
-import { createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
-import { existsSync, realpathSync } from "node:fs";
+import { createHubApi, createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { CommandUsageError, findWorktree, isConnectionError, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
-import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
-import type { OpenSessionsState, PrEntry } from "../../backend/src/domain/model";
-import { buildProjectSessionName, buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
-import type { AgentId, AutoNameConfig } from "../../backend/src/domain/config";
-import { compareWorktreeOrder, isValidWorktreeName } from "../../backend/src/domain/policies";
+import { CommandUsageError, findWorktree, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
+import type { AgentId } from "../../backend/src/domain/config";
+import { isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
-import { buildArchivedWorktreePathSet } from "../../backend/src/services/archive-service";
-import { readWorktreeIdAt } from "../../backend/src/services/worktree-identity";
-import { readProjectsRegistryFile, type ProjectsRegistryReadResult } from "../../backend/src/adapters/projects-registry";
-import type { ProjectEntry } from "../../backend/src/domain/projects";
-import { createPortRegistrationService, createWebmuxRuntime } from "../../backend/src/runtime";
-import { loadCustomAgentsStore } from "../../backend/src/services/custom-agents-store";
-import type { PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 
 /** The worktree a `webmux port` / `webmux artifact` call targets: a `--worktree` branch (or the current git branch),
  *  or the agent pane's `$WEBMUX_WORKTREE_ID`. Resolved to an id before calling the server. */
@@ -37,35 +27,6 @@ export type WorktreeSubcommand = "add" | "list" | "open" | "close" | "refresh" |
 
 type WorktreeListMode = "active" | "all" | "archived";
 
-interface LifecycleServiceLike {
-  openWorktree(worktreeId: string): Promise<{ branch: string; worktreeId: string }>;
-  pruneWorktrees(): Promise<PruneWorktreesResult>;
-}
-
-export interface WorktreeRuntimeLike {
-  projectDir: string;
-  config: {
-    workspace: {
-      mainBranch: string;
-    };
-    autoName: AutoNameConfig | null;
-  };
-  git: {
-    listWorktrees(cwd: string): Promise<Array<{ path: string; branch: string | null; bare: boolean }>>;
-    listLiveWorktrees(cwd: string): Promise<Array<{ path: string; branch: string | null; bare: boolean }>>;
-    resolveWorktreeGitDir(cwd: string): Promise<string>;
-  };
-  tmux: {
-    listWindows(): Promise<Array<{
-      sessionName: string;
-      windowName: string;
-      worktreeId?: string | null;
-      role?: string | null;
-    }>>;
-  };
-  lifecycleService: LifecycleServiceLike;
-}
-
 interface WorktreeCommandContext {
   command: WorktreeSubcommand;
   args: string[];
@@ -74,11 +35,6 @@ interface WorktreeCommandContext {
 }
 
 interface WorktreeCommandDependencies {
-  createRuntime?: (options: {
-    projectDir: string;
-    port: number;
-    prefix?: string;
-  }) => WorktreeRuntimeLike;
   stdout?: (message: string) => void;
   stderr?: (message: string) => void;
   switchToTmuxWindow?: (target: TmuxTarget) => void;
@@ -86,24 +42,11 @@ interface WorktreeCommandDependencies {
   /** Resolve the served project's prefix for server-backed commands.
    *  Injectable so tests can exercise the HTTP shape without a live server. */
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
-  /** Resolve the project's route prefix so control.env written by in-process
-   *  `restore` matches the dashboard's prefixed routes.
-   *  Returns undefined when it can't be resolved (no server), so no control URL
-   *  is written. Injectable so tests can drive it without a live server. */
-  resolveProjectPrefix?: (port: number, projectDir: string) => Promise<string | undefined>;
-  /** Read the saved open-sessions snapshot (used by `restore`). Injectable so
-   *  tests can drive restore without touching the filesystem. */
-  readOpenSessions?: (gitDir: string) => Promise<OpenSessionsState>;
   /** Worktree `port` and `artifact` target when `--worktree` is omitted. Defaults to the agent's
    *  `$WEBMUX_WORKTREE_ID`, else the current git branch of `projectDir`. */
   resolveDefaultPortTarget?: (projectDir: string) => PortTarget | null;
   /** Directory `artifact` paths are resolved against. Defaults to `process.cwd()`. */
   cwd?: string;
-  /** Projects listed by `list --all-projects`. Defaults to the persisted
-   *  registry (`~/.webmux/projects.json`). */
-  readProjects?: () => ProjectsRegistryReadResult;
-  /** Whether a registered project's folder still exists (`list --all-projects`). */
-  pathExists?: (path: string) => boolean;
   /** How often `add` polls the creation progress. */
   creationPollIntervalMs?: number;
 }
@@ -908,70 +851,6 @@ export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
   return { mode, search, allProjects };
 }
 
-async function listProjectWorktrees(
-  runtime: WorktreeRuntimeLike,
-): Promise<Array<{ path: string; branch: string | null; bare: boolean }>> {
-  const projectDir = resolve(runtime.projectDir);
-  return (await runtime.git.listWorktrees(projectDir))
-    .filter((entry) => !entry.bare && resolve(entry.path) !== projectDir);
-}
-
-/** Open windows for this project, indexed both by the stable worktree id anchor and by window name.
- *  The id is authoritative: a window's name is derived from the branch and goes stale when the
- *  branch is renamed inside the worktree. The name set remains as a fallback for windows created
- *  before the anchor existed (the server backfills those on its next reconcile). */
-interface OpenWorktreeWindows {
-  names: Set<string>;
-  worktreeIds: Set<string>;
-}
-
-type ListedTmuxWindow = Awaited<ReturnType<WorktreeRuntimeLike["tmux"]["listWindows"]>>[number];
-
-async function listTmuxWindows(runtime: WorktreeRuntimeLike): Promise<ListedTmuxWindow[]> {
-  try {
-    return await runtime.tmux.listWindows();
-  } catch {
-    return [];
-  }
-}
-
-function buildOpenWorktreeWindows(
-  runtime: WorktreeRuntimeLike,
-  windows: ListedTmuxWindow[],
-): OpenWorktreeWindows {
-  const sessionName = buildProjectSessionName(resolve(runtime.projectDir));
-  const scoped = windows.filter((w) => w.sessionName === sessionName);
-  return {
-    names: new Set(scoped.map((w) => w.windowName)),
-    worktreeIds: new Set(
-      scoped
-        .filter((w) => w.role !== "parking")
-        .map((w) => w.worktreeId)
-        .filter((id): id is string => typeof id === "string" && id.length > 0),
-    ),
-  };
-}
-
-function isWorktreeWindowOpen(
-  open: OpenWorktreeWindows,
-  branch: string,
-  worktreeId: string | null | undefined,
-): boolean {
-  if (worktreeId && open.worktreeIds.has(worktreeId)) return true;
-  return open.names.has(buildWorktreeWindowName(branch));
-}
-
-async function readWorktreeId(
-  runtime: WorktreeRuntimeLike,
-  worktreePath: string,
-): Promise<string | null> {
-  try {
-    return await readWorktreeIdAt(runtime.git, worktreePath);
-  } catch {
-    return null;
-  }
-}
-
 async function defaultConfirmPrune(worktreeCount: number): Promise<boolean> {
   const response = await p.confirm({
     message: `Prune ${worktreeCount} closed worktree${worktreeCount === 1 ? "" : "s"}? This action cannot be undone.`,
@@ -1012,7 +891,6 @@ export interface ListedWorktreeRow {
   label: string | null;
   isOpen: boolean;
   archived: boolean;
-  prStates: PrEntry["state"][];
   info: string;
   searchText: string;
 }
@@ -1021,42 +899,15 @@ function matchesListSearch(row: ListedWorktreeRow, query: string): boolean {
   return query.length === 0 || row.searchText.toLowerCase().includes(query.toLowerCase());
 }
 
-/** `readWindows` lets `list --all-projects` share one tmux listing across projects. */
-async function collectWorktreeRows(
-  runtime: WorktreeRuntimeLike,
-  readWindows: () => Promise<ListedTmuxWindow[]> = () => listTmuxWindows(runtime),
-): Promise<ListedWorktreeRow[]> {
-  const projectDir = resolve(runtime.projectDir);
-  const entries = await listProjectWorktrees(runtime);
-  if (entries.length === 0) return [];
-
-  const openWindows = buildOpenWorktreeWindows(runtime, await readWindows());
-
-  const projectGitDir = await runtime.git.resolveWorktreeGitDir(projectDir);
-  const archivedPaths = buildArchivedWorktreePathSet(await readWorktreeArchiveState(projectGitDir));
-  return await Promise.all(entries.map(async (entry) => {
-    const branch = entry.branch ?? basename(entry.path);
-    const gitDir = await runtime.git.resolveWorktreeGitDir(entry.path);
-    const meta = await readWorktreeMeta(gitDir);
-    const isOpen = isWorktreeWindowOpen(openWindows, branch, meta?.worktreeId);
-    const prs = await readWorktreePrs(gitDir);
-    const info = meta ? `${meta.profile} / ${meta.agent}` : "";
-    return {
-      branch,
-      label: meta?.label ?? null,
-      isOpen,
-      archived: archivedPaths.has(resolve(entry.path)),
-      prStates: prs.map((pr) => pr.state),
-      info,
-      searchText: [
-        meta?.label ?? "",
-        branch,
-        meta?.baseBranch ?? "",
-        meta?.profile ?? "",
-        meta?.agent ?? "",
-      ].join(" "),
-    } satisfies ListedWorktreeRow;
-  }));
+function toListedRow(worktree: ProjectWorktreeSnapshot): ListedWorktreeRow {
+  return {
+    branch: worktree.branch,
+    label: worktree.label,
+    isOpen: worktree.mux,
+    archived: worktree.archived,
+    info: worktree.profile && worktree.agentName ? `${worktree.profile} / ${worktree.agentName}` : "",
+    searchText: [worktree.label ?? "", worktree.branch, worktree.baseBranch ?? "", worktree.profile ?? "", worktree.agentName ?? ""].join(" "),
+  };
 }
 
 /** Output lines for one project's worktree list. `rows` and `notices` are kept
@@ -1070,14 +921,7 @@ export function formatWorktreeList(rows: ListedWorktreeRow[], options: ParsedLis
   if (rows.length === 0) return { rows: [], notices: ["No worktrees found."] };
 
   const query = options.search.trim();
-  const matchingRows = rows
-    .filter((row) => matchesListSearch(row, query))
-    .sort((a, b) =>
-      compareWorktreeOrder(
-        { branch: a.branch, creating: false, open: a.isOpen, prStates: a.prStates },
-        { branch: b.branch, creating: false, open: b.isOpen, prStates: b.prStates },
-      )
-    );
+  const matchingRows = rows.filter((row) => matchesListSearch(row, query));
   const visibleRows = matchingRows.filter((row) => {
     if (options.mode === "all") return true;
     if (options.mode === "archived") return row.archived;
@@ -1111,15 +955,6 @@ export function formatWorktreeList(rows: ListedWorktreeRow[], options: ParsedLis
   };
 }
 
-async function listWorktrees(
-  runtime: WorktreeRuntimeLike,
-  stdout: (message: string) => void,
-  options: ParsedListCommand,
-): Promise<void> {
-  const { rows, notices } = formatWorktreeList(await collectWorktreeRows(runtime), options);
-  for (const line of [...rows, ...notices]) stdout(line);
-}
-
 function muted(text: string): string {
   return process.stdout.isTTY ? `\x1b[2m${text}\x1b[0m` : text;
 }
@@ -1130,42 +965,34 @@ function mutedLines(text: string): string[] {
   return text.split("\n").map((line) => `  ${muted(line)}`);
 }
 
-/** `list --all-projects`: one header per registered project, then its rows
- *  indented. A project that fails to load prints a muted error and the listing
+/** `list --all-projects`: one header per project the server serves, then its rows
+ *  indented. A project whose snapshot failed prints a muted error and the listing
  *  moves on to the next one; the exit code is 1 if any project failed. */
 async function listAllProjectsWorktrees(
-  projects: ProjectEntry[],
-  createRuntime: (projectDir: string) => WorktreeRuntimeLike,
-  pathExists: (path: string) => boolean,
+  port: number,
   stdout: (message: string) => void,
   options: ParsedListCommand,
 ): Promise<number> {
-  if (projects.length === 0) {
+  const hub = createHubApi({ origin: serverOrigin(port) });
+  const [registered, listed] = await withServerConnection(port, () => Promise.all([hub.fetchProjects(), hub.fetchAllProjectWorktrees({})]));
+  if (listed.projects.length === 0) {
     stdout("No projects registered. Use `webmux project add` to add one.");
     return 0;
   }
 
+  const paths = new Map(registered.projects.map((project) => [project.prefix, project.path]));
   let exitCode = 0;
-  let windows: Promise<ListedTmuxWindow[]> | null = null;
-  for (const [index, project] of projects.entries()) {
+  for (const [index, project] of listed.projects.entries()) {
     if (index > 0) stdout("");
-    stdout(`${project.name} ${muted(project.path)}`);
-    if (!pathExists(project.path)) {
-      for (const line of mutedLines(`Path not found: ${project.path}`)) stdout(line);
+    stdout(`${project.name} ${muted(paths.get(project.prefix) ?? "")}`.trimEnd());
+    if (project.error) {
+      for (const line of mutedLines(`Failed to list worktrees: ${project.error}`)) stdout(line);
       exitCode = 1;
       continue;
     }
-    try {
-      const runtime = createRuntime(project.path);
-      const rows = await collectWorktreeRows(runtime, () => (windows ??= listTmuxWindows(runtime)));
-      const { rows: lines, notices } = formatWorktreeList(rows, options);
-      for (const line of lines) stdout(`  ${line}`);
-      for (const line of notices.flatMap(mutedLines)) stdout(line);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      for (const line of mutedLines(`Failed to list worktrees: ${message}`)) stdout(line);
-      exitCode = 1;
-    }
+    const { rows, notices } = formatWorktreeList(project.worktrees.map(toListedRow), options);
+    for (const line of rows) stdout(`  ${line}`);
+    for (const line of notices.flatMap(mutedLines)) stdout(line);
   }
   return exitCode;
 }
@@ -1174,12 +1001,6 @@ export async function runWorktreeCommand(
   context: WorktreeCommandContext,
   deps: WorktreeCommandDependencies = {},
 ): Promise<number> {
-  const createRuntime: NonNullable<WorktreeCommandDependencies["createRuntime"]> = deps.createRuntime
-    ?? ((options) => createWebmuxRuntime({
-      ...options,
-      portRegistrations: createPortRegistrationService(),
-      customAgents: loadCustomAgentsStore(),
-    }));
   const stdout = deps.stdout ?? ((message: string) => console.log(message));
   const stderr = deps.stderr ?? ((message: string) => console.error(message));
   const resolveServedProject = deps.resolveServedProject ?? resolveServedProjectPrefix;
@@ -1196,23 +1017,6 @@ export async function runWorktreeCommand(
     target.kind === "id" ? target.id : (await findWorktree(api, target.name)).id;
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
-  const readOpenSessions = deps.readOpenSessions ?? readOpenSessionsState;
-
-  // The project's route prefix, resolved from the running server at most once.
-  // Only `restore` writes control.env in-process and needs it.
-  //
-  // `createRuntime === undefined` is the production sentinel: real callers never
-  // inject deps, so production always resolves. A test that injects createRuntime
-  // without a prefix resolver skips the lookup, keeping offline commands offline.
-  const shouldResolvePrefix = deps.resolveProjectPrefix !== undefined || deps.createRuntime === undefined;
-  let prefixPromise: Promise<string | undefined> | null = null;
-  const resolvePrefix = (): Promise<string | undefined> => {
-    if (!shouldResolvePrefix) return Promise.resolve(undefined);
-    if (!prefixPromise) {
-      prefixPromise = (deps.resolveProjectPrefix ?? resolveProjectPrefix)(context.port, context.projectDir);
-    }
-    return prefixPromise;
-  };
 
   try {
     if (context.command === "add") {
@@ -1266,26 +1070,11 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      if (parsed.allProjects) {
-        const projects = (deps.readProjects ?? readProjectsRegistryFile)();
-        if (!projects.ok) {
-          stderr(projects.error);
-          return 1;
-        }
-        return await listAllProjectsWorktrees(
-          projects.entries,
-          (projectDir) => createRuntime({ projectDir, port: context.port }),
-          deps.pathExists ?? existsSync,
-          stdout,
-          parsed,
-        );
-      }
+      if (parsed.allProjects) return await listAllProjectsWorktrees(context.port, stdout, parsed);
 
-      const runtime = createRuntime({
-        projectDir: context.projectDir,
-        port: context.port,
-      });
-      await listWorktrees(runtime, stdout, parsed);
+      const { worktrees } = await withProjectApi((api) => api.fetchWorktrees());
+      const { rows, notices } = formatWorktreeList(worktrees.map(toListedRow), parsed);
+      for (const line of [...rows, ...notices]) stdout(line);
       return 0;
     }
 
@@ -1295,43 +1084,27 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const runtime = createRuntime({
-        projectDir: context.projectDir,
-        port: context.port,
+      const result = await withProjectApi(async (api) => {
+        const { branches } = await api.pruneWorktrees({ body: { dryRun: true } });
+        if (branches.length === 0) {
+          stdout("No closed worktrees to prune.");
+          return null;
+        }
+        if (!await confirmPrune(branches.length)) {
+          stdout("Aborted.");
+          return null;
+        }
+        return await api.pruneWorktrees({ body: { branches } });
       });
-      const worktrees = await listProjectWorktrees(runtime);
-      if (worktrees.length === 0) {
-        stdout("No worktrees found.");
-        return 0;
-      }
+      if (!result) return 0;
 
-      const openWindows = buildOpenWorktreeWindows(runtime, await listTmuxWindows(runtime));
-      const closedWorktrees = (await Promise.all(
-        worktrees.map(async (entry) => {
-          const branch = entry.branch ?? basename(entry.path);
-          const worktreeId = await readWorktreeId(runtime, entry.path);
-          return isWorktreeWindowOpen(openWindows, branch, worktreeId) ? null : entry;
-        }),
-      )).filter((entry) => entry !== null);
-      if (closedWorktrees.length === 0) {
-        stdout("No closed worktrees to prune.");
-        return 0;
-      }
-
-      if (!await confirmPrune(closedWorktrees.length)) {
-        stdout("Aborted.");
-        return 0;
-      }
-
-      const result = await runtime.lifecycleService.pruneWorktrees();
+      for (const { branch, reason } of result.skipped) stdout(`Skipped ${branch}: ${reason}`);
       for (const { branch, error } of result.failed) stderr(`Failed to prune ${branch}: ${error}`);
-      if (result.removedBranches.length === 0) {
-        if (result.failed.length === 0) stdout("No closed worktrees to prune.");
-        return result.failed.length > 0 ? 1 : 0;
+      if (result.branches.length > 0) {
+        stdout(`Pruned ${result.branches.length} worktree${result.branches.length === 1 ? "" : "s"}: ${result.branches.join(", ")}`);
+      } else if (result.skipped.length === 0 && result.failed.length === 0) {
+        stdout("No closed worktrees to prune.");
       }
-      stdout(
-        `Pruned ${result.removedBranches.length} worktree${result.removedBranches.length === 1 ? "" : "s"}: ${result.removedBranches.join(", ")}`,
-      );
       return result.failed.length > 0 ? 1 : 0;
     }
 
@@ -1341,64 +1114,26 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const runtime = createRuntime({
-        projectDir: context.projectDir,
-        port: context.port,
-        prefix: await resolvePrefix(),
-      });
-      const projectDir = resolve(runtime.projectDir);
-      const gitDir = await runtime.git.resolveWorktreeGitDir(projectDir);
-      const state = await readOpenSessions(gitDir);
-
-      if (state.branches.length === 0) {
+      const { restored, skipped, failed } = await withProjectApi((api) => api.restoreSessions());
+      if (restored.length + skipped.length + failed.length === 0) {
         stdout("No saved sessions to restore.");
         return 0;
       }
 
-      const openWindows = buildOpenWorktreeWindows(runtime, await listTmuxWindows(runtime));
-
-      const existingWorktrees = new Map(
-        (await listProjectWorktrees(runtime)).map((entry) => [entry.branch ?? basename(entry.path), entry]),
-      );
-
-      let restored = 0;
-      let skipped = 0;
-      let failed = 0;
-      let firstRestored: string | null = null;
-
-      for (const branch of state.branches) {
-        const entry = existingWorktrees.get(branch);
-        const worktreeId = entry ? await readWorktreeId(runtime, entry.path) : null;
-        if (isWorktreeWindowOpen(openWindows, branch, worktreeId)) {
-          stdout(`Already open: ${branch}`);
-          skipped++;
-          continue;
-        }
-        if (!entry || !worktreeId) {
-          stderr(`Skipping ${branch}: worktree no longer exists`);
-          skipped++;
-          continue;
-        }
-        try {
-          await runtime.lifecycleService.openWorktree(worktreeId);
-          stdout(`Restored ${branch}`);
-          restored++;
-          if (!firstRestored) firstRestored = branch;
-        } catch (error) {
-          stderr(`Failed to restore ${branch}: ${error instanceof Error ? error.message : String(error)}`);
-          failed++;
-        }
+      for (const { branch } of restored) stdout(`Restored ${branch}`);
+      for (const { branch, reason } of skipped) {
+        if (reason === "already open") stdout(`Already open: ${branch}`);
+        else stderr(`Skipping ${branch}: ${reason}`);
       }
+      for (const { branch, error } of failed) stderr(`Failed to restore ${branch}: ${error}`);
 
-      const summaryParts = [`Restored ${restored} session${restored === 1 ? "" : "s"}`];
-      if (skipped > 0) summaryParts.push(`skipped ${skipped}`);
-      if (failed > 0) summaryParts.push(`${failed} failed`);
+      const summaryParts = [`Restored ${restored.length} session${restored.length === 1 ? "" : "s"}`];
+      if (skipped.length > 0) summaryParts.push(`skipped ${skipped.length}`);
+      if (failed.length > 0) summaryParts.push(`${failed.length} failed`);
       stdout(`${summaryParts.join(", ")}.`);
 
-      if (firstRestored) {
-        switchToTmuxWindow(buildWorktreeTmuxTarget(resolve(runtime.projectDir), firstRestored));
-      }
-      return failed > 0 ? 1 : 0;
+      if (restored.length > 0) switchToTmuxWindow(restored[0].tmux);
+      return failed.length > 0 ? 1 : 0;
     }
 
     if (context.command === "send") {
