@@ -49,6 +49,9 @@ const AGENT_SPECS = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandb
 const NO_CREDENTIALS: SandboxCredentials = { ghToken: null, gitIdentity: null, sshAuthSock: null };
 const PROTECTED = ["/repos/main/.git/hooks", "/repos/main/.git/config", "/repos/my-branch/.git"];
 
+/** `docker run` argv, with the spawn env that resolves its bare `-e KEY` flags. */
+type BuiltArgs = string[] & { env: Record<string, string> };
+
 /** Shorthand: call buildDockerRunArgs with test defaults for the trailing params. */
 
 function build(
@@ -57,8 +60,8 @@ function build(
   webmuxCli: WebmuxCliMounts | null = null,
   hostEnv: Record<string, string | undefined> = {},
   existingPaths: ReadonlySet<string> = new Set(),
-): string[] {
-  return buildDockerRunArgs(opts, {
+): BuiltArgs {
+  const { argv, env } = buildDockerRunArgs(opts, {
     name: "wm-test-123",
     home: HOME,
     user: { uid: UID, gid: GID },
@@ -71,6 +74,7 @@ function build(
     existingPaths,
     webmuxCli,
   });
+  return Object.assign(argv, { env });
 }
 
 /** Pull all -v flag values out of an args array. */
@@ -92,10 +96,13 @@ function ports(args: string[]): string[] {
 }
 
 /** Pull all -e flag values out of an args array. */
-function envFlags(args: string[]): string[] {
+/** All -e flags as `KEY=value`, resolving bare `-e KEY` from the spawn env. */
+function envFlags(args: BuiltArgs): string[] {
   const result: string[] = [];
   for (let i = 0; i < args.length - 1; i++) {
-    if (args[i] === "-e") result.push(args[i + 1]!);
+    if (args[i] !== "-e") continue;
+    const flag = args[i + 1]!;
+    result.push(flag.includes("=") ? flag : `${flag}=${args.env[flag]}`);
   }
   return result;
 }
@@ -360,7 +367,7 @@ describe("buildDockerRunArgs — reserved env vars", () => {
 // ---------------------------------------------------------------------------
 
 /** Map GIT_CONFIG_KEY_n/VALUE_n env flags back to ordered [key, value] pairs. */
-function gitConfigPairs(args: string[]): Array<[string, string]> {
+function gitConfigPairs(args: BuiltArgs): Array<[string, string]> {
   const flags = envFlags(args);
   const get = (k: string): string | undefined => flags.find((f) => f.startsWith(`${k}=`))?.slice(k.length + 1);
   const count = Number(get("GIT_CONFIG_COUNT"));
@@ -434,6 +441,56 @@ describe("buildDockerRunArgs — git credentials", () => {
   it("no longer mounts ~/.gitconfig, ~/.ssh or ~/.config/gh", () => {
     const m = mounts(build(makeOpts(), WITH_TOKEN));
     expect(m.some((v) => v.includes(".gitconfig") || v.includes("/.ssh") || v.includes(".config/gh"))).toBe(false);
+  });
+});
+
+describe("buildDockerRunArgs — secret env stays out of argv", () => {
+  const TOKEN: SandboxCredentials = { ghToken: "ghp_secret", gitIdentity: null, sshAuthSock: null };
+
+  it("passes GH_TOKEN, auth env, passthrough and runtime env as bare -e KEY with values in env", () => {
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({ envPassthrough: ["AWS_SECRET_ACCESS_KEY"] }),
+        runtimeEnv: { WEBMUX_CONTROL_TOKEN: "ctl-secret" },
+      }),
+      TOKEN,
+      null,
+      { ANTHROPIC_API_KEY: "sk-ant", AWS_SECRET_ACCESS_KEY: "aws-secret" },
+    );
+    for (const secret of ["ghp_secret", "sk-ant", "aws-secret", "ctl-secret"]) {
+      expect(args.some((a) => a.includes(secret))).toBe(false);
+    }
+    expect(envFlags(args)).toEqual(expect.arrayContaining([
+      "GH_TOKEN=ghp_secret",
+      "ANTHROPIC_API_KEY=sk-ant",
+      "AWS_SECRET_ACCESS_KEY=aws-secret",
+      "WEBMUX_CONTROL_TOKEN=ctl-secret",
+    ]));
+    expect(args.env).toEqual({
+      GH_TOKEN: "ghp_secret",
+      ANTHROPIC_API_KEY: "sk-ant",
+      AWS_SECRET_ACCESS_KEY: "aws-secret",
+      WEBMUX_CONTROL_TOKEN: "ctl-secret",
+    });
+  });
+
+  it("keeps vars the docker CLI reads inline instead of in its spawn env", () => {
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({ envPassthrough: ["DOCKER_HOST", "XDG_CONFIG_HOME"] }),
+        runtimeEnv: { PATH: "/custom/bin" },
+      }),
+      NO_CREDENTIALS,
+      null,
+      { DOCKER_HOST: "tcp://x", XDG_CONFIG_HOME: "/cfg" },
+    );
+    expect(envFlags(args)).toEqual(expect.arrayContaining([
+      "DOCKER_HOST=tcp://x",
+      "XDG_CONFIG_HOME=/cfg",
+      "PATH=/custom/bin",
+    ]));
+    expect(args).toContain("DOCKER_HOST=tcp://x");
+    expect(args.env).toEqual({});
   });
 });
 

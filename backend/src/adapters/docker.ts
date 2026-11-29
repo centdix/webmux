@@ -260,11 +260,25 @@ export interface DockerRunContext {
   webmuxCli: WebmuxCliMounts | null;
 }
 
+/** A `docker run` invocation. Secret values (tokens, passthrough and runtime
+ *  env) are not in `argv`, where host `ps` would show them: `argv` carries a
+ *  bare `-e KEY` and the value goes in `env`, the docker CLI's spawn env. */
+export interface DockerRunCommand {
+  argv: string[];
+  env: Record<string, string>;
+}
+
+/** Env vars the docker CLI reads for itself. Setting them in its spawn env
+ *  would change how `docker run` behaves, so they stay inline as `KEY=val`. */
+function isReadByDockerCli(key: string): boolean {
+  return key === "PATH" || key === "HOME" || key.startsWith("DOCKER_") || key.startsWith("XDG_");
+}
+
 /**
- * Build the `docker run` argument list. Pure: all I/O is resolved by the
+ * Build the `docker run` command. Pure: all I/O is resolved by the
  * caller and passed in through `ctx`.
  */
-export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunContext): string[] {
+export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunContext): DockerRunCommand {
   const { wtDir, mainRepoDir, sandboxConfig, runtimeEnv } = opts;
   const { home, credentials, webmuxCli } = ctx;
 
@@ -282,6 +296,15 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
     "--entrypoint", CONTAINER_ENTRYPOINT,
     "-v", `${ctx.entrypointPath}:${CONTAINER_ENTRYPOINT}:ro`,
   ];
+  const env: Record<string, string> = {};
+  const pushSecretEnv = (key: string, value: string): void => {
+    if (isReadByDockerCli(key)) {
+      args.push("-e", `${key}=${value}`);
+      return;
+    }
+    args.push("-e", key);
+    env[key] = value;
+  };
 
   // Core env vars — defined first so passthrough cannot override them.
   const reservedKeys = new Set([
@@ -303,7 +326,7 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
     args.push("-e", `GIT_CONFIG_VALUE_${i}=${value}`);
   });
   if (credentials.ghToken) {
-    args.push("-e", `GH_TOKEN=${credentials.ghToken}`);
+    pushSecretEnv("GH_TOKEN", credentials.ghToken);
   }
   if (credentials.gitIdentity) {
     const { name, email } = credentials.gitIdentity;
@@ -320,16 +343,14 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
       }
       if (isReservedEnvKey(key, reservedKeys)) continue;
       const val = ctx.hostEnv[key];
-      if (val !== undefined) {
-        args.push("-e", `${key}=${val}`);
-      }
+      if (val !== undefined) pushSecretEnv(key, val);
     }
   }
 
   // Agent auth env, when set on the host.
   for (const key of new Set(ctx.agentSpecs.flatMap((spec) => spec.authEnv))) {
     const val = ctx.hostEnv[key];
-    if (val !== undefined && !isReservedEnvKey(key, reservedKeys)) args.push("-e", `${key}=${val}`);
+    if (val !== undefined && !isReservedEnvKey(key, reservedKeys)) pushSecretEnv(key, val);
   }
 
   // Pass through generated runtime env; skip reserved keys and invalid key names.
@@ -339,7 +360,7 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
       continue;
     }
     if (isReservedEnvKey(key, reservedKeys)) continue;
-    args.push("-e", `${key}=${val}`);
+    pushSecretEnv(key, val);
   }
 
   // Core mounts.
@@ -393,7 +414,7 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
   // Image; the entrypoint ends in `sleep infinity`.
   args.push(ctx.image);
 
-  return args;
+  return { argv: args, env };
 }
 
 /**
@@ -430,7 +451,7 @@ export async function launchContainer(opts: LaunchContainerOpts): Promise<string
   const existingPaths = new Set(
     agentHomeMountPaths(agentSpecs).map((path) => join(home, path)).filter((path) => existsSync(path)),
   );
-  const args = buildDockerRunArgs(opts, {
+  const run = buildDockerRunArgs(opts, {
     name,
     home,
     user: hostSandboxUser(),
@@ -448,15 +469,15 @@ export async function launchContainer(opts: LaunchContainerOpts): Promise<string
     log.warn("[docker] sandbox containers use host networking; on macOS enable it in Docker Desktop >= 4.34 (Settings > Resources > Network > Enable host networking) or use OrbStack");
   }
   log.info(`[docker] launching container: ${name}`);
-  const run = await runCommand(args, { timeoutMs: DOCKER_RUN_TIMEOUT_MS });
-  if (run.exitCode !== 0) {
+  const result = await runCommand(run.argv, { timeoutMs: DOCKER_RUN_TIMEOUT_MS, env: run.env });
+  if (result.exitCode !== 0) {
     // Clean up any stopped container docker may have left behind.
     await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
-    throw new Error(run.exitCode === "timeout"
+    throw new Error(result.exitCode === "timeout"
       ? `docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`
-      : `docker run failed (exit ${run.exitCode}): ${run.stderr}`);
+      : `docker run failed (exit ${result.exitCode}): ${result.stderr}`);
   }
-  const containerId = run.stdout;
+  const containerId = result.stdout;
 
   try {
     await waitForSandboxReady(name);
@@ -582,6 +603,8 @@ interface CommandResult {
 interface RunCommandOptions {
   timeoutMs: number;
   cwd?: string;
+  /** Added to the inherited environment. */
+  env?: Record<string, string>;
   /** Written to the command's stdin. */
   stdin?: string;
   /** Called with each output line (stdout and stderr) as it arrives. */
@@ -593,6 +616,7 @@ interface RunCommandOptions {
 async function runCommand(argv: string[], opts: RunCommandOptions): Promise<CommandResult> {
   const proc = Bun.spawn(argv, {
     cwd: opts.cwd,
+    env: opts.env ? { ...Bun.env, ...opts.env } : undefined,
     stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
     stdout: "pipe",
     stderr: "pipe",
