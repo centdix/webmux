@@ -56,8 +56,6 @@ function makeManager(initial: ProjectEntry[] = []): {
       return {
         startLight: (): number => calls.push("startLight"),
         stopLight: (): number => calls.push("stopLight"),
-        startHeavy: (): number => calls.push("startHeavy"),
-        stopHeavy: (): number => calls.push("stopHeavy"),
         dispose: (): number => calls.push("dispose"),
       };
     },
@@ -156,7 +154,7 @@ describe("ProjectManager", () => {
 
     expect(manager.list()).toEqual([]);
     expect(registry.entries).toEqual([]);
-    expect(loopCalls.get("alpha")).toEqual(["startLight", "stopHeavy", "stopLight", "dispose"]);
+    expect(loopCalls.get("alpha")).toEqual(["startLight", "stopLight", "dispose"]);
   });
 
   it("remove is a no-op for an unknown prefix", () => {
@@ -164,18 +162,16 @@ describe("ProjectManager", () => {
     expect(() => manager.remove("ghost")).not.toThrow();
   });
 
-  it("setActive toggles heavy loops idempotently without touching light loops", () => {
+  it("setActive toggles the active flag without touching the loops", () => {
     const { manager, loopCalls } = makeManager();
     const project = manager.add("/repo/alpha");
 
     manager.setActive("alpha", true);
     expect(project.active).toBe(true);
-    manager.setActive("alpha", true); // idempotent — no second startHeavy
     manager.setActive("alpha", false);
     expect(project.active).toBe(false);
-    manager.setActive("alpha", false); // idempotent — no second stopHeavy
 
-    expect(loopCalls.get("alpha")).toEqual(["startLight", "startHeavy", "stopHeavy"]);
+    expect(loopCalls.get("alpha")).toEqual(["startLight"]);
   });
 
   it("loadPersisted registers known projects without re-persisting and skips failures", () => {
@@ -218,8 +214,6 @@ describe("ProjectManager", () => {
         return {
           startLight: (): void => {},
           stopLight: (): void => {},
-          startHeavy: (): void => {},
-          stopHeavy: (): void => {},
           dispose: (): void => hub.removeSource(project.prefix),
         };
       },
