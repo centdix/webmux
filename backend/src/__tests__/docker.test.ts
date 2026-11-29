@@ -384,11 +384,11 @@ describe("buildDockerRunArgs — git credentials", () => {
     sshAuthSock: null,
   };
 
-  it("always sets safe.directory and push.autoSetupRemote", () => {
+  it("always sets safe.directory and push.default=current", () => {
     expect(gitConfigPairs(build(makeOpts()))).toEqual([
       ["safe.directory", "/repos/my-branch"],
       ["safe.directory", "/repos/main"],
-      ["push.autoSetupRemote", "true"],
+      ["push.default", "current"],
     ]);
   });
 
