@@ -1,4 +1,4 @@
-import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { CommandUsageError, findWorktreeOrNull, formatServerError, readOptionValue, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
@@ -432,20 +432,18 @@ interface PollState {
   seenPrUrls: Set<string>;
   seenMergedUrls: Set<string>;
   sawWorktree: boolean;
+  /** True once the snapshot showed the run armed. */
+  sawArmed: boolean;
+  /** Consecutive readings disarmed with no outcome, after `sawArmed`. */
+  disarmedWithoutOutcomeReadings: number;
 }
 
 /** How the CLI reports the run outcome decided by the server-side oneshot watcher. */
-export function describeOneshotOutcome(outcome: OneshotOutcome): { stream: "stdout" | "stderr"; line: string; exitCode: number } {
-  switch (outcome.kind) {
-    case "agentFinished":
-      return outcome.prOpened
-        ? { stream: "stdout", line: `[event] agent ${outcome.agentStatus} after opening PR — exiting`, exitCode: 0 }
-        : { stream: "stderr", line: `[error] agent ${outcome.agentStatus} without opening a PR`, exitCode: 1 };
-    case "sessionClosed":
-      return { stream: "stdout", line: "[event] session closed — exiting", exitCode: 0 };
-    case "userTookOver":
-      return { stream: "stdout", line: "[event] user took over from the browser — exiting", exitCode: 0 };
-  }
+function reportOneshotOutcome(outcome: OneshotOutcome): { stream: "stdout" | "stderr"; line: string; exitCode: number } {
+  const description = describeOneshotOutcome(outcome);
+  return outcome.kind === "agentFinished" && !outcome.prOpened
+    ? { stream: "stderr", line: `[error] ${description}`, exitCode: 1 }
+    : { stream: "stdout", line: `[event] ${description} — exiting`, exitCode: 0 };
 }
 
 function recordPrEvents(
@@ -473,6 +471,7 @@ function pollProjectState(
     onWorktreeRemoved: () => void;
     onPrEvent: (line: string) => void;
     onOutcome: (outcome: OneshotOutcome) => void;
+    onDisarmedWithoutOutcome: () => void;
   },
 ): { stop: () => void } {
   const api = oneshotApi(port);
@@ -496,6 +495,18 @@ function pollProjectState(
         if (worktree.oneshotOutcome) {
           callbacks.onOutcome(worktree.oneshotOutcome);
           return;
+        }
+        // Disarmed with no outcome (a server without outcomes, or a lost meta
+        // write): nothing will ever end the run, so give up after a second reading.
+        if (worktree.oneshot) {
+          state.sawArmed = true;
+          state.disarmedWithoutOutcomeReadings = 0;
+        } else if (state.sawArmed) {
+          state.disarmedWithoutOutcomeReadings += 1;
+          if (state.disarmedWithoutOutcomeReadings >= 2) {
+            callbacks.onDisarmedWithoutOutcome();
+            return;
+          }
         }
       }
     } catch {
@@ -722,6 +733,8 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     seenPrUrls: new Set(),
     seenMergedUrls: new Set(),
     sawWorktree: false,
+    sawArmed: false,
+    disarmedWithoutOutcomeReadings: 0,
   };
 
   poller = pollProjectState(worktreeId, port, pollState, {
@@ -735,9 +748,14 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     },
     onOutcome: (outcome) => {
       flushStreamingLine(conversationState);
-      const { stream, line, exitCode } = describeOneshotOutcome(outcome);
+      const { stream, line, exitCode } = reportOneshotOutcome(outcome);
       (stream === "stdout" ? stdout : stderr)(`[${timestamp()}] ${line}`);
       finalize(exitCode);
+    },
+    onDisarmedWithoutOutcome: () => {
+      flushStreamingLine(conversationState);
+      stderr(`[${timestamp()}] [error] oneshot watcher disarmed without an outcome`);
+      finalize(1);
     },
   });
 

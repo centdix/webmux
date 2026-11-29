@@ -155,19 +155,22 @@ describe("runOneshot --resume", () => {
     expect(stderr.join("")).toContain("Worktree not found: feature/missing");
   });
 
-  /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`. */
-  function stubRunningServer(calls: string[], fields: Record<string, unknown>): void {
+  /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`
+   *  (a function gets the 1-based index of each worktree listing). */
+  function stubRunningServer(calls: string[], fields: Record<string, unknown> | ((read: number) => Record<string, unknown>)): void {
+    let reads = 0;
     globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const method = init?.method ?? "GET";
       calls.push(`${method} ${url.pathname}`);
       if (method === "POST" && url.pathname.endsWith("/open")) return Response.json({ ok: true });
       if (url.pathname.endsWith("/worktrees") || url.pathname.endsWith("/project")) {
+        reads += 1;
         return Response.json({
           pendingCreations: [],
           worktrees: [
             { id: "wt_other", branch: "feature/search", mux: true, status: "running", prs: [], oneshot: null, oneshotOutcome: null, agentName: null },
-            { id: "wt_1", branch: "feature/renamed", mux: true, status: "running", prs: [], oneshot: null, agentName: null, ...fields },
+            { id: "wt_1", branch: "feature/renamed", mux: true, status: "running", prs: [], oneshot: null, agentName: null, ...(typeof fields === "function" ? fields(reads) : fields) },
           ],
         });
       }
@@ -202,7 +205,7 @@ describe("runOneshot --resume", () => {
 
     expect(await runResume()).toBe(1);
     expect(output.stderr.join("")).toContain("[error] agent stopped without opening a PR");
-    expect(calls.some((call) => call.endsWith("/sync-prs"))).toBe(false);
+    expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/open");
   });
 
   it("exits 0 with the PR when the server reports the agent finished after opening one", async () => {
@@ -234,4 +237,15 @@ describe("runOneshot --resume", () => {
     expect(await runResume()).toBe(0);
     expect(output.stdout.join("")).toContain("[event] session closed — exiting");
   });
+
+  it("exits 1 when the watcher disarms without an outcome", async () => {
+    stubRunningServer([], (read) => ({
+      oneshot: read <= 2 ? { autoCloseOnDone: true } : null,
+      oneshotOutcome: null,
+    }));
+    const output = captureOutput();
+
+    expect(await runResume()).toBe(1);
+    expect(output.stderr.join("")).toContain("[error] oneshot watcher disarmed without an outcome");
+  }, 20_000);
 });
