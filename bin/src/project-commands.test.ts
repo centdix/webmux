@@ -4,19 +4,22 @@ import { awaitProjectSetup, parseProjectArgs } from "./project-commands";
 import { CommandUsageError } from "./shared";
 
 describe("parseProjectArgs", () => {
-  it("returns null (help) for no args or --help", () => {
-    expect(parseProjectArgs([])).toBeNull();
+  it("returns null (help) for --help", () => {
     expect(parseProjectArgs(["--help"])).toBeNull();
     expect(parseProjectArgs(["-h"])).toBeNull();
+    expect(parseProjectArgs(["rm", "--help"])).toBeNull();
   });
 
-  it("parses ls / list", () => {
+  it("requires a subcommand", () => {
+    expect(() => parseProjectArgs([])).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm"));
+  });
+
+  it("parses ls", () => {
     expect(parseProjectArgs(["ls"])).toEqual({ subcommand: "ls" });
-    expect(parseProjectArgs(["list"])).toEqual({ subcommand: "ls" });
   });
 
   it("rejects extra args to ls", () => {
-    expect(() => parseProjectArgs(["ls", "extra"])).toThrow(CommandUsageError);
+    expect(() => parseProjectArgs(["ls", "extra"])).toThrow(new CommandUsageError("Unexpected argument: extra"));
   });
 
   it("parses add with a path and defaults to the current dir", () => {
@@ -25,20 +28,22 @@ describe("parseProjectArgs", () => {
   });
 
   it("rejects extra args to add", () => {
-    expect(() => parseProjectArgs(["add", "/a", "/b"])).toThrow(CommandUsageError);
+    expect(() => parseProjectArgs(["add", "/a", "/b"])).toThrow(new CommandUsageError("Unexpected argument: /b"));
   });
 
-  it("parses rm / remove with a prefix", () => {
+  it("parses rm with a prefix", () => {
     expect(parseProjectArgs(["rm", "my-service"])).toEqual({ subcommand: "rm", prefix: "my-service" });
-    expect(parseProjectArgs(["remove", "my-service"])).toEqual({ subcommand: "rm", prefix: "my-service" });
   });
 
   it("requires a prefix for rm", () => {
-    expect(() => parseProjectArgs(["rm"])).toThrow(CommandUsageError);
+    expect(() => parseProjectArgs(["rm"])).toThrow(new CommandUsageError("Missing required argument: <prefix>"));
   });
 
-  it("rejects unknown subcommands", () => {
-    expect(() => parseProjectArgs(["frobnicate"])).toThrow(CommandUsageError);
+  it("rejects unknown subcommands, the dropped list/remove aliases and unknown options", () => {
+    for (const subcommand of ["frobnicate", "list", "remove"]) {
+      expect(() => parseProjectArgs([subcommand])).toThrow(new CommandUsageError(`Unknown project subcommand: ${subcommand}`));
+    }
+    expect(() => parseProjectArgs(["ls", "--bogus"])).toThrow(new CommandUsageError("Unknown option: --bogus"));
   });
 });
 

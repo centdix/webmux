@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { CommandUsageError } from "./commands";
 import {
   generateServiceFile,
   parseEnvCliArgs,
+  parseServiceArgs,
   parseInstalledServiceConfig,
   readEnvVarsFromUnit,
   readPortFromUnit,
@@ -81,53 +83,68 @@ describe("shouldPersistProject", () => {
 });
 
 describe("parseEnvCliArgs", () => {
-  it("collects multiple --env KEY=VAL pairs", () => {
-    const { envVars, errors } = parseEnvCliArgs([
-      "--env", "LINEAR_API_KEY=lin_xyz",
-      "--env", "GITHUB_TOKEN=ghp_abc",
-    ]);
+  it("collects multiple KEY=VAL pairs", () => {
+    const { envVars, errors } = parseEnvCliArgs(["LINEAR_API_KEY=lin_xyz", "GITHUB_TOKEN=ghp_abc"]);
     expect(errors).toEqual([]);
     expect(envVars).toEqual({ LINEAR_API_KEY: "lin_xyz", GITHUB_TOKEN: "ghp_abc" });
   });
 
   it("preserves '=' characters inside the value", () => {
-    const { envVars, errors } = parseEnvCliArgs(["--env", "JWT=a.b=c"]);
+    const { envVars, errors } = parseEnvCliArgs(["JWT=a.b=c"]);
     expect(errors).toEqual([]);
     expect(envVars).toEqual({ JWT: "a.b=c" });
   });
 
   it("rejects malformed pairs without dropping subsequent ones", () => {
-    const { envVars, errors } = parseEnvCliArgs([
-      "--env", "no_equals_here",
-      "--env", "GOOD=ok",
-    ]);
+    const { envVars, errors } = parseEnvCliArgs(["no_equals_here", "GOOD=ok"]);
     expect(errors.length).toBe(1);
     expect(errors[0]).toContain("KEY=VALUE");
     expect(envVars).toEqual({ GOOD: "ok" });
   });
 
   it("rejects keys that aren't valid identifiers", () => {
-    const { envVars, errors } = parseEnvCliArgs(["--env", "1BAD=x"]);
+    const { envVars, errors } = parseEnvCliArgs(["1BAD=x"]);
     expect(errors.length).toBe(1);
     expect(envVars).toEqual({});
   });
 
   it("refuses reserved generator keys", () => {
-    const { errors } = parseEnvCliArgs(["--env", "PATH=/tmp"]);
+    const { errors } = parseEnvCliArgs(["PATH=/tmp"]);
     expect(errors.length).toBe(1);
     expect(errors[0]).toContain("PATH");
   });
+});
 
-  it("flags a trailing --env with no argument", () => {
-    const { envVars, errors } = parseEnvCliArgs(["--env"]);
-    expect(errors).toEqual(["--env requires a KEY=VALUE argument"]);
-    expect(envVars).toEqual({});
+describe("parseServiceArgs", () => {
+  it("returns null for --help", () => {
+    expect(parseServiceArgs(["--help"])).toBeNull();
+    expect(parseServiceArgs(["install", "-h"])).toBeNull();
   });
 
-  it("ignores positional flags that aren't --env", () => {
-    const { envVars, errors } = parseEnvCliArgs(["--port", "5111", "--env", "A=1"]);
-    expect(errors).toEqual([]);
-    expect(envVars).toEqual({ A: "1" });
+  it("parses the action and its flags", () => {
+    expect(parseServiceArgs(["install", "--port", "5112", "-y", "--no-auto-env", "--env", "A=1", "--env=B=x=y"])).toEqual({
+      action: "install",
+      port: 5112,
+      autoPickup: false,
+      autoConfirm: true,
+      cliEnv: { A: "1", B: "x=y" },
+    });
+    expect(parseServiceArgs(["status"])).toEqual({ action: "status", port: null, autoPickup: true, autoConfirm: false, cliEnv: {} });
+  });
+
+  it("rejects a missing or unknown action, extra arguments and unknown options", () => {
+    expect(() => parseServiceArgs([])).toThrow(new CommandUsageError("Missing subcommand: install|uninstall|restart|status|logs"));
+    expect(() => parseServiceArgs(["start"])).toThrow(new CommandUsageError("Unknown service subcommand: start"));
+    expect(() => parseServiceArgs(["status", "now"])).toThrow(new CommandUsageError("Unexpected argument: now"));
+    expect(() => parseServiceArgs(["install", "--bogus"])).toThrow(new CommandUsageError("Unknown option: --bogus"));
+  });
+
+  it("keeps the --port and --env validation messages", () => {
+    expect(() => parseServiceArgs(["install", "--port", "abc"])).toThrow(new CommandUsageError("--port requires a numeric value"));
+    expect(() => parseServiceArgs(["install", "--env"])).toThrow(new CommandUsageError("--env requires a value"));
+    expect(() => parseServiceArgs(["install", "--env", "PATH=/tmp", "--env", "nope"])).toThrow(
+      new CommandUsageError("--env cannot set PATH — it is managed by the service unit; --env expects KEY=VALUE (got: nope)"),
+    );
   });
 });
 

@@ -79,6 +79,12 @@ describe("webmux entrypoint", () => {
     expect(() => parseRootArgs(["--port", "abc", "list"])).toThrow(new CommandUsageError("--port requires a numeric value"));
   });
 
+  it("exits 2 with the command synopsis on a usage error", () => {
+    const result = Bun.spawnSync(["bun", webmuxEntry, "project", "list"], { stdout: "pipe", stderr: "pipe" });
+    expect(result.exitCode).toBe(2);
+    expect(decoder.decode(result.stderr)).toBe("error: Unknown project subcommand: list\nusage: webmux project ls | add [<path>] | rm <prefix>\n");
+  });
+
   it("parses --app flag", () => {
     delete process.env.PORT;
 

@@ -336,12 +336,6 @@ export function getCommandSpec(name: CommandName): CommandSpec {
   return spec;
 }
 
-/** The fixed first arguments a command accepts (e.g. `service` actions). */
-export function getCommandChoices(name: CommandName): string[] {
-  const completion = getCommandSpec(name).completion;
-  return completion?.kind === "choices" ? completion.choices.map((choice) => choice.name) : [];
-}
-
 /** The first usage line without its inline description, printed after a usage error; the root synopsis for null. */
 export function getCommandSynopsis(name: CommandName | null): string {
   if (name === null) return ROOT_SYNOPSIS;

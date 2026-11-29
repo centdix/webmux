@@ -291,8 +291,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
 
   if (parsed.command === "service") {
     const { default: service } = await import("./service.ts");
-    await service(parsed.commandArgs);
-    process.exit(0);
+    process.exit(await service(parsed.commandArgs));
   }
 
   if (parsed.command === "update") {

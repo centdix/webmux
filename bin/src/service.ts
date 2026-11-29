@@ -4,7 +4,8 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
-import { getCommandChoices } from "./commands";
+import { CommandUsageError, getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
+import { NotFoundError, reportError } from "./errors";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -373,20 +374,12 @@ export interface CliEnvParseResult {
   errors: string[];
 }
 
-/** Parse repeated `--env KEY=VAL` occurrences out of the CLI args. The split
- *  is anchored on the first `=` so values containing `=` (JWTs, base64) pass
- *  through intact. */
-export function parseEnvCliArgs(args: string[]): CliEnvParseResult {
+/** Parse the `--env KEY=VAL` values. The split is anchored on the first `=`
+ *  so values containing `=` (JWTs, base64) pass through intact. */
+export function parseEnvCliArgs(values: string[]): CliEnvParseResult {
   const envVars: Record<string, string> = {};
   const errors: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] !== "--env") continue;
-    const raw = args[i + 1];
-    if (raw === undefined) {
-      errors.push("--env requires a KEY=VALUE argument");
-      break;
-    }
-    i++;
+  for (const raw of values) {
     const eq = raw.indexOf("=");
     if (eq <= 0) {
       errors.push(`--env expects KEY=VALUE (got: ${raw})`);
@@ -446,7 +439,7 @@ async function install(
   portExplicit: boolean,
   envVarNotes: string[],
   autoConfirm: boolean,
-): Promise<void> {
+): Promise<number> {
   const filePath = serviceFilePath(config);
   const alreadyInstalled = isInstalled(config);
 
@@ -503,17 +496,16 @@ async function install(
   // rather than hanging on a confirm nobody can answer.
   const decision = resolveConfirmDecision(autoConfirm, isInteractive());
   if (decision === "abort-noninteractive") {
-    p.log.info(
+    throw new CommandUsageError(
       `Non-interactive environment — not ${alreadyInstalled ? "reinstalling" : "installing"}. ` +
         "Re-run with --yes to confirm and apply the plan above.",
     );
-    return;
   }
   if (decision === "prompt") {
     const ok = await p.confirm({ message: alreadyInstalled ? "Reinstall?" : "Proceed?" });
     if (p.isCancel(ok) || !ok) {
       p.log.info("Aborted.");
-      return;
+      return 0;
     }
   }
 
@@ -547,10 +539,7 @@ async function install(
 
   for (const cmd of commands) {
     const result = runCommand(cmd);
-    if (!result.success) {
-      p.log.error(`Command failed: ${formatCommand(cmd)}\n${result.stderr.toString()}`);
-      return;
-    }
+    if (!result.success) throw commandFailure(cmd, result);
     p.log.success(`$ ${formatCommand(cmd)}`);
   }
 
@@ -565,15 +554,20 @@ async function install(
 
   p.log.info(`Check status: webmux service status`);
   p.log.info(`View logs:    webmux service logs`);
+  return 0;
 }
 
-async function uninstall(config: ServiceConfig): Promise<void> {
-  const filePath = serviceFilePath(config);
+function commandFailure(cmd: Command, result: RunResult): Error {
+  return new Error(`Command failed: ${formatCommand(cmd)}\n${result.stderr.toString().trim()}`.trimEnd());
+}
 
-  if (!isInstalled(config)) {
-    p.log.error("Service is not installed.");
-    return;
-  }
+function requireInstalled(config: ServiceConfig): void {
+  if (!isInstalled(config)) throw new NotFoundError("Service is not installed.");
+}
+
+async function uninstall(config: ServiceConfig): Promise<number> {
+  const filePath = serviceFilePath(config);
+  requireInstalled(config);
 
   const commands = uninstallCommands(config);
 
@@ -590,7 +584,7 @@ async function uninstall(config: ServiceConfig): Promise<void> {
   const ok = await p.confirm({ message: "Proceed?" });
   if (p.isCancel(ok) || !ok) {
     p.log.info("Aborted.");
-    return;
+    return 0;
   }
 
   for (const cmd of commands) {
@@ -606,42 +600,33 @@ async function uninstall(config: ServiceConfig): Promise<void> {
   p.log.success(`Removed ${filePath}`);
 
   p.log.success("Service uninstalled.");
+  return 0;
 }
 
-function restart(config: ServiceConfig): void {
-  if (!isInstalled(config)) {
-    p.log.error("Service is not installed.");
-    return;
-  }
+function restart(config: ServiceConfig): number {
+  requireInstalled(config);
 
   for (const cmd of restartCommands(config)) {
     const result = runCommand(cmd);
-    if (!result.success) {
-      p.log.error(`Command failed: ${formatCommand(cmd)}\n${result.stderr.toString()}`);
-      return;
-    }
+    if (!result.success) throw commandFailure(cmd, result);
   }
   p.log.success("Service restarted.");
+  return 0;
 }
 
-function status(config: ServiceConfig): void {
-  if (!isInstalled(config)) {
-    p.log.error("Service is not installed.");
-    return;
-  }
+/** Exits 1 when the service manager reports the service as not running. */
+function status(config: ServiceConfig): number {
+  requireInstalled(config);
 
-  if (config.platform === "linux") {
-    printRunResult(run("systemctl", ["--user", "status", config.serviceName]));
-  } else {
-    printRunResult(run("launchctl", ["list", `com.webmux.${config.serviceName}`]));
-  }
+  const result = config.platform === "linux"
+    ? run("systemctl", ["--user", "status", config.serviceName])
+    : run("launchctl", ["list", `com.webmux.${config.serviceName}`]);
+  printRunResult(result);
+  return result.success ? 0 : 1;
 }
 
-function logs(config: ServiceConfig): void {
-  if (!isInstalled(config)) {
-    p.log.error("Service is not installed.");
-    return;
-  }
+async function logs(config: ServiceConfig): Promise<number> {
+  requireInstalled(config);
 
   let proc: ReturnType<typeof Bun.spawn>;
   if (config.platform === "linux") {
@@ -651,123 +636,69 @@ function logs(config: ServiceConfig): void {
     );
   } else {
     const logPath = join(homedir(), "Library", "Logs", `webmux-${config.serviceName}.log`);
-    if (!existsSync(logPath)) {
-      p.log.error(`Log file not found: ${logPath}`);
-      return;
-    }
+    if (!existsSync(logPath)) throw new NotFoundError(`Log file not found: ${logPath}`);
     proc = Bun.spawn(["tail", "-f", logPath], {
       stdout: "inherit",
       stderr: "inherit",
     });
   }
   process.on("SIGINT", () => proc.kill());
-  proc.exited.then((code) => process.exit(code));
+  return await proc.exited;
 }
 
 // ── Main ────────────────────────────────────────────────────────────────────
 
-function usage(): void {
-  console.log(`
-webmux service — Manage webmux as a system service
-
-webmux runs as a single multi-project service per machine. Install it once;
-add more projects from the dashboard or with \`webmux project add\`.
-
-Usage:
-  webmux service install     Install, enable, and start the service
-  webmux service uninstall   Stop, disable, and remove the service
-  webmux service restart     Restart the service (e.g. to reload config env)
-  webmux service status      Show service status
-  webmux service logs        Tail service logs
-
-Options:
-  --port N                   Pin the service to a port (default: 5111). On
-                             reinstall without --port the existing port is kept.
-  --yes, -y                  Skip the confirmation prompt and install. In a
-                             non-interactive shell (CI, pipe) install prints the
-                             plan and stops unless --yes is passed.
-  --env KEY=VALUE            Bake an environment variable into the service
-                             unit (repeatable). Reserved keys PORT,
-                             WEBMUX_PROJECT_DIR, and PATH are rejected.
-  --no-auto-env              Skip auto-detection of webmux-relevant env vars
-                             from the current shell (default: detect
-                             ${AUTO_PICKUP_ENV_VARS.join(", ")}).
-                             Useful in CI / non-interactive installs.
-
-  When any env var is set, the unit file is written with mode 0600 so
-  secrets are readable only by the installing user.
-
-  Alternatively, put machine-wide secrets (e.g. LINEAR_API_KEY) in
-  ~/.config/webmux/.env — the server loads it at startup regardless of which
-  directory it runs from, so they survive updates without re-baking the unit.
-`);
+export interface ParsedServiceCommand {
+  action: string;
+  /** The `--port` value, null when omitted. */
+  port: number | null;
+  autoPickup: boolean;
+  autoConfirm: boolean;
+  cliEnv: Record<string, string>;
 }
 
-export default async function service(args: string[]): Promise<void> {
-  const action = args[0];
+export function parseServiceArgs(args: string[]): ParsedServiceCommand | null {
+  const parsed = parseCommandArgs("service", args);
+  if (!parsed) return null;
+  const action = requireSubcommand("service", parsed);
+  if (parsed.positionals[1]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[1]}`);
 
-  if (!action || action === "--help" || action === "-h") {
-    usage();
-    return;
-  }
+  const rawPort = parsed.string("port");
+  const port = rawPort === undefined ? null : parseInt(rawPort, 10);
+  if (Number.isNaN(port)) throw new CommandUsageError("--port requires a numeric value");
 
-  if (!getCommandChoices("service").includes(action)) {
-    p.log.error(`Unknown action: ${action}`);
-    usage();
-    return;
-  }
+  const cliEnv = parseEnvCliArgs(parsed.strings("env"));
+  if (cliEnv.errors.length > 0) throw new CommandUsageError(cliEnv.errors.join("; "));
 
+  return {
+    action,
+    port,
+    autoPickup: !parsed.flag("no-auto-env"),
+    autoConfirm: parsed.flag("yes"),
+    cliEnv: cliEnv.envVars,
+  };
+}
+
+async function runService(parsed: ParsedServiceCommand): Promise<number> {
   const platform = getPlatform();
   if (!platform) {
-    p.log.error(`Unsupported platform: ${process.platform}. Only linux and macOS are supported.`);
-    return;
+    throw new Error(`Unsupported platform: ${process.platform}. Only linux and macOS are supported.`);
   }
 
   const serviceManager = platform === "linux" ? "systemctl" : "launchctl";
-  const smResult = run("which", [serviceManager]);
-  if (!smResult.success) {
-    p.log.error(`${serviceManager} not found. Cannot manage services on this system.`);
-    return;
+  if (!run("which", [serviceManager]).success) {
+    throw new Error(`${serviceManager} not found. Cannot manage services on this system.`);
   }
 
   const webmuxPath = resolveWebmuxPath();
-  if (!webmuxPath) {
-    p.log.error("Could not find webmux in PATH.");
-    return;
-  }
-
-  let port = parseInt(process.env.PORT || "5111");
-  let portExplicit = false;
-  let autoPickup = true;
-  let autoConfirm = false;
-  for (let i = 1; i < args.length; i++) {
-    if (args[i] === "--port" && args[i + 1]) {
-      const parsed = parseInt(args[++i]);
-      if (Number.isNaN(parsed)) {
-        p.log.error("--port requires a numeric value");
-        return;
-      }
-      port = parsed;
-      portExplicit = true;
-    } else if (args[i] === "--no-auto-env") {
-      autoPickup = false;
-    } else if (args[i] === "--yes" || args[i] === "-y") {
-      autoConfirm = true;
-    }
-  }
-
-  const cliEnv = parseEnvCliArgs(args.slice(1));
-  if (cliEnv.errors.length > 0) {
-    for (const err of cliEnv.errors) p.log.error(err);
-    return;
-  }
+  if (!webmuxPath) throw new Error("Could not find webmux in PATH.");
 
   // One multi-project service per machine, under a fixed name.
   const serviceName = "webmux";
 
   let envVars: Record<string, string> = {};
   let envVarNotes: string[] = [];
-  if (action === "install") {
+  if (parsed.action === "install") {
     const existing = isInstalledAt(platform, serviceName)
       ? readEnvVarsFromUnit(
           platform === "linux"
@@ -777,10 +708,10 @@ export default async function service(args: string[]): Promise<void> {
         )
       : {};
     const resolved = resolveEnvVars({
-      cliEnv: cliEnv.envVars,
+      cliEnv: parsed.cliEnv,
       processEnv: process.env,
       existing,
-      autoPickup,
+      autoPickup: parsed.autoPickup,
     });
     envVars = resolved.envVars;
     envVarNotes = resolved.notes;
@@ -790,26 +721,36 @@ export default async function service(args: string[]): Promise<void> {
     platform,
     serviceName,
     webmuxPath,
-    port,
+    port: parsed.port ?? parseInt(process.env.PORT || "5111", 10),
     envVars,
   };
 
-  switch (action) {
+  switch (parsed.action) {
     case "install":
-      await install(config, portExplicit, envVarNotes, autoConfirm);
-      break;
+      return await install(config, parsed.port !== null, envVarNotes, parsed.autoConfirm);
     case "uninstall":
-      await uninstall(config);
-      break;
+      return await uninstall(config);
     case "restart":
-      restart(config);
-      break;
+      return restart(config);
     case "status":
-      status(config);
-      break;
+      return status(config);
     case "logs":
-      logs(config);
-      break;
+      return await logs(config);
+    default:
+      throw new CommandUsageError(`Unknown service subcommand: ${parsed.action}`);
+  }
+}
+
+export default async function service(args: string[]): Promise<number> {
+  try {
+    const parsed = parseServiceArgs(args);
+    if (!parsed) {
+      console.log(getCommandUsage("service"));
+      return 0;
+    }
+    return await runService(parsed);
+  } catch (error) {
+    return reportError(error, { command: "service" });
   }
 }
 
