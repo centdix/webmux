@@ -212,6 +212,12 @@ export function buildWorktreeWindowName(branch: string): string {
   return `wm-${branch}`;
 }
 
+/** Where the agent window of the worktree on `branch` lives, as webmux names it when it opens the worktree. */
+export function buildWorktreeTmuxTarget(projectRoot: string, branch: string): { session: string; windowTarget: string } {
+  const session = buildProjectSessionName(projectRoot);
+  return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
+}
+
 /** Hidden window that holds a worktree's parked (inactive) tab panes. */
 export function buildWorktreeParkingWindowName(branch: string): string {
   return `wm-${branch}-tabs`;

@@ -143,6 +143,14 @@ export const BranchListResponseSchema = z.object({
 
 export const WorktreeSourceSchema = z.enum(["ui", "oneshot"]);
 
+// Accept any case at the boundary, then normalize and validate against the
+// team-key shape. Invalid inputs (e.g. "ENG-1") get a clear 400 instead of
+// being forwarded to Linear for a vague 404.
+const LinearTeamKeyInputSchema = z.string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(LinearTeamKeySchema);
+
 export const CreateWorktreeRequestSchema = z.object({
   mode: WorktreeCreateModeSchema.optional(),
   branch: z.string().optional(),
@@ -154,14 +162,7 @@ export const CreateWorktreeRequestSchema = z.object({
   envOverrides: z.record(z.string()).optional(),
   createLinearTicket: z.literal(true).optional(),
   linearTitle: z.string().optional(),
-  // Accept any case at the boundary, then normalize and validate against the
-  // team-key shape. Invalid inputs (e.g. "ENG-1") get a clear 400 instead of
-  // being forwarded to Linear for a vague 404.
-  linearTeamKey: z.string()
-    .trim()
-    .transform((value) => value.toUpperCase())
-    .pipe(LinearTeamKeySchema)
-    .optional(),
+  linearTeamKey: LinearTeamKeyInputSchema.optional(),
   fromLinear: FromLinearInputSchema.optional(),
   source: WorktreeSourceSchema.optional(),
   oneshot: OneshotConfigSchema.optional(),
@@ -174,9 +175,36 @@ export const OpenWorktreeRequestSchema = z.object({
   oneshot: OneshotConfigSchema.optional(),
 });
 
+/** Where a worktree's agent window lives in tmux. */
+export const TmuxTargetSchema = z.object({
+  session: z.string(),
+  /** Exact target for `tmux select-window -t`. */
+  windowTarget: z.string(),
+});
+
+export const OpenWorktreeResponseSchema = z.object({
+  ok: z.literal(true),
+  tmux: TmuxTargetSchema,
+});
+
 export const CreateWorktreeResponseSchema = z.object({
   /** The created worktrees, primary first. */
-  worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string() })).min(1),
+  worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string(), tmux: TmuxTargetSchema })).min(1),
+});
+
+export const PruneWorktreesRequestSchema = z.object({
+  dryRun: z.boolean().optional(),
+});
+
+export const PruneWorktreesResponseSchema = z.object({
+  /** Closed worktrees removed, or with `dryRun` the ones that would be. */
+  branches: z.array(z.string()),
+});
+
+export const RestoreSessionsResponseSchema = z.object({
+  restored: z.array(z.object({ branch: z.string(), tmux: TmuxTargetSchema })),
+  skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
+  failed: z.array(z.object({ branch: z.string(), error: z.string() })),
 });
 
 export const SetWorktreeArchivedRequestSchema = z.object({
@@ -332,6 +360,21 @@ export const AutoNameConfigResponseSchema = z.object({
     systemPrompt: z.string().optional(),
   }).nullable(),
   linearAvailability: LinearIssueAvailabilitySchema,
+});
+
+export const LinearDuplicateCheckRequestSchema = z.object({
+  prompt: z.string().trim().min(1),
+  teamKey: LinearTeamKeyInputSchema,
+});
+
+export const LinearTitleSourceSchema = z.enum(["llm", "heuristic_no_config", "heuristic_fallback"]);
+
+export const LinearDuplicateCheckResponseSchema = z.object({
+  /** Issue title derived from the prompt. */
+  title: z.string(),
+  titleSource: LinearTitleSourceSchema,
+  /** An existing team issue describing the same task; only searched when autoName is configured. */
+  duplicate: z.object({ identifier: z.string(), title: z.string(), url: z.string() }).nullable(),
 });
 
 export const WorktreeCreationStateSchema = z.object({
@@ -795,6 +838,14 @@ export type CreateWorktreeRequest = z.infer<typeof CreateWorktreeRequestSchema>;
 export type OpenWorktreeRequest = z.infer<typeof OpenWorktreeRequestSchema>;
 export type WorktreeSource = z.infer<typeof WorktreeSourceSchema>;
 export type CreateWorktreeResponse = z.infer<typeof CreateWorktreeResponseSchema>;
+export type TmuxTarget = z.infer<typeof TmuxTargetSchema>;
+export type OpenWorktreeResponse = z.infer<typeof OpenWorktreeResponseSchema>;
+export type PruneWorktreesRequest = z.infer<typeof PruneWorktreesRequestSchema>;
+export type PruneWorktreesResponse = z.infer<typeof PruneWorktreesResponseSchema>;
+export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSchema>;
+export type LinearDuplicateCheckRequest = z.infer<typeof LinearDuplicateCheckRequestSchema>;
+export type LinearTitleSource = z.infer<typeof LinearTitleSourceSchema>;
+export type LinearDuplicateCheckResponse = z.infer<typeof LinearDuplicateCheckResponseSchema>;
 export type SetWorktreeArchivedRequest = z.infer<typeof SetWorktreeArchivedRequestSchema>;
 export type SetWorktreeArchivedResponse = z.infer<typeof SetWorktreeArchivedResponseSchema>;
 export type SetWorktreeLabelRequest = z.infer<typeof SetWorktreeLabelRequestSchema>;

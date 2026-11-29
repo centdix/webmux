@@ -41,6 +41,7 @@ export type {
   CiCheck,
   CreateWorktreeRequest,
   CreateWorktreeResponse,
+  TmuxTarget,
   LinearIssue,
   LinearIssueAvailability,
   LinearIssueLabel,

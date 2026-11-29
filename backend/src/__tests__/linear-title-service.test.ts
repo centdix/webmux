@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+  checkLinearDuplicate,
+  type CheckLinearDuplicateDependencies,
   extractKeywords,
   findDuplicateLinearIssue,
   polishLinearIssueTitle,
@@ -323,5 +325,74 @@ describe("findDuplicateLinearIssue", () => {
       runLlm: async () => okLlm("ENG-1"),
     });
     expect(result).toBeNull();
+  });
+});
+
+describe("checkLinearDuplicate", () => {
+  const autoName = { provider: "claude" as const };
+  const duplicateIssue = makeIssue({ identifier: "ENG-7", title: "Fix the login redirect" });
+
+  function deps(overrides: Partial<CheckLinearDuplicateDependencies> = {}): CheckLinearDuplicateDependencies & { teamKeys: string[] } {
+    const teamKeys: string[] = [];
+    return {
+      teamKeys,
+      polishTitle: async () => ({ title: "Fix login redirect", source: "llm" }),
+      fetchTeam: async (teamKey) => {
+        teamKeys.push(teamKey);
+        return { ok: true, data: { id: "team-1", key: teamKey, name: "Eng" } };
+      },
+      findDuplicate: async () => duplicateIssue,
+      ...overrides,
+    };
+  }
+
+  it("returns the polished title and the duplicate found in the team", async () => {
+    const d = deps();
+    const result = await checkLinearDuplicate({ prompt: "fix the login redirect", teamKey: "ENG", autoName }, d);
+
+    expect(d.teamKeys).toEqual(["ENG"]);
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        title: "Fix login redirect",
+        titleSource: "llm",
+        duplicate: { identifier: "ENG-7", title: "Fix the login redirect", url: duplicateIssue.url },
+      },
+    });
+  });
+
+  it("skips the duplicate search without autoName", async () => {
+    const result = await checkLinearDuplicate(
+      { prompt: "fix the login redirect", teamKey: "ENG", autoName: null },
+      deps({
+        polishTitle: async () => ({ title: "fix the login redirect", source: "heuristic_no_config" }),
+        findDuplicate: async () => {
+          throw new Error("unexpected search");
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      data: { title: "fix the login redirect", titleSource: "heuristic_no_config", duplicate: null },
+    });
+  });
+
+  it("answers 400 when no title can be derived", async () => {
+    const result = await checkLinearDuplicate(
+      { prompt: "   ", teamKey: "ENG", autoName },
+      deps({ polishTitle: async () => null }),
+    );
+
+    expect(result).toEqual({ ok: false, error: "Linear issue title could not be derived from the prompt", status: 400 });
+  });
+
+  it("passes the team lookup failure through", async () => {
+    const result = await checkLinearDuplicate(
+      { prompt: "fix the login redirect", teamKey: "NOPE", autoName },
+      deps({ fetchTeam: async () => ({ ok: false, error: "Linear team not found for key: NOPE", status: 404 }) }),
+    );
+
+    expect(result).toEqual({ ok: false, error: "Linear team not found for key: NOPE", status: 404 });
   });
 });

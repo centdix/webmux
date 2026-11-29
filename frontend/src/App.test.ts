@@ -4,6 +4,7 @@ import type {
   AgentsUiWorktreeConversationResponse,
   AppConfig,
   CreateWorktreeResponse,
+  TmuxTarget,
   AppNotification,
   PendingCreationInfo,
   LinearIssue,
@@ -294,7 +295,11 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 
 /** A create response for the given branches; ids follow `createWorktree`'s `wt-<branch>`. */
 function createdResult(...branches: string[]): CreateWorktreeResponse {
-  return { worktrees: branches.map((branch) => ({ branch, worktreeId: `wt-${branch}` })) };
+  return { worktrees: branches.map((branch) => ({ branch, worktreeId: `wt-${branch}`, tmux: tmuxTarget(branch) })) };
+}
+
+function tmuxTarget(branch: string): TmuxTarget {
+  return { session: "wm-webmux", windowTarget: `wm-webmux:=wm-${branch}` };
 }
 
 function createWorktree(
@@ -543,7 +548,7 @@ describe("App create selection", () => {
       unpushedCommits: [],
     });
     vi.mocked(subscribeNotifications).mockReturnValue(() => {});
-    vi.mocked(api.openWorktree).mockResolvedValue({ ok: true });
+    vi.mocked(api.openWorktree).mockResolvedValue({ ok: true, tmux: tmuxTarget("feature/x") });
     vi.mocked(api.closeWorktree).mockResolvedValue({ ok: true });
     vi.mocked(api.removeWorktree).mockResolvedValue({ ok: true });
     vi.mocked(api.setWorktreeArchived).mockResolvedValue({ ok: true, archived: true });
@@ -1304,8 +1309,8 @@ describe("App create selection", () => {
     ]);
     createResult.resolve({
       worktrees: [
-        { branch: "claude-feature/new", worktreeId: primaryId },
-        { branch: "codex-feature/new", worktreeId: "wt-second" },
+        { branch: "claude-feature/new", worktreeId: primaryId, tmux: tmuxTarget("claude-feature/new") },
+        { branch: "codex-feature/new", worktreeId: "wt-second", tmux: tmuxTarget("codex-feature/new") },
       ],
     });
 

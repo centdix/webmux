@@ -200,7 +200,17 @@ interface ResolvedCreateLifecycleWorktreeInput extends Omit<CreateLifecycleWorkt
   worktreeId: string;
 }
 
+export interface PruneWorktreesOptions {
+  /** Only list the closed worktrees that would be removed. */
+  dryRun?: boolean;
+  /** Worktrees to leave alone (e.g. busy with another request). */
+  skip?: (worktreeId: string) => boolean;
+  /** Runs each removal, so the caller can guard it. */
+  guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<void>) => Promise<void>;
+}
+
 export interface PruneWorktreesResult {
+  /** Branches removed, or with `dryRun` the ones that would be. */
   removedBranches: string[];
 }
 
@@ -741,20 +751,21 @@ export class LifecycleService {
     }
   }
 
-  async pruneWorktrees(): Promise<PruneWorktreesResult> {
+  async pruneWorktrees(options: PruneWorktreesOptions = {}): Promise<PruneWorktreesResult> {
     try {
-      const resolvedWorktrees = await this.resolveAllWorktrees();
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
       const windows = await this.listTmuxWindows();
-      const removedBranches: string[] = [];
+      const closed = (await this.resolveAllWorktrees()).filter((resolved) =>
+        !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch)
+        && !options.skip?.(resolved.worktreeId)
+      );
+      if (options.dryRun) return { removedBranches: closed.map((resolved) => resolved.branch) };
 
-      for (const resolved of resolvedWorktrees) {
-        const { branch } = resolved;
-        if (findWindow(windows, sessionName, resolved.worktreeId, branch)) {
-          continue;
-        }
-        await this.removeResolvedWorktree(resolved);
-        removedBranches.push(branch);
+      const guardRemoval = options.guardRemoval ?? ((_worktreeId, _branch, remove) => remove());
+      const removedBranches: string[] = [];
+      for (const resolved of closed) {
+        await guardRemoval(resolved.worktreeId, resolved.branch, () => this.removeResolvedWorktree(resolved));
+        removedBranches.push(resolved.branch);
       }
 
       return { removedBranches };

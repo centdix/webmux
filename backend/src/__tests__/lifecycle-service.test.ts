@@ -2534,6 +2534,52 @@ describe("LifecycleService", () => {
     expect(runtime.listWorktrees().map((entry) => entry.branch)).toEqual(["feature-prune-docker"]);
   });
 
+  it("lists the closed worktrees without removing them on a dry run", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const hooks = new FakeHookRunner();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), hooks);
+
+    await lifecycle.createWorktree({ branch: "feature-dry-closed" });
+    await lifecycle.createWorktree({ branch: "feature-dry-open" });
+    await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-dry-closed"));
+
+    const result = await lifecycle.pruneWorktrees({ dryRun: true });
+
+    expect(result.removedBranches).toEqual(["feature-dry-closed"]);
+    expect(hooks.calls.filter((call) => call.name === "preRemove")).toEqual([]);
+    expect(run(["git", "branch", "--list", "feature-dry-closed"], repoRoot)).not.toBe("");
+  });
+
+  it("leaves skipped worktrees alone and runs each removal through the guard", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner());
+
+    await lifecycle.createWorktree({ branch: "feature-busy" });
+    await lifecycle.createWorktree({ branch: "feature-idle" });
+    const busyId = await worktreeIdOf(repoRoot, "feature-busy");
+    const idleId = await worktreeIdOf(repoRoot, "feature-idle");
+    await lifecycle.closeWorktree(busyId);
+    await lifecycle.closeWorktree(idleId);
+
+    const guarded: string[] = [];
+    const result = await lifecycle.pruneWorktrees({
+      skip: (worktreeId) => worktreeId === busyId,
+      guardRemoval: async (worktreeId, branch, remove) => {
+        guarded.push(`${worktreeId}:${branch}`);
+        await remove();
+      },
+    });
+
+    expect(result.removedBranches).toEqual(["feature-idle"]);
+    expect(guarded).toEqual([`${idleId}:feature-idle`]);
+    expect(run(["git", "branch", "--list", "feature-busy"], repoRoot)).not.toBe("");
+    expect(run(["git", "branch", "--list", "feature-idle"], repoRoot)).toBe("");
+  });
+
   it("prunes nothing when all worktrees are open", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();

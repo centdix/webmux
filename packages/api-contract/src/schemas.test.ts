@@ -1,5 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { AllProjectWorktreesResponseSchema, RegisterWorktreeArtifactRequestSchema, WorktreeArtifactSchema, CreateWorktreeResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
+import {
+  AllProjectWorktreesResponseSchema,
+  CreateWorktreeResponseSchema,
+  LinearDuplicateCheckRequestSchema,
+  OpenWorktreeResponseSchema,
+  ProjectSnapshotSchema,
+  ProjectWorktreeSnapshotSchema,
+  RegisterWorktreeArtifactRequestSchema,
+  RestoreSessionsResponseSchema,
+  WorktreeArtifactSchema,
+} from "./schemas";
 
 const worktree = {
   id: "u-0123456789abcdef",
@@ -84,17 +94,49 @@ describe("pending creations", () => {
   });
 });
 
+const tmuxTarget = { session: "wm-webmux-1a2b3c4d", windowTarget: "wm-webmux-1a2b3c4d:=wm-feature/search" };
+
 describe("CreateWorktreeResponseSchema", () => {
   it("carries each created worktree's id with its branch, primary first", () => {
     const response = {
       worktrees: [
-        { worktreeId: "wt-claude", branch: "claude-feature/search" },
-        { worktreeId: "wt-codex", branch: "codex-feature/search" },
+        { worktreeId: "wt-claude", branch: "claude-feature/search", tmux: tmuxTarget },
+        { worktreeId: "wt-codex", branch: "codex-feature/search", tmux: tmuxTarget },
       ],
     };
     expect(CreateWorktreeResponseSchema.parse(response)).toEqual(response);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [] }).success).toBe(false);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ branch: "a" }] }).success).toBe(false);
+    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ worktreeId: "wt", branch: "a" }] }).success).toBe(false);
+  });
+});
+
+describe("tmux targets", () => {
+  it("are required on open and restore responses", () => {
+    expect(OpenWorktreeResponseSchema.parse({ ok: true, tmux: tmuxTarget })).toEqual({ ok: true, tmux: tmuxTarget });
+    expect(OpenWorktreeResponseSchema.safeParse({ ok: true }).success).toBe(false);
+
+    const restore = {
+      restored: [{ branch: "feature/a", tmux: tmuxTarget }],
+      skipped: [{ branch: "feature/b", reason: "already open" }],
+      failed: [{ branch: "feature/c", error: "boom" }],
+    };
+    expect(RestoreSessionsResponseSchema.parse(restore)).toEqual(restore);
+    expect(RestoreSessionsResponseSchema.safeParse({ ...restore, restored: [{ branch: "feature/a" }] }).success).toBe(false);
+  });
+});
+
+describe("LinearDuplicateCheckRequestSchema", () => {
+  it("normalizes the team key like worktree creation does", () => {
+    expect(LinearDuplicateCheckRequestSchema.parse({ prompt: "fix login", teamKey: " eng " })).toEqual({
+      prompt: "fix login",
+      teamKey: "ENG",
+    });
+  });
+
+  it("rejects an issue id as team key and an empty prompt", () => {
+    expect(LinearDuplicateCheckRequestSchema.safeParse({ prompt: "fix login", teamKey: "ENG-1" }).success).toBe(false);
+    expect(LinearDuplicateCheckRequestSchema.safeParse({ prompt: "  ", teamKey: "ENG" }).success).toBe(false);
   });
 });
 

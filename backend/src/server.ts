@@ -12,11 +12,13 @@ import {
   AllProjectWorktreesQuerySchema,
   AvailableBranchesQuerySchema,
   CreateWorktreeRequestSchema,
+  LinearDuplicateCheckRequestSchema,
   NotificationIdParamsSchema,
   type OneshotConfig,
   OpenWorktreeRequestSchema,
   PostWorktreeToLinearRequestSchema,
   type PostWorktreeToLinearTarget,
+  PruneWorktreesRequestSchema,
   PullMainRequestSchema,
   RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
@@ -26,6 +28,7 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
+  type TmuxTarget,
   UpsertCustomAgentRequestSchema,
   WorktreeIdParamsSchema,
   WorktreeArtifactParamsSchema,
@@ -50,6 +53,7 @@ import {
   type TerminalAttachTarget,
 } from "./adapters/terminal";
 import { loadControlToken } from "./adapters/control-token";
+import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient, type CodexAppServerNotification } from "./adapters/codex-app-server";
@@ -96,7 +100,7 @@ import {
   fetchTeamByKey,
   uploadAttachmentFile,
 } from "./services/linear-service";
-import { resolveLinearTicketTitle } from "./services/linear-title-service";
+import { checkLinearDuplicate, resolveLinearTicketTitle } from "./services/linear-title-service";
 import {
   buildSeedFromLinear,
   defaultSeedFromLinearDeps,
@@ -123,7 +127,11 @@ import {
 import { startOneshotWatcher } from "./services/oneshot-watcher-service";
 import { runAutoRemove, type AutoRemoveDependencies } from "./services/auto-remove-service";
 import { pullMainBranch, forcePullMainBranch, startAutoPullMonitor } from "./services/auto-pull-service";
-import { startSessionSnapshotMonitor } from "./services/session-restore-service";
+import {
+  readOpenSessionsSnapshot,
+  restoreOpenSessions,
+  startSessionSnapshotMonitor,
+} from "./services/session-restore-service";
 import {
   AgentsConversationStreamSession,
   readAgentsNotificationThreadId,
@@ -1422,7 +1430,9 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
   });
   log.info(`[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`);
-  return jsonResponse({ worktrees: result.worktrees }, 201);
+  return jsonResponse({
+    worktrees: result.worktrees.map((worktree) => ({ ...worktree, tmux: buildWorktreeTmuxTarget(PROJECT_DIR, worktree.branch) })),
+  }, 201);
 }
 
 async function apiDeleteWorktree(id: string): Promise<Response> {
@@ -1446,12 +1456,51 @@ async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
   // Intentionally NOT disarming here: opening a closed session is "let me peek
   // at the agent's progress", not "I'm taking over". The actual interaction
   // (terminal input, chat send, upload, etc.) is what fires disarm.
-  return busyGuards.withMutatingTab(worktreeId, branch, async () => {
+  const tmuxTarget = await openGuardedWorktree(worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
+  return jsonResponse({ ok: true, tmux: tmuxTarget });
+}
+
+/** Open a worktree, 409 while it is busy; returns where its window is. */
+async function openGuardedWorktree(
+  worktreeId: string,
+  branch: string,
+  options: { prompt?: string; oneshot?: OneshotMeta } = {},
+): Promise<TmuxTarget> {
+  return await busyGuards.withMutatingTab(worktreeId, branch, async () => {
     const startedAt = Date.now();
-    const result = await lifecycleService.openWorktree(worktreeId, { prompt, ...(oneshot ? { oneshot } : {}) });
-    log.info(`[worktree:open] done branch=${branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`);
-    return jsonResponse({ ok: true });
+    const result = await lifecycleService.openWorktree(worktreeId, options);
+    log.info(`[worktree:open] done branch=${result.branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`);
+    return buildWorktreeTmuxTarget(PROJECT_DIR, result.branch);
   });
+}
+
+async function apiPruneWorktrees(req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, PruneWorktreesRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const dryRun = parsed.data.dryRun === true;
+  log.info(`[worktree:prune]${dryRun ? " dryRun=true" : ""}`);
+  const startedAt = Date.now();
+  const result = await lifecycleService.pruneWorktrees({
+    dryRun,
+    skip: (worktreeId) => busyGuards.isBusy(worktreeId),
+    guardRemoval: (worktreeId, branch, remove) => busyGuards.withRemoving(worktreeId, branch, remove),
+  });
+  log.info(`[worktree:prune] done branches=${result.removedBranches.join(",")} ms=${Date.now() - startedAt}`);
+  return jsonResponse({ branches: result.removedBranches });
+}
+
+async function apiRestoreSessions(): Promise<Response> {
+  await reconciliationService.reconcile(PROJECT_DIR, { force: true });
+  const result = await restoreOpenSessions({
+    readSavedBranches: async () => (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
+    findWorktree: (branch) => {
+      const state = projectRuntime.getWorktreeByBranch(branch);
+      return state ? { worktreeId: state.worktreeId, open: state.session.exists } : null;
+    },
+    openWorktree: openGuardedWorktree,
+  });
+  log.info(`[sessions:restore] restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
+  return jsonResponse(result);
 }
 
 async function apiCloseWorktree(id: string): Promise<Response> {
@@ -1722,6 +1771,18 @@ async function apiGetLinearIssues(): Promise<Response> {
   return jsonResponse(result.data);
 }
 
+async function apiCheckLinearDuplicate(req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, LinearDuplicateCheckRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  if (!config.integrations.linear.enabled) return errorResponse("Linear integration is disabled", 400);
+  if (!Bun.env.LINEAR_API_KEY?.trim()) return errorResponse("LINEAR_API_KEY not set", 503);
+
+  const result = await checkLinearDuplicate({ ...parsed.data, autoName: config.autoName });
+  if (!result.ok) return errorResponse(result.error, result.status);
+  log.info(`[linear:duplicate-check] team=${parsed.data.teamKey} titleSource=${result.data.titleSource} duplicate=${result.data.duplicate?.identifier ?? "none"}`);
+  return jsonResponse(result.data);
+}
+
 function apiGetAutoNameConfig(): Response {
   const apiKey = Bun.env.LINEAR_API_KEY;
   const linearAvailability = !config.integrations.linear.enabled
@@ -1972,6 +2033,14 @@ function parseNotificationIdParam(params: Record<string, string>):
       POST: (req) => catching(routeLabel("POST", projectApiPaths.createWorktree), () => apiCreateWorktree(req)),
     },
 
+    [projectApiPaths.pruneWorktrees]: {
+      POST: (req) => catching(routeLabel("POST", projectApiPaths.pruneWorktrees), () => apiPruneWorktrees(req)),
+    },
+
+    [projectApiPaths.restoreSessions]: {
+      POST: () => catching(routeLabel("POST", projectApiPaths.restoreSessions), () => apiRestoreSessions()),
+    },
+
     [projectApiPaths.removeWorktree]: {
       DELETE: (req) => {
         const parsed = parseParams(req.params, WorktreeIdParamsSchema);
@@ -2184,6 +2253,10 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.fetchLinearIssues]: {
       GET: () => catching(routeLabel("GET", projectApiPaths.fetchLinearIssues), () => apiGetLinearIssues()),
+    },
+
+    [projectApiPaths.checkLinearDuplicate]: {
+      POST: (req) => catching(routeLabel("POST", projectApiPaths.checkLinearDuplicate), () => apiCheckLinearDuplicate(req)),
     },
 
     [projectApiPaths.fetchAutoNameConfig]: {

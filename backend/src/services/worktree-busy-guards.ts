@@ -12,6 +12,11 @@ export class WorktreeBusyGuards {
     return this.removing.has(worktreeId);
   }
 
+  /** Whether the worktree is being created, removed, or has its tabs updated. */
+  isBusy(worktreeId: string): boolean {
+    return this.isCreating(worktreeId) || this.removing.has(worktreeId) || this.mutatingTab.has(worktreeId);
+  }
+
   /** Throw a 409 when the worktree is being created, removed, or has its tabs updated.
    *  `label` names the worktree in the message (its branch when known). */
   ensureNotBusy(worktreeId: string, label: string): void {

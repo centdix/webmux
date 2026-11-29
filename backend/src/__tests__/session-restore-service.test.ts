@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   buildOpenSessionsState,
   computeOpenBranches,
+  restoreOpenSessions,
   saveOpenSessionsSnapshot,
 } from "../services/session-restore-service";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../adapters/tmux";
@@ -122,5 +123,50 @@ describe("saveOpenSessionsSnapshot", () => {
 
     expect(branches).toBeNull();
     expect(writes).toEqual([]);
+  });
+});
+
+describe("restoreOpenSessions", () => {
+  const worktrees: Record<string, { worktreeId: string; open: boolean }> = {
+    "feature-open": { worktreeId: "wt-open", open: true },
+    "feature-closed": { worktreeId: "wt-closed", open: false },
+    "feature-broken": { worktreeId: "wt-broken", open: false },
+  };
+
+  it("opens closed saved sessions and reports the skipped and failed ones", async () => {
+    const opened: string[] = [];
+    const result = await restoreOpenSessions({
+      readSavedBranches: async () => ["feature-open", "feature-gone", "feature-broken", "feature-closed"],
+      findWorktree: (branch) => worktrees[branch] ?? null,
+      openWorktree: async (worktreeId) => {
+        opened.push(worktreeId);
+        if (worktreeId === "wt-broken") throw new Error("tmux exploded");
+        return { session: "wm-repo", windowTarget: `wm-repo:=${worktreeId}` };
+      },
+    });
+
+    expect(opened).toEqual(["wt-broken", "wt-closed"]);
+    expect(result).toEqual({
+      restored: [{ branch: "feature-closed", tmux: { session: "wm-repo", windowTarget: "wm-repo:=wt-closed" } }],
+      skipped: [
+        { branch: "feature-open", reason: "already open" },
+        { branch: "feature-gone", reason: "worktree no longer exists" },
+      ],
+      failed: [{ branch: "feature-broken", error: "tmux exploded" }],
+    });
+  });
+
+  it("restores nothing when no session was saved", async () => {
+    const result = await restoreOpenSessions({
+      readSavedBranches: async () => [],
+      findWorktree: () => {
+        throw new Error("unexpected lookup");
+      },
+      openWorktree: async () => {
+        throw new Error("unexpected open");
+      },
+    });
+
+    expect(result).toEqual({ restored: [], skipped: [], failed: [] });
   });
 });
