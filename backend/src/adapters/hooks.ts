@@ -26,27 +26,35 @@ function buildErrorMessage(
   return `${name} hook failed (exit ${exitCode})`;
 }
 
-function hasDirenv(): boolean {
+async function runQuiet(cmd: string[], cwd?: string): Promise<number | null> {
   try {
-    return Bun.spawnSync(["direnv", "version"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const proc = Bun.spawn(cmd, { cwd, env: Bun.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const [exitCode] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    return exitCode;
   } catch {
-    return false;
+    return null;
   }
 }
 
-export class BunLifecycleHookRunner implements LifecycleHookRunner {
-  private direnvAvailable: boolean | null = null;
+async function hasDirenv(): Promise<boolean> {
+  return (await runQuiet(["direnv", "version"])) === 0;
+}
 
-  private checkDirenv(): boolean {
-    if (this.direnvAvailable === null) {
-      this.direnvAvailable = hasDirenv();
-    }
+export class BunLifecycleHookRunner implements LifecycleHookRunner {
+  private direnvAvailable: Promise<boolean> | null = null;
+
+  private checkDirenv(): Promise<boolean> {
+    this.direnvAvailable ??= hasDirenv();
     return this.direnvAvailable;
   }
 
   private async buildCommand(cwd: string, command: string): Promise<string[]> {
-    if (this.checkDirenv() && await Bun.file(join(cwd, ".envrc")).exists()) {
-      Bun.spawnSync(["direnv", "allow"], { cwd, stdout: "pipe", stderr: "pipe" });
+    if (await this.checkDirenv() && await Bun.file(join(cwd, ".envrc")).exists()) {
+      await runQuiet(["direnv", "allow"], cwd);
       return ["direnv", "exec", cwd, "bash", "-c", command];
     }
     return ["bash", "-c", command];
