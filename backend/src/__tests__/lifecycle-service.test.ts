@@ -12,6 +12,7 @@ import {
   buildWorktreeWindowName,
   WM_WINDOW_ROLE_OPTION,
   WM_WORKTREE_ID_OPTION,
+  type TmuxBatch,
   type TmuxGateway,
   type TmuxWindowSummary,
 } from "../adapters/tmux";
@@ -95,6 +96,10 @@ class FakeTmuxGateway implements TmuxGateway {
 
   killPane(target: string): void {
     this.killedPanes.push(target);
+  }
+
+  batch(build: (tmux: TmuxBatch) => void): void {
+    build(this);
   }
 
   ensureServer(): void {}

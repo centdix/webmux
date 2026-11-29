@@ -408,6 +408,35 @@ describe("ensureSessionLayout", () => {
       await rm(testRoot, { recursive: true, force: true });
     }
   });
+
+  it("runs a batch as one tmux invocation, keeping a literal trailing semicolon and the commands after it", async () => {
+    const testRoot = await mkdtemp(join(tmpdir(), "webmux-tmux-batch-"));
+    const runnerPath = join(testRoot, "run-batch.ts");
+    const tmuxModuleUrl = new URL("../adapters/tmux.ts", import.meta.url).href;
+    await Bun.write(
+      runnerPath,
+      [
+        `import { BunTmuxGateway } from ${JSON.stringify(tmuxModuleUrl)};`,
+        "const gateway = new BunTmuxGateway();",
+        'gateway.ensureSession("batch", process.argv[2]);',
+        "gateway.batch((tmux) => {",
+        '  tmux.createWindow({ sessionName: "batch", windowName: "win", cwd: process.argv[2] });',
+        '  tmux.setWindowOption("batch", "win", "@semi", "echo a; echo b;");',
+        '  tmux.setWindowOption("batch", "win", "@after", "ok");',
+        "});",
+        'const show = (option: string) => Bun.spawnSync(["tmux", "show-options", "-w", "-v", "-t", "batch:=win", option]).stdout.toString().trim();',
+        'console.log(JSON.stringify([show("@semi"), show("@after")]));',
+        "",
+      ].join("\n"),
+    );
+
+    try {
+      const output = readWithIsolatedTmux(["bun", runnerPath, testRoot]);
+      expect(JSON.parse(output)).toEqual(["echo a; echo b;", "ok"]);
+    } finally {
+      await rm(testRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("isolated tmux wrapper", () => {

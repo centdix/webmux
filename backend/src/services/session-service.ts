@@ -180,44 +180,46 @@ export function ensureSessionLayout(
     tmux.killWindow(plan.sessionName, plan.windowName);
   }
 
-  tmux.createWindow({
-    sessionName: plan.sessionName,
-    windowName: plan.windowName,
-    cwd: rootPane.cwd,
-    command: plan.shellCommand,
-  });
-  tmux.setWindowOption(plan.sessionName, plan.windowName, "pane-base-index", "0");
-  tmux.setWindowOption(plan.sessionName, plan.windowName, "automatic-rename", "off");
-  tmux.setWindowOption(plan.sessionName, plan.windowName, "allow-rename", "off");
-  // Stable identity: the window name tracks the branch and drifts on rename, this does not.
-  tmux.setWindowOption(plan.sessionName, plan.windowName, WM_WORKTREE_ID_OPTION, plan.worktreeId);
-  tmux.setWindowOption(plan.sessionName, plan.windowName, WM_WINDOW_ROLE_OPTION, "main");
-
-  for (const pane of plan.panes.slice(1)) {
-    const target = `${plan.sessionName}:${plan.windowName}.${pane.index - 1}`;
-    tmux.splitWindow({
-      target,
-      split: pane.split ?? "right",
-      sizePct: pane.sizePct,
-      cwd: pane.cwd,
+  tmux.batch((batch) => {
+    batch.createWindow({
+      sessionName: plan.sessionName,
+      windowName: plan.windowName,
+      cwd: rootPane.cwd,
       command: plan.shellCommand,
     });
-  }
+    batch.setWindowOption(plan.sessionName, plan.windowName, "pane-base-index", "0");
+    batch.setWindowOption(plan.sessionName, plan.windowName, "automatic-rename", "off");
+    batch.setWindowOption(plan.sessionName, plan.windowName, "allow-rename", "off");
+    // Stable identity: the window name tracks the branch and drifts on rename, this does not.
+    batch.setWindowOption(plan.sessionName, plan.windowName, WM_WORKTREE_ID_OPTION, plan.worktreeId);
+    batch.setWindowOption(plan.sessionName, plan.windowName, WM_WINDOW_ROLE_OPTION, "main");
 
-  // Label every pane before anything can renumber it: indexes are only trustworthy here, while the
-  // layout is exactly as planned. From now on panes are addressed through this label.
-  for (const pane of plan.panes) {
-    tmux.setPaneOption(
-      `${plan.sessionName}:${plan.windowName}.${pane.index}`,
-      WM_PANE_ID_OPTION,
-      pane.id,
-    );
-  }
+    for (const pane of plan.panes.slice(1)) {
+      const target = `${plan.sessionName}:${plan.windowName}.${pane.index - 1}`;
+      batch.splitWindow({
+        target,
+        split: pane.split ?? "right",
+        sizePct: pane.sizePct,
+        cwd: pane.cwd,
+        command: plan.shellCommand,
+      });
+    }
 
-  for (const pane of plan.panes) {
-    if (!pane.startupCommand) continue;
-    tmux.runCommand(`${plan.sessionName}:${plan.windowName}.${pane.index}`, pane.startupCommand);
-  }
+    // Label every pane before anything can renumber it: indexes are only trustworthy here, while the
+    // layout is exactly as planned. From now on panes are addressed through this label.
+    for (const pane of plan.panes) {
+      batch.setPaneOption(
+        `${plan.sessionName}:${plan.windowName}.${pane.index}`,
+        WM_PANE_ID_OPTION,
+        pane.id,
+      );
+    }
 
-  tmux.selectPane(`${plan.sessionName}:${plan.windowName}.${plan.focusPaneIndex}`);
+    for (const pane of plan.panes) {
+      if (!pane.startupCommand) continue;
+      batch.runCommand(`${plan.sessionName}:${plan.windowName}.${pane.index}`, pane.startupCommand);
+    }
+
+    batch.selectPane(`${plan.sessionName}:${plan.windowName}.${plan.focusPaneIndex}`);
+  });
 }

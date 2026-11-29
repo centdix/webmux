@@ -3,6 +3,7 @@ import {
   WM_PANE_ID_OPTION,
   WM_WINDOW_ROLE_OPTION,
   WM_WORKTREE_ID_OPTION,
+  type TmuxBatch,
   type TmuxGateway,
 } from "../adapters/tmux";
 import {
@@ -34,6 +35,12 @@ class FakeTmuxGateway implements TmuxGateway {
   swapPanes(_source: string, _destination: string): void {}
 
   killPane(_target: string): void {}
+
+  batch(build: (tmux: TmuxBatch) => void): void {
+    this.calls.push("batch:start");
+    build(this);
+    this.calls.push("batch:end");
+  }
 
   ensureServer(): void {
     this.calls.push("ensureServer");
@@ -281,6 +288,34 @@ describe("planSessionLayout", () => {
 });
 
 describe("ensureSessionLayout", () => {
+  it("builds the whole window in one tmux batch instead of a process per command", () => {
+    const tmux = new FakeTmuxGateway();
+    const plan = planSessionLayout(
+      "/repo/project",
+      "feature/search",
+      "wt_test",
+      [
+        { id: "agent", kind: "agent", focus: true },
+        { id: "shell", kind: "shell", split: "right", sizePct: 25 },
+      ],
+      {
+        repoRoot: "/repo/project",
+        worktreePath: "/repo/project/__worktrees/feature-search",
+        paneCommands: { agent: "agent-start", shell: "shell-cmd" },
+      },
+    );
+
+    ensureSessionLayout(tmux, plan);
+
+    const start = tmux.calls.indexOf("batch:start");
+    const end = tmux.calls.indexOf("batch:end");
+    expect(tmux.calls.filter((call) => call === "batch:start")).toHaveLength(1);
+    const outside = [...tmux.calls.slice(0, start), ...tmux.calls.slice(end + 1)];
+    expect(outside.map((call) => call.split(":")[0])).toEqual(["ensureServer", "ensureSession", "hasWindow"]);
+    expect(tmux.calls[start + 1]).toStartWith("createWindow:");
+    expect(tmux.calls[end - 1]).toBe(`selectPane:${plan.sessionName}:${plan.windowName}.0`);
+  });
+
   it("creates a fresh window and realizes all panes in order", () => {
     const tmux = new FakeTmuxGateway();
     const plan = planSessionLayout(
@@ -323,7 +358,7 @@ describe("ensureSessionLayout", () => {
       ),
     ).toBe(true);
     expect(tmux.calls).toContain(`runCommand:${plan.sessionName}:${plan.windowName}.0:agent-start`);
-    expect(tmux.calls.at(-1)).toBe(`selectPane:${plan.sessionName}:${plan.windowName}.0`);
+    expect(tmux.calls.at(-2)).toBe(`selectPane:${plan.sessionName}:${plan.windowName}.0`);
     // Every pane carries its template id, so later lookups never rely on an index.
     expect(tmux.calls).toContain(
       `setPaneOption:${plan.sessionName}:${plan.windowName}.0:${WM_PANE_ID_OPTION}:agent`,

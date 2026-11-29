@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BunGitGateway, type GitGateway, type TryGitCommandResult, type UnpushedCommit } from "../adapters/git";
-import type { TmuxGateway } from "../adapters/tmux";
+import type { TmuxBatch, TmuxGateway } from "../adapters/tmux";
 import {
   buildRuntimeEnvMap,
   getWorktreeStoragePaths,
@@ -151,6 +151,10 @@ class FakeTmuxGateway implements TmuxGateway {
   swapPanes(_source: string, _destination: string): void {}
 
   killPane(_target: string): void {}
+
+  batch(build: (tmux: TmuxBatch) => void): void {
+    build(this);
+  }
 
   ensureServer(): void {
     this.calls.push("ensureServer");
