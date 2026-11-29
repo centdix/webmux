@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { WorktreeBusyGuards } from "../services/worktree-busy-guards";
 import { resolveRouteWorktree } from "../services/worktree-route-resolver";
 
@@ -126,6 +126,41 @@ describe("resolveRouteWorktree", () => {
       await expect(resolveRouteWorktree("wt-b", fixture.deps, IDLE)).rejects.toMatchObject({ status: 404 });
     });
     expect(await resolveRouteWorktree("wt-a", fixture.deps, IDLE)).toMatchObject({ worktreeId: "wt-a" });
+  });
+});
+
+describe("resolveRouteWorktree logging", () => {
+  async function capture(fn: () => Promise<unknown>): Promise<string[]> {
+    const lines: string[] = [];
+    const record = (msg: string): void => { lines.push(msg); };
+    const logSpy = spyOn(console, "log").mockImplementation(record);
+    const warnSpy = spyOn(console, "warn").mockImplementation(record);
+    try {
+      await fn().catch(() => {});
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+    return lines;
+  }
+
+  it("logs why it answers 404 and 409, and nothing on success", async () => {
+    const missing = makeDeps({});
+    expect((await capture(() => resolveRouteWorktree("gone", missing.deps, ANY))).join("\n"))
+      .toContain("[route] 404 worktreeId=gone: missing from runtime, still missing after forced reconcile");
+
+    const creating = makeDeps({}, {}, ["wt-new"]);
+    expect((await capture(() => resolveRouteWorktree("wt-new", creating.deps, ANY))).join("\n"))
+      .toContain("[route] 409 worktreeId=wt-new: missing from runtime while being created");
+
+    const removing = makeDeps({});
+    await removing.guards.withRemoving("wt-a", "feature/a", async () => {
+      expect((await capture(() => resolveRouteWorktree("wt-a", removing.deps, ANY))).join("\n"))
+        .toContain("[route] 409 worktreeId=wt-a: missing from runtime while being removed");
+    });
+
+    const known = makeDeps({ "wt-a": "feature/a" });
+    expect(await capture(() => resolveRouteWorktree("wt-a", known.deps, IDLE))).toEqual([]);
   });
 });
 

@@ -54,8 +54,9 @@ export class BunLifecycleHookRunner implements LifecycleHookRunner {
 
   async run(input: RunLifecycleHookInput): Promise<void> {
     const cmd = await this.buildCommand(input.cwd, input.command);
-    log.debug(`[hook-runner] Spawning: ${cmd.join(" ")} cwd=${input.cwd}`);
-    log.debug(`[hook-runner] envKeys=${Object.keys(input.env).length}`);
+    log.info(`[hook] ${input.name} start cwd=${input.cwd}`);
+    log.debug(`[hook] ${input.name} spawning: ${cmd.join(" ")} envKeys=${Object.keys(input.env).length}`);
+    const startedAt = Date.now();
     const proc = Bun.spawn(cmd, {
       cwd: input.cwd,
       env: {
@@ -72,11 +73,14 @@ export class BunLifecycleHookRunner implements LifecycleHookRunner {
       new Response(proc.stderr).text(),
     ]);
 
-    log.debug(`[hook-runner] ${input.name} exitCode=${exitCode}`);
-    if (stdout.trim()) log.debug(`[hook-runner] stdout: ${stdout.trim()}`);
-    if (stderr.trim()) log.debug(`[hook-runner] stderr: ${stderr.trim()}`);
+    const ms = Date.now() - startedAt;
+    if (stdout.trim()) log.debug(`[hook] ${input.name} stdout: ${stdout.trim()}`);
+    if (stderr.trim()) log.debug(`[hook] ${input.name} stderr: ${stderr.trim()}`);
 
-    if (exitCode !== 0) {
+    if (exitCode === 0) {
+      log.info(`[hook] ${input.name} ok exit=0 ms=${ms} cwd=${input.cwd}`);
+    } else {
+      log.error(`[hook] ${input.name} FAILED exit=${exitCode} ms=${ms} cwd=${input.cwd} stderr=${JSON.stringify(stderr.trim().slice(-500))}`);
       throw new Error(buildErrorMessage(input.name, exitCode, stdout, stderr));
     }
   }
