@@ -111,6 +111,7 @@ Vérification manuelle sur le haut de la stack : un agent écrit `plan.md`, le r
 - Détection automatique des fichiers `.md` écrits par l'agent, sans enregistrement.
 - Historique des versions d'un artifact.
 - Icône de type (Markdown / HTML / texte) à gauche de chaque entrée du menu.
+- Sandbox docker : traduire côté serveur les chemins du conteneur vers l'hôte (`/home/webmux/.claude/plans/…` → `$HOME/.claude/plans/…`, `guestPath` → `hostPath` des `sandbox.mounts`). Aujourd'hui seuls les fichiers du worktree (monté au même chemin) sont enregistrables depuis un sandbox ; les autres donnent le 404 explicite.
 
 ## Décisions
 

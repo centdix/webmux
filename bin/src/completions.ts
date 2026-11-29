@@ -270,6 +270,8 @@ const BASH_SCRIPT = `_webmux() {
       fi
       ;;
     artifact)
+      compopt -o filenames 2>/dev/null
+      local IFS=$'\n'
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=($(compgen -W "ls rm" -- "\${cur}") $(compgen -f -- "\${cur}"))
       else

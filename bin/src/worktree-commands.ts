@@ -1,7 +1,7 @@
 import * as p from "@clack/prompts";
 import { createProjectApi, type ProjectApi } from "@webmux/api-contract";
 import { existsSync, realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
 import { CommandUsageError, resolveProjectPrefix, resolveServedProjectPrefix, run, serverOrigin, withServerConnection } from "./shared";
 import { readOpenSessionsState, readWorktreeArchiveState, readWorktreeMeta, readWorktreePrs } from "../../backend/src/adapters/fs";
@@ -93,7 +93,7 @@ interface WorktreeCommandDependencies {
   stderr?: (message: string) => void;
   switchToTmuxWindow?: (projectDir: string, branch: string) => void;
   confirmPrune?: (worktreeCount: number) => Promise<boolean>;
-  /** Resolve the served project's prefix for server-backed commands (send/tab/port).
+  /** Resolve the served project's prefix for server-backed commands (send/tab/port/artifact).
    *  Injectable so tests can exercise the HTTP shape without a live server. */
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
   /** Resolve the project's route prefix so control.env written by in-process
@@ -109,7 +109,7 @@ interface WorktreeCommandDependencies {
   resolveDefaultPortTarget?: (projectDir: string) => PortTarget | null;
   /** Directory `artifact` paths are resolved against. Defaults to `process.cwd()`. */
   cwd?: string;
-  /** Branch argument → worktree id for the server-backed commands (send/tab/port).
+  /** Branch argument → worktree id for the server-backed commands (send/tab/port/artifact).
    *  Defaults to the project's live git worktrees. */
   resolveWorktreeId?: (projectDir: string, branch: string) => Promise<string>;
   /** Projects listed by `list --all-projects`. Defaults to the persisted
@@ -575,21 +575,29 @@ export function parseArtifactCommandArgs(args: string[], defaultTarget: PortTarg
   };
 }
 
-/** Finds the artifact `rm <arg>` refers to: by id first, else by path (realpath, as the server stores it). */
+/** Finds the artifact `rm <arg>` refers to: by id or by path (realpath, as the server stores it). Both matching different artifacts is ambiguous. */
 export function findArtifactByIdOrPath<T extends { id: string; path: string }>(artifacts: T[], arg: string, cwd: string): T | undefined {
   const byId = artifacts.find((artifact) => artifact.id === arg);
-  if (byId) return byId;
   const resolved = resolve(cwd, arg);
   let real = resolved;
   try {
     real = realpathSync(resolved);
   } catch {
-    // The file is gone: match on the path as typed.
+    // The file is gone: canonicalize its directory, else match on the path as typed.
+    try {
+      real = join(realpathSync(dirname(resolved)), basename(resolved));
+    } catch {
+      // Directory gone too.
+    }
   }
-  return artifacts.find((artifact) => artifact.path === real);
+  const byPath = artifacts.find((artifact) => artifact.path === real);
+  if (byId && byPath && byId.id !== byPath.id) {
+    throw new CommandUsageError(`Ambiguous: "${arg}" is artifact ${byId.id} and the path of artifact ${byPath.id}; pass the id or ./${arg}`);
+  }
+  return byId ?? byPath;
 }
 
-/** The worktree `webmux port` targets without `--worktree`. An agent pane's
+/** The worktree `webmux port` / `webmux artifact` targets without `--worktree`. An agent pane's
  *  `$WEBMUX_WORKTREE_ID` wins: unlike `$WEBMUX_BRANCH` it stays valid after the
  *  worktree checks out another branch. Elsewhere, the current git branch. */
 function defaultResolvePortTarget(projectDir: string): PortTarget | null {
@@ -1202,6 +1210,8 @@ export async function runWorktreeCommand(
   );
   const resolveWorktreeId = (branch: string): Promise<string> =>
     (deps.resolveWorktreeId ?? resolveWorktreeIdInProject)(context.projectDir, branch);
+  const resolveTargetWorktreeId = async (target: PortTarget): Promise<string> =>
+    target.kind === "id" ? target.id : resolveWorktreeId(target.name);
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
   const readOpenSessions = deps.readOpenSessions ?? readOpenSessionsState;
@@ -1491,7 +1501,7 @@ export async function runWorktreeCommand(
 
       const api = await connectProjectApi();
       const { target } = parsed;
-      const id = target.kind === "id" ? target.id : await resolveWorktreeId(target.name);
+      const id = await resolveTargetWorktreeId(target);
       await withServerConnection(context.port, async () => {
         if (parsed.action === "register") {
           const body = {
@@ -1529,7 +1539,7 @@ export async function runWorktreeCommand(
 
       const api = await connectProjectApi();
       const { target } = parsed;
-      const id = target.kind === "id" ? target.id : await resolveWorktreeId(target.name);
+      const id = await resolveTargetWorktreeId(target);
       await withServerConnection(context.port, async () => {
         if (parsed.action === "register") {
           const body = { path: parsed.path, ...(parsed.title !== undefined ? { title: parsed.title } : {}) };
@@ -1547,7 +1557,7 @@ export async function runWorktreeCommand(
           return;
         }
         for (const entry of artifacts) {
-          stdout(`${entry.id}  ${entry.kind}  ${entry.title}  ${entry.path}${entry.exists ? "" : " (missing)"}`);
+          stdout(`${entry.id.padEnd(12)} ${entry.kind.padEnd(8)} ${entry.title}  ${entry.path}${entry.exists ? "" : " (missing)"}`);
         }
       });
       return 0;
