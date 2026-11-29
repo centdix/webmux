@@ -16,8 +16,8 @@ import {
   writeRuntimeEnv,
   writeWorktreeMeta,
 } from "../adapters/fs";
-import { expandTemplate, getDefaultProfileName, isDockerProfile, type DockerProfileConfig } from "../adapters/config";
-import { type DockerGateway } from "../adapters/docker";
+import { expandTemplate, getDefaultProfileName, isDockerProfile } from "../adapters/config";
+import { hostSandboxUser, type DockerGateway } from "../adapters/docker";
 import {
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
@@ -1174,13 +1174,12 @@ export class LifecycleService {
     source?: WorktreeSource;
     resumeConversationId?: string;
   }): Promise<void> {
-    if (input.profile.runtime === "docker") {
-      const dockerProfile = this.requireDockerProfile(input.profile);
+    if (isDockerProfile(input.profile)) {
       const containerName = await this.deps.docker.launchContainer({
         branch: input.branch,
         wtDir: input.worktreePath,
         mainRepoDir: this.deps.projectRoot,
-        sandboxConfig: dockerProfile,
+        sandboxConfig: input.profile,
         runtimeEnv: input.initialized.runtimeEnv,
       });
       await ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
@@ -1276,6 +1275,7 @@ export class LifecycleService {
                 containerName,
                 input.worktreePath,
                 input.initialized.paths.runtimeEnvPath,
+                hostSandboxUser(),
               ),
             }
           : {
@@ -1296,13 +1296,6 @@ export class LifecycleService {
         },
       },
     );
-  }
-
-  private requireDockerProfile(profile: ProfileConfig): DockerProfileConfig {
-    if (!isDockerProfile(profile)) {
-      throw new LifecycleError("Docker profile is missing an image", 422);
-    }
-    return profile;
   }
 
   private async cleanupFailedCreate(

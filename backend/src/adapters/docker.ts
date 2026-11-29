@@ -4,13 +4,41 @@
  * Runs sandbox containers directly for managed docker worktrees.
  */
 
-import { chmod, mkdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { chmod, mkdir, rename, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { type DockerProfileConfig } from "./config";
 import { webmuxRuntimeStateDir } from "./webmux-paths";
 import { log } from "../lib/log";
+import { AGENT_ADAPTERS } from "../agents";
+import { DEFAULT_SANDBOX_DOCKERFILE, defaultSandboxImageTag } from "./sandbox-image";
+import type { AgentSandboxSpec } from "../agents/types";
 
 const DOCKER_RUN_TIMEOUT_MS = 60_000;
+const DOCKER_IMAGE_PREPARE_TIMEOUT_MS = 10 * 60_000;
+const SANDBOX_READY_TIMEOUT_MS = 30_000;
+const EXISTING_CONTAINER_READY_TIMEOUT_MS = 5_000;
+const DOCKER_KILL_GRACE_MS = 5_000;
+
+/** Home directory of the `webmux` user the injected entrypoint creates. */
+export const SANDBOX_HOME = "/home/webmux";
+/** Webmux-owned files inside the container (entrypoint, CLI bundle, tools). */
+const CONTAINER_WEBMUX_DIR = "/opt/webmux";
+const CONTAINER_ENTRYPOINT = `${CONTAINER_WEBMUX_DIR}/entrypoint.sh`;
+const CONTAINER_READY_MARKER = `${CONTAINER_WEBMUX_DIR}/.ready`;
+export const CONTAINER_TOOLS_DIR = `${CONTAINER_WEBMUX_DIR}/tools`;
+/** Named volume shared by every sandbox: agent CLIs and bun installed once. */
+const SANDBOX_TOOLS_VOLUME = "webmux-sandbox-tools";
+
+/** Host UID/GID the sandbox user is created with and every `docker exec` runs as. */
+export interface SandboxUser {
+  uid: number;
+  gid: number;
+}
+
+export function hostSandboxUser(): SandboxUser {
+  return { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 };
+}
 
 /** Check if a path (file or directory) exists on the host. */
 async function pathExists(p: string): Promise<boolean> {
@@ -61,12 +89,81 @@ export interface WebmuxCliMounts {
   instancesDir: string;
 }
 
-const CONTAINER_CLI_ENTRY = "/opt/webmux/webmux.js";
+const CONTAINER_CLI_ENTRY = `${CONTAINER_WEBMUX_DIR}/webmux.js`;
 
 /** Host PIDs in the instance registry mean nothing in the container's PID
  *  namespace, so the in-container CLI skips the registry's liveness check. */
 export function buildWebmuxCliWrapper(): string {
   return `#!/bin/sh\nWEBMUX_SKIP_INSTANCE_PID_CHECK=1 exec bun ${CONTAINER_CLI_ENTRY} "$@"\n`;
+}
+
+/**
+ * Entrypoint webmux injects into every sandbox container, whatever the image.
+ * It runs as root, creates a `webmux` user with the host UID/GID (so files
+ * written to mounted dirs belong to the host user), grants it passwordless
+ * sudo when sudo exists, then idles. It is best-effort on purpose: a failed
+ * step is logged to `docker logs` but the container stays up.
+ */
+export function buildSandboxEntrypoint(): string {
+  return `#!/bin/sh
+set -u
+uid="\${WEBMUX_UID:?WEBMUX_UID is required}"
+gid="\${WEBMUX_GID:?WEBMUX_GID is required}"
+home=${SANDBOX_HOME}
+shell=/bin/sh
+[ -x /bin/bash ] && shell=/bin/bash
+
+has_gid() { awk -F: -v g="$gid" '$3 == g { found = 1 } END { exit !found }' /etc/group; }
+has_uid() { awk -F: -v u="$uid" '$3 == u { found = 1 } END { exit !found }' /etc/passwd; }
+
+if ! has_gid; then
+  if command -v groupadd >/dev/null 2>&1; then
+    groupadd -o -g "$gid" webmux
+  elif command -v addgroup >/dev/null 2>&1; then
+    addgroup -g "$gid" webmux
+  fi
+  # A name clash (an existing "webmux" group with another GID) makes the tools fail.
+  has_gid || echo "webmux-$gid:x:$gid:" >> /etc/group
+fi
+group=$(awk -F: -v g="$gid" '$3 == g { print $1; exit }' /etc/group)
+
+if [ "$uid" = 0 ]; then
+  : # webmux itself runs as root; reuse root as-is.
+elif has_uid; then
+  # The image already has this UID (node, bun, ubuntu...): repoint its home so
+  # tools that read the passwd entry instead of $HOME (ssh, sudo -H) agree.
+  if command -v usermod >/dev/null 2>&1; then
+    usermod -d "$home" "$(awk -F: -v u="$uid" '$3 == u { print $1; exit }' /etc/passwd)"
+  else
+    sed -i "s#^\\([^:]*:[^:]*:$uid:[^:]*:[^:]*:\\)[^:]*#\\1$home#" /etc/passwd
+  fi
+else
+  if command -v useradd >/dev/null 2>&1; then
+    useradd -o -u "$uid" -g "$gid" -d "$home" -M -s "$shell" webmux
+  elif command -v adduser >/dev/null 2>&1; then
+    adduser -D -H -u "$uid" -G "$group" -h "$home" -s "$shell" webmux
+  fi
+  has_uid || echo "webmux-$uid:x:$uid:$gid::$home:$shell" >> /etc/passwd
+fi
+
+mkdir -p "$home" ${CONTAINER_TOOLS_DIR}
+chown "$uid:$gid" "$home" ${CONTAINER_TOOLS_DIR}
+# Docker creates the parents of mounts under $home as root. Hand them over,
+# but never touch a mount point itself (a different device): that is a host dir.
+home_dev=$(stat -c %d "$home")
+find "$home" -xdev -maxdepth 3 -type d -user 0 | while IFS= read -r dir; do
+  [ "$(stat -c %d "$dir")" = "$home_dev" ] && chown "$uid:$gid" "$dir"
+done
+
+if command -v sudo >/dev/null 2>&1; then
+  mkdir -p /etc/sudoers.d
+  echo "#$uid ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/webmux
+  chmod 0440 /etc/sudoers.d/webmux
+fi
+
+touch ${CONTAINER_READY_MARKER}
+exec sleep infinity
+`;
 }
 
 export interface DockerGateway {
@@ -84,60 +181,158 @@ export class BunDockerGateway implements DockerGateway {
   }
 }
 
+/** Host credentials forwarded into the sandbox, resolved at launch. */
+export interface SandboxCredentials {
+  /** GitHub token: `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`. */
+  ghToken: string | null;
+  gitIdentity: { name: string; email: string } | null;
+  /** SSH agent socket to mount: the host path on Linux, Docker Desktop's
+   *  forwarded socket on macOS. */
+  sshAuthSock: string | null;
+}
+
+const MACOS_SSH_AUTH_SOCK = "/run/host-services/ssh-auth.sock";
+
+/** Git helper that answers github.com credential requests with `$GH_TOKEN`. */
+const GH_TOKEN_CREDENTIAL_HELPER = `!f() { test "$1" = get && echo username=x-access-token && echo "password=$GH_TOKEN"; }; f`;
+
+/** Git config injected through `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, in order. */
+export function buildSandboxGitConfig(
+  wtDir: string,
+  mainRepoDir: string,
+  credentials: SandboxCredentials,
+): Array<[string, string]> {
+  const entries: Array<[string, string]> = [
+    ["safe.directory", wtDir],
+    ["safe.directory", mainRepoDir],
+    // `.git/config` is read-only in the sandbox, so `git push -u` cannot record
+    // an upstream; this makes the next plain `git push` work anyway.
+    ["push.autoSetupRemote", "true"],
+  ];
+  if (credentials.ghToken) {
+    entries.push(
+      // Empty value resets helpers inherited from system config.
+      ["credential.https://github.com.helper", ""],
+      ["credential.https://github.com.helper", GH_TOKEN_CREDENTIAL_HELPER],
+      // Route SSH GitHub remotes through the token.
+      ["url.https://github.com/.insteadOf", "git@github.com:"],
+      ["url.https://github.com/.insteadOf", "ssh://git@github.com/"],
+    );
+  }
+  return entries;
+}
+
+function isReservedEnvKey(key: string, reservedKeys: ReadonlySet<string>): boolean {
+  return reservedKeys.has(key) || /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(key);
+}
+
+function agentHomeMountPaths(specs: readonly AgentSandboxSpec[]): string[] {
+  return [...new Set(specs.flatMap((spec) => spec.homeMounts))];
+}
+
+/** Everything `buildDockerRunArgs` needs that the caller resolves with I/O. */
+export interface DockerRunContext {
+  /** Pre-generated container name. */
+  name: string;
+  /** Host home directory (e.g. Bun.env.HOME). */
+  home: string;
+  user: SandboxUser;
+  /** Image to run, already present locally. */
+  image: string;
+  /** Host path of the generated entrypoint script. */
+  entrypointPath: string;
+  /** Host environment, read for `envPassthrough`. */
+  hostEnv: Record<string, string | undefined>;
+  credentials: SandboxCredentials;
+  /** Git files mounted read-only over the writable `.git` and worktree, so the
+   *  sandbox cannot make the host's next git command run code (hooks,
+   *  `core.fsmonitor`, a redirected gitfile or commondir). Empty when the repo
+   *  layout is not the standard `<repo>/.git` directory. */
+  protectedGitPaths: string[];
+  /** Sandbox specs of every built-in agent: their existing home config is
+   *  mounted and their auth env forwarded, so the worktree can switch agents
+   *  without a new container. */
+  agentSpecs: readonly AgentSandboxSpec[];
+  /** Host paths confirmed to exist; decides which agent home mounts to add. */
+  existingPaths: ReadonlySet<string>;
+  /** Host paths for the in-container `webmux` CLI, or null when the running
+   *  webmux has no JS bundle to mount. */
+  webmuxCli: WebmuxCliMounts | null;
+}
+
+/** A `docker run` invocation. Secret values (tokens, passthrough and runtime
+ *  env) are not in `argv`, where host `ps` would show them: `argv` carries a
+ *  bare `-e KEY` and the value goes in `env`, the docker CLI's spawn env. */
+export interface DockerRunCommand {
+  argv: string[];
+  env: Record<string, string>;
+}
+
+/** Env vars the docker CLI reads for itself. Setting them in its spawn env
+ *  would change how `docker run` behaves, so they stay inline as `KEY=val`. */
+function isReadByDockerCli(key: string): boolean {
+  return key === "PATH" || key === "HOME" || key.startsWith("DOCKER_") || key.startsWith("XDG_");
+}
+
 /**
- * Build the `docker run` argument list from the given options.
- *
- * This is a pure function — all I/O (path existence checks, env reads) must
- * be resolved by the caller and passed in as parameters.
- *
- * @param opts          - Launch options (branch, dirs, config, env).
- * @param existingPaths - Set of host paths confirmed to exist; used to decide
- *                        which credential mounts to include.
- * @param home          - Resolved home directory (e.g. Bun.env.HOME ?? "/root").
- * @param name          - Pre-generated container name.
- * @param webmuxCli     - Host paths for the in-container `webmux` CLI, or null
- *                        when the running webmux has no JS bundle to mount.
+ * Build the `docker run` command. Pure: all I/O is resolved by the
+ * caller and passed in through `ctx`.
  */
-export function buildDockerRunArgs(
-  opts: LaunchContainerOpts,
-  existingPaths: Set<string>,
-  home: string,
-  name: string,
-  sshAuthSock: string | undefined,
-  hostUid: number,
-  hostGid: number,
-  webmuxCli: WebmuxCliMounts | null,
-): string[] {
+export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunContext): DockerRunCommand {
   const { wtDir, mainRepoDir, sandboxConfig, runtimeEnv } = opts;
+  const { home, credentials, webmuxCli } = ctx;
 
   const args: string[] = [
     "docker", "run", "-d",
-    "--name", name,
+    "--name", ctx.name,
     "-w", wtDir,
     // Share the host network: dev servers bind host ports directly, and the
     // webmux server is reachable on localhost (CLI and control URL).
     "--network", "host",
-    // Run as the host user so files created in mounted dirs (.git, worktree)
-    // are owned by the right UID/GID instead of root.
-    "--user", `${hostUid}:${hostGid}`,
+    // Start as root with webmux's entrypoint, which creates the `webmux` user
+    // with the host UID/GID; panes then `docker exec` as that user.
+    // `--user 0:0` overrides a non-root `USER` in the image.
+    "--user", "0:0",
+    "--entrypoint", CONTAINER_ENTRYPOINT,
+    "-v", `${ctx.entrypointPath}:${CONTAINER_ENTRYPOINT}:ro`,
   ];
+  const env: Record<string, string> = {};
+  const pushSecretEnv = (key: string, value: string): void => {
+    if (isReadByDockerCli(key)) {
+      args.push("-e", `${key}=${value}`);
+      return;
+    }
+    args.push("-e", key);
+    env[key] = value;
+  };
 
   // Core env vars — defined first so passthrough cannot override them.
   const reservedKeys = new Set([
-    "HOME", "TERM", "IS_SANDBOX", "SSH_AUTH_SOCK",
-    "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-    "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1",
+    "HOME", "TERM", "IS_SANDBOX", "SSH_AUTH_SOCK", "WEBMUX_UID", "WEBMUX_GID", "GH_TOKEN",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
   ]);
-  args.push("-e", "HOME=/root");
+  args.push("-e", `HOME=${SANDBOX_HOME}`);
+  args.push("-e", `WEBMUX_UID=${ctx.user.uid}`);
+  args.push("-e", `WEBMUX_GID=${ctx.user.gid}`);
   args.push("-e", "TERM=xterm-256color");
   args.push("-e", "IS_SANDBOX=1");
 
-  // Git safe.directory config so git works in mounted worktrees.
-  args.push("-e", "GIT_CONFIG_COUNT=2");
-  args.push("-e", `GIT_CONFIG_KEY_0=safe.directory`);
-  args.push("-e", `GIT_CONFIG_VALUE_0=${wtDir}`);
-  args.push("-e", `GIT_CONFIG_KEY_1=safe.directory`);
-  args.push("-e", `GIT_CONFIG_VALUE_1=${mainRepoDir}`);
+  // Git config without mounting ~/.gitconfig: safe.directory, push defaults,
+  // and the GitHub token credential helper.
+  const gitConfig = buildSandboxGitConfig(wtDir, mainRepoDir, credentials);
+  args.push("-e", `GIT_CONFIG_COUNT=${gitConfig.length}`);
+  gitConfig.forEach(([key, value], i) => {
+    args.push("-e", `GIT_CONFIG_KEY_${i}=${key}`);
+    args.push("-e", `GIT_CONFIG_VALUE_${i}=${value}`);
+  });
+  if (credentials.ghToken) {
+    pushSecretEnv("GH_TOKEN", credentials.ghToken);
+  }
+  if (credentials.gitIdentity) {
+    const { name, email } = credentials.gitIdentity;
+    args.push("-e", `GIT_AUTHOR_NAME=${name}`, "-e", `GIT_AUTHOR_EMAIL=${email}`);
+    args.push("-e", `GIT_COMMITTER_NAME=${name}`, "-e", `GIT_COMMITTER_EMAIL=${email}`);
+  }
 
   // Pass through host env vars listed in the docker profile.
   if (sandboxConfig.envPassthrough) {
@@ -146,12 +341,16 @@ export function buildDockerRunArgs(
         log.warn(`[docker] skipping invalid envPassthrough key: ${JSON.stringify(key)}`);
         continue;
       }
-      if (reservedKeys.has(key)) continue;
-      const val = Bun.env[key];
-      if (val !== undefined) {
-        args.push("-e", `${key}=${val}`);
-      }
+      if (isReservedEnvKey(key, reservedKeys)) continue;
+      const val = ctx.hostEnv[key];
+      if (val !== undefined) pushSecretEnv(key, val);
     }
+  }
+
+  // Agent auth env, when set on the host.
+  for (const key of new Set(ctx.agentSpecs.flatMap((spec) => spec.authEnv))) {
+    const val = ctx.hostEnv[key];
+    if (val !== undefined && !isReservedEnvKey(key, reservedKeys)) pushSecretEnv(key, val);
   }
 
   // Pass through generated runtime env; skip reserved keys and invalid key names.
@@ -160,58 +359,42 @@ export function buildDockerRunArgs(
       log.warn(`[docker] skipping invalid runtime env key: ${JSON.stringify(key)}`);
       continue;
     }
-    if (reservedKeys.has(key)) continue;
-    args.push("-e", `${key}=${val}`);
+    if (isReservedEnvKey(key, reservedKeys)) continue;
+    pushSecretEnv(key, val);
   }
 
   // Core mounts.
   args.push("-v", `${wtDir}:${wtDir}`);
   args.push("-v", `${mainRepoDir}/.git:${mainRepoDir}/.git`);
   args.push("-v", `${mainRepoDir}:${mainRepoDir}:ro`);
+  for (const path of ctx.protectedGitPaths) {
+    args.push("-v", `${path}:${path}:ro`);
+  }
 
-  // Agent config mounts.
-  args.push("-v", `${home}/.claude:/root/.claude`);
-  args.push("-v", `${home}/.claude.json:/root/.claude.json`);
-  args.push("-v", `${home}/.codex:/root/.codex`);
+  // Shared tools volume: agent CLIs and bun, installed on first use.
+  args.push("-v", `${SANDBOX_TOOLS_VOLUME}:${CONTAINER_TOOLS_DIR}`);
+
+  // Agent config mounts (rw, only what exists on the host). Session discovery
+  // reads these same host dirs, which works because the cwd is identical.
+  for (const path of agentHomeMountPaths(ctx.agentSpecs)) {
+    const hostPath = join(home, path);
+    if (ctx.existingPaths.has(hostPath)) args.push("-v", `${hostPath}:${SANDBOX_HOME}/${path}`);
+  }
 
   // The running webmux's CLI, so agents can call `webmux port` in the container.
   if (webmuxCli) {
     args.push("-v", `${webmuxCli.entryPath}:${CONTAINER_CLI_ENTRY}:ro`);
     args.push("-v", `${webmuxCli.wrapperPath}:/usr/local/bin/webmux:ro`);
-    args.push("-v", `${webmuxCli.instancesDir}:/root/.webmux/instances:ro`);
+    args.push("-v", `${webmuxCli.instancesDir}:${SANDBOX_HOME}/.webmux/instances:ro`);
   }
 
-  // Compute which guest paths are already covered by configured mounts so
-  // credential mounts for the same path can be skipped (explicit mounts win).
-  const extraMountGuestPaths = new Set<string>();
-  if (sandboxConfig.mounts) {
-    for (const mount of sandboxConfig.mounts) {
-      const hostPath = mount.hostPath.replace(/^~/, home);
-      if (!hostPath.startsWith("/")) continue;
-      extraMountGuestPaths.add(mount.guestPath ?? hostPath);
-    }
-  }
-
-  // Git/GitHub credential mounts (read-only, only if they exist on host and
-  // are not overridden by a configured mount for the same guest path).
-  const credentialMounts = [
-    { hostPath: `${home}/.gitconfig`, guestPath: "/root/.gitconfig" },
-    { hostPath: `${home}/.ssh`, guestPath: "/root/.ssh" },
-    { hostPath: `${home}/.config/gh`, guestPath: "/root/.config/gh" },
-  ];
-  for (const { hostPath, guestPath } of credentialMounts) {
-    if (extraMountGuestPaths.has(guestPath)) continue;
-    if (existingPaths.has(hostPath)) {
-      args.push("-v", `${hostPath}:${guestPath}:ro`);
-    }
-  }
-
-  // SSH agent forwarding — mount the socket so git+ssh works with
-  // passphrase-protected keys and hardware tokens.  Use --mount instead
-  // of -v because Docker's -v tries to mkdir socket paths and fails.
-  if (sshAuthSock && existingPaths.has(sshAuthSock)) {
-    args.push("--mount", `type=bind,source=${sshAuthSock},target=${sshAuthSock}`);
-    args.push("-e", `SSH_AUTH_SOCK=${sshAuthSock}`);
+  // SSH agent forwarding for non-GitHub remotes. The sandbox user has the
+  // host UID, so it can use the socket. Use --mount instead of -v because
+  // Docker's -v tries to mkdir socket paths and fails.
+  if (credentials.sshAuthSock) {
+    const sock = credentials.sshAuthSock;
+    args.push("--mount", `type=bind,source=${sock},target=${sock}`);
+    args.push("-e", `SSH_AUTH_SOCK=${sock}`);
   }
 
   // Additional mounts from config; require absolute host paths after ~ expansion.
@@ -228,10 +411,10 @@ export function buildDockerRunArgs(
     }
   }
 
-  // Image + command.
-  args.push(sandboxConfig.image, "sleep", "infinity");
+  // Image; the entrypoint ends in `sleep infinity`.
+  args.push(ctx.image);
 
-  return args;
+  return { argv: args, env };
 }
 
 /**
@@ -244,75 +427,63 @@ export async function launchContainer(opts: LaunchContainerOpts): Promise<string
   // Idempotency: reuse an already-running container for this branch.
   const existing = await findContainer(branch);
   if (existing) {
-    log.info(`[docker] reusing existing container ${existing} for branch ${branch}`);
-    return existing;
-  }
-
-  if (!opts.sandboxConfig.image) {
-    throw new Error("sandboxConfig.image is required but was empty");
+    // A container still running its entrypoint becomes ready shortly; one that
+    // never does predates the injected entrypoint and is replaced.
+    if (await isSandboxReady(existing, EXISTING_CONTAINER_READY_TIMEOUT_MS)) {
+      log.info(`[docker] reusing existing container ${existing} for branch ${branch}`);
+      return existing;
+    }
+    log.info(`[docker] replacing container ${existing} for branch ${branch}: not started by the current entrypoint`);
+    await Bun.spawn(["docker", "rm", "-f", existing], { stdout: "ignore", stderr: "ignore" }).exited;
   }
 
   const name = containerName(branch);
   const home = Bun.env.HOME ?? "/root";
 
-  // Resolve which credential paths exist on the host before building args.
-  // Only forward SSH_AUTH_SOCK if the socket is world-accessible so the
-  // Docker daemon (separate process) can bind-mount it.
-  let sshAuthSock = Bun.env.SSH_AUTH_SOCK;
-  if (sshAuthSock) {
-    try {
-      const st = await stat(sshAuthSock);
-      // eslint-disable-next-line no-bitwise
-      if (!st.isSocket() || (st.mode & 0o007) === 0) {
-        log.debug(`[docker] skipping SSH_AUTH_SOCK (not world-accessible): ${sshAuthSock}`);
-        sshAuthSock = undefined;
-      }
-    } catch {
-      sshAuthSock = undefined;
-    }
-  }
-  const credentialHostPaths = [
-    `${home}/.gitconfig`,
-    `${home}/.ssh`,
-    `${home}/.config/gh`,
-    ...(sshAuthSock ? [sshAuthSock] : []),
-  ];
-  const existingPaths = new Set<string>();
-  await Promise.all(credentialHostPaths.map(async (p) => {
-    if (await pathExists(p)) existingPaths.add(p);
-  }));
-
-  const webmuxCli = await prepareWebmuxCliMounts();
-  const args = buildDockerRunArgs(opts, existingPaths, home, name, sshAuthSock, process.getuid!(), process.getgid!(), webmuxCli);
+  const image = await ensureSandboxImage(opts.sandboxConfig.image);
+  const [webmuxCli, entrypointPath, credentials] = await Promise.all([
+    prepareWebmuxCliMounts(),
+    writeSandboxEntrypoint(),
+    resolveSandboxCredentials(opts.mainRepoDir),
+  ]);
+  const protectedGitPaths = await resolveProtectedGitPaths(opts.mainRepoDir, opts.wtDir);
+  const agentSpecs = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandbox);
+  const existingPaths = new Set(
+    agentHomeMountPaths(agentSpecs).map((path) => join(home, path)).filter((path) => existsSync(path)),
+  );
+  const run = buildDockerRunArgs(opts, {
+    name,
+    home,
+    user: hostSandboxUser(),
+    image,
+    entrypointPath,
+    hostEnv: Bun.env,
+    credentials,
+    protectedGitPaths,
+    agentSpecs,
+    existingPaths,
+    webmuxCli,
+  });
 
   if (process.platform === "darwin") {
     log.warn("[docker] sandbox containers use host networking; on macOS enable it in Docker Desktop >= 4.34 (Settings > Resources > Network > Enable host networking) or use OrbStack");
   }
   log.info(`[docker] launching container: ${name}`);
-  const proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-
-  // Race process exit against a hard timeout so a hung daemon or slow image
-  // pull does not block the server indefinitely.
-  const timeout = Bun.sleep(DOCKER_RUN_TIMEOUT_MS).then(() => {
-    proc.kill();
-    return "timeout" as const;
-  });
-
-  const [exitResult, stderr, containerId] = await Promise.all([
-    Promise.race([proc.exited, timeout]),
-    new Response(proc.stderr).text(),
-    new Response(proc.stdout).text(),
-  ]);
-
-  if (exitResult === "timeout") {
-    await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
-    throw new Error(`docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`);
-  }
-
-  if (exitResult !== 0) {
+  const result = await runCommand(run.argv, { timeoutMs: DOCKER_RUN_TIMEOUT_MS, env: run.env });
+  if (result.exitCode !== 0) {
     // Clean up any stopped container docker may have left behind.
     await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
-    throw new Error(`docker run failed (exit ${exitResult}): ${stderr}`);
+    throw new Error(result.exitCode === "timeout"
+      ? `docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`
+      : `docker run failed (exit ${result.exitCode}): ${result.stderr}`);
+  }
+  const containerId = result.stdout;
+
+  try {
+    await waitForSandboxReady(name);
+  } catch (error) {
+    await Bun.spawn(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" }).exited;
+    throw error;
   }
 
   log.info(`[docker] container ${name} ready (id=${containerId.trim().slice(0, 12)})`);
@@ -320,9 +491,258 @@ export async function launchContainer(opts: LaunchContainerOpts): Promise<string
   return name;
 }
 
+/** GitHub token by precedence: `GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth token`.
+ *  Empty values count as unset. */
+export function pickGhToken(
+  env: Record<string, string | undefined>,
+  ghAuthToken: string | null,
+): string | null {
+  return env.GH_TOKEN || env.GITHUB_TOKEN || ghAuthToken || null;
+}
+
+/** SSH agent socket to forward. Docker Desktop and OrbStack expose the host
+ *  agent at a fixed path on macOS; elsewhere the host socket is mounted as-is. */
+export function pickSshAuthSock(
+  platform: NodeJS.Platform,
+  env: Record<string, string | undefined>,
+  isSocket: (path: string) => boolean,
+): string | null {
+  const sock = env.SSH_AUTH_SOCK;
+  if (!sock) return null;
+  if (platform === "darwin") return MACOS_SSH_AUTH_SOCK;
+  return isSocket(sock) ? sock : null;
+}
+
+/** Git files that must stay read-only in the sandbox (see
+ *  `DockerRunContext.protectedGitPaths`), given which candidates exist. */
+export function buildProtectedGitPaths(
+  mainRepoDir: string,
+  wtDir: string,
+  worktreeAdminDir: string | null,
+  exists: (path: string) => boolean,
+): string[] {
+  const gitDir = join(mainRepoDir, ".git");
+  const candidates = [
+    join(gitDir, "hooks"),
+    join(gitDir, "config"),
+    join(wtDir, ".git"),
+    ...(worktreeAdminDir
+      ? ["commondir", "gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file))
+      : []),
+  ];
+  return candidates.filter(exists);
+}
+
+const GH_AUTH_TOKEN_TIMEOUT_MS = 5_000;
+
+/** Read a command's trimmed stdout, or null when it fails, times out or prints nothing. */
+async function readCommandOutput(argv: string[], cwd: string): Promise<string | null> {
+  try {
+    const result = await runCommand(argv, { timeoutMs: GH_AUTH_TOKEN_TIMEOUT_MS, cwd });
+    const value = result.stdout.trim();
+    if (result.exitCode !== 0) log.debug(`[docker] ${argv.join(" ")} failed (${result.exitCode}): ${result.stderr.trim()}`);
+    return result.exitCode === 0 && value ? value : null;
+  } catch (error) {
+    log.debug(`[docker] ${argv[0]} unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+function isSocketPath(path: string): boolean {
+  try {
+    return statSync(path).isSocket();
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve the host's GitHub token, git identity and SSH agent socket. */
+async function resolveSandboxCredentials(repoDir: string): Promise<SandboxCredentials> {
+  const hasEnvToken = pickGhToken(Bun.env, null) !== null;
+  const [ghAuthToken, name, email] = await Promise.all([
+    hasEnvToken ? null : readCommandOutput(["gh", "auth", "token"], repoDir),
+    readCommandOutput(["git", "config", "--get", "user.name"], repoDir),
+    readCommandOutput(["git", "config", "--get", "user.email"], repoDir),
+  ]);
+  const ghToken = pickGhToken(Bun.env, ghAuthToken);
+  if (!ghToken) log.info("[docker] no GitHub token found (GH_TOKEN, GITHUB_TOKEN, `gh auth token`); GitHub auth unavailable in the sandbox");
+  return {
+    ghToken,
+    gitIdentity: name && email ? { name, email } : null,
+    sshAuthSock: pickSshAuthSock(process.platform, Bun.env, isSocketPath),
+  };
+}
+
+/** Resolve the read-only git paths for a standard `<repo>/.git` layout. With a
+ *  gitfile repo (`--separate-git-dir`, submodule) hardening is skipped. */
+async function resolveProtectedGitPaths(mainRepoDir: string, wtDir: string): Promise<string[]> {
+  const gitDir = join(mainRepoDir, ".git");
+  let isDir = false;
+  try {
+    isDir = (await stat(gitDir)).isDirectory();
+  } catch { /* handled below */ }
+  if (!isDir) {
+    log.warn(`[docker] ${gitDir} is not a directory; git hooks/config stay writable in the sandbox`);
+    return [];
+  }
+  // A missing hooks dir would make its read-only bind mount fail.
+  await mkdir(join(gitDir, "hooks"), { recursive: true });
+  const gitfile = await Bun.file(join(wtDir, ".git")).text().catch(() => "");
+  const gitdir = /^gitdir:\s*(.+)$/m.exec(gitfile)?.[1]?.trim();
+  // The gitdir may be relative (`worktree.useRelativePaths`).
+  const adminDir = gitdir ? resolve(wtDir, gitdir) : null;
+  return buildProtectedGitPaths(mainRepoDir, wtDir, adminDir, existsSync);
+}
+
+interface CommandResult {
+  exitCode: number | "timeout";
+  stdout: string;
+  stderr: string;
+}
+
+interface RunCommandOptions {
+  timeoutMs: number;
+  cwd?: string;
+  /** Added to the inherited environment. */
+  env?: Record<string, string>;
+  /** Written to the command's stdin. */
+  stdin?: string;
+  /** Called with each output line (stdout and stderr) as it arrives. */
+  onOutputLine?: (line: string) => void;
+}
+
+/** Run a command and kill it after `timeoutMs`, so a hung daemon or a
+ *  slow pull cannot block the server indefinitely. */
+async function runCommand(argv: string[], opts: RunCommandOptions): Promise<CommandResult> {
+  const proc = Bun.spawn(argv, {
+    cwd: opts.cwd,
+    env: opts.env ? { ...Bun.env, ...opts.env } : undefined,
+    stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    proc.kill();
+    setTimeout(() => proc.kill("SIGKILL"), DOCKER_KILL_GRACE_MS).unref();
+  }, opts.timeoutMs);
+  const read = (stream: ReadableStream<Uint8Array>): Promise<string> =>
+    opts.onOutputLine ? readLines(stream, opts.onOutputLine) : new Response(stream).text();
+  const [exitCode, stdout, stderr] = await Promise.all([proc.exited, read(proc.stdout), read(proc.stderr)]);
+  clearTimeout(timer);
+  return { exitCode: timedOut ? "timeout" : exitCode, stdout, stderr };
+}
+
+/** Read a stream to the end, reporting each complete line as it arrives. */
+async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<string> {
+  const decoder = new TextDecoder();
+  let all = "";
+  let pending = "";
+  for await (const chunk of stream) {
+    const text = decoder.decode(chunk, { stream: true });
+    all += text;
+    const lines = (pending + text).split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) if (line.trim()) onLine(line);
+  }
+  if (pending.trim()) onLine(pending);
+  return all;
+}
+
+async function imageExists(image: string): Promise<boolean> {
+  const inspect = await runCommand(["docker", "image", "inspect", "--format", "{{.Id}}", image], { timeoutMs: DOCKER_RUN_TIMEOUT_MS });
+  return inspect.exitCode === 0;
+}
+
+/** Run an image preparation step (pull or build) with the long timeout and
+ *  its output streamed to the log. */
+async function prepareImage(label: string, argv: string[], stdin?: string): Promise<void> {
+  log.info(`[docker] ${label}`);
+  const result = await runCommand(argv, {
+    timeoutMs: DOCKER_IMAGE_PREPARE_TIMEOUT_MS,
+    stdin,
+    onOutputLine: (line) => log.info(`[docker] ${label}: ${line}`),
+  });
+  if (result.exitCode === "timeout") {
+    throw new Error(`${label} timed out after ${DOCKER_IMAGE_PREPARE_TIMEOUT_MS / 60_000} min`);
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(`${label} failed (exit ${result.exitCode}): ${result.stderr.trim().split("\n").slice(-20).join("\n")}`);
+  }
+  log.info(`[docker] ${label}: done`);
+}
+
+/** Resolve the image to run, making sure it exists locally: a configured image
+ *  is pulled when missing, and without one the default image is built from
+ *  the embedded Dockerfile. Kept apart from `docker run` so a slow first pull
+ *  or build gets its own, longer timeout. */
+async function ensureSandboxImage(configured: string | undefined): Promise<string> {
+  const image = configured ?? defaultSandboxImageTag();
+  // Concurrent first launches share one pull/build instead of racing.
+  let pending = preparingImages.get(image);
+  if (!pending) {
+    pending = prepareSandboxImage(image, configured).finally(() => preparingImages.delete(image));
+    preparingImages.set(image, pending);
+  }
+  return pending;
+}
+
+const preparingImages = new Map<string, Promise<string>>();
+
+async function prepareSandboxImage(image: string, configured: string | undefined): Promise<string> {
+  if (await imageExists(image)) return image;
+  if (configured) {
+    await prepareImage(`pulling image ${image}`, ["docker", "pull", image]);
+  } else {
+    await prepareImage(`building default image ${image}`, ["docker", "build", "-t", image, "-"], DEFAULT_SANDBOX_DOCKERFILE);
+  }
+  return image;
+}
+
+/** Poll for the entrypoint's ready marker. False on timeout or when the
+ *  container stopped. */
+async function isSandboxReady(name: string, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const probe = await runCommand(
+      ["docker", "exec", name, "test", "-f", CONTAINER_READY_MARKER],
+      { timeoutMs: Math.max(1000, deadline - Date.now()) },
+    );
+    if (probe.exitCode === 0) return true;
+    if (probe.stderr.includes("is not running")) return false;
+    await Bun.sleep(200);
+  }
+  return false;
+}
+
+/** Wait until the entrypoint has created the sandbox user, so the first
+ *  `docker exec -u` of a pane finds its home and sudoers in place. */
+async function waitForSandboxReady(name: string): Promise<void> {
+  if (await isSandboxReady(name, SANDBOX_READY_TIMEOUT_MS)) return;
+  const logs = await runCommand(["docker", "logs", "--tail", "50", name], { timeoutMs: DOCKER_RUN_TIMEOUT_MS });
+  throw new Error(`sandbox container ${name} did not become ready: ${(logs.stdout + logs.stderr).trim()}`);
+}
+
+/** Write the injected entrypoint to the runtime state dir and return its path. */
+async function writeSandboxEntrypoint(): Promise<string> {
+  const dir = join(webmuxRuntimeStateDir(), "docker");
+  const path = join(dir, "entrypoint.sh");
+  const content = buildSandboxEntrypoint();
+  if (await Bun.file(path).exists() && await Bun.file(path).text() === content) return path;
+  // Write then rename: a container still reading the old script keeps its inode.
+  const tmpPath = `${path}.${process.pid}.tmp`;
+  await mkdir(dir, { recursive: true });
+  await Bun.write(tmpPath, content);
+  await chmod(tmpPath, 0o755);
+  await rename(tmpPath, path);
+  return path;
+}
+
 /** Resolve the host paths for the in-container `webmux` CLI and write its
- *  wrapper script. `WEBMUX_CLI_ENTRY` is set by `webmux serve` to its own JS
- *  bundle; it is absent when the backend runs from source (dev mode). */
+ *  wrapper script. `WEBMUX_CLI_ENTRY` is set by the bundled CLI process (and
+ *  inherited by the `serve` backend) to its own JS bundle; it is absent when
+ *  running from source (dev mode). */
 async function prepareWebmuxCliMounts(): Promise<WebmuxCliMounts | null> {
   const entryPath = Bun.env.WEBMUX_CLI_ENTRY;
   if (!entryPath || !(await pathExists(entryPath))) {
