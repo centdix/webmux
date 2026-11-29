@@ -1,6 +1,7 @@
 import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
-import { readWorktreeMeta as readWorktreeMetaDefault } from "../adapters/fs";
+import { readWorktreeMeta } from "../adapters/fs";
+import { resolveWorktreeGitDir } from "../adapters/git";
 import type { ProjectRuntime } from "./project-runtime";
 import type { LifecycleService } from "./lifecycle-service";
 import type { OneshotPostTarget, WorktreeMeta } from "../domain/model";
@@ -24,6 +25,18 @@ export interface OneshotWatcherDependencies {
   idleGraceMs?: number;
   /** Override for tests. Defaults to `Date.now`. */
   now?: () => number;
+}
+
+/** Meta lives in the worktree's git dir, not in the checkout; a worktree whose
+ *  checkout has vanished reads as disarmed. */
+async function readWorktreeMetaAtPath(path: string): Promise<WorktreeMeta | null> {
+  let gitDir: string;
+  try {
+    gitDir = resolveWorktreeGitDir(path);
+  } catch {
+    return null;
+  }
+  return await readWorktreeMeta(gitDir);
 }
 
 interface WatchState {
@@ -50,7 +63,7 @@ async function processWorktree(
   hasPr: boolean,
   deps: OneshotWatcherDependencies,
 ): Promise<void> {
-  const readMeta = deps.readWorktreeMeta ?? readWorktreeMetaDefault;
+  const readMeta = deps.readWorktreeMeta ?? readWorktreeMetaAtPath;
   const idleGrace = deps.idleGraceMs ?? IDLE_GRACE_MS;
   const now = deps.now ?? (() => Date.now());
 
