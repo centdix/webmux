@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectsRegistryFile } from "../../backend/src/adapters/projects-registry";
-import { buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
+import { buildExactWindowTarget, buildProjectSessionName, buildWorktreeWindowName } from "../../backend/src/adapters/tmux";
+import type { TmuxTarget } from "@webmux/api-contract";
 import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult, PruneWorktreesResult } from "../../backend/src/services/lifecycle-service";
 import { makeUnmanagedWorktreeId } from "../../backend/src/services/worktree-identity";
 import {
@@ -43,30 +44,6 @@ function stubLifecycleService(calls: Array<{ method: string; value: unknown }>) 
     async openWorktree(worktreeId: string): Promise<{ branch: string; worktreeId: string }> {
       calls.push({ method: "openWorktree", value: worktreeId });
       return { branch: "feature/search", worktreeId };
-    },
-    async closeWorktree(worktreeId: string): Promise<void> {
-      calls.push({ method: "closeWorktree", value: worktreeId });
-    },
-    async refreshAgentTerminal(worktreeId: string): Promise<{ branch: string; worktreeId: string }> {
-      calls.push({ method: "refreshAgentTerminal", value: worktreeId });
-      return { branch: "feature/search", worktreeId };
-    },
-    async setWorktreeArchived(worktreeId: string, archived: boolean): Promise<void> {
-      calls.push({ method: "setWorktreeArchived", value: { worktreeId, archived } });
-    },
-    async setWorktreeLabel(worktreeId: string, label: string | null): Promise<{ label: string | null }> {
-      calls.push({ method: "setWorktreeLabel", value: { worktreeId, label } });
-      return { label };
-    },
-    async setWorktreeProfile(worktreeId: string, profile: string): Promise<{ profile: string; restarted: boolean }> {
-      calls.push({ method: "setWorktreeProfile", value: { worktreeId, profile } });
-      return { profile, restarted: true };
-    },
-    async removeWorktree(worktreeId: string): Promise<void> {
-      calls.push({ method: "removeWorktree", value: worktreeId });
-    },
-    async mergeWorktree(worktreeId: string): Promise<void> {
-      calls.push({ method: "mergeWorktree", value: worktreeId });
     },
     async pruneWorktrees(): Promise<PruneWorktreesResult> {
       calls.push({ method: "pruneWorktrees", value: null });
@@ -110,9 +87,41 @@ function stubFetch(impl: (input: string | URL | Request, init?: RequestInit) => 
   globalThis.fetch = Object.assign(impl, { preconnect: globalThis.fetch.preconnect });
 }
 
+const PROJECT_API_BASE = "http://localhost:5111/api/projects/myproject";
+
+interface ProjectApiCall {
+  call: string;
+  body?: unknown;
+}
+
+/** Stub the served project's HTTP API. `GET /worktrees` serves `worktrees` (default `feature/search`) and is not
+ *  recorded; every other request is recorded as `METHOD /path` and answered by `respond`. */
+function stubProjectApi(
+  respond: (call: string) => Response = () => Response.json({ ok: true }),
+  worktrees = [{ id: "wt_search", branch: "feature/search" }],
+): ProjectApiCall[] {
+  const calls: ProjectApiCall[] = [];
+  stubFetch(async (input, init) => {
+    const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+    if (call === "GET /worktrees") {
+      return Response.json({
+        worktrees: worktrees.map((worktree) => ({ ...worktree, tabs: [{ tabId: "root", label: "Main" }], activeTabId: "root" })),
+      });
+    }
+    calls.push({ call, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    return respond(call);
+  });
+  return calls;
+}
+
+function tmuxTargetFor(branch: string): TmuxTarget {
+  const session = buildProjectSessionName("/repo");
+  return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
+}
+
+const SEARCH_TMUX_TARGET: TmuxTarget = { session: "webmux-repo", windowTarget: "=webmux-repo:=wm-feature/search" };
+
 const SEARCH_WORKTREE_PATH = "/repo/.worktrees/feature-search";
-/** No meta is readable under the stub git dirs, so the CLI resolves the unmanaged id. */
-const SEARCH_WORKTREE_ID = makeUnmanagedWorktreeId(SEARCH_WORKTREE_PATH);
 
 function makeRuntime() {
   const calls: Array<{ method: string; value: unknown }> = [];
@@ -485,7 +494,7 @@ describe("runWorktreeCommand", () => {
     const { runtime, calls } = makeRuntime();
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const switchCalls: Array<{ projectDir: string; branch: string }> = [];
+    const switchCalls: TmuxTarget[] = [];
 
     const exitCode = await runWorktreeCommand(
       {
@@ -498,7 +507,7 @@ describe("runWorktreeCommand", () => {
         createRuntime: () => runtime,
         stdout: (message) => stdout.push(message),
         stderr: (message) => stderr.push(message),
-        switchToTmuxWindow: (projectDir, branch) => switchCalls.push({ projectDir, branch }),
+        switchToTmuxWindow: (target) => switchCalls.push(target),
       },
     );
 
@@ -516,7 +525,7 @@ describe("runWorktreeCommand", () => {
     ]);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(stderr).toEqual([]);
-    expect(switchCalls).toEqual([{ projectDir: "/repo", branch: "feature/search" }]);
+    expect(switchCalls).toEqual([tmuxTargetFor("feature/search")]);
   });
 
   it("dispatches add --existing with mode existing", async () => {
@@ -579,7 +588,7 @@ describe("runWorktreeCommand", () => {
   it("skips tmux switch when --detach is passed to add", async () => {
     const { runtime } = makeRuntime();
     const stdout: string[] = [];
-    const switchCalls: Array<{ projectDir: string; branch: string }> = [];
+    const switchCalls: TmuxTarget[] = [];
 
     const exitCode = await runWorktreeCommand(
       {
@@ -591,7 +600,7 @@ describe("runWorktreeCommand", () => {
       {
         createRuntime: () => runtime,
         stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: (projectDir, branch) => switchCalls.push({ projectDir, branch }),
+        switchToTmuxWindow: (target) => switchCalls.push(target),
       },
     );
 
@@ -603,7 +612,7 @@ describe("runWorktreeCommand", () => {
   it("dispatches repeated --agent flags through createWorktrees and switches to primary branch", async () => {
     const { runtime, calls } = makeRuntime();
     const stdout: string[] = [];
-    const switchCalls: Array<{ projectDir: string; branch: string }> = [];
+    const switchCalls: TmuxTarget[] = [];
 
     const exitCode = await runWorktreeCommand(
       {
@@ -615,7 +624,7 @@ describe("runWorktreeCommand", () => {
       {
         createRuntime: () => runtime,
         stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: (projectDir, branch) => switchCalls.push({ projectDir, branch }),
+        switchToTmuxWindow: (target) => switchCalls.push(target),
       },
     );
 
@@ -633,141 +642,170 @@ describe("runWorktreeCommand", () => {
       "Created worktree claude/feature/search",
       "Created worktree codex/feature/search",
     ]);
-    expect(switchCalls).toEqual([{ projectDir: "/repo", branch: "claude/feature/search" }]);
+    expect(switchCalls).toEqual([tmuxTargetFor("claude/feature/search")]);
   });
 
-  it("dispatches open through the lifecycle service and switches to tmux", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("opens the worktree through the API and switches to the returned tmux target", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, tmux: SEARCH_TMUX_TARGET }));
     const stdout: string[] = [];
-    const switchCalls: Array<{ projectDir: string; branch: string }> = [];
+    const switchCalls: TmuxTarget[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "open", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "open",
-        args: ["feature/search"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
-        switchToTmuxWindow: (projectDir, branch) => switchCalls.push({ projectDir, branch }),
+        switchToTmuxWindow: (target) => switchCalls.push(target),
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "openWorktree", value: SEARCH_WORKTREE_ID }]);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/open", body: {} }]);
     expect(stdout).toEqual(["Opened worktree feature/search"]);
-    expect(switchCalls).toEqual([{ projectDir: "/repo", branch: "feature/search" }]);
+    expect(switchCalls).toEqual([SEARCH_TMUX_TARGET]);
   });
 
-  it("dispatches refresh through the lifecycle service", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("refreshes the agent terminal through the API", async () => {
+    const calls = stubProjectApi();
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "refresh", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "refresh",
-        args: ["feature/search"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "refreshAgentTerminal", value: SEARCH_WORKTREE_ID }]);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/agent-terminal/refresh" }]);
     expect(stdout).toEqual(["Refreshed agent terminal for feature/search"]);
   });
 
-  it("dispatches archive through the lifecycle service", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("archives the worktree through the API", async () => {
+    const calls = stubProjectApi();
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "archive", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "archive",
-        args: ["feature/search"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "setWorktreeArchived", value: { worktreeId: SEARCH_WORKTREE_ID, archived: true } }]);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/archive", body: { archived: true } }]);
     expect(stdout).toEqual(["Archived worktree feature/search"]);
   });
 
-  it("dispatches label updates through the lifecycle service", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("unarchives the worktree through the API", async () => {
+    const calls = stubProjectApi();
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "unarchive", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "label",
-        args: ["feature/search", "Search", "ranking"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "setWorktreeLabel", value: { worktreeId: SEARCH_WORKTREE_ID, label: "Search ranking" } }]);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/archive", body: { archived: false } }]);
+    expect(stdout).toEqual(["Restored worktree feature/search"]);
+  });
+
+  it("closes the worktree through the API", async () => {
+    const calls = stubProjectApi();
+    const stdout: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "close", args: ["feature/search"], projectDir: "/repo", port: 5111 },
+      {
+        resolveServedProject: async () => "myproject",
+        stdout: (message) => stdout.push(message),
+
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/close" }]);
+    expect(stdout).toEqual(["Closed worktree feature/search"]);
+  });
+
+  it("removes the worktree through the API", async () => {
+    const calls = stubProjectApi();
+    const stdout: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "remove", args: ["feature/search"], projectDir: "/repo", port: 5111 },
+      {
+        resolveServedProject: async () => "myproject",
+        stdout: (message) => stdout.push(message),
+
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "DELETE /worktrees/wt_search" }]);
+    expect(stdout).toEqual(["Removed worktree feature/search"]);
+  });
+
+  it("sets a worktree label through the API", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, label: "Search ranking" }));
+    const stdout: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "label", args: ["feature/search", "Search", "ranking"], projectDir: "/repo", port: 5111 },
+      {
+        resolveServedProject: async () => "myproject",
+        stdout: (message) => stdout.push(message),
+
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/label", body: { label: "Search ranking" } }]);
     expect(stdout).toEqual(['Labeled worktree feature/search as "Search ranking"']);
   });
 
-  it("dispatches label clears through the lifecycle service", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("clears a worktree label through the API", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, label: null }));
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "label", args: ["feature/search", "--clear"], projectDir: "/repo", port: 5111 },
       {
-        command: "label",
-        args: ["feature/search", "--clear"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "setWorktreeLabel", value: { worktreeId: SEARCH_WORKTREE_ID, label: null } }]);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/label", body: { label: null } }]);
     expect(stdout).toEqual(["Cleared label for feature/search"]);
   });
 
-  it("dispatches profile switches through the lifecycle service", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("switches a worktree profile through the API", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, profile: "full", restarted: true }));
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "profile", args: ["feature/search", "full"], projectDir: "/repo", port: 5111 },
       {
-        command: "profile",
-        args: ["feature/search", "full"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "setWorktreeProfile", value: { worktreeId: SEARCH_WORKTREE_ID, profile: "full" } }]);
+    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/profile", body: { profile: "full" } }]);
     expect(stdout).toEqual(['Switched feature/search to profile "full" and restarted the session']);
   });
 
@@ -796,25 +834,21 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toEqual(["Usage:\n  webmux merge <branch>"]);
   });
 
-  it("prints the configured merge target on success", async () => {
-    const { runtime, calls } = makeRuntime();
+  it("merges through the API and prints the project's main branch", async () => {
+    const calls = stubProjectApi((call) => call === "GET /config" ? Response.json({ mainBranch: "develop" }) : Response.json({ ok: true }));
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "merge", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "merge",
-        args: ["feature/search"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => runtime,
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
+
       },
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ method: "mergeWorktree", value: SEARCH_WORKTREE_ID }]);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/merge" }, { call: "GET /config" }]);
     expect(stdout).toEqual(["Merged feature/search into develop"]);
   });
 
@@ -943,27 +977,15 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toEqual(["Aborted."]);
   });
 
-  it("returns a failing exit code when lifecycle execution fails", async () => {
+  it("returns a failing exit code when the API call fails", async () => {
+    stubProjectApi(() => Response.json({ error: "Worktree has uncommitted changes: feature/search" }, { status: 409 }));
     const stdout: string[] = [];
     const stderr: string[] = [];
 
     const exitCode = await runWorktreeCommand(
+      { command: "remove", args: ["feature/search"], projectDir: "/repo", port: 5111 },
       {
-        command: "remove",
-        args: ["feature/search"],
-        projectDir: "/repo",
-        port: 5111,
-      },
-      {
-        createRuntime: () => stubRuntime({
-          git: stubGit([{ path: SEARCH_WORKTREE_PATH, branch: "feature/search", bare: false }]),
-          lifecycleService: {
-            ...stubLifecycleService([]),
-            async removeWorktree(): Promise<void> {
-              throw new Error("Worktree has uncommitted changes: feature/search");
-            },
-          },
-        }),
+        resolveServedProject: async () => "myproject",
         stdout: (message) => stdout.push(message),
         stderr: (message) => stderr.push(message),
       },
@@ -974,14 +996,14 @@ describe("runWorktreeCommand", () => {
     expect(stderr).toEqual(["Error: Worktree has uncommitted changes: feature/search"]);
   });
 
-  it("reports an unknown branch without calling the lifecycle service", async () => {
-    const calls: Array<{ method: string; value: unknown }> = [];
+  it("reports an unknown branch without calling the API", async () => {
+    const calls = stubProjectApi();
     const stderr: string[] = [];
 
     const exitCode = await runWorktreeCommand(
       { command: "close", args: ["feature/missing"], projectDir: "/repo", port: 5111 },
       {
-        createRuntime: () => stubRuntime({ lifecycleService: stubLifecycleService(calls) }),
+        resolveServedProject: async () => "myproject",
         stdout: () => {},
         stderr: (message) => stderr.push(message),
       },
@@ -990,31 +1012,6 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(1);
     expect(calls).toEqual([]);
     expect(stderr).toEqual(["Error: Worktree not found: feature/missing"]);
-  });
-
-  it("does not resolve a branch whose worktree directory is gone", async () => {
-    const calls: Array<{ method: string; value: unknown }> = [];
-    const stderr: string[] = [];
-    const entries = [
-      { path: "/repo", branch: "main", bare: false },
-      { path: SEARCH_WORKTREE_PATH, branch: "feature/search", bare: false },
-    ];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "close", args: ["feature/search"], projectDir: "/repo", port: 5111 },
-      {
-        createRuntime: () => stubRuntime({
-          git: stubGit(entries, entries.slice(0, 1)),
-          lifecycleService: stubLifecycleService(calls),
-        }),
-        stdout: () => {},
-        stderr: (message) => stderr.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(1);
-    expect(calls).toEqual([]);
-    expect(stderr).toEqual(["Error: Worktree not found: feature/search"]);
   });
 
   it("rejects invalid branch arguments before creating a runtime", async () => {
@@ -1382,12 +1379,7 @@ describe("runWorktreeCommand", () => {
     });
 
     it("sends the correct HTTP request to the server, addressing the worktree by id", async () => {
-      const resolved: string[] = [];
-      const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
-      stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-        fetchCalls.push({ url: String(input), init: init! });
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      });
+      const calls = stubProjectApi();
 
       const stdout: string[] = [];
       const exitCode = await runWorktreeCommand(
@@ -1400,60 +1392,42 @@ describe("runWorktreeCommand", () => {
         {
           createRuntime: () => { throw new Error("unexpected"); },
           resolveServedProject: async () => "myproject",
-          resolveWorktreeId: async (projectDir, branch) => {
-            resolved.push(`${projectDir} ${branch}`);
-            return "wt_search";
-          },
           stdout: (msg) => stdout.push(msg),
         },
       );
 
       expect(exitCode).toBe(0);
       expect(stdout).toEqual(["Sent prompt to feature/search"]);
-      expect(resolved).toEqual(["/repo feature/search"]);
-      expect(fetchCalls).toHaveLength(1);
-      expect(fetchCalls[0].url).toBe("http://localhost:5111/api/projects/myproject/worktrees/wt_search/send");
-      expect(fetchCalls[0].init.method).toBe("POST");
-      expect(JSON.parse(fetchCalls[0].init.body as string)).toEqual({
-        text: "Fix the bug",
-        preamble: "Be concise",
-      });
+      expect(calls).toEqual([{
+        call: "POST /worktrees/wt_search/send",
+        body: { text: "Fix the bug", preamble: "Be concise" },
+      }]);
     });
 
     it("reports server errors with the error message", async () => {
-      stubFetch(async () => {
-        return new Response(JSON.stringify({ error: "Worktree is being created: wt_new" }), {
-          status: 409,
-          headers: { "Content-Type": "application/json" },
-        });
-      });
+      stubProjectApi(() => Response.json({ error: "Worktree is being created: wt_search" }, { status: 409 }));
 
       const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
         {
           command: "send",
-          args: ["feature/new", "Fix it"],
+          args: ["feature/search", "Fix it"],
           projectDir: "/repo",
           port: 5111,
         },
         {
           createRuntime: () => { throw new Error("unexpected"); },
           resolveServedProject: async () => "myproject",
-          resolveWorktreeId: async () => "wt_new",
           stderr: (msg) => stderr.push(msg),
         },
       );
 
       expect(exitCode).toBe(1);
-      expect(stderr).toEqual(["Error: Worktree is being created: wt_new"]);
+      expect(stderr).toEqual(["Error: Worktree is being created: wt_search"]);
     });
 
     it("reports an unknown branch without calling the server", async () => {
-      let fetchCalled = false;
-      stubFetch(async () => {
-        fetchCalled = true;
-        return new Response("", { status: 200 });
-      });
+      const calls = stubProjectApi();
 
       const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
@@ -1461,13 +1435,12 @@ describe("runWorktreeCommand", () => {
         {
           createRuntime: () => { throw new Error("unexpected"); },
           resolveServedProject: async () => "myproject",
-          resolveWorktreeId: async (_projectDir, branch) => { throw new Error(`Worktree not found: ${branch}`); },
           stderr: (msg) => stderr.push(msg),
         },
       );
 
       expect(exitCode).toBe(1);
-      expect(fetchCalled).toBe(false);
+      expect(calls).toEqual([]);
       expect(stderr).toEqual(["Error: Worktree not found: no-such"]);
     });
 
@@ -1487,7 +1460,6 @@ describe("runWorktreeCommand", () => {
         {
           createRuntime: () => { throw new Error("unexpected"); },
           resolveServedProject: async () => "myproject",
-          resolveWorktreeId: async () => "wt_search",
           stderr: (msg) => stderr.push(msg),
         },
       );
@@ -1561,7 +1533,7 @@ describe("runWorktreeCommand restore", () => {
     });
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const switchCalls: Array<{ projectDir: string; branch: string }> = [];
+    const switchCalls: TmuxTarget[] = [];
 
     const exitCode = await runWorktreeCommand(
       { command: "restore", args: [], projectDir: "/repo", port: 5111 },
@@ -1569,7 +1541,7 @@ describe("runWorktreeCommand restore", () => {
         createRuntime: () => runtime,
         stdout: (m) => stdout.push(m),
         stderr: (m) => stderr.push(m),
-        switchToTmuxWindow: (projectDir, branch) => switchCalls.push({ projectDir, branch }),
+        switchToTmuxWindow: (target) => switchCalls.push(target),
         readOpenSessions: async () => ({
           schemaVersion: 1,
           savedAt: "2026-06-27T12:00:00.000Z",
@@ -1586,7 +1558,7 @@ describe("runWorktreeCommand restore", () => {
       "Restored 1 session, skipped 1.",
     ]);
     expect(stderr).toEqual([]);
-    expect(switchCalls).toEqual([{ projectDir: "/repo", branch: "feature-a" }]);
+    expect(switchCalls).toEqual([tmuxTargetFor("feature-a")]);
   });
 
   it("reports when there are no saved sessions", async () => {
@@ -1723,30 +1695,15 @@ describe("runWorktreeCommand tab", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("resolves the branch once and addresses every tab action by worktree id", async () => {
-    const calls: string[] = [];
-    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push(`${method} ${String(input)}`);
-      if (String(input).endsWith("/tabs")) {
-        return Response.json({ tab: { tabId: "fork-1", kind: "fork", label: "Fork 1", seq: 1, sessionId: null, createdAt: "" } }, { status: 201 });
-      }
-      if (method === "GET") {
-        return Response.json({ worktrees: [{ id: "wt_search", branch: "feature/renamed", tabs: [{ tabId: "root", label: "Main" }], activeTabId: "root" }] });
-      }
-      return Response.json({ ok: true });
-    });
-    const resolved: string[] = [];
+  it("addresses every tab action by the branch's worktree id", async () => {
+    const calls = stubProjectApi((call) => call.endsWith("/tabs")
+      ? Response.json({ tab: { tabId: "fork-1", kind: "fork", label: "Fork 1", seq: 1, sessionId: null, createdAt: "" } }, { status: 201 })
+      : Response.json({ ok: true }));
     const stdout: string[] = [];
     const runTab = (args: string[]): Promise<number> => runWorktreeCommand(
       { command: "tab", args: ["feature/search", ...args], projectDir: "/repo", port: 5111 },
       {
-        createRuntime: () => { throw new Error("unexpected"); },
         resolveServedProject: async () => "myproject",
-        resolveWorktreeId: async (_projectDir, branch) => {
-          resolved.push(branch);
-          return "wt_search";
-        },
         stdout: (msg) => stdout.push(msg),
       },
     );
@@ -1756,14 +1713,11 @@ describe("runWorktreeCommand tab", () => {
     expect(await runTab(["close", "fork-1"])).toBe(0);
     expect(await runTab([])).toBe(0);
 
-    const base = "http://localhost:5111/api/projects/myproject/worktrees/wt_search";
-    expect(calls).toEqual([
-      `POST ${base}/tabs`,
-      `POST ${base}/tabs/fork-1/select`,
-      `DELETE ${base}/tabs/fork-1`,
-      "GET http://localhost:5111/api/projects/myproject/worktrees",
+    expect(calls.map(({ call }) => call)).toEqual([
+      "POST /worktrees/wt_search/tabs",
+      "POST /worktrees/wt_search/tabs/fork-1/select",
+      "DELETE /worktrees/wt_search/tabs/fork-1",
     ]);
-    expect(resolved).toEqual(["feature/search", "feature/search", "feature/search", "feature/search"]);
     expect(stdout).toEqual([
       "Created Fork 1 (fork-1) in feature/search",
       "Switched feature/search to tab fork-1",
@@ -1781,11 +1735,7 @@ describe("runWorktreeCommand port", () => {
   });
 
   it("prints only the allocated port so it can be captured with $(...)", async () => {
-    const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
-    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-      fetchCalls.push({ url: String(input), init: init! });
-      return Response.json({ label: "web", port: 4100, keep: false });
-    });
+    const calls = stubProjectApi(() => Response.json({ label: "web", port: 4100, keep: false }));
 
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
@@ -1794,24 +1744,17 @@ describe("runWorktreeCommand port", () => {
         createRuntime: () => { throw new Error("unexpected"); },
         resolveServedProject: async () => "myproject",
         resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
-        resolveWorktreeId: async (_projectDir, branch) => (branch === "feature/search" ? "wt_search" : "wt_unknown"),
         stdout: (msg) => stdout.push(msg),
       },
     );
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["4100"]);
-    expect(fetchCalls[0].url).toBe("http://localhost:5111/api/projects/myproject/worktrees/wt_search/ports");
-    expect(fetchCalls[0].init.method).toBe("POST");
-    expect(JSON.parse(fetchCalls[0].init.body as string)).toEqual({ label: "web" });
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/ports", body: { label: "web" } }]);
   });
 
   it("sends keep when registering with --keep", async () => {
-    const bodies: unknown[] = [];
-    stubFetch(async (_input: string | URL | Request, init?: RequestInit) => {
-      bodies.push(JSON.parse(init!.body as string));
-      return Response.json({ label: "web", port: 4100, keep: true });
-    });
+    const calls = stubProjectApi(() => Response.json({ label: "web", port: 4100, keep: true }));
 
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
@@ -1820,18 +1763,17 @@ describe("runWorktreeCommand port", () => {
         createRuntime: () => { throw new Error("unexpected"); },
         resolveServedProject: async () => "myproject",
         resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
-        resolveWorktreeId: async (_projectDir, branch) => (branch === "feature/search" ? "wt_search" : "wt_unknown"),
         stdout: (msg) => stdout.push(msg),
       },
     );
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["4100"]);
-    expect(bodies).toEqual([{ label: "web", keep: true }]);
+    expect(calls.map(({ body }) => body)).toEqual([{ label: "web", keep: true }]);
   });
 
   it("lists registrations with their status", async () => {
-    stubFetch(async () => Response.json({
+    stubProjectApi(() => Response.json({
       ports: [
         { label: "web", port: 4100, keep: false, running: true },
         { label: "api", port: 4101, keep: false, running: false },
@@ -1846,7 +1788,6 @@ describe("runWorktreeCommand port", () => {
         createRuntime: () => { throw new Error("unexpected"); },
         resolveServedProject: async () => "myproject",
         resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
-        resolveWorktreeId: async (_projectDir, branch) => (branch === "feature/search" ? "wt_search" : "wt_unknown"),
         stdout: (msg) => stdout.push(msg),
       },
     );
@@ -1872,37 +1813,28 @@ describe("runWorktreeCommand port", () => {
       repoDir = null;
     });
 
-    let resolved: string[] = [];
     async function runPort(args: string[], projectDir: string): Promise<{ exitCode: number; calls: string[]; stdout: string[] }> {
-      resolved = [];
-      const calls: string[] = [];
-      stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-        const method = init?.method ?? "GET";
-        calls.push(`${method} ${String(input)}`);
-        if (method === "GET") return Response.json({ ports: [] });
-        if (method === "DELETE") return Response.json({ ok: true });
+      const apiCalls = stubProjectApi((call) => {
+        if (call.startsWith("GET ")) return Response.json({ ports: [] });
+        if (call.startsWith("DELETE ")) return Response.json({ ok: true });
         return Response.json({ label: "web", port: 4100, keep: false });
-      });
+      }, [{ id: "wt_feature_other", branch: "feature/other" }, { id: "wt_feature_local", branch: "feature/local" }]);
       const stdout: string[] = [];
       const exitCode = await runWorktreeCommand(
         { command: "port", args, projectDir, port: 5111 },
         {
           createRuntime: () => { throw new Error("unexpected"); },
           resolveServedProject: async () => "myproject",
-          resolveWorktreeId: async (dir, branch) => {
-            resolved.push(`${dir} ${branch}`);
-            return `wt_${branch.replace("/", "_")}`;
-          },
           stdout: (msg) => stdout.push(msg),
         },
       );
-      return { exitCode, calls, stdout };
+      return { exitCode, calls: apiCalls.map(({ call }) => call), stdout };
     }
 
     it("addresses the agent's worktree by $WEBMUX_WORKTREE_ID, ignoring a stale $WEBMUX_BRANCH", async () => {
       process.env.WEBMUX_WORKTREE_ID = "wt_search";
       process.env.WEBMUX_BRANCH = "feature/renamed-away";
-      const base = "http://localhost:5111/api/projects/myproject/worktrees/wt_search/ports";
+      const base = "/worktrees/wt_search/ports";
 
       const registered = await runPort(["web"], "/repo");
       expect(registered.exitCode).toBe(0);
@@ -1912,14 +1844,12 @@ describe("runWorktreeCommand port", () => {
       const removed = await runPort(["rm", "web"], "/repo");
       expect(removed.calls).toEqual([`DELETE ${base}/web`]);
       expect(removed.stdout).toEqual(["Released web"]);
-      expect(resolved).toEqual([]);
     });
 
     it("resolves an explicit --worktree branch to its id, even inside an agent pane", async () => {
       process.env.WEBMUX_WORKTREE_ID = "wt_search";
       const { calls } = await runPort(["web", "--worktree", "feature/other"], "/repo");
-      expect(resolved).toEqual(["/repo feature/other"]);
-      expect(calls).toEqual(["POST http://localhost:5111/api/projects/myproject/worktrees/wt_feature_other/ports"]);
+      expect(calls).toEqual(["POST /worktrees/wt_feature_other/ports"]);
       const removed = await runPort(["rm", "web", "--worktree", "feature/other"], "/repo");
       expect(removed.stdout).toEqual(["Released web in feature/other"]);
     });
@@ -1936,8 +1866,7 @@ describe("runWorktreeCommand port", () => {
       git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
 
       const { calls } = await runPort(["ls"], repoDir);
-      expect(resolved).toEqual([`${repoDir} feature/local`]);
-      expect(calls).toEqual(["GET http://localhost:5111/api/projects/myproject/worktrees/wt_feature_local/ports"]);
+      expect(calls).toEqual(["GET /worktrees/wt_feature_local/ports"]);
     });
   });
 });
@@ -2058,7 +1987,6 @@ describe("runWorktreeCommand artifact", () => {
         createRuntime: () => { throw new Error("unexpected"); },
         resolveServedProject: async () => "myproject",
         resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
-        resolveWorktreeId: async (_projectDir, branch) => (branch === "feature/search" ? "wt_search" : "wt_unknown"),
         cwd: "/work",
         stdout: (msg) => stdout.push(msg),
         stderr: (msg) => stderr.push(msg),
@@ -2068,26 +1996,18 @@ describe("runWorktreeCommand artifact", () => {
     return { exitCode, stdout, stderr };
   }
 
-  const base = "http://localhost:5111/api/projects/myproject/worktrees/wt_search/artifacts";
-
   it("prints only the artifact id when registering, sending the absolute path and title", async () => {
-    const calls: Array<{ url: string; init: RequestInit }> = [];
-    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: String(input), init: init! });
-      return Response.json(artifact());
-    });
+    const calls = stubProjectApi(() => Response.json(artifact()));
 
     const { exitCode, stdout } = await runArtifact(["plan.md", "--title", "Plan"]);
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["plan"]);
-    expect(calls[0].url).toBe(base);
-    expect(calls[0].init.method).toBe("POST");
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ path: "/work/plan.md", title: "Plan" });
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "Plan" } }]);
   });
 
   it("lists artifacts, flagging missing files", async () => {
-    stubFetch(async () => Response.json({
+    stubProjectApi(() => Response.json({
       artifacts: [artifact(), artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false })],
     }));
 
@@ -2101,21 +2021,16 @@ describe("runWorktreeCommand artifact", () => {
   });
 
   it("removes by id or by path and reports unknown artifacts", async () => {
-    const calls: string[] = [];
-    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push(`${method} ${String(input)}`);
-      if (method === "DELETE") return Response.json({ ok: true });
-      return Response.json({ artifacts: [artifact()] });
-    });
+    const calls = stubProjectApi((call) =>
+      call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] }));
 
     const byId = await runArtifact(["rm", "plan"]);
     expect(byId.stdout).toEqual(["Removed plan"]);
     const byPath = await runArtifact(["rm", "plan.md"]);
     expect(byPath.stdout).toEqual(["Removed plan"]);
-    expect(calls).toEqual([
-      `GET ${base}`, `DELETE ${base}/plan`,
-      `GET ${base}`, `DELETE ${base}/plan`,
+    expect(calls.map(({ call }) => call)).toEqual([
+      "GET /worktrees/wt_search/artifacts", "DELETE /worktrees/wt_search/artifacts/plan",
+      "GET /worktrees/wt_search/artifacts", "DELETE /worktrees/wt_search/artifacts/plan",
     ]);
 
     const missing = await runArtifact(["rm", "nope.md"]);
@@ -2124,27 +2039,19 @@ describe("runWorktreeCommand artifact", () => {
   });
 
   it("exits 1 with the server message when registering fails", async () => {
-    stubFetch(async () => Response.json({ error: "File not found: /work/plan.md" }, { status: 404 }));
+    stubProjectApi(() => Response.json({ error: "File not found: /work/plan.md" }, { status: 404 }));
     const { exitCode, stderr } = await runArtifact(["plan.md"]);
     expect(exitCode).toBe(1);
     expect(stderr.join("\n")).toContain("File not found: /work/plan.md");
   });
 
-  it("resolves --worktree through resolveWorktreeId", async () => {
-    const urls: string[] = [];
-    const resolved: string[] = [];
-    stubFetch(async (input: string | URL | Request) => {
-      urls.push(String(input));
-      return Response.json({ artifacts: [] });
-    });
-    await runArtifact(["ls", "--worktree", "feature/y"], {
-      resolveWorktreeId: async (_projectDir, branch) => { resolved.push(branch); return "wt_y"; },
-    });
-    expect(resolved).toEqual(["feature/y"]);
-    expect(urls[0]).toContain("/worktrees/wt_y/artifacts");
+  it("resolves --worktree to the worktree with that branch", async () => {
+    const calls = stubProjectApi(() => Response.json({ artifacts: [] }), [{ id: "wt_y", branch: "feature/y" }]);
+    await runArtifact(["ls", "--worktree", "feature/y"]);
+    expect(calls.map(({ call }) => call)).toEqual(["GET /worktrees/wt_y/artifacts"]);
   });
 
-  it("skips resolveWorktreeId for an id target", async () => {
+  it("uses an id target without looking up worktrees", async () => {
     const urls: string[] = [];
     stubFetch(async (input: string | URL | Request) => {
       urls.push(String(input));
@@ -2152,10 +2059,9 @@ describe("runWorktreeCommand artifact", () => {
     });
     const { exitCode } = await runArtifact(["ls"], {
       resolveDefaultPortTarget: () => ({ kind: "id", id: "wt_direct" }),
-      resolveWorktreeId: async () => { throw new Error("should not be called"); },
     });
     expect(exitCode).toBe(0);
-    expect(urls[0]).toContain("/worktrees/wt_direct/artifacts");
+    expect(urls).toEqual([`${PROJECT_API_BASE}/worktrees/wt_direct/artifacts`]);
   });
 
   it("prints usage for --help", async () => {

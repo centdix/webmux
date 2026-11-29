@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { realpathSync } from "node:fs";
-import { createHubApi } from "@webmux/api-contract";
+import { createHubApi, type ProjectApi, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
 
 // Generic process/git/repo primitives live in the backend lib so backend code
@@ -113,4 +113,17 @@ export async function resolveProjectPrefix(port: number, projectDir: string = pr
   } catch {
     return undefined;
   }
+}
+
+/** The worktree listed under `branch` by the served project, null when there is none. */
+export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot | null> {
+  const { worktrees } = await api.fetchWorktrees();
+  return worktrees.find((worktree) => worktree.branch === branch) ?? null;
+}
+
+/** {@link findWorktreeOrNull}, throwing when no worktree has the branch. */
+export async function findWorktree(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot> {
+  const worktree = await findWorktreeOrNull(api, branch);
+  if (!worktree) throw new Error(`Worktree not found: ${branch}`);
+  return worktree;
 }

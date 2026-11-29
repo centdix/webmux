@@ -3,8 +3,7 @@ import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, 
 import { createLinearIssue, fetchTeamByKey, type LinearIssue } from "../../backend/src/services/linear-service";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
 import { findDuplicateLinearIssue, polishLinearIssueTitle } from "../../backend/src/services/linear-title-service";
-import { CommandUsageError, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
-import { findWorktreeIdInProject } from "./worktree-id";
+import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -774,7 +773,7 @@ async function promptDuplicateChoice(
 
 export interface OneshotDependencies {
   resolveServedProject?: (port: number) => Promise<string>;
-  /** The id of the worktree on a branch, null when none (see `findWorktreeIdByBranch`). */
+  /** The id of the worktree on a branch, null when none (see `findWorktreeOrNull`). */
   findWorktreeId?: (branch: string) => Promise<string | null>;
 }
 
@@ -927,7 +926,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     // --continue keeps the existing JSONL session, so we deliberately skip
     // the Linear conversation seed — the agent already has that history in
     // its own session and re-injecting it would just duplicate content.
-    const findWorktreeId = deps.findWorktreeId ?? ((name: string) => findWorktreeIdInProject(process.cwd(), name));
+    const findWorktreeId = deps.findWorktreeId ?? (async (name: string) => (await findWorktreeOrNull(api, name))?.id ?? null);
     const existingWorktreeId = branch ? await findWorktreeId(branch) : null;
 
     // Hand the server the close+post responsibilities so the run can finish

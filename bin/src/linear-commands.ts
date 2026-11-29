@@ -1,6 +1,5 @@
 import { createProjectApi, parseLinearTarget, type PostWorktreeToLinearTarget } from "@webmux/api-contract";
-import { CommandUsageError, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
-import { resolveWorktreeIdInProject } from "./worktree-id";
+import { CommandUsageError, findWorktree, formatServerError, resolveServedProjectPrefix, serverOrigin } from "./shared";
 
 export interface ParsedLinearPostCommand {
   branch: string;
@@ -136,7 +135,7 @@ export async function runLinearCommand(args: string[], port: number, deps: Linea
   try {
     const resolveServedProject = deps.resolveServedProject ?? resolveServedProjectPrefix;
     const api = createProjectApi(await resolveServedProject(port), { origin: serverOrigin(port) });
-    const id = await (deps.resolveWorktreeId ?? ((branch) => resolveWorktreeIdInProject(process.cwd(), branch)))(parsed.post.branch);
+    const id = await (deps.resolveWorktreeId ?? (async (branch) => (await findWorktree(api, branch)).id))(parsed.post.branch);
     const response = await api.postWorktreeToLinear({
       params: { id },
       body: { target: parsed.post.target },
