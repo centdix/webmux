@@ -22,10 +22,6 @@ export interface ParsedOneshotCommand {
   keepOpen: boolean;
 }
 
-export function getOneshotUsage(): string {
-  return getCommandUsage("oneshot");
-}
-
 export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
   const parsed = parseCommandArgs("oneshot", args);
   if (!parsed) return null;
@@ -704,12 +700,12 @@ export async function runOneshotCommand(args: string[], port: number): Promise<n
     parsed = parseOneshotArgs(args);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    console.error(getOneshotUsage());
+    console.error(getCommandUsage("oneshot"));
     return 1;
   }
 
   if (!parsed) {
-    console.log(getOneshotUsage());
+    console.log(getCommandUsage("oneshot"));
     return 0;
   }
 
