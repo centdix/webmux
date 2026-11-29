@@ -12,7 +12,6 @@
   import ToastStack from "./lib/ToastStack.svelte";
   import LinearPanel from "./lib/LinearPanel.svelte";
   import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
-  import LinearPostDialog from "./lib/LinearPostDialog.svelte";
   import MobileChatSurface from "./lib/MobileChatSurface.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
   import WorktreeProfileDialog from "./lib/WorktreeProfileDialog.svelte";
@@ -88,7 +87,6 @@
     defaultProfileName: "",
     defaultAgentId: "claude",
     autoName: false,
-    linearCreateTicketOption: false,
     startupEnvs: {},
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
@@ -152,8 +150,6 @@
   }
 
   let removeRef = $state<WorktreeRef | null>(null);
-  let postToLinearRef = $state<WorktreeRef | null>(null);
-  let postToLinkedConfirm = $state<{ ref: WorktreeRef; issueId: string } | null>(null);
   let labelRef = $state<WorktreeRef | null>(null);
   let labelLoading = $state(false);
   let labelError = $state("");
@@ -386,7 +382,6 @@
   let removeWorktree = $derived(removeRef ? store.find(removeRef) : undefined);
   let labelWorktree = $derived(labelRef ? store.find(labelRef) : undefined);
   let profileWorktree = $derived(profileRef ? store.find(profileRef) : undefined);
-  let postToLinearWorktree = $derived(postToLinearRef ? store.find(postToLinearRef) : undefined);
   let canConnect = $derived(selectedWorktree?.mux === "✓" && !selectedWorktree.creating);
   let showWebChat = $derived(useWebChatUi && canConnect && worktreeSupportsChat(selectedWorktree));
   // Tabs are only meaningful for the built-in terminal agents that have a forkable session.
@@ -582,7 +577,7 @@
     }
     // When the dialog was opened from a LinearPanel click, route the create
     // through the `fromLinear` seed so the backend injects the issue header
-    // and any prior webmux attachment as context.
+    // as context.
     const finalRequest: CreateWorktreeRequest = {
       ...request,
       ...(assignIssue ? { fromLinear: { issueId: assignIssue.identifier } } : {}),
@@ -598,10 +593,6 @@
       await createPromise;
       invalidateBranchCaches();
       await store.refresh();
-      if (request.createLinearTicket) {
-        linear.invalidate(targetProject);
-        linear.ensure(targetProject);
-      }
       if (sameWorktree(pendingCreate, created) && store.find(created)) {
         selectWorktree(created);
       }
@@ -738,32 +729,10 @@
     if (selection.selected) void actions.open(selection.selected);
   }
 
-  function handlePostToLinear(ref: WorktreeRef): void {
-    if (store.postingLinear.has(ref)) return;
-    const worktree = store.find(ref);
-    if (!worktree?.linearIssue) {
-      // No linked issue → fall back to the create-new-issue dialog.
-      postToLinearRef = ref;
-      return;
-    }
-    // Linked worktree → confirm before posting; the endpoint is non-idempotent
-    // and each call creates a fresh attachment + comment on the issue. Snapshot
-    // the issue id now so a worktree refresh between click and confirm can't
-    // render the dialog against missing state.
-    postToLinkedConfirm = { ref, issueId: worktree.linearIssue.identifier };
-  }
-
-  function confirmPostToLinkedIssue(): void {
-    const snapshot = postToLinkedConfirm;
-    if (!snapshot) return;
-    postToLinkedConfirm = null;
-    void actions.postToLinkedIssue(snapshot.ref, snapshot.issueId);
-  }
-
   function handleKeydown(e: KeyboardEvent) {
     // Ignore shortcuts when a dialog is open (let dialog handle its own keys)
     if (
-      createDialogOpen || removeWorktree || pull.target || removal.target || showAddProjectDialog || postToLinkedConfirm
+      createDialogOpen || removeWorktree || pull.target || removal.target || showAddProjectDialog
       || detailIssue || showSettingsDialog
     ) return;
 
@@ -940,7 +909,6 @@
           removing={store.removing.keys}
           initializing={store.opening.keys}
           archiving={store.archiving.keys}
-          postingLinear={store.postingLinear.keys}
           notified={notifications.unreadWorktrees}
           favorites={favoriteKeys}
           onselect={selectWorktree}
@@ -955,7 +923,6 @@
           oneditprofile={openProfileDialog}
           oncreatesubworktree={openSubworktreeDialog}
           ontogglefavorite={toggleFavoriteWorktree}
-          onposttolinear={handlePostToLinear}
         />
         {#if showLinearPanel}
           <LinearPanel
@@ -1142,8 +1109,6 @@
     {baseBranchesError}
     {lockedBaseBranch}
     startupEnvs={createConfig.startupEnvs ?? {}}
-    linearCreateTicketOption={createConfig.linearCreateTicketOption}
-    openedFromLinearIssue={assignIssue !== null}
     oncreate={handleCreate}
     oncancel={closeCreateDialog}
   />
@@ -1293,27 +1258,6 @@
     issue={detailIssue.issue}
     onassign={handleAssignDetailIssue}
     onclose={() => (detailIssue = null)}
-  />
-{/if}
-
-{#if postToLinearRef && postToLinearWorktree}
-  {@const ref = postToLinearRef}
-  <LinearPostDialog
-    branch={postToLinearWorktree.branch}
-    onsubmit={async (target) => {
-      await actions.postToLinear(ref, target);
-    }}
-    onclose={() => (postToLinearRef = null)}
-  />
-{/if}
-
-{#if postToLinkedConfirm}
-  <ConfirmDialog
-    message={`Post conversation to ${postToLinkedConfirm.issueId}? This creates a new attachment and comment on the issue.`}
-    confirmLabel="Post"
-    variant="accent"
-    onconfirm={confirmPostToLinkedIssue}
-    oncancel={() => (postToLinkedConfirm = null)}
   />
 {/if}
 

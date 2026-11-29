@@ -296,7 +296,7 @@ const TEST_CONFIG: ProjectConfig = {
   },
   integrations: {
     github: { linkedRepos: [], autoRemoveOnMerge: false },
-    linear: { enabled: true, autoCreateWorktrees: false, createTicketOption: false },
+    linear: { enabled: true, autoCreateWorktrees: false },
   },
   lifecycleHooks: {
     postCreate: "scripts/post-create.sh",
@@ -2847,10 +2847,7 @@ describe("LifecycleService", () => {
     if (!baseMeta) throw new Error("expected meta after createWorktree");
     await writeWorktreeMeta(gitDir, {
       ...baseMeta,
-      oneshot: {
-        autoCloseOnDone: true,
-        postToLinearOnDone: { kind: "issue", issueId: "ENG-9" },
-      },
+      oneshot: { autoCloseOnDone: true },
     });
     expect((await readWorktreeMeta(gitDir))?.oneshot).toBeDefined();
 

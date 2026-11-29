@@ -93,7 +93,6 @@ describe("createProjectApi", () => {
     await api.refreshWorktreeAgentTerminal({ params });
     await api.setWorktreeArchived({ params, body: { archived: true } });
     await api.syncWorktreePrs({ params });
-    await api.postWorktreeToLinear({ params, body: { target: { kind: "team", teamKey: "ENG" } } });
     await api.setWorktreeLabel({ params, body: { label: null } });
     await api.setWorktreeProfile({ params, body: { profile: "full" } });
     await api.mergeWorktree({ params });
@@ -106,7 +105,6 @@ describe("createProjectApi", () => {
       `POST ${base}/agent-terminal/refresh`,
       `PUT ${base}/archive`,
       `POST ${base}/sync-prs`,
-      `POST ${base}/linear/post`,
       `PUT ${base}/label`,
       `PUT ${base}/profile`,
       `POST ${base}/merge`,

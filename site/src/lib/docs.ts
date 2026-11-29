@@ -393,8 +393,6 @@ integrations:
   linear:
     enabled: true
     autoCreateWorktrees: true
-    createTicketOption: true
-    teamId: eng
 
 lifecycleHooks:
   postCreate: scripts/post-create.sh
@@ -646,19 +644,6 @@ export const configGroups: ConfigGroup[] = [
         required: "no",
         defaultValue: "false",
         description: "Automatically creates worktrees for eligible assigned Linear issues.",
-      },
-      {
-        key: "integrations.linear.createTicketOption",
-        type: "boolean",
-        required: "no",
-        defaultValue: "false",
-        description: "Shows the create-ticket action in the dashboard when Linear integration is enabled.",
-      },
-      {
-        key: "integrations.linear.teamId",
-        type: "string",
-        required: "no",
-        description: "Restricts Linear issue sync to a specific team id.",
       },
     ],
   },

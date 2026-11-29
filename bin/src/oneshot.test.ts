@@ -59,50 +59,9 @@ describe("parseOneshotArgs", () => {
     expect(parseOneshotArgs(["--help"])).toBeNull();
   });
 
-  it("--linear with an issue id sets both seed and post target (round-trip)", () => {
-    const parsed = parseOneshotArgs(["--linear", "ENG-42"]);
-    expect(parsed?.fromLinearIssueId).toBe("ENG-42");
-    expect(parsed?.postToLinearTarget).toEqual({ kind: "issue", issueId: "ENG-42" });
-    expect(parsed?.resume).toBe(false);
-  });
-
-  it("--linear with a team key sets only the post target", () => {
-    const parsed = parseOneshotArgs(["feature/search", "--prompt", "Fix", "--linear", "ENG"]);
-    expect(parsed?.fromLinearIssueId).toBeNull();
-    expect(parsed?.postToLinearTarget).toEqual({ kind: "team", teamKey: "ENG" });
-  });
-
-  it("rejects invalid --linear values", () => {
-    expect(() => parseOneshotArgs(["feature/search", "--prompt", "Fix", "--linear", "eng-1"]))
-      .toThrow("--linear expects either an issue id");
-    expect(() => parseOneshotArgs(["feature/search", "--prompt", "Fix", "--linear", ""]))
-      .toThrow("--linear expects either an issue id");
-  });
-
-  it("rejects --linear combined with --resume", () => {
-    expect(() => parseOneshotArgs(["--resume", "feat/foo", "--linear", "ENG-12"]))
-      .toThrow("Cannot use --resume with --linear <issue-id>");
-  });
-
-  it("accepts --branch as override alongside --linear (issue id)", () => {
-    const parsed = parseOneshotArgs(["--linear", "ENG-12", "--branch", "feat/override"]);
-    expect(parsed?.branch).toBe("feat/override");
-    expect(parsed?.fromLinearIssueId).toBe("ENG-12");
-  });
-
-  it("rejects --branch with conflicting positional branch", () => {
-    expect(() => parseOneshotArgs(["feat/positional", "--prompt", "Fix", "--branch", "feat/override"]))
-      .toThrow("Conflicting branch values");
-  });
-
-  it("rejects --branch without --linear", () => {
-    expect(() => parseOneshotArgs(["--prompt", "Fix", "--branch", "feat/override"]))
-      .toThrow("--branch only applies with --linear");
-  });
-
-  it("rejects --branch with --resume with a precise message", () => {
-    expect(() => parseOneshotArgs(["--resume", "feat/foo", "--branch", "feat/bar"]))
-      .toThrow("Cannot use --branch with --resume");
+  it("rejects the removed --linear and --branch options", () => {
+    expect(() => parseOneshotArgs(["--prompt", "Fix", "--linear", "ENG-42"])).toThrow("Unknown option: --linear");
+    expect(() => parseOneshotArgs(["--prompt", "Fix", "--branch", "feat/override"])).toThrow("Unknown option: --branch");
   });
 });
 

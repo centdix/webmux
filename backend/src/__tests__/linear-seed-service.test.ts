@@ -1,0 +1,104 @@
+import { describe, expect, it } from "bun:test";
+import {
+  buildSeedFromLinear,
+  resolveFromLinearTarget,
+  type SeedFromLinearDependencies,
+} from "../services/linear-seed-service";
+import type { LinearAttachment } from "../services/linear-service";
+
+describe("buildSeedFromLinear", () => {
+  function makeDeps(attachments: LinearAttachment[] = [], branchName = "fallback-branch"): SeedFromLinearDependencies {
+    return {
+      fetchIssueWithAttachments: async (id) => ({
+        ok: true,
+        data: {
+          id, identifier: id, title: "t", description: "Issue body here", url: `https://linear.app/${id}`, branchName,
+          attachments,
+        },
+      }),
+    };
+  }
+
+  it("uses the branch of a linked GitHub PR", async () => {
+    const result = await buildSeedFromLinear({ issueId: "ENG-2" }, makeDeps([
+      {
+        id: "pr1",
+        url: "https://github.com/org/repo/pull/12",
+        title: "PR 12",
+        subtitle: null,
+        sourceType: "github",
+        metadata: { state: "open", branchName: "feat/foo" },
+        createdAt: "2026-05-10T00:00:00.000Z",
+      },
+    ], ""));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.source).toBe("github-integration");
+      expect(result.data.branch).toBe("feat/foo");
+    }
+  });
+
+  it("returns source=none without a linked PR, but still includes the issue body", async () => {
+    const result = await buildSeedFromLinear({ issueId: "ENG-3" }, makeDeps());
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.source).toBe("none");
+      expect(result.data.branch).toBe("fallback-branch");
+      expect(result.data.conversationMarkdown).toContain("ENG-3");
+      expect(result.data.conversationMarkdown).toContain("Issue body here");
+      expect(result.data.conversationMarkdown).toContain("Fixes ENG-3");
+    }
+  });
+
+  it("ignores attachments that are not GitHub PRs", async () => {
+    const result = await buildSeedFromLinear({ issueId: "ENG-4" }, makeDeps([
+      {
+        id: "a",
+        url: "https://linear.app/asset/x",
+        title: "webmux-state:feat/old",
+        subtitle: null,
+        sourceType: null,
+        metadata: null,
+        createdAt: "2026-05-11T00:00:00.000Z",
+      },
+    ]));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.source).toBe("none");
+      expect(result.data.branch).toBe("fallback-branch");
+    }
+  });
+
+  it("propagates a failed issue lookup", async () => {
+    const result = await buildSeedFromLinear({ issueId: "ENG-5" }, {
+      fetchIssueWithAttachments: async () => ({ ok: false, error: "Linear issue not found: ENG-5", status: 404 }),
+    });
+    expect(result).toEqual({ ok: false, error: "Linear issue not found: ENG-5", status: 404 });
+  });
+});
+
+describe("resolveFromLinearTarget", () => {
+  const linked = { branch: "eng-1-linked", source: "github-integration" as const };
+  const none = { branch: "eng-1-fresh", source: "none" as const };
+
+  it("uses the existing branch from a linked seed when none was given", () => {
+    expect(resolveFromLinearTarget({}, linked)).toEqual({ branch: "eng-1-linked", mode: "existing" });
+  });
+
+  it("keeps an explicit branch but still switches to existing mode for a linked seed", () => {
+    expect(resolveFromLinearTarget({ branch: "my-branch" }, linked)).toEqual({ branch: "my-branch", mode: "existing" });
+  });
+
+  it("never overrides an explicit mode", () => {
+    expect(resolveFromLinearTarget({ branch: "my-branch", mode: "new" }, linked)).toEqual({ branch: "my-branch", mode: "new" });
+  });
+
+  it("leaves mode unset when the seed found nothing linked", () => {
+    expect(resolveFromLinearTarget({}, none)).toEqual({ branch: "eng-1-fresh", mode: undefined });
+    expect(resolveFromLinearTarget({ branch: "my-branch" }, none)).toEqual({ branch: "my-branch", mode: undefined });
+  });
+
+  it("does not pick existing mode without any branch", () => {
+    expect(resolveFromLinearTarget({}, { branch: null, source: "github-integration" })).toEqual({ branch: undefined, mode: undefined });
+  });
+});

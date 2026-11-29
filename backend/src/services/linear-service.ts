@@ -1,52 +1,6 @@
-import { request as httpsRequest } from "node:https";
 import { log } from "../lib/log";
 
 export type { LinkedLinearIssue } from "../domain/model";
-
-function getHeader(headers: Record<string, string>, name: string): string | undefined {
-  const lower = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === lower) return value;
-  }
-  return undefined;
-}
-
-function hasHeader(headers: Record<string, string>, name: string): boolean {
-  return getHeader(headers, name) !== undefined;
-}
-
-function putViaNodeHttps(
-  url: string,
-  headers: Record<string, string>,
-  body: ArrayBuffer,
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const req = httpsRequest({
-      method: "PUT",
-      hostname: parsed.hostname,
-      port: parsed.port || 443,
-      path: parsed.pathname + parsed.search,
-      headers: {
-        ...headers,
-        "Content-Length": String(body.byteLength),
-      },
-    }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on("data", (chunk: Buffer) => chunks.push(chunk));
-      res.on("end", () => {
-        resolve({
-          status: res.statusCode ?? 0,
-          body: Buffer.concat(chunks).toString("utf8"),
-        });
-      });
-      res.on("error", reject);
-    });
-    req.on("error", reject);
-    req.write(Buffer.from(body));
-    req.end();
-  });
-}
 
 interface GqlError {
   message: string;
@@ -102,41 +56,6 @@ interface AssignedIssuesQueryData {
   };
 }
 
-interface ViewerQueryData {
-  viewer: {
-    id: string;
-  };
-}
-
-interface GqlWorkflowStateNode {
-  id: string;
-  name: string;
-  type: string;
-}
-
-interface TeamStatesQueryData {
-  team: {
-    states: {
-      nodes: GqlWorkflowStateNode[];
-    };
-  } | null;
-}
-
-interface GqlIssueCreatePayload {
-  success: boolean;
-  issue: {
-    id: string;
-    identifier: string;
-    title: string;
-    url: string;
-    branchName: string | null;
-  } | null;
-}
-
-interface IssueCreateMutationData {
-  issueCreate: GqlIssueCreatePayload;
-}
-
 export interface LinearIssue {
   id: string;
   identifier: string;
@@ -169,32 +88,6 @@ export type BuildLinearIssuesResponseResult =
   | { ok: true; data: LinearIssuesResponse }
   | { ok: false; error: string };
 
-export interface CreatedLinearIssue {
-  id: string;
-  identifier: string;
-  title: string;
-  url: string;
-  branchName: string;
-}
-
-export interface CreateLinearIssueInput {
-  title: string;
-  description: string;
-  teamId: string;
-}
-
-export type CreateLinearIssueResult =
-  | { ok: true; data: CreatedLinearIssue }
-  | { ok: false; error: string };
-
-type FetchViewerIdResult =
-  | { ok: true; data: string }
-  | { ok: false; error: string };
-
-type FetchStateIdResult =
-  | { ok: true; data: string }
-  | { ok: false; error: string };
-
 const ASSIGNED_ISSUES_QUERY = `
   query AssignedIssues {
     viewer {
@@ -219,43 +112,6 @@ const ASSIGNED_ISSUES_QUERY = `
           labels { nodes { name color } }
           project { name }
         }
-      }
-    }
-  }
-`;
-
-const VIEWER_QUERY = `
-  query Viewer {
-    viewer {
-      id
-    }
-  }
-`;
-
-const TEAM_STATES_QUERY = `
-  query TeamStates($teamId: String!) {
-    team(id: $teamId) {
-      states {
-        nodes {
-          id
-          name
-          type
-        }
-      }
-    }
-  }
-`;
-
-const ISSUE_CREATE_MUTATION = `
-  mutation IssueCreate($input: IssueCreateInput!) {
-    issueCreate(input: $input) {
-      success
-      issue {
-        id
-        identifier
-        title
-        url
-        branchName
       }
     }
   }
@@ -337,71 +193,6 @@ export function buildLinearIssuesResponse(input: {
   };
 }
 
-function parseViewerIdResponse(raw: GqlResponse<ViewerQueryData>): FetchViewerIdResult {
-  const error = gqlErrorMessage(raw);
-  if (error) {
-    return { ok: false, error };
-  }
-  const viewerId = raw.data?.viewer.id;
-  if (!viewerId) {
-    return { ok: false, error: "No viewer id in response" };
-  }
-  return { ok: true, data: viewerId };
-}
-
-function parseInProgressStateIdResponse(raw: GqlResponse<TeamStatesQueryData>): FetchStateIdResult {
-  const error = gqlErrorMessage(raw);
-  if (error) {
-    return { ok: false, error };
-  }
-
-  const states = raw.data?.team?.states.nodes;
-  if (!states) {
-    return { ok: false, error: "No team states in response" };
-  }
-
-  const preferredState = states.find((state) =>
-    state.type === "started" && state.name.trim().toLowerCase() === "in progress"
-  );
-  if (preferredState) {
-    return { ok: true, data: preferredState.id };
-  }
-
-  const startedState = states.find((state) => state.type === "started");
-  if (!startedState) {
-    return { ok: false, error: "No started workflow state found for team" };
-  }
-
-  return { ok: true, data: startedState.id };
-}
-
-export function parseIssueCreateResponse(raw: GqlResponse<IssueCreateMutationData>): CreateLinearIssueResult {
-  const error = gqlErrorMessage(raw);
-  if (error) {
-    return { ok: false, error };
-  }
-  const payload = raw.data?.issueCreate;
-  if (!payload) {
-    return { ok: false, error: "No issueCreate payload in response" };
-  }
-  if (!payload.success || !payload.issue) {
-    return { ok: false, error: "Linear issue creation was not successful" };
-  }
-  if (!payload.issue.branchName) {
-    return { ok: false, error: "Linear issue did not return a branch name" };
-  }
-  return {
-    ok: true,
-    data: {
-      id: payload.issue.id,
-      identifier: payload.issue.identifier,
-      title: payload.issue.title,
-      url: payload.issue.url,
-      branchName: payload.issue.branchName,
-    },
-  };
-}
-
 export function branchMatchesIssue(
   worktreeBranch: string,
   issueBranchName: string,
@@ -427,18 +218,10 @@ export function branchMatchesIssue(
 const CACHE_TTL_MS = 300_000;
 let issueCache: { data: FetchIssuesResult; fetchedAt: number } | null = null;
 let issueFetchInFlight: Promise<FetchIssuesResult> | null = null;
-/** Bumped on every invalidation so a request started before it cannot cache
- *  its (possibly stale) result. */
-let issueCacheGeneration = 0;
-let viewerIdCache: string | null = null;
-const inProgressStateIdCache = new Map<string, string>();
 
 export function resetLinearCaches(): void {
   issueCache = null;
   issueFetchInFlight = null;
-  issueCacheGeneration += 1;
-  viewerIdCache = null;
-  inProgressStateIdCache.clear();
 }
 
 async function postLinearGraphql<T>(
@@ -475,48 +258,6 @@ async function postLinearGraphql<T>(
   }
 }
 
-async function fetchViewerId(): Promise<FetchViewerIdResult> {
-  if (viewerIdCache) {
-    return { ok: true, data: viewerIdCache };
-  }
-
-  const response = await postLinearGraphql<ViewerQueryData>(VIEWER_QUERY);
-  if (!response.ok) {
-    log.error(`[linear] viewer fetch failed: ${response.error}`);
-    return { ok: false, error: response.error };
-  }
-
-  const result = parseViewerIdResponse(response.data);
-  if (!result.ok) {
-    log.error(`[linear] viewer GraphQL error: ${result.error}`);
-    return result;
-  }
-
-  viewerIdCache = result.data;
-  return result;
-}
-
-async function fetchInProgressStateId(teamId: string): Promise<FetchStateIdResult> {
-  const cachedStateId = inProgressStateIdCache.get(teamId);
-  if (cachedStateId) {
-    return { ok: true, data: cachedStateId };
-  }
-
-  const response = await postLinearGraphql<TeamStatesQueryData>(TEAM_STATES_QUERY, { teamId });
-  if (!response.ok) {
-    log.error(`[linear] team states fetch failed: ${response.error}`);
-    return { ok: false, error: response.error };
-  }
-
-  const result = parseInProgressStateIdResponse(response.data);
-  if (!result.ok) {
-    log.error(`[linear] team states GraphQL error: ${result.error}`);
-    return result;
-  }
-
-  inProgressStateIdCache.set(teamId, result.data);
-  return result;
-}
 /** Assigned issues of the API key's viewer (process-wide, not per project).
  *  A cached result younger than `maxAgeMs` is reused; concurrent callers share
  *  one in-flight request. */
@@ -536,7 +277,6 @@ export async function fetchAssignedIssues(options?: { maxAgeMs?: number }): Prom
 
 async function requestAssignedIssues(): Promise<FetchIssuesResult> {
   const now = Date.now();
-  const generation = issueCacheGeneration;
   const response = await postLinearGraphql<AssignedIssuesQueryData>(ASSIGNED_ISSUES_QUERY);
   if (!response.ok) {
     log.error(`[linear] fetch failed: ${response.error}`);
@@ -545,7 +285,7 @@ async function requestAssignedIssues(): Promise<FetchIssuesResult> {
 
   const result = parseIssuesResponse(response.data);
   if (result.ok) {
-    if (generation === issueCacheGeneration) issueCache = { data: result, fetchedAt: now };
+    issueCache = { data: result, fetchedAt: now };
     log.debug(`[linear] fetched ${result.data.length} assigned issues`);
   } else {
     log.error(`[linear] GraphQL error: ${result.error}`);
@@ -554,7 +294,7 @@ async function requestAssignedIssues(): Promise<FetchIssuesResult> {
   return result;
 }
 
-// ── Issue + attachments query (for --linear / `webmux linear post`) ─────────
+// ── Issue + attachments query (for --from-linear seeding) ───────────────────
 
 const ISSUE_WITH_ATTACHMENTS_QUERY = `
   query IssueWithAttachments($id: String!) {
@@ -575,126 +315,6 @@ const ISSUE_WITH_ATTACHMENTS_QUERY = `
           metadata
           createdAt
         }
-      }
-    }
-  }
-`;
-
-const TEAM_BY_KEY_QUERY = `
-  query TeamByKey($key: String!) {
-    teams(filter: { key: { eq: $key } }, first: 1) {
-      nodes {
-        id
-        key
-        name
-      }
-    }
-  }
-`;
-
-const TEAM_ISSUES_BY_KEYWORDS_QUERY = `
-  query TeamIssuesByKeywords($teamId: ID!, $titleFilters: [IssueFilter!]!, $first: Int!) {
-    issues(
-      filter: {
-        team: { id: { eq: $teamId } }
-        state: { type: { in: ["triage", "backlog", "unstarted", "started"] } }
-        or: $titleFilters
-      }
-      orderBy: updatedAt
-      first: $first
-    ) {
-      nodes {
-        id
-        identifier
-        title
-        description
-        priority
-        priorityLabel
-        url
-        branchName
-        dueDate
-        updatedAt
-        state { name color type }
-        team { name key }
-        labels { nodes { name color } }
-        project { name }
-      }
-    }
-  }
-`;
-
-interface TeamIssuesByKeywordsQueryData {
-  issues: {
-    nodes: GqlIssueNode[];
-  };
-}
-
-export type SearchTeamIssuesResult =
-  | { ok: true; data: LinearIssue[] }
-  | { ok: false; error: string };
-
-export async function searchTeamIssuesByKeywords(input: {
-  teamId: string;
-  keywords: string[];
-  limit?: number;
-}): Promise<SearchTeamIssuesResult> {
-  const keywords = input.keywords.map((k) => k.trim()).filter((k) => k.length > 0);
-  if (keywords.length === 0) {
-    return { ok: true, data: [] };
-  }
-  const titleFilters = keywords.map((keyword) => ({ title: { containsIgnoreCase: keyword } }));
-  const response = await postLinearGraphql<TeamIssuesByKeywordsQueryData>(
-    TEAM_ISSUES_BY_KEYWORDS_QUERY,
-    { teamId: input.teamId, titleFilters, first: input.limit ?? 10 },
-  );
-  if (!response.ok) return { ok: false, error: response.error };
-  const error = gqlErrorMessage(response.data);
-  if (error) return { ok: false, error };
-  const nodes = response.data.data?.issues.nodes ?? [];
-  return {
-    ok: true,
-    data: nodes.map((node) => ({
-      id: node.id,
-      identifier: node.identifier,
-      title: node.title,
-      description: node.description,
-      priority: node.priority,
-      priorityLabel: node.priorityLabel,
-      url: node.url,
-      branchName: node.branchName,
-      dueDate: node.dueDate,
-      updatedAt: node.updatedAt,
-      state: node.state,
-      team: node.team,
-      labels: node.labels.nodes,
-      project: node.project?.name ?? null,
-    })),
-  };
-}
-
-const FILE_UPLOAD_MUTATION = `
-  mutation FileUpload($contentType: String!, $filename: String!, $size: Int!) {
-    fileUpload(contentType: $contentType, filename: $filename, size: $size) {
-      success
-      uploadFile {
-        uploadUrl
-        assetUrl
-        headers {
-          key
-          value
-        }
-      }
-    }
-  }
-`;
-
-const ATTACHMENT_CREATE_MUTATION = `
-  mutation AttachmentCreate($issueId: String!, $title: String!, $url: String!, $subtitle: String) {
-    attachmentCreate(input: { issueId: $issueId, title: $title, url: $url, subtitle: $subtitle }) {
-      success
-      attachment {
-        id
-        url
       }
     }
   }
@@ -736,30 +356,6 @@ interface IssueWithAttachmentsQueryData {
   issue: GqlIssueWithAttachments | null;
 }
 
-interface TeamByKeyQueryData {
-  teams: {
-    nodes: Array<{ id: string; key: string; name: string }>;
-  };
-}
-
-interface FileUploadMutationData {
-  fileUpload: {
-    success: boolean;
-    uploadFile: {
-      uploadUrl: string;
-      assetUrl: string;
-      headers: Array<{ key: string; value: string }>;
-    } | null;
-  };
-}
-
-interface AttachmentCreateMutationData {
-  attachmentCreate: {
-    success: boolean;
-    attachment: { id: string; url: string } | null;
-  };
-}
-
 interface CommentCreateMutationData {
   commentCreate: {
     success: boolean;
@@ -791,43 +387,9 @@ export type FetchIssueWithAttachmentsResult =
   | { ok: true; data: LinearIssueWithAttachments }
   | { ok: false; error: string; status: number };
 
-export type FetchTeamResult =
-  | { ok: true; data: { id: string; key: string; name: string } }
-  | { ok: false; error: string; status: number };
-
-export type UploadFileResult =
-  | { ok: true; data: { assetUrl: string } }
-  | { ok: false; error: string };
-
-export type AttachToIssueResult =
-  | { ok: true; data: { id: string; url: string } }
-  | { ok: false; error: string };
-
 export type CreateCommentResult =
   | { ok: true; data: { id: string; url: string } }
   | { ok: false; error: string };
-
-export { parseLinearTarget, type LinearTarget } from "@webmux/api-contract";
-
-const WEBMUX_ATTACHMENT_TITLE_PREFIX = "webmux-state:";
-
-export function buildWebmuxAttachmentTitle(branch: string): string {
-  return `${WEBMUX_ATTACHMENT_TITLE_PREFIX}${branch}`;
-}
-
-export function findWebmuxAttachment(
-  issue: { attachments: LinearAttachment[] },
-  branch?: string,
-): LinearAttachment | null {
-  const candidates = issue.attachments.filter((a) => a.title.startsWith(WEBMUX_ATTACHMENT_TITLE_PREFIX));
-  if (candidates.length === 0) return null;
-  if (branch) {
-    const exact = candidates.find((a) => a.title === buildWebmuxAttachmentTitle(branch));
-    if (exact) return exact;
-  }
-  // Newest first.
-  return [...candidates].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
-}
 
 export interface LinkedGitHubPr {
   url: string;
@@ -889,15 +451,6 @@ export function findLinkedGitHubPr(
   return indexed[0].pr;
 }
 
-export interface LinearSummaryInput {
-  branch: string;
-  baseBranch?: string;
-  turns: number;
-  prUrl?: string;
-  attachmentTitle: string;
-  webmuxVersion?: string;
-}
-
 export interface LinearPickupMarkdownInput {
   branch: string;
   pickedUpAt: Date;
@@ -912,21 +465,6 @@ export function buildLinearPickupMarkdown(input: LinearPickupMarkdownInput): str
     "",
     `- Picked up: ${input.pickedUpAt.toISOString()}`,
   ].join("\n");
-}
-
-export function buildLinearSummaryMarkdown(input: LinearSummaryInput): string {
-  const lines: string[] = [
-    `**Webmux session — branch \`${input.branch}\`**`,
-    "",
-  ];
-  if (input.baseBranch) lines.push(`- Base: \`${input.baseBranch}\``);
-  lines.push(`- Turns: ${input.turns}`);
-  if (input.prUrl) lines.push(`- PR: ${input.prUrl}`);
-  lines.push(`- Transcript: see attachment \`${input.attachmentTitle}\``);
-  if (input.webmuxVersion) lines.push(`- webmux: ${input.webmuxVersion}`);
-  lines.push("");
-  lines.push("_Resume on another machine with_ `webmux oneshot --linear <issue-id>`.");
-  return lines.join("\n");
 }
 
 export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Promise<FetchIssueWithAttachmentsResult> {
@@ -966,94 +504,6 @@ export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Pr
   };
 }
 
-export async function fetchTeamByKey(teamKey: string): Promise<FetchTeamResult> {
-  const response = await postLinearGraphql<TeamByKeyQueryData>(TEAM_BY_KEY_QUERY, { key: teamKey });
-  if (!response.ok) {
-    return { ok: false, error: response.error, status: 502 };
-  }
-  const error = gqlErrorMessage(response.data);
-  if (error) {
-    return { ok: false, error, status: 502 };
-  }
-  const team = response.data.data?.teams.nodes[0];
-  if (!team) {
-    return { ok: false, error: `Linear team not found for key: ${teamKey}`, status: 404 };
-  }
-  return { ok: true, data: team };
-}
-
-export async function uploadAttachmentFile(input: {
-  filename: string;
-  contentType: string;
-  body: ArrayBuffer;
-}): Promise<UploadFileResult> {
-  const response = await postLinearGraphql<FileUploadMutationData>(FILE_UPLOAD_MUTATION, {
-    contentType: input.contentType,
-    filename: input.filename,
-    size: input.body.byteLength,
-  });
-  if (!response.ok) return { ok: false, error: response.error };
-  const error = gqlErrorMessage(response.data);
-  if (error) return { ok: false, error };
-  const upload = response.data.data?.fileUpload;
-  if (!upload?.success || !upload.uploadFile) {
-    return { ok: false, error: "Linear fileUpload did not return an upload URL" };
-  }
-
-  const headers: Record<string, string> = {};
-  for (const h of upload.uploadFile.headers) headers[h.key] = h.value;
-
-  // Linear's pre-signed GCS URL declares the signed headers in the URL's
-  // `X-Goog-SignedHeaders` param, but `headers` doesn't always include them
-  // all — we have to reconstruct the missing ones with the exact values
-  // Linear signed, or GCS rejects the upload (MalformedSecurityHeader /
-  // SignatureDoesNotMatch).
-  if (!hasHeader(headers, "content-type")) {
-    headers["Content-Type"] = input.contentType;
-  }
-  if (!hasHeader(headers, "x-goog-content-length-range")) {
-    const size = input.body.byteLength;
-    headers["x-goog-content-length-range"] = `${size},${size}`;
-  }
-
-  // Bun's `fetch` normalizes header values (e.g. adds `;charset=utf-8` to
-  // application/json Content-Type) which the GCS pre-signed URL didn't sign,
-  // causing SignatureDoesNotMatch. Use node:https for byte-exact control.
-  try {
-    const { status, body } = await putViaNodeHttps(upload.uploadFile.uploadUrl, headers, input.body);
-    if (status < 200 || status >= 300) {
-      return { ok: false, error: `Asset upload failed ${status}: ${body.slice(0, 1000)}` };
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, error: `Asset upload error: ${msg}` };
-  }
-
-  return { ok: true, data: { assetUrl: upload.uploadFile.assetUrl } };
-}
-
-export async function attachToIssue(input: {
-  issueId: string;
-  title: string;
-  url: string;
-  subtitle?: string;
-}): Promise<AttachToIssueResult> {
-  const response = await postLinearGraphql<AttachmentCreateMutationData>(ATTACHMENT_CREATE_MUTATION, {
-    issueId: input.issueId,
-    title: input.title,
-    url: input.url,
-    subtitle: input.subtitle ?? null,
-  });
-  if (!response.ok) return { ok: false, error: response.error };
-  const error = gqlErrorMessage(response.data);
-  if (error) return { ok: false, error };
-  const payload = response.data.data?.attachmentCreate;
-  if (!payload?.success || !payload.attachment) {
-    return { ok: false, error: "Linear attachmentCreate did not succeed" };
-  }
-  return { ok: true, data: payload.attachment };
-}
-
 export async function createIssueComment(input: {
   issueId: string;
   body: string;
@@ -1070,43 +520,4 @@ export async function createIssueComment(input: {
     return { ok: false, error: "Linear commentCreate did not succeed" };
   }
   return { ok: true, data: payload.comment };
-}
-
-export async function createLinearIssue(input: CreateLinearIssueInput): Promise<CreateLinearIssueResult> {
-  const viewerResult = await fetchViewerId();
-  if (!viewerResult.ok) {
-    return { ok: false, error: viewerResult.error };
-  }
-
-  const stateResult = await fetchInProgressStateId(input.teamId);
-  if (!stateResult.ok) {
-    return { ok: false, error: stateResult.error };
-  }
-
-  const response = await postLinearGraphql<IssueCreateMutationData>(ISSUE_CREATE_MUTATION, {
-    input: {
-      title: input.title,
-      description: input.description,
-      teamId: input.teamId,
-      assigneeId: viewerResult.data,
-      stateId: stateResult.data,
-    },
-  });
-  if (!response.ok) {
-    log.error(`[linear] create failed: ${response.error}`);
-    return { ok: false, error: response.error };
-  }
-
-  const result = parseIssueCreateResponse(response.data);
-  if (result.ok) {
-    issueCache = null;
-    // A request started before the create may not include the new issue.
-    issueFetchInFlight = null;
-    issueCacheGeneration += 1;
-    log.debug(`[linear] created issue ${result.data.identifier} branch=${result.data.branchName}`);
-  } else {
-    log.error(`[linear] issueCreate error: ${result.error}`);
-  }
-
-  return result;
 }

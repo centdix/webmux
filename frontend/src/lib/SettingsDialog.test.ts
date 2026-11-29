@@ -62,7 +62,6 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     defaultProfileName: "default",
     defaultAgentId: "claude",
     autoName: false,
-    linearCreateTicketOption: false,
     startupEnvs: {},
     linkedRepos: [],
     linearAutoCreateWorktrees: false,

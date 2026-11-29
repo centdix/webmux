@@ -1,8 +1,4 @@
-import * as p from "@clack/prompts";
-import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, projectApiPaths, type ProjectApi, parseLinearTarget, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type PostWorktreeToLinearTarget, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
-import { createLinearIssue, fetchTeamByKey, type LinearIssue } from "../../backend/src/services/linear-service";
-import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../../backend/src/services/conversation-export-service";
-import { findDuplicateLinearIssue, polishLinearIssueTitle } from "../../backend/src/services/linear-title-service";
+import { AgentsUiConversationEventSchema, createProjectApi, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
@@ -23,21 +19,19 @@ export interface ParsedOneshotCommand {
   resume: boolean;
   body: CreateWorktreeRequest;
   keepOpen: boolean;
-  fromLinearIssueId: string | null;
-  postToLinearTarget: PostWorktreeToLinearTarget | null;
 }
 
 export function getOneshotUsage(): string {
   return [
     "Usage:",
     "  webmux oneshot [branch] --prompt <text> [--agent <id>] [--base <branch>] [--profile <name>]",
-    "                          [--env KEY=VALUE]... [--keep-open] [--linear <issue-id|team-key>]",
+    "                          [--env KEY=VALUE]... [--keep-open]",
     "  webmux oneshot --resume <branch> --prompt <text>",
     "",
     "Runs an agent worktree start-to-finish, streaming the conversation to stdout.",
     "Does not change the focused tmux session. The server-side oneshot watcher",
-    "closes the worktree session (and posts the conversation back to Linear, if",
-    "--linear is set) once the agent finishes — even if this CLI is killed mid-run.",
+    "closes the worktree session once the agent finishes — even if this CLI is",
+    "killed mid-run.",
     "Opening the worktree in the browser and interacting with it disarms the watcher.",
     "",
     "Exit codes: 0 if the agent opened a PR / the user took over via the browser;",
@@ -52,12 +46,6 @@ export function getOneshotUsage(): string {
     "  --profile <name>         Worktree profile from .webmux.yaml",
     "  --env KEY=VALUE          Runtime env override (repeatable)",
     "  --keep-open              Don't auto-close the worktree session when the agent finishes",
-    "  --linear ID|TEAM         Tie this oneshot to Linear:",
-    "                             ENG-123  — load the issue body as context, post results back",
-    "                             ENG      — create a new issue in that team when done.",
-    "                                        When autoName is configured, the title is polished",
-    "                                        and likely duplicates are surfaced before creation.",
-    "  --branch <name>          Override the branch when --linear resolves to one",
     "  --help                   Show this help message",
   ].join("\n");
 }
@@ -79,13 +67,10 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
   const body: CreateWorktreeRequest = {};
   const envOverrides: Record<string, string> = {};
   let branch: string | null = null;
-  let branchFlagUsed = false;
   let prompt: string | null = null;
   let resume = false;
   let resumeBranch: string | null = null;
   let keepOpen = false;
-  let fromLinearIssueId: string | null = null;
-  let postToLinearTarget: PostWorktreeToLinearTarget | null = null;
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -143,36 +128,6 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
       continue;
     }
 
-    if (arg === "--linear" || arg.startsWith("--linear=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--linear");
-      const target = parseLinearTarget(value);
-      if (target.kind === "issue") {
-        // Issue id → round-trip: load context AND post back to the same issue.
-        fromLinearIssueId = target.issueId;
-        postToLinearTarget = { kind: "issue", issueId: target.issueId };
-      } else if (target.kind === "team") {
-        // Team key → post a new issue in that team when done; no seed.
-        postToLinearTarget = { kind: "team", teamKey: target.teamKey };
-      } else {
-        throw new CommandUsageError(
-          `--linear expects either an issue id (ENG-123) or a team key (ENG); got "${target.raw}"`,
-        );
-      }
-      index = nextIndex;
-      continue;
-    }
-
-    if (arg === "--branch" || arg.startsWith("--branch=")) {
-      const { value, nextIndex } = readOptionValue(args, index, "--branch");
-      if (branch && branch !== value) {
-        throw new CommandUsageError(`Conflicting branch values: "${branch}" and "${value}"`);
-      }
-      branch = value.trim();
-      branchFlagUsed = true;
-      index = nextIndex;
-      continue;
-    }
-
     if (arg.startsWith("-")) {
       throw new CommandUsageError(`Unknown option: ${arg}`);
     }
@@ -185,12 +140,6 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
   }
 
   if (resume) {
-    if (fromLinearIssueId) {
-      throw new CommandUsageError("Cannot use --resume with --linear <issue-id>");
-    }
-    if (branchFlagUsed) {
-      throw new CommandUsageError("Cannot use --branch with --resume; --resume already names the branch");
-    }
     if (!resumeBranch) throw new CommandUsageError("--resume requires a branch name");
     if (branch && branch !== resumeBranch) {
       throw new CommandUsageError("Cannot pass both a positional branch and --resume");
@@ -206,12 +155,8 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
     branch = resumeBranch;
   }
 
-  if (branchFlagUsed && !fromLinearIssueId) {
-    throw new CommandUsageError("--branch only applies with --linear; pass the branch as a positional argument otherwise");
-  }
-
-  if (!resume && !fromLinearIssueId && !prompt) {
-    throw new CommandUsageError("oneshot requires --prompt (or use --linear)");
+  if (!resume && !prompt) {
+    throw new CommandUsageError("oneshot requires --prompt");
   }
 
   if (branch) body.branch = branch;
@@ -224,8 +169,6 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
     resume,
     body,
     keepOpen,
-    fromLinearIssueId,
-    postToLinearTarget,
   };
 }
 
@@ -718,47 +661,6 @@ function pollConversationHistory(
   };
 }
 
-type DuplicateChoice = "use_existing" | "create_new" | "cancel";
-
-async function promptDuplicateChoice(
-  candidate: LinearIssue,
-  polishedTitle: string,
-): Promise<DuplicateChoice> {
-  if (!process.stdin.isTTY) {
-    process.stderr.write(
-      `[${timestamp()}] [warn] non-interactive shell; ignoring possible duplicate ${candidate.identifier}: "${candidate.title}" (${candidate.url})\n`,
-    );
-    return "create_new";
-  }
-  p.note(
-    `${candidate.identifier}: ${candidate.title}\n${candidate.url}`,
-    "Possible existing match",
-  );
-  const choice = await p.select<DuplicateChoice>({
-    message: "Found a possible existing match. What should webmux do?",
-    initialValue: "use_existing",
-    options: [
-      {
-        value: "use_existing",
-        label: `Use existing (${candidate.identifier})`,
-        hint: "Treat this oneshot as resuming the existing issue",
-      },
-      {
-        value: "create_new",
-        label: "Create new issue",
-        hint: `Title: "${polishedTitle}"`,
-      },
-      {
-        value: "cancel",
-        label: "Cancel",
-        hint: "Don't start the oneshot",
-      },
-    ],
-  });
-  if (p.isCancel(choice)) return "cancel";
-  return choice;
-}
-
 export interface OneshotDependencies {
   resolveServedProject?: (port: number) => Promise<string>;
   /** The id of the worktree on a branch, null when none (see `findWorktreeOrNull`). */
@@ -783,147 +685,17 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   let branch = parsed.branch;
   let worktreeId: string | null = null;
   const body: CreateWorktreeRequest = { ...parsed.body };
-  let fromLinearIssueId = parsed.fromLinearIssueId;
-  let postToLinearTarget = parsed.postToLinearTarget;
 
   try {
-    // Preflight: the final `postWorktreeToLinear` call runs on the server, so
-    // the server's LINEAR_API_KEY must be set. Without this check, the user
-    // could run for hours before discovering the post-back will fail. We fold
-    // this availability check into the autoName fetch since both gate the same
-    // --linear flow and the combined endpoint avoids a second round-trip.
-    let autoName: Awaited<ReturnType<typeof api.fetchAutoNameConfig>>["autoName"] = null;
-    if (postToLinearTarget) {
-      const projectAutoName = await api.fetchAutoNameConfig();
-      if (projectAutoName.linearAvailability === "missing_api_key") {
-        stderr(`[${timestamp()}] [error] server has no LINEAR_API_KEY — the post-back to Linear at the end of the run will fail. Set the env var on the webmux server and restart it.`);
-        return 1;
-      }
-      if (projectAutoName.linearAvailability === "disabled") {
-        stderr(`[${timestamp()}] [error] Linear integration is disabled on the webmux server.`);
-        return 1;
-      }
-      autoName = projectAutoName.autoName;
-    }
-
-    // Resolve Linear in-process (using LINEAR_API_KEY from the CLI shell's env)
-    // to stay consistent with `webmux add --from-linear`. The server still
-    // accepts a `fromLinear.issueId` payload — it just doesn't need to re-fetch
-    // because we pass the resolved branch + conversationContext explicitly.
-    if (postToLinearTarget?.kind === "team") {
-      if (!parsed.prompt) {
-        stderr(`[${timestamp()}] [error] --linear ${postToLinearTarget.teamKey} requires --prompt to derive an issue title`);
-        return 1;
-      }
-
-      const polished = await polishLinearIssueTitle({ prompt: parsed.prompt, autoName });
-      if (!polished) {
-        stderr(`[${timestamp()}] [error] could not derive a title from --prompt`);
-        return 1;
-      }
-      if (polished.source === "llm") {
-        stdout(`[${timestamp()}] [event] polished title: "${polished.title}"`);
-      }
-
-      if (parsed.resume) {
-        // The resumed worktree has no Linear issue of its own (we'd have routed
-        // through the issue-id path otherwise), so we're tracking this run as a
-        // fresh issue. Make that explicit — the title comes from --prompt, not
-        // from whatever the resumed session was originally about.
-        stdout(`[${timestamp()}] [event] no Linear issue for this resume; creating a fresh ${postToLinearTarget.teamKey}-N for the post-back`);
-      }
-
-      const team = await fetchTeamByKey(postToLinearTarget.teamKey);
-      if (!team.ok) {
-        stderr(`[${timestamp()}] [error] Linear team lookup failed: ${team.error}`);
-        return 1;
-      }
-
-      // Dedup check: only meaningful when an autoName LLM is available — the
-      // LLM is what filters keyword candidates down to actual semantic matches.
-      let duplicate: LinearIssue | null = null;
-      if (autoName) {
-        duplicate = await findDuplicateLinearIssue({
-          polishedTitle: polished.title,
-          prompt: parsed.prompt,
-          teamId: team.data.id,
-          autoName,
-        });
-      }
-
-      if (duplicate) {
-        const choice = await promptDuplicateChoice(duplicate, polished.title);
-        if (choice === "cancel") {
-          stdout(`[${timestamp()}] [event] cancelled by user`);
-          return 0;
-        }
-        if (choice === "use_existing") {
-          stdout(`[${timestamp()}] [event] using existing Linear issue ${duplicate.identifier} → ${duplicate.url}`);
-          fromLinearIssueId = duplicate.identifier;
-          postToLinearTarget = { kind: "issue", issueId: duplicate.identifier };
-        } else {
-          stdout(`[${timestamp()}] [event] user chose to create a new issue despite candidate ${duplicate.identifier}`);
-        }
-      }
-
-      // If we didn't switch to an existing issue, create a new one.
-      if (postToLinearTarget.kind === "team") {
-        stdout(`[${timestamp()}] [event] creating Linear issue in team ${postToLinearTarget.teamKey}...`);
-        const created = await createLinearIssue({
-          teamId: team.data.id,
-          title: polished.title,
-          description: "",
-        });
-        if (!created.ok) {
-          stderr(`[${timestamp()}] [error] Linear issue creation failed: ${created.error}`);
-          return 1;
-        }
-        stdout(`[${timestamp()}] [event] created Linear issue ${created.data.identifier} → ${created.data.url}`);
-        fromLinearIssueId = created.data.identifier;
-        postToLinearTarget = { kind: "issue", issueId: created.data.identifier };
-      }
-    }
-
-    if (fromLinearIssueId) {
-      stdout(`[${timestamp()}] [event] resolving Linear issue ${fromLinearIssueId}...`);
-      const seedResult = await buildSeedFromLinear({ issueId: fromLinearIssueId }, defaultSeedFromLinearDeps);
-      if (!seedResult.ok) {
-        stderr(`[${timestamp()}] [error] Linear seed lookup failed: ${seedResult.error}`);
-        return 1;
-      }
-      const seed = seedResult.data;
-      stdout(`[${timestamp()}] [event] seed source: ${seed.source}${seed.branch ? ` branch=${seed.branch}` : ""}${seed.prUrl ? ` pr=${seed.prUrl}` : ""}`);
-
-      const resolvedBranch = branch ?? seed.branch ?? null;
-      if (!resolvedBranch) {
-        stderr(`[${timestamp()}] [error] Linear issue did not resolve to a branch; pass --branch to override.`);
-        return 1;
-      }
-      branch = resolvedBranch;
-      body.branch = resolvedBranch;
-      // Use "existing" mode when the seed pointed to an existing branch (webmux session or open PR).
-      if (seed.source !== "none") body.mode = "existing";
-      body.fromLinear = {
-        issueId: fromLinearIssueId,
-        ...(seed.conversationMarkdown ? { conversationContext: seed.conversationMarkdown } : {}),
-      };
-    }
-
-    // If a worktree already exists for this branch (e.g. resuming the same
-    // Linear issue), open it and send the prompt as a follow-up. Claude's
-    // --continue keeps the existing JSONL session, so we deliberately skip
-    // the Linear conversation seed — the agent already has that history in
-    // its own session and re-injecting it would just duplicate content.
+    // If a worktree already exists for this branch, open it and send the
+    // prompt as a follow-up. Claude's --continue keeps the existing JSONL session.
     const findWorktreeId = deps.findWorktreeId ?? (async (name: string) => (await findWorktreeOrNull(api, name))?.id ?? null);
     const existingWorktreeId = branch ? await findWorktreeId(branch) : null;
 
-    // Hand the server the close+post responsibilities so the run can finish
+    // Hand the server the close responsibility so the run can finish
     // safely even if this CLI is killed. The watcher disarms itself the moment
     // a user interacts with the session in the browser.
-    const oneshotConfig = {
-      autoCloseOnDone: !parsed.keepOpen,
-      ...(postToLinearTarget ? { postToLinearOnDone: postToLinearTarget } : {}),
-    };
+    const oneshotConfig = { autoCloseOnDone: !parsed.keepOpen };
 
     if (parsed.resume || existingWorktreeId) {
       if (!branch) throw new Error("resume requires a branch name");
@@ -931,9 +703,6 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
       worktreeId = existingWorktreeId;
       const reason = parsed.resume ? "resuming" : `worktree exists, resuming ${branch}`;
       stdout(`[${timestamp()}] [event] ${reason}`);
-      if (fromLinearIssueId) {
-        stdout(`[${timestamp()}] [event] skipping Linear seed — agent's existing session history already covers it`);
-      }
       // Pass the prompt directly to the agent's CLI (`claude --continue
       // <prompt>` / `codex resume --last -- <prompt>`) so it's processed
       // before the TUI starts. Avoids the paste/Enter race against Claude's
@@ -1076,7 +845,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
 
-  // Auto-close + Linear post-back are now driven by the server-side oneshot
+  // Auto-close is driven by the server-side oneshot
   // watcher (see backend/src/services/oneshot-watcher-service.ts). The CLI
   // armed the watcher on create/open via `oneshot: { ... }` in the request
   // body, so the run can finish safely even if this CLI is killed.

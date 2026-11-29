@@ -104,7 +104,8 @@ describe("loadConfig", () => {
     });
     expect(config.integrations.github.linkedRepos).toEqual([{ repo: "acme/linked", alias: "linked" }]);
     expect(config.integrations.linear.enabled).toBe(false);
-    expect(config.integrations.linear.createTicketOption).toBe(true);
+    // The removed createTicketOption key is ignored silently.
+    expect(config.integrations.linear).not.toHaveProperty("createTicketOption");
     expect(config.integrations.linear.watchTeams).toEqual(["ENG", "OPS"]);
   });
 
@@ -223,7 +224,6 @@ describe("loadConfig", () => {
     const config = loadConfig(dir);
 
     expect(config.integrations.linear.enabled).toBe(true);
-    expect(config.integrations.linear.createTicketOption).toBe(false);
     expect(config.integrations.linear.watchTeams).toBeUndefined();
   });
 

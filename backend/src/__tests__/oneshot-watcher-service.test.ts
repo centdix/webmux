@@ -113,7 +113,6 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "idle" })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: readMeta,
       idleGraceMs: 0,
       now: () => 0,
@@ -127,7 +126,6 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "idle" })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta(undefined),
       idleGraceMs: 0,
       now: () => 0,
@@ -141,7 +139,6 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "running" })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 0,
       now: () => 0,
@@ -155,7 +152,6 @@ describe("oneshot-watcher-service", () => {
     const deps = {
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "idle" as AgentLifecycle })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 5_000,
       now: () => nowMs,
@@ -176,7 +172,6 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 60_000,
       now: () => 0,
@@ -184,85 +179,17 @@ describe("oneshot-watcher-service", () => {
     expect(lc.closeCalls).toEqual(["id-feat/a"]);
   });
 
-  it("posts to Linear before closing when target is set", async () => {
+  it("respects autoCloseOnDone=false: disarms without closing", async () => {
     const lc = makeLifecycle();
-    const calls: string[] = [];
-    lc.service.closeWorktree = mock(async (worktreeId: string) => {
-      calls.push(`close:${worktreeId}`);
-    });
-    const postToLinear = mock(async (worktreeId: string) => {
-      calls.push(`post:${worktreeId}`);
-    });
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
-      postToLinear,
-      readWorktreeMeta: async () =>
-        makeMeta({ autoCloseOnDone: true, postToLinearOnDone: { kind: "issue", issueId: "ENG-42" } }),
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: false }),
       idleGraceMs: 0,
       now: () => 0,
     });
-    expect(calls).toEqual(["post:id-feat/a", "close:id-feat/a"]);
-  });
-
-  it("respects autoCloseOnDone=false but still posts to Linear", async () => {
-    const lc = makeLifecycle();
-    const postToLinear = mock(async () => {});
-    await runOneshotWatch({
-      projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
-      lifecycleService: lc.service,
-      postToLinear,
-      readWorktreeMeta: async () =>
-        makeMeta({ autoCloseOnDone: false, postToLinearOnDone: { kind: "issue", issueId: "ENG-42" } }),
-      idleGraceMs: 0,
-      now: () => 0,
-    });
-    expect(postToLinear).toHaveBeenCalledTimes(1);
     expect(lc.closeCalls).toEqual([]);
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
-  });
-
-  it("still closes + disarms when postToLinear fails", async () => {
-    const lc = makeLifecycle();
-    const postToLinear = mock(async () => { throw new Error("linear API 502"); });
-    await runOneshotWatch({
-      projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
-      lifecycleService: lc.service,
-      postToLinear,
-      readWorktreeMeta: async () =>
-        makeMeta({ autoCloseOnDone: true, postToLinearOnDone: { kind: "issue", issueId: "ENG-42" } }),
-      idleGraceMs: 0,
-      now: () => 0,
-    });
-    expect(postToLinear).toHaveBeenCalledTimes(1);
-    expect(lc.closeCalls).toEqual(["id-feat/a"]);
-    expect(lc.disarmCalls).toEqual(["id-feat/a"]);
-  });
-
-  it("bails on close + disarm when meta is disarmed during postToLinear", async () => {
-    const lc = makeLifecycle();
-    const reads: number[] = [];
-    let pass = 0;
-    // First read inside processWorktree: still armed. Second read (after post,
-    // before close): disarmed by a concurrent user interaction.
-    const readMeta = mock(async () => {
-      reads.push(pass++);
-      return pass === 1
-        ? makeMeta({ autoCloseOnDone: true, postToLinearOnDone: { kind: "issue", issueId: "ENG-42" } })
-        : makeMeta(undefined);
-    });
-    await runOneshotWatch({
-      projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
-      lifecycleService: lc.service,
-      postToLinear: async () => {},
-      readWorktreeMeta: readMeta,
-      idleGraceMs: 0,
-      now: () => 0,
-    });
-    expect(reads.length).toBe(2);
-    expect(lc.closeCalls).toEqual([]);
-    // disarm via lifecycleService is also skipped — the user's disarm already cleared meta.
-    expect(lc.disarmCalls).toEqual([]);
   });
 
   it("still disarms when closeWorktree throws", async () => {
@@ -271,7 +198,6 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 0,
       now: () => 0,
@@ -281,12 +207,11 @@ describe("oneshot-watcher-service", () => {
 
   it("does not immediately fire on a freshly upserted closed worktree (cold-start guard)", async () => {
     // `closed` is the default lifecycle before the agent's first event arrives.
-    // If the watcher fired right away it would close + post on an empty session.
+    // If the watcher fired right away it would close an empty session.
     const lc = makeLifecycle();
     const deps = {
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "closed" as AgentLifecycle })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 60_000,
       now: () => 0,
@@ -302,7 +227,6 @@ describe("oneshot-watcher-service", () => {
     const deps = {
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "closed" as AgentLifecycle })]),
       lifecycleService: lc.service,
-      postToLinear: async () => {},
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
       idleGraceMs: 5_000,
       now: () => nowMs,
@@ -333,7 +257,6 @@ describe("oneshot-watcher-service", () => {
       await runOneshotWatch({
         projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", path: worktreePath, lifecycle: "stopped" })]),
         lifecycleService: lc.service,
-        postToLinear: async () => {},
       });
 
       expect(lc.closeCalls).toEqual(["id-feat/a"]);

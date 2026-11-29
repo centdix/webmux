@@ -124,7 +124,7 @@ export function getWorktreeCommandUsage(command: WorktreeSubcommand): string {
         "  --env KEY=VALUE          Runtime env override (repeatable)",
         "  -d, --detach             Create worktree without switching to it",
         "  --from-linear ID         Bootstrap from a Linear issue — loads the issue body as",
-        "                           context, plus any saved webmux session or linked PR",
+        "                           context, plus the branch of any linked PR",
         "  --help                   Show this help message",
       ].join("\n");
     case "list":
