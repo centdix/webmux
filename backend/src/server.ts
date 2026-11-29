@@ -536,6 +536,7 @@ function routeLabel(method: string, path: string, params: Record<string, string>
 function catching(label: string, fn: () => Promise<Response>): Promise<Response> {
   return fn().catch((err: unknown) => {
     if (err instanceof LifecycleError) {
+      log.warn(`[api:${err.status}] ${label}: ${err.message}`);
       return errorResponse(err.message, err.status);
     }
 
@@ -738,6 +739,7 @@ async function resolveAgentsWorktree(worktreeId: string): Promise<{
   const snapshot = await readProjectSnapshot();
   const worktree = findSnapshotWorktree(snapshot, worktreeId);
   if (!worktree) {
+    log.warn(`[api:404] agents worktree not found: ${worktreeId}`);
     return {
       ok: false,
       response: errorResponse(`Worktree not found: ${worktreeId}`, 404),
@@ -1682,7 +1684,10 @@ async function apiSyncWorktreePrs(id: string): Promise<Response> {
   await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
   const snapshot = await readProjectSnapshot();
   const worktree = findSnapshotWorktree(snapshot, worktreeId);
-  if (!worktree) return errorResponse(`Worktree not found: ${worktreeId}`, 404);
+  if (!worktree) {
+    log.warn(`[api:404] syncWorktreePrs snapshot has no worktree: ${worktreeId}`);
+    return errorResponse(`Worktree not found: ${worktreeId}`, 404);
+  }
   return jsonResponse(worktree);
 }
 
