@@ -132,6 +132,7 @@ vi.mock("./lib/api", () => {
     connectWorktreeConversationStream: vi.fn(),
     dismissNotification: vi.fn(),
     fetchWorktreeConversationHistory: vi.fn(),
+    fetchWorktreeArtifacts: vi.fn(async () => []),
     fetchAllProjectWorktrees: vi.fn(async (): Promise<ProjectWorktreeList[]> => [
       {
         prefix: "webmux",

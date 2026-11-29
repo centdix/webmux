@@ -6,3 +6,12 @@ export function buildPortRegistrationSystemPrompt(): string {
     "- If the port must stay stable (baked into `.env`, an OAuth callback), add `--keep`: `webmux port web --keep` is never released for being idle, only by `rm` or when the worktree is removed.",
   ].join("\n");
 }
+
+export function buildArtifactSystemPrompt(): string {
+  return "When you write a document meant for the user to read (plan, report, notes, HTML mockup), register it with `webmux artifact <path> [--title \"…\"]` so it shows up in the webmux dashboard.";
+}
+
+/** The webmux CLI instructions every freshly launched agent gets. */
+export function buildWebmuxCliSystemPrompt(): string {
+  return [buildPortRegistrationSystemPrompt(), buildArtifactSystemPrompt()].join("\n\n");
+}

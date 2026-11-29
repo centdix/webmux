@@ -135,6 +135,7 @@ _webmux() {
     'merge:Merge a worktree into main'
     'send:Send a prompt to a running worktree agent'
     'port:Get, list, or release a dev-server port for a worktree'
+    'artifact:Register, list, or unregister a file shown in the dashboard'
     'prune:Remove all closed (not open) worktrees in the current project'
     'restore:Re-open all worktree sessions that were open before'
     'linear:Post a worktree conversation to a Linear issue/team'
@@ -189,6 +190,16 @@ _webmux() {
         _describe 'port subcommand' subs
       fi
       ;;
+    artifact)
+      if (( CURRENT == 3 )); then
+        local -a subs
+        subs=('ls:List artifacts' 'rm:Unregister an artifact')
+        _describe 'artifact subcommand' subs
+        _files
+      else
+        _files
+      fi
+      ;;
     project)
       if (( CURRENT == 3 )); then
         local -a subs
@@ -227,7 +238,7 @@ const BASH_SCRIPT = `_webmux() {
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
 
   if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send port prune restore linear project completion" -- "\${cur}"))
+    COMPREPLY=($(compgen -W "serve init service update add oneshot list open close refresh archive unarchive label profile remove merge send port artifact prune restore linear project completion" -- "\${cur}"))
     return
   fi
 
@@ -256,6 +267,15 @@ const BASH_SCRIPT = `_webmux() {
     port)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=($(compgen -W "ls rm" -- "\${cur}"))
+      fi
+      ;;
+    artifact)
+      compopt -o filenames 2>/dev/null
+      local IFS=$'\n'
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=($(compgen -W "ls rm" -- "\${cur}") $(compgen -f -- "\${cur}"))
+      else
+        COMPREPLY=($(compgen -f -- "\${cur}"))
       fi
       ;;
     project)

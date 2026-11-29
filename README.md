@@ -205,7 +205,7 @@ lifecycleHooks:
 
 </details>
 
-For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port <label>`. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
+For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port <label>` and to register documents it writes with `webmux artifact <path>`. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
 
 <details>
 <summary><strong>.webmux.yaml full schema</strong></summary>
@@ -281,6 +281,17 @@ webmux port rm web               # release it
 - A port nothing has listened on for 5 minutes is released, unless it was registered with `--keep`. Use `--keep` for ports that must stay stable, such as ones written to `.env` or used in OAuth callbacks.
 - Removing a worktree releases all its ports.
 - Docker sandboxes use host networking, so `webmux port` works the same inside them. On macOS this needs Docker Desktop with host networking enabled, or OrbStack (see [Docker Sandbox Mode](#docker-sandbox-mode)).
+
+### Artifacts
+
+Register a file (a plan, report or generated document) to show it in the dashboard's artifacts menu:
+
+```bash
+webmux artifact plan.md                  # register a file and print its id
+webmux artifact plan.md --title "Plan"   # same, with a custom title
+webmux artifact ls                       # list this worktree's artifacts
+webmux artifact rm <id|path>             # unregister it (never deletes the file)
+```
 
 When `auto_name` is enabled, `webmux` calls the provider API directly with structured output and uses `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` based on the configured model.
 

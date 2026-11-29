@@ -18,6 +18,7 @@ import {
   PostWorktreeToLinearRequestSchema,
   type PostWorktreeToLinearTarget,
   PullMainRequestSchema,
+  RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
   RunIdParamsSchema,
   SendWorktreePromptRequestSchema,
@@ -27,6 +28,7 @@ import {
   ToggleEnabledRequestSchema,
   UpsertCustomAgentRequestSchema,
   WorktreeIdParamsSchema,
+  WorktreeArtifactParamsSchema,
   WorktreePortParamsSchema,
   WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
@@ -156,6 +158,13 @@ import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, Worktre
 import { isValidBranchName } from "./domain/policies";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createPortRegistrationService, createWebmuxRuntime, type WebmuxRuntime } from "./runtime";
+import {
+  deleteWorktreeArtifact,
+  fetchWorktreeArtifactContent,
+  listWorktreeArtifacts,
+  registerWorktreeArtifact,
+  type WorktreeArtifactApiDeps,
+} from "./services/worktree-artifact-api";
 import {
   deleteWorktreePort,
   listWorktreePorts,
@@ -1745,6 +1754,28 @@ async function apiDeleteWorktreePort(id: string, label: string): Promise<Respons
   return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
 }
 
+const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {
+  resolveGitDir: (worktreePath) => git.resolveWorktreeGitDir(worktreePath),
+};
+
+async function apiListWorktreeArtifacts(id: string): Promise<Response> {
+  return listWorktreeArtifacts(worktreeArtifactApiDeps, await resolveRouteWorktree(id));
+}
+
+async function apiRegisterWorktreeArtifact(id: string, req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, RegisterWorktreeArtifactRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), parsed.data);
+}
+
+async function apiDeleteWorktreeArtifact(id: string, artifactId: string): Promise<Response> {
+  return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), artifactId);
+}
+
+async function apiFetchWorktreeArtifactContent(id: string, artifactId: string): Promise<Response> {
+  return fetchWorktreeArtifactContent(worktreeArtifactApiDeps, await resolveRouteWorktree(id), artifactId);
+}
+
 const MAX_DIFF_BYTES = 200 * 1024;
 
 async function apiGetWorktreeDiff(id: string): Promise<Response> {
@@ -2097,6 +2128,39 @@ function parseNotificationIdParam(params: Record<string, string>):
         if (!parsed.ok) return parsed.response;
         const { id, label } = parsed.data;
         return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreePort, { id, label }), () => apiDeleteWorktreePort(id, label));
+      },
+    },
+
+    [projectApiPaths.worktreeArtifacts]: {
+      GET: (req) => {
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
+        if (!parsed.ok) return parsed.response;
+        const { id } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.worktreeArtifacts, { id }), () => apiListWorktreeArtifacts(id));
+      },
+      POST: (req) => {
+        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
+        if (!parsed.ok) return parsed.response;
+        const { id } = parsed.data;
+        return catching(routeLabel("POST", projectApiPaths.worktreeArtifacts, { id }), () => apiRegisterWorktreeArtifact(id, req));
+      },
+    },
+
+    [projectApiPaths.deleteWorktreeArtifact]: {
+      DELETE: (req) => {
+        const parsed = parseParams(req.params, WorktreeArtifactParamsSchema);
+        if (!parsed.ok) return parsed.response;
+        const { id, artifactId } = parsed.data;
+        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreeArtifact, { id, artifactId }), () => apiDeleteWorktreeArtifact(id, artifactId));
+      },
+    },
+
+    [projectApiPaths.fetchWorktreeArtifactContent]: {
+      GET: (req) => {
+        const parsed = parseParams(req.params, WorktreeArtifactParamsSchema);
+        if (!parsed.ok) return parsed.response;
+        const { id, artifactId } = parsed.data;
+        return catching(routeLabel("GET", projectApiPaths.fetchWorktreeArtifactContent, { id, artifactId }), () => apiFetchWorktreeArtifactContent(id, artifactId));
       },
     },
 

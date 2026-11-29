@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { AllProjectWorktreesResponseSchema, CreateWorktreeResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
+import { AllProjectWorktreesResponseSchema, RegisterWorktreeArtifactRequestSchema, WorktreeArtifactSchema, CreateWorktreeResponseSchema, ProjectSnapshotSchema, ProjectWorktreeSnapshotSchema } from "./schemas";
 
 const worktree = {
   id: "u-0123456789abcdef",
@@ -95,5 +95,31 @@ describe("CreateWorktreeResponseSchema", () => {
     expect(CreateWorktreeResponseSchema.parse(response)).toEqual(response);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [] }).success).toBe(false);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ branch: "a" }] }).success).toBe(false);
+  });
+});
+
+describe("worktree artifact schemas", () => {
+  it("requires a non-empty path and an optional title on register", () => {
+    expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md", title: "Plan" })).toEqual({ path: "/a/plan.md", title: "Plan" });
+    expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md" })).toEqual({ path: "/a/plan.md" });
+    expect(RegisterWorktreeArtifactRequestSchema.safeParse({ path: "" }).success).toBe(false);
+    expect(RegisterWorktreeArtifactRequestSchema.safeParse({ title: "x" }).success).toBe(false);
+  });
+
+  it("accepts a stat-ed artifact view and rejects an unknown kind", () => {
+    const artifact = {
+      id: "plan",
+      path: "/a/plan.md",
+      title: "plan.md",
+      kind: "markdown",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      exists: false,
+      mtimeMs: null,
+      size: null,
+    };
+    expect(WorktreeArtifactSchema.parse(artifact)).toEqual(artifact);
+    expect(WorktreeArtifactSchema.safeParse({ ...artifact, kind: "pdf" }).success).toBe(false);
+    expect(WorktreeArtifactSchema.safeParse({ ...artifact, size: undefined }).success).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ProfileConfig } from "../domain/config";
 import type { WorktreeMeta } from "../domain/model";
 import { buildClaudeStreamingLaunchContext } from "../services/claude-streaming-launch-service";
-import { buildPortRegistrationSystemPrompt } from "../services/port-prompt";
+import { buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 
 const tempDirs: string[] = [];
 
@@ -65,7 +65,7 @@ describe("buildClaudeStreamingLaunchContext", () => {
         WEBMUX_RUNTIME: "host",
       },
       permissionMode: "bypassPermissions",
-      systemPrompt: `Ship carefully\n\n${buildPortRegistrationSystemPrompt()}`,
+      systemPrompt: `Ship carefully\n\n${buildWebmuxCliSystemPrompt()}`,
     });
   });
 
@@ -79,7 +79,7 @@ describe("buildClaudeStreamingLaunchContext", () => {
       worktreePath,
     });
 
-    expect(context?.systemPrompt).toBe(buildPortRegistrationSystemPrompt());
+    expect(context?.systemPrompt).toBe(buildWebmuxCliSystemPrompt());
   });
 
   it("does not build a streaming launch context for non-host runtimes", async () => {

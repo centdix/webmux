@@ -188,6 +188,20 @@ describe("webmux entrypoint", () => {
     expect(parseRootArgs(["--port", "6000", "port", "web"]).port).toBe(6000);
   });
 
+  it("treats artifact as a worktree command that ignores an inherited PORT", () => {
+    process.env.PORT = "4100";
+
+    expect(parseRootArgs(["artifact", "plan.md", "--title", "Plan"])).toEqual({
+      port: 5111,
+      portExplicit: false,
+      debug: false,
+      app: false,
+      command: "artifact",
+      commandArgs: ["plan.md", "--title", "Plan"],
+    });
+    expect(parseRootArgs(["--port", "6000", "artifact", "ls"]).port).toBe(6000);
+  });
+
   it("ignores an inherited PORT for every command inside a worktree shell", () => {
     process.env.PORT = "4100";
     process.env.WEBMUX_WORKTREE_ID = "wt_test";

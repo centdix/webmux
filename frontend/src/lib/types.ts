@@ -2,6 +2,7 @@ import type {
   AgentId,
   AppNotification,
   BuiltInAgentId,
+  IdeKind,
   LinkedLinearIssue,
   OneshotConfig,
   PendingWorktreeCreation,
@@ -9,6 +10,7 @@ import type {
   ServiceStatus,
   WorktreeCreationPhase,
   WorktreeSource,
+  WorktreeArtifact,
   WorktreeTab,
 } from "@webmux/api-contract";
 
@@ -76,6 +78,8 @@ export type {
   WorktreeListResponse,
   WorktreeSource,
   WorktreeTab,
+  ArtifactKind,
+  WorktreeArtifact,
 } from "@webmux/api-contract";
 export type { AgentsSendMessageRequest as AgentsUiSendMessageRequest } from "@webmux/api-contract";
 
@@ -104,6 +108,20 @@ export interface DiffDialogProps {
   worktreeId: string;
   branch: string;
   ideUrl?: string | null;
+  onclose: () => void;
+}
+
+export interface ArtifactContent {
+  content: string;
+  mtimeMs: number;
+}
+
+export interface ArtifactViewerDialogProps {
+  project: string;
+  worktreeId: string;
+  artifact: WorktreeArtifact;
+  sshHost: string;
+  ide: IdeKind;
   onclose: () => void;
 }
 

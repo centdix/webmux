@@ -55,7 +55,7 @@ import type { CustomAgentsStore } from "./custom-agents-store";
 import type { ReconciliationService } from "./reconciliation-service";
 import { findWindow, labelWorktreeBranch, makeUnmanagedWorktreeId, resolveWorktreeId } from "./worktree-identity";
 import { buildTmuxPaneSystemPrompt, ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "./session-service";
-import { buildPortRegistrationSystemPrompt } from "./port-prompt";
+import { buildWebmuxCliSystemPrompt } from "./port-prompt";
 import { ArchiveStateService } from "./archive-state-service";
 import type { ResolvedWorktreeCreationProgress, WorktreeCreationProgress } from "./worktree-creation-service";
 import {
@@ -1237,8 +1237,8 @@ export class LifecycleService {
     const tmuxPanePrompt = input.launchMode === "fresh" && input.profile.runtime === "host"
       ? buildTmuxPaneSystemPrompt(input.profile.panes)
       : undefined;
-    const portPrompt = input.launchMode === "fresh" ? buildPortRegistrationSystemPrompt() : undefined;
-    const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, portPrompt, oneshotPrompt]
+    const webmuxCliPrompt = input.launchMode === "fresh" ? buildWebmuxCliSystemPrompt() : undefined;
+    const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, webmuxCliPrompt, oneshotPrompt]
       .filter((part): part is string => part !== undefined && part.length > 0);
     const systemPrompt = systemPromptParts.length > 0
       ? systemPromptParts.join("\n\n")

@@ -21,12 +21,15 @@
   import Btn from "./lib/Btn.svelte";
   import AddProjectForm from "./lib/AddProjectForm.svelte";
   import BaseDialog from "./lib/BaseDialog.svelte";
+  import { lazyDefault } from "./lib/lazy";
   import type {
     AvailableBranch,
     AppConfig,
     AppNotification,
     CreateWorktreeRequest,
+    ArtifactViewerDialogProps,
     DiffDialogProps,
+    WorktreeArtifact,
     PrEntry,
     LinearIssue,
     LinearIssuesResponse,
@@ -171,6 +174,8 @@
   let commentReviewPr = $state<PrEntry | null>(null);
   let showDiffDialog = $state(false);
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
+  let ArtifactViewerComponent = $state<Component<ArtifactViewerDialogProps> | null>(null);
+  let viewedArtifact = $state<WorktreeArtifact | null>(null);
   let showAddProjectDialog = $state(false);
   let pendingCreateCount = $state(0);
   let nextAvailableBranchFetchId = 0;
@@ -197,7 +202,6 @@
   let availableBranchRequests: Record<string, Promise<AvailableBranch[]>> = {};
   let baseBranchCache: Record<string, AvailableBranch[]> = {};
   let baseBranchRequests: Record<string, Promise<AvailableBranch[]>> = {};
-  let diffDialogLoad: Promise<void> | null = null;
 
   let assignIssue = $state<LinearIssue | null>(null);
   /** The project is kept from when the details opened, so they create there even if the selection moves. */
@@ -267,29 +271,30 @@
     notifications.receive(n, viewing);
   }
 
-  function ensureDiffDialogLoaded(): Promise<void> {
-    if (DiffDialogComponent) return Promise.resolve();
-    if (diffDialogLoad) return diffDialogLoad;
-
-    diffDialogLoad = import("./lib/DiffDialog.svelte")
-      .then(({ default: component }) => {
-        DiffDialogComponent = component;
-      })
-      .finally(() => {
-        diffDialogLoad = null;
-      });
-
-    return diffDialogLoad;
-  }
+  const loadDiffDialog = lazyDefault(() => import("./lib/DiffDialog.svelte"));
+  const loadArtifactViewer = lazyDefault(() => import("./lib/ArtifactViewerDialog.svelte"));
 
   async function openDiffDialog(): Promise<void> {
     try {
-      await ensureDiffDialogLoaded();
+      DiffDialogComponent = await loadDiffDialog();
       showDiffDialog = true;
     } catch (err: unknown) {
       showToast({
         tone: "error",
         message: "Failed to load changes view.",
+        detail: errorMessage(err),
+      });
+    }
+  }
+
+  async function openArtifact(artifact: WorktreeArtifact): Promise<void> {
+    try {
+      ArtifactViewerComponent = await loadArtifactViewer();
+      viewedArtifact = artifact;
+    } catch (err: unknown) {
+      showToast({
+        tone: "error",
+        message: "Failed to load artifact viewer.",
         detail: errorMessage(err),
       });
     }
@@ -1007,6 +1012,7 @@
       }}
       onsettings={() => (showSettingsDialog = true)}
       ondirtyclick={openDiffDialog}
+      onartifactselect={(artifact) => void openArtifact(artifact)}
       onCiClick={(pr) => (ciDetailsPr = pr)}
       onReviewsClick={(pr) => (commentReviewPr = pr)}
       onbellopen={() => notifications.markAllSeen()}
@@ -1267,6 +1273,19 @@
     ideUrl={makeIdeUrl(selectedWorktree?.dir, sshHost, config.ide)}
     onclose={() => (showDiffDialog = false)}
   />
+{/if}
+
+{#if viewedArtifact && selectedWorktree && ArtifactViewerComponent}
+  {#key viewedArtifact.id}
+    <ArtifactViewerComponent
+      project={activeProject}
+      worktreeId={selectedWorktree.id}
+      artifact={viewedArtifact}
+      {sshHost}
+      ide={config.ide}
+      onclose={() => (viewedArtifact = null)}
+    />
+  {/key}
 {/if}
 
 {#if detailIssue}

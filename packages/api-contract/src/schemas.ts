@@ -635,6 +635,39 @@ export const WorktreePortListResponseSchema = z.object({
   ports: z.array(RegisteredPortSchema.extend({ running: z.boolean() })),
 });
 
+export const ArtifactKindSchema = z.enum(["markdown", "html", "text"]);
+
+export const WorktreeArtifactParamsSchema = z.object({
+  id: z.string().min(1),
+  artifactId: z.string().min(1),
+});
+
+export const RegisterWorktreeArtifactRequestSchema = z.object({
+  path: z.string().min(1),
+  title: z.string().optional(),
+});
+
+/** An artifact as persisted in the worktree's `artifacts.json`. */
+export const WorktreeArtifactRecordSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  title: z.string(),
+  kind: ArtifactKindSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** An artifact as served, with a stat of its file taken at read time. */
+export const WorktreeArtifactSchema = WorktreeArtifactRecordSchema.extend({
+  exists: z.boolean(),
+  mtimeMs: z.number().nullable(),
+  size: z.number().nullable(),
+});
+
+export const WorktreeArtifactListResponseSchema = z.object({
+  artifacts: z.array(WorktreeArtifactSchema),
+});
+
 export const NotificationIdParamsSchema = z.object({
   id: NumberLikePathParamSchema,
 });
@@ -796,6 +829,12 @@ export type WorktreePortParams = z.infer<typeof WorktreePortParamsSchema>;
 export type RegisterWorktreePortRequest = z.infer<typeof RegisterWorktreePortRequestSchema>;
 export type RegisterWorktreePortResponse = z.infer<typeof RegisterWorktreePortResponseSchema>;
 export type WorktreePortListResponse = z.infer<typeof WorktreePortListResponseSchema>;
+export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
+export type WorktreeArtifactParams = z.infer<typeof WorktreeArtifactParamsSchema>;
+export type RegisterWorktreeArtifactRequest = z.infer<typeof RegisterWorktreeArtifactRequestSchema>;
+export type WorktreeArtifactRecord = z.infer<typeof WorktreeArtifactRecordSchema>;
+export type WorktreeArtifact = z.infer<typeof WorktreeArtifactSchema>;
+export type WorktreeArtifactListResponse = z.infer<typeof WorktreeArtifactListResponseSchema>;
 export type PendingWorktreeCreation = z.infer<typeof PendingWorktreeCreationSchema>;
 export type ProjectSnapshot = z.infer<typeof ProjectSnapshotSchema>;
 export type WorktreeConversationProvider = z.infer<typeof WorktreeConversationProviderSchema>;

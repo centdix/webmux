@@ -385,3 +385,31 @@ describe("resolveInitialProject", () => {
     expect((await resolve()).kind).toBe("error");
   });
 });
+
+describe("worktree artifacts", () => {
+  it("lists artifacts through the project-scoped API", async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request) => jsonResponse({ artifacts: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await loadApi();
+
+    expect(await api.fetchWorktreeArtifacts("webmux", "wt 1")).toEqual([]);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/projects/webmux/worktrees/wt%201/artifacts");
+  });
+
+  it("reads raw content and the mtime header", async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request) =>
+      new Response("<h1>hi</h1>", { headers: { "X-Artifact-Mtime": "1234.5" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await loadApi();
+
+    expect(await api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).toEqual({ content: "<h1>hi</h1>", mtimeMs: 1234.5 });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/projects/webmux/worktrees/wt_1/artifacts/plan/content");
+  });
+
+  it("surfaces the server error when the content cannot be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Artifact file is missing: /a.md" }), { status: 404 })));
+    const api = await loadApi();
+
+    await expect(api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).rejects.toThrow("Artifact file is missing: /a.md");
+  });
+});

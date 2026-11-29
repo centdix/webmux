@@ -20,6 +20,7 @@ import type {
   AgentsUiSendMessageResponse,
   AgentsUiWorktreeConversationResponse,
   AppNotification,
+  ArtifactContent,
   FileUploadResult,
   InitialProject,
   NotificationDismissal,
@@ -32,6 +33,7 @@ import type {
   ProjectWorktreeSnapshot,
   UpsertCustomAgentRequest,
   ValidateCustomAgentResponse,
+  WorktreeArtifact,
   WorktreeInfo,
   WorktreeTab,
 } from "./types";
@@ -113,6 +115,22 @@ export function selectWorktreeTab(project: string, worktreeId: string, tabId: st
 
 export function deleteWorktreeTab(project: string, worktreeId: string, tabId: string): Promise<void> {
   return projectApi(project).deleteWorktreeTab({ params: { id: worktreeId, tabId } }).then(() => undefined);
+}
+
+export async function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {
+  const response = await projectApi(project).fetchWorktreeArtifacts({ params: { id: worktreeId } });
+  return response.artifacts;
+}
+
+export async function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
+  const path = withWorktreeId(projectApiPaths.fetchWorktreeArtifactContent, worktreeId)
+    .replace(":artifactId", encodeURIComponent(artifactId));
+  const res = await fetch(`${projectApiBasePath(project)}${path}`);
+  if (!res.ok) {
+    const data: { error?: string } = await res.json().catch(() => ({}));
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return { content: await res.text(), mtimeMs: Number(res.headers.get("X-Artifact-Mtime")) };
 }
 
 export function postWorktreeToLinear(

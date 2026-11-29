@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectsRegistryFile } from "../../backend/src/adapters/projects-registry";
@@ -7,7 +7,9 @@ import { buildProjectSessionName, buildWorktreeWindowName } from "../../backend/
 import type { CreateLifecycleWorktreeInput, CreateLifecycleWorktreesInput, CreateLifecycleWorktreesResult } from "../../backend/src/services/lifecycle-service";
 import { makeUnmanagedWorktreeId } from "../../backend/src/services/worktree-identity";
 import {
+  findArtifactByIdOrPath,
   parseAddCommandArgs,
+  parseArtifactCommandArgs,
   parseBranchCommandArgs,
   parseLabelCommandArgs,
   parseListCommandArgs,
@@ -1937,5 +1939,228 @@ describe("runWorktreeCommand port", () => {
       expect(resolved).toEqual([`${repoDir} feature/local`]);
       expect(calls).toEqual(["GET http://localhost:5111/api/projects/myproject/worktrees/wt_feature_local/ports"]);
     });
+  });
+});
+
+describe("parseArtifactCommandArgs", () => {
+  const x = { kind: "branch", name: "feature/x" } as const;
+  const cwd = "/work/dir";
+
+  it("registers a path resolved against cwd, optionally with a title", () => {
+    expect(parseArtifactCommandArgs(["plan.md"], x, cwd))
+      .toEqual({ action: "register", target: x, path: "/work/dir/plan.md" });
+    expect(parseArtifactCommandArgs(["/abs/plan.md", "--title", "Plan sandbox"], x, cwd))
+      .toEqual({ action: "register", target: x, path: "/abs/plan.md", title: "Plan sandbox" });
+    expect(parseArtifactCommandArgs(["--title=T", "docs/a.html"], x, cwd))
+      .toEqual({ action: "register", target: x, path: "/work/dir/docs/a.html", title: "T" });
+  });
+
+  it("treats ls and rm as reserved words, and ./ls as a file", () => {
+    expect(parseArtifactCommandArgs(["ls"], x, cwd)).toEqual({ action: "list", target: x });
+    expect(parseArtifactCommandArgs(["rm", "art_1"], x, cwd)).toEqual({ action: "remove", target: x, arg: "art_1" });
+    expect(parseArtifactCommandArgs(["./ls"], x, cwd))
+      .toEqual({ action: "register", target: x, path: "/work/dir/ls" });
+  });
+
+  it("targets --worktree over the default, and requires one of them", () => {
+    expect(parseArtifactCommandArgs(["ls", "--worktree", "feature/y"], x, cwd))
+      .toEqual({ action: "list", target: { kind: "branch", name: "feature/y" } });
+    const id = { kind: "id", id: "wt_1" } as const;
+    expect(parseArtifactCommandArgs(["ls"], id, cwd)).toEqual({ action: "list", target: id });
+    expect(() => parseArtifactCommandArgs(["plan.md"], null, cwd)).toThrow("--worktree");
+  });
+
+  it("rejects bad input", () => {
+    expect(() => parseArtifactCommandArgs([], x, cwd)).toThrow("<path>");
+    expect(() => parseArtifactCommandArgs(["rm"], x, cwd)).toThrow("<id|path>");
+    expect(() => parseArtifactCommandArgs(["rm", "a", "b"], x, cwd)).toThrow("Unexpected argument");
+    expect(() => parseArtifactCommandArgs(["rm", "a", "--title", "T"], x, cwd)).toThrow("--title");
+    expect(() => parseArtifactCommandArgs(["ls", "--title", "T"], x, cwd)).toThrow("no arguments");
+    expect(() => parseArtifactCommandArgs(["ls", "extra"], x, cwd)).toThrow("no arguments");
+    expect(() => parseArtifactCommandArgs(["a.md", "b.md"], x, cwd)).toThrow("Unexpected argument");
+    expect(() => parseArtifactCommandArgs(["a.md", "--bogus"], x, cwd)).toThrow("Unknown option");
+    expect(() => parseArtifactCommandArgs(["--title"], x, cwd)).toThrow();
+  });
+
+  it("returns null for --help and -h", () => {
+    expect(parseArtifactCommandArgs(["--help"], null, cwd)).toBeNull();
+    expect(parseArtifactCommandArgs(["-h"], null, cwd)).toBeNull();
+  });
+
+  it("accepts --worktree=<branch>", () => {
+    expect(parseArtifactCommandArgs(["ls", "--worktree=feature/y"], null, cwd))
+      .toEqual({ action: "list", target: { kind: "branch", name: "feature/y" } });
+  });
+});
+
+describe("findArtifactByIdOrPath", () => {
+  let dir: string;
+  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "webmux-artifact-find-")); });
+  afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  it("matches by id, then by realpath, then by the path as typed when the file is gone", async () => {
+    const real = await realpath(dir);
+    await Bun.write(join(real, "plan.md"), "# plan");
+    await symlink(join(real, "plan.md"), join(real, "link.md"));
+    const artifacts = [
+      { id: "art_1", path: join(real, "plan.md") },
+      { id: "byid", path: "/elsewhere/x.md" },
+      { id: "art_gone", path: join(real, "gone.md") },
+    ];
+    expect(findArtifactByIdOrPath(artifacts, "byid", real)?.id).toBe("byid");
+    expect(findArtifactByIdOrPath(artifacts, "link.md", real)?.id).toBe("art_1");
+    expect(findArtifactByIdOrPath(artifacts, "gone.md", real)?.id).toBe("art_gone");
+    expect(findArtifactByIdOrPath(artifacts, "nope.md", real)).toBeUndefined();
+  });
+
+  it("throws when the argument is an id and the path of different artifacts", async () => {
+    const real = await realpath(dir);
+    await Bun.write(join(real, "plan.md"), "# plan");
+    const artifacts = [
+      { id: "plan.md", path: "/elsewhere/x.md" },
+      { id: "art_1", path: join(real, "plan.md") },
+    ];
+    expect(() => findArtifactByIdOrPath(artifacts, "plan.md", real))
+      .toThrow('Ambiguous: "plan.md" is artifact plan.md and the path of artifact art_1; pass the id or ./plan.md');
+    expect(findArtifactByIdOrPath([{ id: "plan.md", path: join(real, "plan.md") }], "plan.md", real)?.id).toBe("plan.md");
+  });
+
+  it("matches a deleted file under a symlinked directory", async () => {
+    const real = await realpath(dir);
+    await mkdir(join(real, "target"));
+    await symlink(join(real, "target"), join(real, "linkdir"));
+    const artifacts = [{ id: "art_gone", path: join(real, "target", "gone.md") }];
+    expect(findArtifactByIdOrPath(artifacts, "linkdir/gone.md", real)?.id).toBe("art_gone");
+  });
+});
+
+describe("runWorktreeCommand artifact", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const artifact = (over: Record<string, unknown> = {}) => ({
+    id: "plan", path: "/work/plan.md", title: "Plan", kind: "markdown", createdAt: "", updatedAt: "",
+    exists: true, mtimeMs: 1, size: 1, ...over,
+  });
+
+  async function runArtifact(
+    args: string[],
+    overrides: Partial<Parameters<typeof runWorktreeCommand>[1]> = {},
+  ): Promise<{ exitCode: number; stdout: string[]; stderr: string[] }> {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runWorktreeCommand(
+      { command: "artifact", args, projectDir: "/repo", port: 5111 },
+      {
+        createRuntime: () => { throw new Error("unexpected"); },
+        resolveServedProject: async () => "myproject",
+        resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
+        resolveWorktreeId: async (_projectDir, branch) => (branch === "feature/search" ? "wt_search" : "wt_unknown"),
+        cwd: "/work",
+        stdout: (msg) => stdout.push(msg),
+        stderr: (msg) => stderr.push(msg),
+        ...overrides,
+      },
+    );
+    return { exitCode, stdout, stderr };
+  }
+
+  const base = "http://localhost:5111/api/projects/myproject/worktrees/wt_search/artifacts";
+
+  it("prints only the artifact id when registering, sending the absolute path and title", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), init: init! });
+      return Response.json(artifact());
+    });
+
+    const { exitCode, stdout } = await runArtifact(["plan.md", "--title", "Plan"]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toEqual(["plan"]);
+    expect(calls[0].url).toBe(base);
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ path: "/work/plan.md", title: "Plan" });
+  });
+
+  it("lists artifacts, flagging missing files", async () => {
+    stubFetch(async () => Response.json({
+      artifacts: [artifact(), artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false })],
+    }));
+
+    const { exitCode, stdout } = await runArtifact(["ls"]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toEqual([
+      `${"plan".padEnd(12)} ${"markdown".padEnd(8)} Plan  /work/plan.md`,
+      `${"old".padEnd(12)} ${"text".padEnd(8)} Old  /work/old.txt (missing)`,
+    ]);
+  });
+
+  it("removes by id or by path and reports unknown artifacts", async () => {
+    const calls: string[] = [];
+    stubFetch(async (input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${String(input)}`);
+      if (method === "DELETE") return Response.json({ ok: true });
+      return Response.json({ artifacts: [artifact()] });
+    });
+
+    const byId = await runArtifact(["rm", "plan"]);
+    expect(byId.stdout).toEqual(["Removed plan"]);
+    const byPath = await runArtifact(["rm", "plan.md"]);
+    expect(byPath.stdout).toEqual(["Removed plan"]);
+    expect(calls).toEqual([
+      `GET ${base}`, `DELETE ${base}/plan`,
+      `GET ${base}`, `DELETE ${base}/plan`,
+    ]);
+
+    const missing = await runArtifact(["rm", "nope.md"]);
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr).toEqual(["Error: No artifact matches: nope.md"]);
+  });
+
+  it("exits 1 with the server message when registering fails", async () => {
+    stubFetch(async () => Response.json({ error: "File not found: /work/plan.md" }, { status: 404 }));
+    const { exitCode, stderr } = await runArtifact(["plan.md"]);
+    expect(exitCode).toBe(1);
+    expect(stderr.join("\n")).toContain("File not found: /work/plan.md");
+  });
+
+  it("resolves --worktree through resolveWorktreeId", async () => {
+    const urls: string[] = [];
+    const resolved: string[] = [];
+    stubFetch(async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json({ artifacts: [] });
+    });
+    await runArtifact(["ls", "--worktree", "feature/y"], {
+      resolveWorktreeId: async (_projectDir, branch) => { resolved.push(branch); return "wt_y"; },
+    });
+    expect(resolved).toEqual(["feature/y"]);
+    expect(urls[0]).toContain("/worktrees/wt_y/artifacts");
+  });
+
+  it("skips resolveWorktreeId for an id target", async () => {
+    const urls: string[] = [];
+    stubFetch(async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json({ artifacts: [] });
+    });
+    const { exitCode } = await runArtifact(["ls"], {
+      resolveDefaultPortTarget: () => ({ kind: "id", id: "wt_direct" }),
+      resolveWorktreeId: async () => { throw new Error("should not be called"); },
+    });
+    expect(exitCode).toBe(0);
+    expect(urls[0]).toContain("/worktrees/wt_direct/artifacts");
+  });
+
+  it("prints usage for --help", async () => {
+    const { exitCode, stdout } = await runArtifact(["--help"]);
+    expect(exitCode).toBe(0);
+    expect(stdout[0]).toContain("webmux artifact <path>");
   });
 });
