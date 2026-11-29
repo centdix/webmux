@@ -94,9 +94,9 @@ describe("git worktree path resolution", () => {
     const worktreePath = join(worktreesRoot, "feature");
     run(["git", "worktree", "add", "-b", "feature", worktreePath], repoRoot);
 
-    expect(resolveWorktreeRoot(worktreePath)).toBe(worktreePath);
+    expect(await resolveWorktreeRoot(worktreePath)).toBe(worktreePath);
 
-    const gitDir = normalizePath(resolveWorktreeGitDir(worktreePath));
+    const gitDir = normalizePath(await resolveWorktreeGitDir(worktreePath));
     expect(gitDir).toContain("/.git/worktrees/feature");
   });
 
@@ -114,7 +114,7 @@ describe("git worktree path resolution", () => {
     for (const cwd of [repoRoot, linked, relative, subdir]) {
       const revParse = Bun.spawnSync(["git", "rev-parse", "--git-dir"], { cwd, stdout: "pipe" });
       const expected = resolve(cwd, new TextDecoder().decode(revParse.stdout).trim());
-      expect(normalizePath(resolveWorktreeGitDir(cwd))).toBe(normalizePath(expected));
+      expect(normalizePath(await resolveWorktreeGitDir(cwd))).toBe(normalizePath(expected));
     }
   });
 });
@@ -151,14 +151,14 @@ describe("BunGitGateway", () => {
     });
 
     expect(Bun.file(join(worktreePath, "README.md")).size).toBeGreaterThan(0);
-    expect(gateway.listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
+    expect((await gateway.listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(true);
 
     await gateway.removeWorktree({
       repoRoot,
       worktreePath,
     });
 
-    expect(gateway.listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await gateway.listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
   });
 
   it("creates a worktree for an existing branch", async () => {
@@ -183,7 +183,7 @@ describe("BunGitGateway", () => {
       mode: "existing",
     });
 
-    expect(gateway.listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
+    expect((await gateway.listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(true);
     expect(read(["git", "branch", "--show-current"], worktreePath)).toBe("feature-existing");
   });
 
@@ -226,7 +226,7 @@ describe("BunGitGateway", () => {
     }))).toBe(true);
     expect(await timerFiresDuring(() => gateway.removeWorktree({ repoRoot, worktreePath, force: true }))).toBe(true);
     expect(await timerFiresDuring(() => gateway.deleteBranch(repoRoot, "feature-async", true))).toBe(true);
-    expect(gateway.listLocalBranches(repoRoot)).toEqual(["main"]);
+    expect(await gateway.listLocalBranches(repoRoot)).toEqual(["main"]);
   });
 
   it("lists local branches", async () => {
@@ -241,7 +241,7 @@ describe("BunGitGateway", () => {
     run(["git", "checkout", "-b", "feature-b", "main"], repoRoot);
     run(["git", "checkout", "main"], repoRoot);
 
-    expect(listLocalGitBranches(repoRoot)).toEqual(["feature-a", "feature-b", "main"]);
+    expect(await listLocalGitBranches(repoRoot)).toEqual(["feature-a", "feature-b", "main"]);
   });
 
   it("merges a source branch into a target branch", async () => {
@@ -260,7 +260,7 @@ describe("BunGitGateway", () => {
     run(["git", "checkout", "main"], repoRoot);
 
     const gateway = new BunGitGateway();
-    gateway.mergeBranch({
+    await gateway.mergeBranch({
       repoRoot,
       sourceBranch: "feature-b",
       targetBranch: "main",
@@ -290,13 +290,13 @@ describe("BunGitGateway", () => {
     run(["git", "checkout", "-b", "dev", "main"], repoRoot);
 
     const gateway = new BunGitGateway();
-    gateway.mergeBranch({
+    await gateway.mergeBranch({
       repoRoot,
       sourceBranch: "feature-restore",
       targetBranch: "main",
     });
 
-    expect(gateway.currentBranch(repoRoot)).toBe("dev");
+    expect(await gateway.currentBranch(repoRoot)).toBe("dev");
     expect(read(["git", "log", "--oneline", "--max-count", "1", "main"], repoRoot).includes("Merge branch 'feature-restore'")).toBe(true);
   });
 
@@ -322,15 +322,15 @@ describe("BunGitGateway", () => {
     run(["git", "checkout", "-b", "dev"], repoRoot);
 
     const gateway = new BunGitGateway();
-    expect(() => {
+    await expect(
       gateway.mergeBranch({
         repoRoot,
         sourceBranch: "feature-conflict",
         targetBranch: "main",
-      });
-    }).toThrow();
+      }),
+    ).rejects.toThrow();
 
-    expect(gateway.currentBranch(repoRoot)).toBe("dev");
+    expect(await gateway.currentBranch(repoRoot)).toBe("dev");
     const mergeHead = Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], {
       cwd: repoRoot,
       stdout: "pipe",
@@ -380,7 +380,7 @@ describe("BunGitGateway", () => {
     run(["git", "add", "added.txt"], repoRoot);
     run(["git", "rm", "removed.txt"], repoRoot);
 
-    const status = new BunGitGateway().readStatus(repoRoot);
+    const status = await new BunGitGateway().readStatus(repoRoot);
     expect(status).toContain("A  added.txt");
     expect(status).toContain("D  removed.txt");
   });
@@ -396,15 +396,13 @@ describe("stale worktree resilience", () => {
     }
   });
 
-  it("does not throw posix_spawn ENOENT for tryRunGit-backed callers when cwd is missing", () => {
+  it("does not throw posix_spawn ENOENT for tryRunGit-backed callers when cwd is missing", async () => {
     // Regression for the crash: Bun.spawnSync throws synchronously when cwd is gone.
     // tryRunGit-backed callers (readDiff, listUnpushedCommits, fetchBranch, ...) must
     // surface this as a normal failure, not propagate the throw.
     const gateway = new BunGitGateway();
-    expect(() => gateway.readDiff("/tmp/webmux-missing-xyz-12345-does-not-exist")).not.toThrow();
-    expect(gateway.readDiff("/tmp/webmux-missing-xyz-12345-does-not-exist")).toBe("");
-    expect(() => gateway.listUnpushedCommits("/tmp/webmux-missing-xyz-12345-does-not-exist")).not.toThrow();
-    expect(gateway.listUnpushedCommits("/tmp/webmux-missing-xyz-12345-does-not-exist")).toEqual([]);
+    expect(await gateway.readDiff("/tmp/webmux-missing-xyz-12345-does-not-exist")).toBe("");
+    expect(await gateway.listUnpushedCommits("/tmp/webmux-missing-xyz-12345-does-not-exist")).toEqual([]);
   });
 
   it("throws a controlled error when runGit is invoked against a missing cwd", () => {
@@ -450,12 +448,12 @@ describe("stale worktree resilience", () => {
     await rm(worktreePath, { recursive: true, force: true });
 
     // Raw list keeps the dangling registration (semantics preserved for removeGitWorktree).
-    expect(listGitWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
+    expect((await listGitWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(true);
 
     // Live list filters it out.
     const gateway = new BunGitGateway();
-    expect(gateway.listLiveWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
-    expect(gateway.listLiveWorktrees(repoRoot).some((entry) => entry.path === repoRoot)).toBe(true);
+    expect((await gateway.listLiveWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await gateway.listLiveWorktrees(repoRoot)).some((entry) => entry.path === repoRoot)).toBe(true);
   });
 });
 
@@ -474,7 +472,7 @@ describe("removeGitWorktree", () => {
           ok: false,
           stderr: "error: failed to delete '/repo/__worktrees/feature-a': Directory not empty",
         }),
-        listWorktrees: () => [
+        listWorktrees: async () => [
           {
             path: "/repo",
             head: "abc123",
@@ -505,7 +503,7 @@ describe("removeGitWorktree", () => {
             ok: false,
             stderr: "error: failed to delete '/repo/__worktrees/feature-a': Directory not empty",
           }),
-          listWorktrees: () => [
+          listWorktrees: async () => [
             {
               path: "/repo",
               head: "abc123",
@@ -524,5 +522,111 @@ describe("removeGitWorktree", () => {
         },
       ),
     ).rejects.toThrow("git worktree remove --force /repo/__worktrees/feature-a failed");
+  });
+});
+
+describe("BunGitGateway async contract", () => {
+  let repoRoot = "";
+
+  afterEach(async () => {
+    if (repoRoot) await rm(repoRoot, { recursive: true, force: true });
+    repoRoot = "";
+  });
+
+  async function initRepo(prefix: string): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), prefix));
+    run(["git", "init", "-b", "main"], root);
+    run(["git", "config", "user.name", "Test User"], root);
+    run(["git", "config", "user.email", "test@example.com"], root);
+    await Bun.write(join(root, "README.md"), "# repo\n");
+    run(["git", "add", "README.md"], root);
+    run(["git", "commit", "-m", "init"], root);
+    return root;
+  }
+
+  // A blocking (spawnSync) implementation finishes before a 0ms timer can fire, even when
+  // wrapped in an async function, so this fails for any git call that blocks the loop.
+  async function timerFiresDuring(call: () => Promise<unknown>): Promise<boolean> {
+    let fired = false;
+    setTimeout(() => {
+      fired = true;
+    }, 0);
+    const pending = call();
+    expect(pending).toBeInstanceOf(Promise);
+    await pending;
+    return fired;
+  }
+
+  it("keeps the event loop free for every read and checkout-moving git command", async () => {
+    repoRoot = await initRepo("webmux-gitgw-async-all-");
+    run(["git", "config", "protocol.ext.allow", "always"], repoRoot);
+    run(["git", "remote", "add", "origin", "ext::sh -c sleep% 0.3;% exit% 1"], repoRoot);
+    run(["git", "branch", "feature"], repoRoot);
+    run(["git", "branch", "ahead"], repoRoot);
+    const subdir = join(repoRoot, "nested");
+    await mkdir(subdir);
+    await Bun.write(join(repoRoot, "README.md"), "# changed\n");
+
+    const gateway = new BunGitGateway();
+    const calls: Array<[string, () => Promise<unknown>]> = [
+      ["resolveRepoRoot", () => gateway.resolveRepoRoot(subdir)],
+      ["resolveWorktreeRoot", () => gateway.resolveWorktreeRoot(subdir)],
+      // From a subdirectory .git can't be read directly, so this takes the rev-parse fallback.
+      ["resolveWorktreeGitDir", () => gateway.resolveWorktreeGitDir(subdir)],
+      ["listWorktrees", () => gateway.listWorktrees(repoRoot)],
+      ["listLiveWorktrees", () => gateway.listLiveWorktrees(repoRoot)],
+      ["listLocalBranches", () => gateway.listLocalBranches(repoRoot)],
+      ["listRemoteBranches", () => gateway.listRemoteBranches(repoRoot)],
+      ["readStatus", () => gateway.readStatus(repoRoot)],
+      ["currentBranch", () => gateway.currentBranch(repoRoot)],
+      ["readDiff", () => gateway.readDiff(repoRoot)],
+      ["listUnpushedCommits", () => gateway.listUnpushedCommits(repoRoot)],
+      ["hardReset", () => gateway.hardReset(repoRoot, "HEAD")],
+      ["fastForwardMerge", () => gateway.fastForwardMerge(repoRoot, "ahead")],
+      ["mergeBranch", () => gateway.mergeBranch({ repoRoot, sourceBranch: "feature", targetBranch: "main" })],
+    ];
+
+    // Bun's first spawn in a process does one-time setup that delays the first timer.
+    await gateway.currentBranch(repoRoot);
+    const blocking: string[] = [];
+    for (const [name, call] of calls) {
+      if (!(await timerFiresDuring(call))) blocking.push(name);
+    }
+    expect(blocking).toEqual([]);
+  });
+
+  it("does not let a fast-forward run in the middle of a merge on the same repo", async () => {
+    repoRoot = await initRepo("webmux-gitgw-serialize-");
+    run(["git", "checkout", "-b", "feature"], repoRoot);
+    await Bun.write(join(repoRoot, "feature.txt"), "feature\n");
+    run(["git", "add", "feature.txt"], repoRoot);
+    run(["git", "commit", "-m", "feature"], repoRoot);
+    run(["git", "checkout", "main"], repoRoot);
+    run(["git", "checkout", "-b", "other"], repoRoot);
+    run(["git", "checkout", "-b", "other-ahead"], repoRoot);
+    await Bun.write(join(repoRoot, "other.txt"), "other\n");
+    run(["git", "add", "other.txt"], repoRoot);
+    run(["git", "commit", "-m", "other ahead"], repoRoot);
+    const otherAhead = read(["git", "rev-parse", "HEAD"], repoRoot);
+    run(["git", "checkout", "other"], repoRoot);
+    // Each checkout (into main, then back to other) holds the merge open for 0.5s.
+    await Bun.write(join(repoRoot, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 0.5\n");
+    run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-checkout")], repoRoot);
+
+    const gateway = new BunGitGateway();
+    const merge = gateway.mergeBranch({ repoRoot, sourceBranch: "feature", targetBranch: "main" });
+    // By now the merge has switched the checkout to main and is still inside the hook.
+    await Bun.sleep(200);
+    const fastForward = gateway.fastForwardMerge(repoRoot, "other-ahead");
+    await merge;
+    const fastForwardResult = await fastForward;
+
+    // Serialized: the fast-forward lands on "other" once the merge has restored it.
+    // Interleaved, it would have fast-forwarded main mid-merge instead.
+    expect(fastForwardResult.ok).toBe(true);
+    expect(read(["git", "branch", "--show-current"], repoRoot)).toBe("other");
+    expect(read(["git", "rev-parse", "other"], repoRoot)).toBe(otherAhead);
+    expect(read(["git", "log", "--format=%s", "main"], repoRoot).split("\n")).not.toContain("other ahead");
+    expect(read(["git", "log", "--format=%s", "main"], repoRoot).split("\n")).toContain("feature");
   });
 });

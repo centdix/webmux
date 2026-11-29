@@ -34,11 +34,11 @@ describe("resolveWorktreeIdByBranch", () => {
     return {
       projectDir,
       git: {
-        listLiveWorktrees: () => [
+        listLiveWorktrees: async () => [
           { path: projectDir, branch: "main", bare: false },
           ...entries.map((entry) => ({ path: join(tempDir, entry.name), branch: entry.branch, bare: false })),
         ],
-        resolveWorktreeGitDir: (path: string) => `${path}.git`,
+        resolveWorktreeGitDir: async (path: string) => `${path}.git`,
       },
     };
   }

@@ -24,7 +24,7 @@ import {
 import { ok, type WorktreeConversationResult } from "../services/worktree-conversation-result";
 
 class FakeGitGateway {
-  resolveWorktreeGitDir(cwd: string): string {
+  async resolveWorktreeGitDir(cwd: string): Promise<string> {
     return `${cwd}/.git`;
   }
 }

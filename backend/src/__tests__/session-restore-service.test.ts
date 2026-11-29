@@ -83,11 +83,11 @@ describe("saveOpenSessionsSnapshot", () => {
       writes,
       deps: {
         git: {
-          listLiveWorktrees: () => [
+          listLiveWorktrees: async () => [
             worktree(PROJECT_DIR, "main"),
             worktree("/repo/wt/feature-a", "feature-a"),
           ],
-          resolveWorktreeGitDir: (cwd: string) => `${cwd}/.git`,
+          resolveWorktreeGitDir: async (cwd: string) => `${cwd}/.git`,
         },
         tmux: { listWindows: () => windows },
         projectRoot: PROJECT_DIR,

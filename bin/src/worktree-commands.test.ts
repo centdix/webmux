@@ -78,9 +78,9 @@ function stubGit(
   liveWorktrees = worktrees,
 ) {
   return {
-    listWorktrees: () => worktrees,
-    listLiveWorktrees: () => liveWorktrees,
-    resolveWorktreeGitDir: (cwd: string) => `${cwd}/.git`,
+    listWorktrees: async () => worktrees,
+    listLiveWorktrees: async () => liveWorktrees,
+    resolveWorktreeGitDir: async (cwd: string) => `${cwd}/.git`,
   };
 }
 

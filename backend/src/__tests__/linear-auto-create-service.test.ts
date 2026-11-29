@@ -99,7 +99,7 @@ function createDeps(input: {
         },
       },
       git: {
-        listWorktrees: () =>
+        listWorktrees: async () =>
           existingBranches.map((branch) => ({
             path: `/repo/__worktrees/${branch}`,
             branch,
@@ -258,7 +258,7 @@ describe("runLinearAutoCreateOnce", () => {
           throw new Error("Branch already exists");
         },
       },
-      git: { listWorktrees: () => [] },
+      git: { listWorktrees: async () => [] },
       projectRoot: "/repo",
       claimedIssues: new Map<string, string>(),
       failedIssueIds: new Set<string>(),
@@ -281,7 +281,7 @@ describe("runLinearAutoCreateOnce", () => {
           throw new Error("should not be called");
         },
       },
-      git: { listWorktrees: () => [] },
+      git: { listWorktrees: async () => [] },
       projectRoot: "/repo",
       claimedIssues: new Map<string, string>(),
       failedIssueIds: new Set<string>(),
@@ -416,7 +416,7 @@ describe("runLinearAutoCreateOnce", () => {
           throw new Error("should not be called");
         },
       },
-      git: { listWorktrees: () => [] },
+      git: { listWorktrees: async () => [] },
       projectRoot: "/repo",
       claimedIssues: new Map<string, string>(),
       failedIssueIds: new Set<string>(),
@@ -489,7 +489,7 @@ function createProjectDeps(input: ProjectDepsInput): LinearAutoCreateDependencie
         return { branch: worktreeInput.branch ?? "generated-branch", worktreeId: `wt-${input.created.length}` };
       },
     },
-    git: { listWorktrees: () => [] },
+    git: { listWorktrees: async () => [] },
     projectRoot: input.projectRoot,
     claimedIssues: input.claimedIssues,
     failedIssueIds: new Set<string>(),

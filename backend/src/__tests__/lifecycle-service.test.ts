@@ -401,7 +401,7 @@ function makeLifecycleService(
 /** The id the lifecycle service addresses the worktree checked out on `branch` by. */
 async function worktreeIdOf(repoRoot: string, branch: string): Promise<string> {
   const git = new BunGitGateway();
-  const entry = git.listWorktrees(repoRoot).find((candidate) => candidate.branch === branch);
+  const entry = (await git.listWorktrees(repoRoot)).find((candidate) => candidate.branch === branch);
   if (!entry) throw new Error(`No worktree for ${branch}`);
   return await readWorktreeIdAt(git, entry.path);
 }
@@ -455,7 +455,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature", "search");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
     const paths = getWorktreeStoragePaths(gitDir);
     const runtimeEnvText = await Bun.file(paths.runtimeEnvPath).text();
@@ -526,7 +526,7 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktree({ branch: "feature/search" });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature", "search");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const paths = getWorktreeStoragePaths(gitDir);
 
     expect(await Bun.file(paths.controlEnvPath).exists()).toBe(false);
@@ -551,8 +551,8 @@ describe("LifecycleService", () => {
     const codexBranch = "codex-feature/search";
     const claudePath = join(repoRoot, "__worktrees", "claude-feature", "search");
     const codexPath = join(repoRoot, "__worktrees", "codex-feature", "search");
-    const claudeMeta = await readWorktreeMeta(git.resolveWorktreeGitDir(claudePath));
-    const codexMeta = await readWorktreeMeta(git.resolveWorktreeGitDir(codexPath));
+    const claudeMeta = await readWorktreeMeta(await git.resolveWorktreeGitDir(claudePath));
+    const codexMeta = await readWorktreeMeta(await git.resolveWorktreeGitDir(codexPath));
 
     expect(created).toEqual({
       worktrees: [
@@ -625,7 +625,7 @@ describe("LifecycleService", () => {
     })).rejects.toThrow("Branch already exists: codex-feature/search");
 
     expect(run(["git", "branch", "--list", "codex-feature/search"], repoRoot)).toContain("codex-feature/search");
-    expect(git.listWorktrees(repoRoot).some((entry) => entry.branch === "claude-feature/search")).toBe(false);
+    expect((await git.listWorktrees(repoRoot)).some((entry) => entry.branch === "claude-feature/search")).toBe(false);
     expect(runtime.getWorktreeByBranch("claude-feature/search")).toBeNull();
     expect(tmux.hasWindow(
       buildProjectSessionName(repoRoot),
@@ -689,7 +689,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature", "prompt-env");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const runtimeEnvText = await Bun.file(getWorktreeStoragePaths(gitDir).runtimeEnvPath).text();
     const agentCommand = tmux.commands.find(({ target }) =>
       target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/prompt-env")}.0`
@@ -833,7 +833,7 @@ describe("LifecycleService", () => {
 
     const agentCommand = tmux.commands.at(-1)?.command;
     const meta = await readWorktreeMeta(
-      new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature", "custom-agent")),
+      await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature", "custom-agent")),
     );
 
     expect(meta?.agent).toBe("gemini");
@@ -957,7 +957,7 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktree({ branch: "feature/absolute-root" });
 
     const worktreePath = join(absoluteWorktreeRoot, "feature", "absolute-root");
-    const worktrees = new BunGitGateway().listWorktrees(repoRoot);
+    const worktrees = await new BunGitGateway().listWorktrees(repoRoot);
 
     expect(worktrees.some((entry) => entry.branch === "feature/absolute-root" && entry.path === worktreePath)).toBe(true);
     expect(await Bun.file(join(worktreePath, "README.md")).exists()).toBe(true);
@@ -978,10 +978,10 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-follow");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
 
     expect(created.branch).toBe("feature-follow");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) =>
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) =>
       entry.branch === "feature-follow" && entry.path === worktreePath
     )).toBe(true);
     expect((await readWorktreeMeta(gitDir))?.branch).toBe("feature-follow");
@@ -1004,7 +1004,7 @@ describe("LifecycleService", () => {
       mode: "existing",
     });
 
-    expect(lifecycle.listAvailableBranches()).toEqual([
+    expect(await lifecycle.listAvailableBranches()).toEqual([
       { name: "feature-available" },
     ]);
   });
@@ -1043,11 +1043,11 @@ describe("LifecycleService", () => {
       mode: "existing",
     });
 
-    expect(lifecycle.listAvailableBranches()).toEqual([
+    expect(await lifecycle.listAvailableBranches()).toEqual([
       { name: "feature-local-only" },
     ]);
 
-    expect(lifecycle.listAvailableBranches({ includeRemote: true })).toEqual([
+    expect(await lifecycle.listAvailableBranches({ includeRemote: true })).toEqual([
       { name: "feature-local-only" },
       { name: "feature-remote-only" },
     ]);
@@ -1084,7 +1084,7 @@ describe("LifecycleService", () => {
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-remote-existing");
     expect(created.branch).toBe("feature-remote-existing");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) =>
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) =>
       entry.branch === "feature-remote-existing" && entry.path === worktreePath
     )).toBe(true);
     expect(run(["git", "branch", "--show-current"], worktreePath)).toBe("feature-remote-existing");
@@ -1128,7 +1128,7 @@ describe("LifecycleService", () => {
     ).rejects.toThrow("post-create failed");
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-remote-rollback");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-remote-rollback"], repoRoot)).toBe("");
     expect(run(["git", "branch", "--remotes", "--list", "origin/feature-remote-rollback"], repoRoot)).toContain(
       "origin/feature-remote-rollback",
@@ -1156,7 +1156,7 @@ describe("LifecycleService", () => {
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-existing-rollback");
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-existing-rollback"], repoRoot)).toContain("feature-existing-rollback");
   });
 
@@ -1177,7 +1177,7 @@ describe("LifecycleService", () => {
     });
 
     const opened = await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-open"));
-    const gitDir = git.resolveWorktreeGitDir(worktreePath);
+    const gitDir = await git.resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
 
     expect(opened.branch).toBe("feature-open");
@@ -1215,7 +1215,7 @@ describe("LifecycleService", () => {
     expect(runtime.getWorktreeByBranch("feature-adopt")?.worktreeId).toBe(unmanagedId);
 
     const opened = await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-adopt"));
-    const meta = await readWorktreeMeta(git.resolveWorktreeGitDir(worktreePath));
+    const meta = await readWorktreeMeta(await git.resolveWorktreeGitDir(worktreePath));
 
     expect(opened.worktreeId).toBe(unmanagedId);
     expect(meta?.worktreeId).toBe(unmanagedId);
@@ -1240,7 +1240,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature", "from-release");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
 
     expect((await readWorktreeMeta(gitDir))?.baseBranch).toBe("release/base");
     expect(await Bun.file(join(worktreePath, "README.md")).text()).toBe("# release base\n");
@@ -1266,7 +1266,7 @@ describe("LifecycleService", () => {
       expect(error.status).toBe(400);
     }
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(tmux.listWindows()).toEqual([]);
   });
 
@@ -1290,7 +1290,7 @@ describe("LifecycleService", () => {
       expect(error.status).toBe(400);
     }
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(tmux.listWindows()).toEqual([]);
   });
 
@@ -1434,7 +1434,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-codex-open-refresh");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
     if (!meta) throw new Error("Expected worktree metadata");
     await writeWorktreeMeta(gitDir, {
@@ -1494,7 +1494,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-codex-refresh");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
     if (!meta) throw new Error("Expected worktree metadata");
     await writeWorktreeMeta(gitDir, {
@@ -1549,7 +1549,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-claude-refresh");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
     if (!meta) throw new Error("Expected worktree metadata");
     await writeWorktreeMeta(gitDir, {
@@ -1586,7 +1586,7 @@ describe("LifecycleService", () => {
     await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-close"));
 
     expect(tmux.listWindows()).toEqual([]);
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.branch === "feature-close")).toBe(true);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.branch === "feature-close")).toBe(true);
     expect(run(["git", "branch", "--list", "feature-close"], repoRoot)).toContain("feature-close");
     expect(runtime.getWorktreeByBranch("feature-close")?.session.exists).toBe(false);
   });
@@ -1623,7 +1623,7 @@ describe("LifecycleService", () => {
     await lifecycle.setWorktreeLabel(worktreeId, "Renamed");
 
     expect(tmux.listWindows()).toEqual([]);
-    expect((await readWorktreeMeta(new BunGitGateway().resolveWorktreeGitDir(worktreePath)))?.label).toBe("Renamed");
+    expect((await readWorktreeMeta(await new BunGitGateway().resolveWorktreeGitDir(worktreePath)))?.label).toBe("Renamed");
     expect(runtime.getWorktree(worktreeId)?.branch).toBe("feature-after-rename");
     expect(runtime.getWorktree(worktreeId)?.session.exists).toBe(false);
     await expect(lifecycle.closeWorktree("no-such-id")).rejects.toMatchObject({
@@ -1655,7 +1655,7 @@ describe("LifecycleService", () => {
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-label");
     await lifecycle.createWorktree({ branch: "feature-label" });
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const paths = getWorktreeStoragePaths(gitDir);
     await Bun.write(paths.runtimeEnvPath, "runtime-marker\n");
     await Bun.write(paths.controlEnvPath, "control-marker\n");
@@ -1691,7 +1691,7 @@ describe("LifecycleService", () => {
       mode: "new",
       baseBranch: "main",
     });
-    const gitDir = git.resolveWorktreeGitDir(worktreePath);
+    const gitDir = await git.resolveWorktreeGitDir(worktreePath);
     const paths = getWorktreeStoragePaths(gitDir);
 
     await expect(lifecycle.setWorktreeLabel(await worktreeIdOf(repoRoot, "feature-unmanaged-label"), "Search ranking"))
@@ -1725,7 +1725,7 @@ describe("LifecycleService", () => {
     expect(result).toEqual({ profile: "full", restarted: true });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-profile");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.profile).toBe("full");
     expect(meta?.runtime).toBe("host");
@@ -1795,7 +1795,7 @@ describe("LifecycleService", () => {
     expect(docker.launched).toHaveLength(1);
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-profile-docker");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     expect((await readWorktreeMeta(gitDir))?.runtime).toBe("host");
     const controlEnvText = await Bun.file(getWorktreeStoragePaths(gitDir).controlEnvPath).text();
     expect(controlEnvText).toContain("WEBMUX_CONTROL_URL=http://127.0.0.1:5111/api/projects/webmux/runtime/events");
@@ -1837,7 +1837,7 @@ describe("LifecycleService", () => {
       .rejects.toMatchObject({ status: 400, message: "Unknown profile: nope" });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-profile-unknown");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     expect((await readWorktreeMeta(gitDir))?.profile).toBe("default");
   });
 
@@ -1859,7 +1859,7 @@ describe("LifecycleService", () => {
     expect(docker.launched[0]?.runtimeEnv.WEBMUX_RUNTIME).toBe("docker");
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-sandbox");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const controlEnvText = await Bun.file(getWorktreeStoragePaths(gitDir).controlEnvPath).text();
 
     expect(tmux.listWindows()).toEqual([
@@ -1953,7 +1953,7 @@ describe("LifecycleService", () => {
     });
 
     const worktreePath = join(repoRoot, "__worktrees", "feature-sandbox-reopen");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
     const paths = getWorktreeStoragePaths(gitDir);
     const staleControlEnvText = (await Bun.file(paths.controlEnvPath).text()).replace(
       "http://127.0.0.1:5111/api/projects/webmux/runtime/events",
@@ -2153,7 +2153,7 @@ describe("LifecycleService", () => {
     const created = await lifecycle.createWorktree({ prompt: "Fix the login flow" });
 
     const meta = await readWorktreeMeta(
-      new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "fix-login-flow")),
+      await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "fix-login-flow")),
     );
     expect(events.slice(0, 3)).toEqual([
       "(naming):naming_branch",
@@ -2365,8 +2365,8 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktrees({ branch: "feature/search", agents: ["claude", "codex"] });
 
     const git = new BunGitGateway();
-    const claudeMeta = await readWorktreeMeta(git.resolveWorktreeGitDir(join(repoRoot, "__worktrees", "claude-feature", "search")));
-    const codexMeta = await readWorktreeMeta(git.resolveWorktreeGitDir(join(repoRoot, "__worktrees", "codex-feature", "search")));
+    const claudeMeta = await readWorktreeMeta(await git.resolveWorktreeGitDir(join(repoRoot, "__worktrees", "claude-feature", "search")));
+    const codexMeta = await readWorktreeMeta(await git.resolveWorktreeGitDir(join(repoRoot, "__worktrees", "codex-feature", "search")));
     const claudeId = claudeMeta?.worktreeId ?? "";
     const codexId = codexMeta?.worktreeId ?? "";
 
@@ -2391,7 +2391,7 @@ describe("LifecycleService", () => {
     await lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-dirty"));
 
     expect(hooks.calls.filter((call) => call.name === "preRemove")).toHaveLength(1);
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-dirty"], repoRoot)).toBe("");
   });
 
@@ -2404,7 +2404,7 @@ describe("LifecycleService", () => {
 
     await lifecycle.removeWorktree(makeUnmanagedWorktreeId(worktreePath));
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
   });
 
@@ -2417,7 +2417,7 @@ describe("LifecycleService", () => {
 
     await lifecycle.pruneWorktrees();
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
   });
 
@@ -2503,7 +2503,7 @@ describe("LifecycleService", () => {
       join(repoRoot, "__worktrees", "feature-prune-host"),
     ]);
     expect(docker.removed).toEqual([]);
-    expect(new BunGitGateway().listWorktrees(repoRoot).filter((entry) => entry.path !== repoRoot).map((entry) => entry.branch)).toEqual([
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).filter((entry) => entry.path !== repoRoot).map((entry) => entry.branch)).toEqual([
       "feature-prune-docker",
     ]);
     expect(run(["git", "branch", "--list", "feature-prune-host"], repoRoot)).toBe("");
@@ -2548,7 +2548,7 @@ describe("LifecycleService", () => {
         && call.env.WEBMUX_RUNTIME === "docker"
     )).toBe(true);
     expect(docker.removed).toContain("feature-remove-docker");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.branch === "feature-remove-docker")).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.branch === "feature-remove-docker")).toBe(false);
   });
 
   it("falls back to the first configured profile when no default profile exists", async () => {
@@ -2566,7 +2566,7 @@ describe("LifecycleService", () => {
 
     await lifecycle.createWorktree({ branch: "feature-no-default-create" });
 
-    const createdGitDir = new BunGitGateway().resolveWorktreeGitDir(
+    const createdGitDir = await new BunGitGateway().resolveWorktreeGitDir(
       join(repoRoot, "__worktrees", "feature-no-default-create"),
     );
     expect((await readWorktreeMeta(createdGitDir))?.profile).toBe("slim");
@@ -2582,7 +2582,7 @@ describe("LifecycleService", () => {
 
     await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-no-default-open"));
 
-    const openedGitDir = new BunGitGateway().resolveWorktreeGitDir(unmanagedPath);
+    const openedGitDir = await new BunGitGateway().resolveWorktreeGitDir(unmanagedPath);
     expect((await readWorktreeMeta(openedGitDir))?.profile).toBe("slim");
   });
 
@@ -2601,7 +2601,7 @@ describe("LifecycleService", () => {
 
     await lifecycle.mergeWorktree(await worktreeIdOf(repoRoot, "feature-merge"));
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-merge"], repoRoot)).toBe("");
     expect(await Bun.file(join(repoRoot, "README.md")).text()).toContain("merged change");
   });
@@ -2622,7 +2622,7 @@ describe("LifecycleService", () => {
 
     expect(run(["git", "rev-parse", "main"], repoRoot)).toBe(mainBefore);
     expect(run(["git", "branch", "--list", "victim"], repoRoot)).not.toBe("");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(true);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(true);
   });
 
   it("merges and cleans up a worktree even when the source branch is ahead", async () => {
@@ -2651,7 +2651,7 @@ describe("LifecycleService", () => {
     await lifecycle.mergeWorktree(await worktreeIdOf(repoRoot, "feature-merge-ahead"));
 
     expect(hooks.calls.some((call) => call.name === "preRemove" && call.cwd === worktreePath)).toBe(true);
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-merge-ahead"], repoRoot)).toBe("");
     expect(await Bun.file(join(repoRoot, "README.md")).text()).toContain("merged ahead change");
   });
@@ -2666,7 +2666,7 @@ describe("LifecycleService", () => {
     );
     await lifecycle.createWorktree({ branch: "feature/disarm" });
     const worktreePath = join(repoRoot, "__worktrees", "feature", "disarm");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(worktreePath);
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
 
     const baseMeta = await readWorktreeMeta(gitDir);
     if (!baseMeta) throw new Error("expected meta after createWorktree");
@@ -2734,7 +2734,7 @@ describe("LifecycleService", () => {
     expect(tmux.swaps).toHaveLength(1);
     expect(tmux.swaps[0]?.source).toBe(tab.paneId);
 
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-fork"));
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-fork"));
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.tabs?.map((entry) => entry.tabId)).toEqual(["root", "fork-1"]);
     expect(meta?.activeTabId).toBe("fork-1");
@@ -2753,7 +2753,7 @@ describe("LifecycleService", () => {
     await lifecycle.createWorktree({ branch: "feature-select" });
     await lifecycle.createWorktreeTab(await worktreeIdOf(repoRoot, "feature-select"));
 
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-select"));
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-select"));
     const beforeRootPaneId = (await readWorktreeMeta(gitDir))?.tabs?.find((entry) => entry.tabId === "root")?.paneId;
     if (!beforeRootPaneId) throw new Error("expected root pane id after fork");
 
@@ -2777,7 +2777,7 @@ describe("LifecycleService", () => {
     const { tab } = await lifecycle.createWorktreeTab(await worktreeIdOf(repoRoot, "feature-del"));
     if (!tab.paneId) throw new Error("expected fork pane id");
 
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-del"));
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-del"));
     const rootPaneId = (await readWorktreeMeta(gitDir))?.tabs?.find((entry) => entry.tabId === "root")?.paneId;
     if (!rootPaneId) throw new Error("expected root pane id after fork");
 
@@ -2822,7 +2822,7 @@ describe("LifecycleService", () => {
     run(["git", "branch", "-m", "feature-tab-e"], worktreePath);
     await lifecycle.deleteWorktreeTab(worktreeId, "fork-2");
     expect(tmux.swaps.at(-1)?.destination).toBe(slotOf("feature-tab-d"));
-    const meta = await readWorktreeMeta(new BunGitGateway().resolveWorktreeGitDir(worktreePath));
+    const meta = await readWorktreeMeta(await new BunGitGateway().resolveWorktreeGitDir(worktreePath));
     expect(meta?.tabs?.map((entry) => entry.tabId)).toEqual(["root", "fork-1"]);
   });
 
@@ -2861,7 +2861,7 @@ describe("LifecycleService", () => {
 
     // The parking window is rebuilt and the previously active fork is restored on-screen.
     expect(tmux.hasWindow(session, parkingWindow)).toBe(true);
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-restore"));
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-restore"));
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.activeTabId).toBe("fork-1");
 
@@ -2915,7 +2915,7 @@ describe("LifecycleService", () => {
 
     const session = buildProjectSessionName(repoRoot);
     const parkingWindow = buildWorktreeParkingWindowName("feature-codex-tab-refresh");
-    const gitDir = new BunGitGateway().resolveWorktreeGitDir(
+    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(
       join(repoRoot, "__worktrees", "feature-codex-tab-refresh"),
     );
 

@@ -30,17 +30,22 @@ export class ArchiveStateService {
   private mutationQueue = Promise.resolve();
   private readonly readState: (gitDir: string) => Promise<WorktreeArchiveState>;
   private readonly writeState: (gitDir: string, state: WorktreeArchiveState) => Promise<void>;
+  private readonly gitDir: Promise<string>;
 
+  /** gitDir may still be resolving: the runtime is built synchronously, git resolves async. */
   constructor(
-    private readonly gitDir: string,
+    gitDir: string | Promise<string>,
     deps: ArchiveStateServiceDependencies = {},
   ) {
+    this.gitDir = Promise.resolve(gitDir);
+    // A failed resolve surfaces on the first read or write, not as an unhandled rejection here.
+    this.gitDir.catch(() => {});
     this.readState = deps.readState ?? readWorktreeArchiveState;
     this.writeState = deps.writeState ?? writeWorktreeArchiveState;
   }
 
   async read(): Promise<WorktreeArchiveState> {
-    return await this.readState(this.gitDir);
+    return await this.readState(await this.gitDir);
   }
 
   async setArchived(path: string, archived: boolean): Promise<WorktreeArchiveState> {
@@ -66,11 +71,11 @@ export class ArchiveStateService {
     transform: (state: WorktreeArchiveState) => WorktreeArchiveState | Promise<WorktreeArchiveState>,
   ): Promise<WorktreeArchiveState> {
     return await this.withMutationLock(async () => {
-      const state = await this.readState(this.gitDir);
+      const state = await this.readState(await this.gitDir);
       const nextState = await transform(state);
 
       if (!archiveStatesEqual(state, nextState)) {
-        await this.writeState(this.gitDir, nextState);
+        await this.writeState(await this.gitDir, nextState);
       }
 
       return nextState;

@@ -60,9 +60,9 @@ export interface WorktreeRuntimeLike {
     autoName: AutoNameConfig | null;
   };
   git: {
-    listWorktrees(cwd: string): Array<{ path: string; branch: string | null; bare: boolean }>;
-    listLiveWorktrees(cwd: string): Array<{ path: string; branch: string | null; bare: boolean }>;
-    resolveWorktreeGitDir(cwd: string): string;
+    listWorktrees(cwd: string): Promise<Array<{ path: string; branch: string | null; bare: boolean }>>;
+    listLiveWorktrees(cwd: string): Promise<Array<{ path: string; branch: string | null; bare: boolean }>>;
+    resolveWorktreeGitDir(cwd: string): Promise<string>;
   };
   tmux: {
     listWindows(): Array<{
@@ -820,11 +820,11 @@ export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
   return { mode, search, allProjects };
 }
 
-function listProjectWorktrees(
+async function listProjectWorktrees(
   runtime: WorktreeRuntimeLike,
-): Array<{ path: string; branch: string | null; bare: boolean }> {
+): Promise<Array<{ path: string; branch: string | null; bare: boolean }>> {
   const projectDir = resolve(runtime.projectDir);
-  return runtime.git.listWorktrees(projectDir)
+  return (await runtime.git.listWorktrees(projectDir))
     .filter((entry) => !entry.bare && resolve(entry.path) !== projectDir);
 }
 
@@ -943,16 +943,16 @@ async function collectWorktreeRows(
   readWindows: () => ListedTmuxWindow[] = () => listTmuxWindows(runtime),
 ): Promise<ListedWorktreeRow[]> {
   const projectDir = resolve(runtime.projectDir);
-  const entries = listProjectWorktrees(runtime);
+  const entries = await listProjectWorktrees(runtime);
   if (entries.length === 0) return [];
 
   const openWindows = buildOpenWorktreeWindows(runtime, readWindows());
 
-  const projectGitDir = runtime.git.resolveWorktreeGitDir(projectDir);
+  const projectGitDir = await runtime.git.resolveWorktreeGitDir(projectDir);
   const archivedPaths = buildArchivedWorktreePathSet(await readWorktreeArchiveState(projectGitDir));
   return await Promise.all(entries.map(async (entry) => {
     const branch = entry.branch ?? basename(entry.path);
-    const gitDir = runtime.git.resolveWorktreeGitDir(entry.path);
+    const gitDir = await runtime.git.resolveWorktreeGitDir(entry.path);
     const meta = await readWorktreeMeta(gitDir);
     const isOpen = isWorktreeWindowOpen(openWindows, branch, meta?.worktreeId);
     const prs = await readWorktreePrs(gitDir);
@@ -1219,7 +1219,7 @@ export async function runWorktreeCommand(
         projectDir: context.projectDir,
         port: context.port,
       });
-      const worktrees = listProjectWorktrees(runtime);
+      const worktrees = await listProjectWorktrees(runtime);
       if (worktrees.length === 0) {
         stdout("No worktrees found.");
         return 0;
@@ -1266,7 +1266,7 @@ export async function runWorktreeCommand(
         prefix: await resolvePrefix(),
       });
       const projectDir = resolve(runtime.projectDir);
-      const gitDir = runtime.git.resolveWorktreeGitDir(projectDir);
+      const gitDir = await runtime.git.resolveWorktreeGitDir(projectDir);
       const state = await readOpenSessions(gitDir);
 
       if (state.branches.length === 0) {
@@ -1277,7 +1277,7 @@ export async function runWorktreeCommand(
       const openWindows = buildOpenWorktreeWindows(runtime);
 
       const existingWorktrees = new Map(
-        listProjectWorktrees(runtime).map((entry) => [entry.branch ?? basename(entry.path), entry]),
+        (await listProjectWorktrees(runtime)).map((entry) => [entry.branch ?? basename(entry.path), entry]),
       );
 
       let restored = 0;

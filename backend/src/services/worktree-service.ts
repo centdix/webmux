@@ -218,7 +218,7 @@ export async function createManagedWorktree(
     });
     worktreeCreated = true;
 
-    const gitDir = git.resolveWorktreeGitDir(opts.worktreePath);
+    const gitDir = await git.resolveWorktreeGitDir(opts.worktreePath);
     const dotenvValues = await loadDotenvLocal(opts.worktreePath);
     const initialized = await initializeManagedWorktree({
       gitDir,
@@ -271,11 +271,11 @@ export async function removeManagedWorktree(
   }
 }
 
-export function mergeManagedWorktree(
+export async function mergeManagedWorktree(
   opts: MergeManagedWorktreeOptions,
   git: GitGateway = new BunGitGateway(),
-): void {
-  git.mergeBranch({
+): Promise<void> {
+  await git.mergeBranch({
     repoRoot: opts.repoRoot,
     sourceBranch: opts.sourceBranch,
     targetBranch: opts.targetBranch,

@@ -35,34 +35,34 @@ class FakeGitGateway implements GitGateway {
     private readonly fetchResult: TryGitCommandResult = { ok: true, stdout: "" },
   ) {}
 
-  resolveRepoRoot(dir: string): string | null {
+  async resolveRepoRoot(dir: string): Promise<string | null> {
     this.calls.push(`resolveRepoRoot:${dir}`);
     return dir;
   }
 
-  resolveWorktreeRoot(cwd: string): string {
+  async resolveWorktreeRoot(cwd: string): Promise<string> {
     this.calls.push(`resolveWorktreeRoot:${cwd}`);
     return cwd;
   }
 
-  resolveWorktreeGitDir(cwd: string): string {
+  async resolveWorktreeGitDir(cwd: string): Promise<string> {
     this.calls.push(`resolveWorktreeGitDir:${cwd}`);
     return this.gitDir;
   }
 
-  listWorktrees() {
+  async listWorktrees() {
     return [];
   }
 
-  listLiveWorktrees() {
+  async listLiveWorktrees() {
     return [];
   }
 
-  listLocalBranches(): string[] {
+  async listLocalBranches(): Promise<string[]> {
     return [];
   }
 
-  listRemoteBranches(): string[] {
+  async listRemoteBranches(): Promise<string[]> {
     return [];
   }
 
@@ -74,7 +74,7 @@ class FakeGitGateway implements GitGateway {
     };
   }
 
-  readStatus(): string {
+  async readStatus(): Promise<string> {
     return "";
   }
 
@@ -99,19 +99,19 @@ class FakeGitGateway implements GitGateway {
     this.calls.push("deleteBranch");
   }
 
-  mergeBranch(): void {
+  async mergeBranch(): Promise<void> {
     this.calls.push("mergeBranch");
   }
 
-  currentBranch(): string {
+  async currentBranch(): Promise<string> {
     return "main";
   }
 
-  readDiff(): string {
+  async readDiff(): Promise<string> {
     return "";
   }
 
-  listUnpushedCommits(): UnpushedCommit[] {
+  async listUnpushedCommits(): Promise<UnpushedCommit[]> {
     return [];
   }
 
@@ -120,11 +120,11 @@ class FakeGitGateway implements GitGateway {
     return this.fetchResult;
   }
 
-  fastForwardMerge(_repoRoot: string, _ref: string): TryGitCommandResult {
+  async fastForwardMerge(_repoRoot: string, _ref: string): Promise<TryGitCommandResult> {
     return { ok: true, stdout: "" };
   }
 
-  hardReset(_repoRoot: string, _ref: string): TryGitCommandResult {
+  async hardReset(_repoRoot: string, _ref: string): Promise<TryGitCommandResult> {
     return { ok: true, stdout: "" };
   }
 }
@@ -687,7 +687,7 @@ describe("initializeManagedWorktree", () => {
       ),
     ).rejects.toThrow("controlUrl and controlToken must be provided together");
 
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-rollback"], repoRoot)).toBe("");
   });
 
@@ -742,7 +742,7 @@ describe("initializeManagedWorktree", () => {
     ).rejects.toThrow("tmux exploded");
 
     expect(calls).toContain("killWindow:wm-project-12345678:wm-feature-tmux-rollback");
-    expect(new BunGitGateway().listWorktrees(repoRoot).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
     expect(run(["git", "branch", "--list", "feature-tmux-rollback"], repoRoot)).toBe("");
   });
 });

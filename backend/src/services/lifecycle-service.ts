@@ -128,12 +128,12 @@ export function buildCreateWorktreeTargets<T extends { agent: AgentId }>(
 }
 
 /** The project's linked worktrees whose directory still exists (the main checkout and bare entries excluded). */
-export function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
-  git: { listLiveWorktrees(cwd: string): T[] },
+export async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
+  git: { listLiveWorktrees(cwd: string): Promise<T[]> },
   projectRoot: string,
-): T[] {
+): Promise<T[]> {
   const root = resolve(projectRoot);
-  return git.listLiveWorktrees(root).filter((entry) => !entry.bare && resolve(entry.path) !== root);
+  return (await git.listLiveWorktrees(root)).filter((entry) => !entry.bare && resolve(entry.path) !== root);
 }
 
 interface ResolvedLifecycleWorktree {
@@ -772,7 +772,7 @@ export class LifecycleService {
       }
       await this.ensureNoUncommittedChanges(resolved.entry);
 
-      mergeManagedWorktree(
+      await mergeManagedWorktree(
         {
           repoRoot: this.deps.projectRoot,
           sourceBranch: resolved.entry.branch,
@@ -865,12 +865,12 @@ export class LifecycleService {
     }
   }
 
-  listAvailableBranches(options: ListAvailableBranchesOptions = {}): Array<{ name: string }> {
-    const localBranches = this.listLocalBranches().filter((branch) => isValidBranchName(branch));
+  async listAvailableBranches(options: ListAvailableBranchesOptions = {}): Promise<Array<{ name: string }>> {
+    const localBranches = (await this.listLocalBranches()).filter((branch) => isValidBranchName(branch));
     const remoteBranches = options.includeRemote
-      ? this.listRemoteBranches().filter((branch) => isValidBranchName(branch))
+      ? (await this.listRemoteBranches()).filter((branch) => isValidBranchName(branch))
       : [];
-    const checkedOutBranches = this.listCheckedOutBranches();
+    const checkedOutBranches = await this.listCheckedOutBranches();
 
     const allBranches = [...new Set([...localBranches, ...remoteBranches])];
 
@@ -880,8 +880,8 @@ export class LifecycleService {
       .map((name) => ({ name }));
   }
 
-  listBaseBranches(): Array<{ name: string }> {
-    return this.listLocalBranches()
+  async listBaseBranches(): Promise<Array<{ name: string }>> {
+    return (await this.listLocalBranches())
       .filter((branch) => isValidBranchName(branch))
       .sort((left, right) => left.localeCompare(right))
       .map((name) => ({ name }));
@@ -919,8 +919,8 @@ export class LifecycleService {
     }
   }
 
-  private resolveBranchAvailability(branch: string, mode: CreateWorktreeMode): ExistingBranchResolution {
-    const localBranches = new Set(this.listLocalBranches());
+  private async resolveBranchAvailability(branch: string, mode: CreateWorktreeMode): Promise<ExistingBranchResolution> {
+    const localBranches = new Set(await this.listLocalBranches());
     if (mode === "new") {
       if (localBranches.has(branch)) {
         throw new LifecycleError(`Branch already exists: ${branch}`, 409);
@@ -929,13 +929,13 @@ export class LifecycleService {
     }
 
     if (localBranches.has(branch)) {
-      if (this.listCheckedOutBranches().has(branch)) {
+      if ((await this.listCheckedOutBranches()).has(branch)) {
         throw new LifecycleError(`Branch already has a worktree: ${branch}`, 409);
       }
       return { deleteBranchOnRollback: false };
     }
 
-    const remoteBranches = new Set(this.listRemoteBranches());
+    const remoteBranches = new Set(await this.listRemoteBranches());
     if (!remoteBranches.has(branch)) {
       throw new LifecycleError(`Branch not found: ${branch}`, 404);
     }
@@ -1004,26 +1004,26 @@ export class LifecycleService {
     return resolve(this.deps.projectRoot, this.deps.config.workspace.worktreeRoot, branch);
   }
 
-  private listLocalBranches(): string[] {
+  private listLocalBranches(): Promise<string[]> {
     return this.deps.git.listLocalBranches(resolve(this.deps.projectRoot));
   }
 
-  private listRemoteBranches(): string[] {
+  private listRemoteBranches(): Promise<string[]> {
     return this.deps.git.listRemoteBranches(resolve(this.deps.projectRoot));
   }
 
-  private listCheckedOutBranches(): Set<string> {
+  private async listCheckedOutBranches(): Promise<Set<string>> {
     // Raw listWorktrees on purpose: a stale registration still holds its branch
     // in git's view, so it must continue to block branch reuse. Switching this
     // to listLiveWorktrees would falsely report the branch as free.
     return new Set(
-      this.deps.git.listWorktrees(resolve(this.deps.projectRoot))
+      (await this.deps.git.listWorktrees(resolve(this.deps.projectRoot)))
         .filter((entry): entry is GitWorktreeEntry & { branch: string } => !entry.bare && entry.branch !== null)
         .map((entry) => entry.branch),
     );
   }
 
-  private listProjectWorktrees(): GitWorktreeEntry[] {
+  private listProjectWorktrees(): Promise<GitWorktreeEntry[]> {
     return listLiveProjectWorktrees(this.deps.git, this.deps.projectRoot);
   }
 
@@ -1034,12 +1034,12 @@ export class LifecycleService {
   }
 
   private async resolveAllWorktrees(): Promise<ResolvedLifecycleWorktree[]> {
-    const entries = this.listProjectWorktrees().sort((left, right) =>
+    const entries = (await this.listProjectWorktrees()).sort((left, right) =>
       (left.branch ?? left.path).localeCompare(right.branch ?? right.path)
     );
 
     return await Promise.all(entries.map(async (entry) => {
-      const gitDir = this.deps.git.resolveWorktreeGitDir(entry.path);
+      const gitDir = await this.deps.git.resolveWorktreeGitDir(entry.path);
       const meta = await readWorktreeMeta(gitDir);
       return {
         entry,
@@ -1508,7 +1508,7 @@ export class LifecycleService {
       throw new LifecycleError("Base branch must differ from branch name", 400);
     }
 
-    const branchAvailability = this.resolveBranchAvailability(input.branch, input.mode);
+    const branchAvailability = await this.resolveBranchAvailability(input.branch, input.mode);
     const { profileName, profile } = this.resolveProfile(input.profile);
     const agent = this.resolveAgentDefinition(input.agent);
     const createProgressBase = this.createProgressBase(input);

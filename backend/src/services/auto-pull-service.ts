@@ -25,7 +25,7 @@ export async function pullMainBranch(deps: AutoPullDependencies): Promise<AutoPu
     return { status: "fetch_failed", error: fetchResult.stderr };
   }
 
-  const mergeResult = git.fastForwardMerge(projectRoot, `origin/${mainBranch}`);
+  const mergeResult = await git.fastForwardMerge(projectRoot, `origin/${mainBranch}`);
   if (!mergeResult.ok) {
     return { status: "merge_failed", error: mergeResult.stderr };
   }
@@ -51,7 +51,7 @@ export async function forcePullMainBranch(deps: AutoPullDependencies): Promise<A
     return { status: "fetch_failed", error: fetchResult.stderr };
   }
 
-  const resetResult = git.hardReset(projectRoot, `origin/${mainBranch}`);
+  const resetResult = await git.hardReset(projectRoot, `origin/${mainBranch}`);
   if (!resetResult.ok) {
     return { status: "merge_failed", error: resetResult.stderr };
   }

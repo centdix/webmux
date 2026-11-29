@@ -78,13 +78,13 @@ export async function saveOpenSessionsSnapshot(
     windows = [];
   }
 
-  const worktrees = deps.git.listLiveWorktrees(projectRoot);
+  const worktrees = await deps.git.listLiveWorktrees(projectRoot);
   const branches = computeOpenBranches({ worktrees, windows, sessionName, projectDir: projectRoot });
   if (branches.length === 0) return null;
 
   const now = deps.now ?? ((): Date => new Date());
   const writeState = deps.writeState ?? writeOpenSessionsState;
-  const gitDir = deps.git.resolveWorktreeGitDir(projectRoot);
+  const gitDir = await deps.git.resolveWorktreeGitDir(projectRoot);
   await writeState(gitDir, buildOpenSessionsState(branches, now()));
   return branches;
 }

@@ -21,7 +21,7 @@ export function resolveWorktreeId(meta: { worktreeId: string } | null, path: str
 
 /** Read the id of the worktree checked out at `path` (see {@link resolveWorktreeId}). */
 export async function readWorktreeIdAt(git: Pick<GitGateway, "resolveWorktreeGitDir">, path: string): Promise<string> {
-  return resolveWorktreeId(await readWorktreeMeta(git.resolveWorktreeGitDir(path)), path);
+  return resolveWorktreeId(await readWorktreeMeta(await git.resolveWorktreeGitDir(path)), path);
 }
 
 /** Locate a worktree's window by its stable id anchor, falling back to the legacy name match for

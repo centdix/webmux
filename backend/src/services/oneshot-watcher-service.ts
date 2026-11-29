@@ -32,7 +32,7 @@ export interface OneshotWatcherDependencies {
 async function readWorktreeMetaAtPath(path: string): Promise<WorktreeMeta | null> {
   let gitDir: string;
   try {
-    gitDir = resolveWorktreeGitDir(path);
+    gitDir = await resolveWorktreeGitDir(path);
   } catch {
     return null;
   }
