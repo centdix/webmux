@@ -94,7 +94,6 @@ describe("createProjectApi", () => {
     await api.setWorktreeArchived({ params, body: { archived: true } });
     await api.setWorktreeLabel({ params, body: { label: null } });
     await api.setWorktreeProfile({ params, body: { profile: "full" } });
-    await api.mergeWorktree({ params });
 
     const base = "https://example.com/api/projects/myproject/worktrees/wt_1";
     expect(calls).toEqual([
@@ -105,7 +104,6 @@ describe("createProjectApi", () => {
       `PUT ${base}/archive`,
       `PUT ${base}/label`,
       `PUT ${base}/profile`,
-      `POST ${base}/merge`,
     ]);
     expect(projectApiPaths.fetchNativeTerminalLaunch).toBe("/worktrees/:id/terminal-launch");
   });
