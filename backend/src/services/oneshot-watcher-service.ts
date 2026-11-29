@@ -1,3 +1,4 @@
+import { describeOneshotOutcome } from "@webmux/api-contract";
 import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
 import { readWorktreeMeta } from "../adapters/fs";
@@ -68,17 +69,6 @@ async function hasOpenedPr(worktree: ManagedWorktreeRuntimeState, deps: OneshotW
   }
 }
 
-function describeOutcome(outcome: OneshotOutcome): string {
-  switch (outcome.kind) {
-    case "agentFinished":
-      return `agent ${outcome.agentStatus} ${outcome.prOpened ? "after opening PR" : "without opening a PR"}`;
-    case "sessionClosed":
-      return "session closed while the agent was running";
-    case "userTookOver":
-      return "user took over";
-  }
-}
-
 async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: OneshotWatcherDependencies): Promise<void> {
   const { worktreeId, branch } = worktree;
   const agentLifecycle = worktree.agent.lifecycle;
@@ -103,11 +93,12 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
   // session. Treat it like `idle` (needs the grace window) — a real terminal
   // close stays `closed` past the grace; a cold-start resolves to running/idle
   // before the grace expires. A session that vanished while the agent still
-  // reads as running gets the grace too, to ride out reconcile gaps.
+  // reads as running gets the grace too, to ride out reconcile gaps. A run whose
+  // session is gone when it ends reports `sessionClosed`, whatever the agent status.
   const isTerminal = agentLifecycle === "stopped" || agentLifecycle === "error";
-  const isIdle = agentLifecycle === "idle" || agentLifecycle === "closed";
-  const sessionGone = !isTerminal && !isIdle && !worktree.session.exists;
-  if (!isTerminal && !isIdle && !sessionGone) {
+  const finishedStatus = isTerminal || agentLifecycle === "idle" || agentLifecycle === "closed" ? agentLifecycle : null;
+  const sessionGone = !worktree.session.exists;
+  if (finishedStatus === null && !sessionGone) {
     state.idleSinceMs = null;
     return;
   }
@@ -117,16 +108,18 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
 
   state.inFlight = true;
   try {
-    const outcome: OneshotOutcome = isTerminal || isIdle
-      ? { kind: "agentFinished", agentStatus: agentLifecycle, prOpened: await hasOpenedPr(worktree, deps) }
-      : { kind: "sessionClosed" };
-    log.info(`[oneshot-watcher] ${branch}: ${describeOutcome(outcome)} — firing end-of-run actions`);
+    const outcome: OneshotOutcome = sessionGone || finishedStatus === null
+      ? { kind: "sessionClosed" }
+      : { kind: "agentFinished", agentStatus: finishedStatus, prOpened: await hasOpenedPr(worktree, deps) };
 
     // Disarm (recording the outcome) before closing, so the watcher doesn't
     // re-trigger on the next poll and clients see the outcome while the session
-    // is still up. Mirror to the in-memory runtime so snapshots carry it
-    // immediately, without waiting for a reconcile pass.
-    await deps.lifecycleService.disarmOneshot(worktreeId, outcome);
+    // is still up. A false return means the run was disarmed meanwhile (the user
+    // took over during the PR sync): its outcome is already recorded, so leave
+    // it and the session alone. Mirror to the in-memory runtime so snapshots
+    // carry the outcome immediately, without waiting for a reconcile pass.
+    if (!(await deps.lifecycleService.disarmOneshot(worktreeId, outcome))) return;
+    log.info(`[oneshot-watcher] ${branch}: ${describeOneshotOutcome(outcome)} — firing end-of-run actions`);
     if (deps.projectRuntime.getWorktree(worktreeId)) deps.projectRuntime.setOneshot(worktreeId, null, outcome);
 
     if (meta.oneshot.autoCloseOnDone && outcome.kind === "agentFinished") {
@@ -146,8 +139,10 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
 export async function runOneshotWatch(deps: OneshotWatcherDependencies): Promise<void> {
   // Intentionally NOT gated on dashboard activity: a CLI-only or label-triggered
   // oneshot run produces no browser hits, but is exactly the case we need to act on.
+  // A run is armed on a oneshot-created worktree, or on any worktree reopened in
+  // oneshot mode (its source stays "ui"); the meta read confirms it.
   for (const wt of deps.projectRuntime.listWorktrees()) {
-    if (wt.source !== "oneshot") continue;
+    if (wt.source !== "oneshot" && wt.oneshot === null) continue;
     await processWorktree(wt, deps);
   }
 }

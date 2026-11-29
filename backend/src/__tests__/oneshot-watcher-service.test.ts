@@ -28,6 +28,7 @@ function makeWorktree(overrides: {
   lifecycle?: AgentLifecycle;
   prs?: ManagedWorktreeRuntimeState["prs"];
   sessionExists?: boolean;
+  oneshot?: ManagedWorktreeRuntimeState["oneshot"];
 }): ManagedWorktreeRuntimeState {
   const path = overrides.path ?? `/tmp/wt-${overrides.branch}`;
   return {
@@ -39,7 +40,7 @@ function makeWorktree(overrides: {
     profile: "default",
     agentName: "claude",
     source: overrides.source ?? "oneshot",
-    oneshot: null,
+    oneshot: overrides.oneshot ?? null,
     oneshotOutcome: null,
     agentTerminalStale: false,
     git: { exists: true, branch: overrides.branch, dirty: false, aheadCount: 0, currentCommit: null },
@@ -330,6 +331,50 @@ describe("oneshot-watcher-service", () => {
     await runOneshotWatch(deps);
     expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
+    expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("watches a ui-created worktree reopened in oneshot mode", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "stopped", oneshot: { autoCloseOnDone: true } });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "stopped", prOpened: false });
+    expect(lc.closeCalls).toEqual(["id-feat/a"]);
+  });
+
+  it("leaves the outcome and session alone when the run was disarmed during the PR sync", async () => {
+    const lc = makeLifecycle();
+    lc.service.disarmOneshot = mock(async () => false);
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped" });
+    worktree.oneshotOutcome = { kind: "userTookOver" };
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "userTookOver" });
+    expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("reports sessionClosed when the session is gone as the run ends, whatever the agent status", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped", sessionExists: false });
+    await runOneshotWatch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
     expect(lc.closeCalls).toEqual([]);
   });
 
