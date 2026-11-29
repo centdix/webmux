@@ -203,3 +203,9 @@ export async function updateInstalledService(
     error: outcome.error,
   };
 }
+
+/** `webmux update` exits with the install's code when it failed, else 1 if any service refresh failed. */
+export function updateExitCode(installExitCode: number, outcomes: readonly Pick<UpdateOutcome, "error">[]): number {
+  if (installExitCode !== 0) return installExitCode;
+  return outcomes.some((outcome) => outcome.error) ? 1 : 0;
+}

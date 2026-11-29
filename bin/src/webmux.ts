@@ -143,14 +143,16 @@ async function runUpdate(): Promise<number> {
   });
   const code = await proc.exited;
   if (code !== 0) return code;
-  const { listInstalledServices, updateInstalledService } = await import("./service-restart.ts");
+  const { listInstalledServices, updateExitCode, updateInstalledService } = await import("./service-restart.ts");
   const services = listInstalledServices();
   if (services.length === 0) return 0;
   const whichResult = Bun.spawnSync(["which", "webmux"], { stdout: "pipe", stderr: "pipe" });
   const webmuxPath = whichResult.success ? whichResult.stdout.toString().trim() : "";
   console.log(`\nRefreshing ${services.length} installed webmux service(s) to pick up the new version...`);
+  const outcomes: Awaited<ReturnType<typeof updateInstalledService>>[] = [];
   for (const svc of services) {
     const outcome = await updateInstalledService(svc, webmuxPath);
+    outcomes.push(outcome);
     const parts: string[] = [];
     if (outcome.regenerated) parts.push("regenerated unit");
     if (outcome.restarted) parts.push("restarted");
@@ -160,7 +162,7 @@ async function runUpdate(): Promise<number> {
       : parts.join(", ");
     console.log(`  ${svc.name}: ${status}`);
   }
-  return code;
+  return updateExitCode(code, outcomes);
 }
 
 // ── Load env files from CWD (.env.local overrides .env) ─────────────────────
