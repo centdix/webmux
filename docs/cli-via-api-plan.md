@@ -126,13 +126,13 @@ Measured on the finished stack (`main...cli-api/6-cleanup`).
 
 | File | Before | After |
 |---|---|---|
-| `bin/src/worktree-commands.ts` | 1521 | 1201 |
+| `bin/src/worktree-commands.ts` | 1521 | 1205 |
 | `bin/src/worktree-id.ts` + test | 49 + 70 | 0 |
 | `bin/src/oneshot.ts` | 1116 | 872 |
-| `bin/src/worktree-commands.test.ts` | 1941 | 1522 |
+| `bin/src/worktree-commands.test.ts` | 1941 | 1593 |
 | `runtime.ts` / `server.ts` / `packages/api-contract` | — | +210 / −340 |
 
-Whole stack: 68 files changed, +1854 / −5686 (≈ −3832 net, including the
+Whole stack: 69 files changed, +1967 / −5715 (≈ −3748 net, including the
 dropped Linear features of layer 4).
 
 ## Candidate follow-ups (not in this stack unless approved)
