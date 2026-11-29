@@ -25,7 +25,7 @@ const PHASE_LABELS: Record<WorktreeCreationPhase, string> = {
 const CREATION_FOLLOW_TIMEOUT_MS = 10 * 60_000;
 
 /** Commands that take only a `<branch>`. */
-type BranchSubcommand = "open" | "close" | "refresh" | "archive" | "unarchive" | "remove" | "merge";
+type BranchSubcommand = "open" | "close" | "remove";
 
 export type WorktreeSubcommand = WorktreeCommandName;
 
@@ -108,32 +108,6 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
   }
 
   return { input, detach: parsed.flag("detach") };
-}
-
-export type TabAction = "list" | "new" | "switch" | "close";
-
-export interface ParsedTabCommand {
-  branch: string;
-  action: TabAction;
-  tabId?: string;
-}
-
-export function parseTabCommandArgs(args: string[]): ParsedTabCommand | null {
-  const parsed = parseCommandArgs("tab", args);
-  if (!parsed) return null;
-
-  const [branch, rawAction = "list", tabId, ...rest] = parsed.positionals;
-  if (!branch) throw new CommandUsageError("Missing required argument: <branch>");
-  if (!isValidWorktreeName(branch)) throw new CommandUsageError("Invalid worktree name");
-  if (rawAction !== "list" && rawAction !== "new" && rawAction !== "switch" && rawAction !== "close") {
-    throw new CommandUsageError(`Unknown tab action: ${rawAction}`);
-  }
-  if ((rawAction === "switch" || rawAction === "close") && !tabId) {
-    throw new CommandUsageError(`The "${rawAction}" action requires a <tabId>`);
-  }
-  if (rest.length > 0) throw new CommandUsageError(`Unexpected argument: ${rest[0]}`);
-
-  return { branch, action: rawAction, ...(tabId ? { tabId } : {}) };
 }
 
 /** `--worktree <branch>` wins over the default target; shared by `port` and `artifact`. */
@@ -294,11 +268,6 @@ export interface ParsedLabelCommand {
   label: string | null;
 }
 
-export interface ParsedProfileCommand {
-  branch: string;
-  profile: string;
-}
-
 export interface ParsedListCommand {
   mode: WorktreeListMode;
   search: string;
@@ -346,39 +315,6 @@ export function parseLabelCommandArgs(args: string[]): ParsedLabelCommand | null
   return {
     branch: validBranch,
     label: clear ? null : label,
-  };
-}
-
-export function parseProfileCommandArgs(args: string[]): ParsedProfileCommand | null {
-  const parsed = parseCommandArgs("profile", args);
-  if (!parsed) return null;
-
-  let branch: string | undefined;
-  let profile: string | null = null;
-  for (const token of parsed.tokens) {
-    if (token.kind === "option") {
-      if (profile !== null) {
-        throw new CommandUsageError("Cannot use --profile more than once");
-      }
-      profile = token.value ?? "";
-    } else if (!branch) {
-      branch = token.value;
-    } else if (profile !== null) {
-      throw new CommandUsageError("Cannot use --profile with a positional profile");
-    } else {
-      profile = token.value;
-    }
-  }
-
-  const validBranch = requireBranch(branch);
-  const trimmedProfile = profile?.trim() ?? "";
-  if (!trimmedProfile) {
-    throw new CommandUsageError("Missing required argument: <profile>");
-  }
-
-  return {
-    branch: validBranch,
-    profile: trimmedProfile,
   };
 }
 
@@ -751,40 +687,6 @@ export async function runWorktreeCommand(
       return 0;
     }
 
-    if (context.command === "tab") {
-      const parsed = parseTabCommandArgs(context.args);
-      if (!parsed) {
-        stdout(getCommandUsage("tab"));
-        return 0;
-      }
-
-      await withWorktree(parsed.branch, async (api, worktree) => {
-        const id = worktree.id;
-        if (parsed.action === "new") {
-          const { tab } = await api.createWorktreeTab({ params: { id } });
-          stdout(`Created ${tab.label} (${tab.tabId}) in ${parsed.branch}`);
-          return;
-        }
-        if (parsed.action === "switch" || parsed.action === "close") {
-          const tabId = parsed.tabId;
-          if (!tabId) throw new CommandUsageError(`The "${parsed.action}" action requires a <tabId>`);
-          if (parsed.action === "switch") {
-            await api.selectWorktreeTab({ params: { id, tabId } });
-            stdout(`Switched ${parsed.branch} to tab ${tabId}`);
-          } else {
-            await api.deleteWorktreeTab({ params: { id, tabId } });
-            stdout(`Closed tab ${tabId} in ${parsed.branch}`);
-          }
-          return;
-        }
-        for (const tab of worktree.tabs) {
-          const marker = tab.tabId === worktree.activeTabId ? "★" : " ";
-          stdout(`${marker} ${tab.label.padEnd(10)} ${tab.tabId}`);
-        }
-      });
-      return 0;
-    }
-
     if (context.command === "port") {
       const resolveDefaultWorktreeTarget = deps.resolveDefaultWorktreeTarget ?? defaultResolveWorktreeTarget;
       const parsed = parsePortCommandArgs(context.args, resolveDefaultWorktreeTarget(context.projectDir));
@@ -871,22 +773,6 @@ export async function runWorktreeCommand(
       return 0;
     }
 
-    if (context.command === "profile") {
-      const parsed = parseProfileCommandArgs(context.args);
-      if (!parsed) {
-        stdout(getCommandUsage("profile"));
-        return 0;
-      }
-
-      const result = await withWorktree(parsed.branch, (api, { id }) =>
-        api.setWorktreeProfile({ params: { id }, body: { profile: parsed.profile } }),
-      );
-      stdout(result.restarted
-        ? `Switched ${parsed.branch} to profile "${result.profile}" and restarted the session`
-        : `Switched ${parsed.branch} to profile "${result.profile}" — applies on next open`);
-      return 0;
-    }
-
     const command: BranchSubcommand = context.command;
     const branch = parseBranchCommandArgs(context.args, command);
     if (!branch) {
@@ -905,31 +791,10 @@ export async function runWorktreeCommand(
         await withWorktree(branch, (api, { id }) => api.closeWorktree({ params: { id } }));
         stdout(`Closed worktree ${branch}`);
         return 0;
-      case "refresh":
-        await withWorktree(branch, (api, { id }) => api.refreshWorktreeAgentTerminal({ params: { id } }));
-        stdout(`Refreshed agent terminal for ${branch}`);
-        return 0;
-      case "archive":
-        await withWorktree(branch, (api, { id }) => api.setWorktreeArchived({ params: { id }, body: { archived: true } }));
-        stdout(`Archived worktree ${branch}`);
-        return 0;
-      case "unarchive":
-        await withWorktree(branch, (api, { id }) => api.setWorktreeArchived({ params: { id }, body: { archived: false } }));
-        stdout(`Restored worktree ${branch}`);
-        return 0;
       case "remove":
         await withWorktree(branch, (api, { id }) => api.removeWorktree({ params: { id } }));
         stdout(`Removed worktree ${branch}`);
         return 0;
-      case "merge": {
-        const { mainBranch } = await withWorktree(branch, async (api, { id }) => {
-          const config = await api.fetchConfig();
-          await api.mergeWorktree({ params: { id } });
-          return config;
-        });
-        stdout(`Merged ${branch} into ${mainBranch}`);
-        return 0;
-      }
     }
   } catch (error) {
     stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);

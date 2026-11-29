@@ -130,9 +130,6 @@ export const COMMANDS = [
   },
   { name: "open", summary: "Open an existing worktree session", ...branchUsage("open") },
   { name: "close", summary: "Close a worktree session without removing it", ...branchUsage("close") },
-  { name: "refresh", summary: "Refresh an agent terminal from saved chat", ...branchUsage("refresh") },
-  { name: "archive", summary: "Hide a worktree from the default list", ...branchUsage("archive") },
-  { name: "unarchive", summary: "Show an archived worktree again", ...branchUsage("unarchive") },
   {
     name: "label",
     summary: "Set or clear a workspace label",
@@ -143,20 +140,7 @@ export const COMMANDS = [
     ],
     completion: { kind: "branch" },
   },
-  {
-    name: "profile",
-    summary: "Switch a worktree to another profile",
-    usage: ["webmux profile <branch> <profile>"],
-    description: [
-      "Switches the worktree to another profile from .webmux.yaml. An open",
-      "worktree is restarted with the new pane layout and commands; a closed",
-      "one picks the new profile up on its next open.",
-    ],
-    flags: [{ name: "profile", value: "<name>", help: "Profile name (alternative to positional arg)" }],
-    completion: { kind: "branch" },
-  },
   { name: "remove", summary: "Remove a worktree", ...branchUsage("remove") },
-  { name: "merge", summary: "Merge a worktree into the main branch and remove it", ...branchUsage("merge") },
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
@@ -164,17 +148,6 @@ export const COMMANDS = [
     flags: [
       { name: "prompt", value: "<text>", help: "Prompt text (alternative to positional arg)" },
       { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt" },
-    ],
-    completion: { kind: "branch" },
-  },
-  {
-    name: "tab",
-    summary: "List, create, switch, or close agent tabs in a worktree",
-    usage: [
-      "webmux tab <branch>                 List the agent tabs (★ marks the active one)",
-      "webmux tab <branch> new             Create a new forked tab",
-      "webmux tab <branch> switch <tabId>  Switch the visible agent pane to a tab",
-      "webmux tab <branch> close <tabId>   Delete a forked tab",
     ],
     completion: { kind: "branch" },
   },

@@ -12,9 +12,7 @@ import {
   parseLabelCommandArgs,
   parseListCommandArgs,
   parsePortCommandArgs,
-  parseProfileCommandArgs,
   parseSendCommandArgs,
-  parseTabCommandArgs,
   formatWorktreeList,
   runWorktreeCommand,
   type ParsedAddCommand,
@@ -238,7 +236,6 @@ describe("parseBranchCommandArgs", () => {
 
   it("skips empty arguments", () => {
     expect(parseBranchCommandArgs(["", "feature/search"], "open")).toBe("feature/search");
-    expect(parseProfileCommandArgs(["feature/search", "", "full"])).toEqual({ branch: "feature/search", profile: "full" });
     expect(parseAddCommandArgs(["", "feature/search", ""])?.input).toEqual({ branch: "feature/search" });
   });
 
@@ -248,35 +245,6 @@ describe("parseBranchCommandArgs", () => {
 
   it("rejects invalid worktree names", () => {
     expect(() => parseBranchCommandArgs(["feature..search"], "open")).toThrow("Invalid worktree name");
-  });
-});
-
-describe("parseTabCommandArgs", () => {
-  it("defaults to the list action", () => {
-    expect(parseTabCommandArgs(["feature"])).toEqual({ branch: "feature", action: "list" });
-  });
-
-  it("parses the new action", () => {
-    expect(parseTabCommandArgs(["feature", "new"])).toEqual({ branch: "feature", action: "new" });
-  });
-
-  it("parses switch and close with a tab id", () => {
-    expect(parseTabCommandArgs(["feature", "switch", "fork-2"])).toEqual({ branch: "feature", action: "switch", tabId: "fork-2" });
-    expect(parseTabCommandArgs(["feature", "close", "fork-2"])).toEqual({ branch: "feature", action: "close", tabId: "fork-2" });
-  });
-
-  it("requires a tab id for switch and close", () => {
-    expect(() => parseTabCommandArgs(["feature", "switch"])).toThrow("requires a <tabId>");
-    expect(() => parseTabCommandArgs(["feature", "close"])).toThrow("requires a <tabId>");
-  });
-
-  it("rejects unknown actions and missing branch", () => {
-    expect(() => parseTabCommandArgs(["feature", "bogus"])).toThrow("Unknown tab action");
-    expect(() => parseTabCommandArgs([])).toThrow("Missing required argument");
-  });
-
-  it("returns null for help", () => {
-    expect(parseTabCommandArgs(["--help"])).toBeNull();
   });
 });
 
@@ -382,39 +350,6 @@ describe("parseLabelCommandArgs", () => {
   it("rejects --label with positional label text", () => {
     expect(() => parseLabelCommandArgs(["feature/search", "--label", "Search", "extra"]))
       .toThrow("Cannot use --label with a positional label");
-  });
-});
-
-describe("parseProfileCommandArgs", () => {
-  it("parses branch and profile name", () => {
-    expect(parseProfileCommandArgs(["feature/search", "full"])).toEqual({
-      branch: "feature/search",
-      profile: "full",
-    });
-  });
-
-  it("parses --profile", () => {
-    expect(parseProfileCommandArgs(["feature/search", "--profile=full"])).toEqual({
-      branch: "feature/search",
-      profile: "full",
-    });
-  });
-
-  it("returns null for help", () => {
-    expect(parseProfileCommandArgs(["--help"])).toBeNull();
-  });
-
-  it("requires a profile name", () => {
-    expect(() => parseProfileCommandArgs(["feature/search"])).toThrow("Missing required argument: <profile>");
-  });
-
-  it("rejects --profile with a positional profile", () => {
-    expect(() => parseProfileCommandArgs(["feature/search", "--profile", "full", "slim"]))
-      .toThrow("Cannot use --profile with a positional profile");
-  });
-
-  it("rejects invalid worktree names", () => {
-    expect(() => parseProfileCommandArgs(["feature..search", "full"])).toThrow("Invalid worktree name");
   });
 });
 
@@ -612,57 +547,6 @@ describe("runWorktreeCommand", () => {
     expect(stderr).toEqual(["Error: Worktree not found: fix/prefetch-cache"]);
   });
 
-  it("refreshes the agent terminal through the API", async () => {
-    const calls = stubProjectApi();
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "refresh", args: ["feature/search"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (message) => stdout.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/agent-terminal/refresh" }]);
-    expect(stdout).toEqual(["Refreshed agent terminal for feature/search"]);
-  });
-
-  it("archives the worktree through the API", async () => {
-    const calls = stubProjectApi();
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "archive", args: ["feature/search"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (message) => stdout.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/archive", body: { archived: true } }]);
-    expect(stdout).toEqual(["Archived worktree feature/search"]);
-  });
-
-  it("unarchives the worktree through the API", async () => {
-    const calls = stubProjectApi();
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "unarchive", args: ["feature/search"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (message) => stdout.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/archive", body: { archived: false } }]);
-    expect(stdout).toEqual(["Restored worktree feature/search"]);
-  });
-
   it("closes the worktree through the API", async () => {
     const calls = stubProjectApi();
     const stdout: string[] = [];
@@ -731,30 +615,13 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toEqual(["Cleared label for feature/search"]);
   });
 
-  it("switches a worktree profile through the API", async () => {
-    const calls = stubProjectApi(() => Response.json({ ok: true, profile: "full", restarted: true }));
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "profile", args: ["feature/search", "full"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (message) => stdout.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "PUT /worktrees/wt_search/profile", body: { profile: "full" } }]);
-    expect(stdout).toEqual(['Switched feature/search to profile "full" and restarted the session']);
-  });
-
   it("prints subcommand help without calling the API", async () => {
     const calls = stubProjectApi();
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
       {
-        command: "merge",
+        command: "remove",
         args: ["--help"],
         projectDir: "/repo",
         port: 5111,
@@ -766,24 +633,7 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(stdout).toEqual(["Usage:\n  webmux merge <branch>"]);
-  });
-
-  it("merges through the API and prints the project's main branch", async () => {
-    const calls = stubProjectApi((call) => call === "GET /config" ? Response.json({ mainBranch: "develop" }) : Response.json({ ok: true }));
-    const stdout: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "merge", args: ["feature/search"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (message) => stdout.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "GET /config" }, { call: "POST /worktrees/wt_search/merge" }]);
-    expect(stdout).toEqual(["Merged feature/search into develop"]);
+    expect(stdout).toEqual(["Usage:\n  webmux remove <branch>"]);
   });
 
   describe("prune", () => {
@@ -1418,45 +1268,6 @@ describe("parsePortCommandArgs", () => {
 
   it("returns null for --help", () => {
     expect(parsePortCommandArgs(["--help"], null)).toBeNull();
-  });
-});
-
-describe("runWorktreeCommand tab", () => {
-  const originalFetch = globalThis.fetch;
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  it("addresses every tab action by the branch's worktree id", async () => {
-    const calls = stubProjectApi((call) => call.endsWith("/tabs")
-      ? Response.json({ tab: { tabId: "fork-1", kind: "fork", label: "Fork 1", seq: 1, sessionId: null, createdAt: "" } }, { status: 201 })
-      : Response.json({ ok: true }));
-    const stdout: string[] = [];
-    const runTab = (args: string[]): Promise<number> => runWorktreeCommand(
-      { command: "tab", args: ["feature/search", ...args], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (msg) => stdout.push(msg),
-      },
-    );
-
-    expect(await runTab(["new"])).toBe(0);
-    expect(await runTab(["switch", "fork-1"])).toBe(0);
-    expect(await runTab(["close", "fork-1"])).toBe(0);
-    expect(await runTab([])).toBe(0);
-
-    expect(calls.map(({ call }) => call)).toEqual([
-      "POST /worktrees/wt_search/tabs",
-      "POST /worktrees/wt_search/tabs/fork-1/select",
-      "DELETE /worktrees/wt_search/tabs/fork-1",
-    ]);
-    expect(stdout).toEqual([
-      "Created Fork 1 (fork-1) in feature/search",
-      "Switched feature/search to tab fork-1",
-      "Closed tab fork-1 in feature/search",
-      `★ ${"Main".padEnd(10)} root`,
-    ]);
   });
 });
 

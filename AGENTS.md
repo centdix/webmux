@@ -20,14 +20,14 @@ Read the relevant CLAUDE.md before writing any code:
 
 ### 3. Parity across all surfaces
 
-Every user-facing feature must work in **both the frontend and the CLI**. When adding a new option, mode, or capability:
+Every feature used to drive worktrees from a shell must work in **both the frontend and the CLI**. Purely visual dashboard features (agent tabs, terminal refresh, archiving, profile switching) stay UI-only. When adding a new option, mode, or capability:
 
 - Add it to the API/backend first.
 - Wire it into the frontend UI.
 - Wire it into the CLI (`bin/src/worktree-commands.ts`) — update parsing, help text, and the runtime handler.
 - Add tests for both surfaces.
 
-Do not ship a feature that only works from one surface.
+Do not ship a shell-drivable feature that only works from one surface.
 
 ### 4. Build incrementally
 
