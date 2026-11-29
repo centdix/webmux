@@ -116,6 +116,14 @@ export async function findWorktree(api: ProjectApi, branch: string): Promise<Pro
   return worktree;
 }
 
+/** The served project's worktree with runtime id `id`, throwing when there is none. */
+export async function findWorktreeById(api: ProjectApi, id: string): Promise<ProjectWorktreeSnapshot> {
+  const { worktrees } = await api.fetchWorktrees();
+  const worktree = worktrees.find((candidate) => candidate.id === id);
+  if (!worktree) throw new NotFoundError(`Worktree not found: ${id}`);
+  return worktree;
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {

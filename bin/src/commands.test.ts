@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { COMMANDS, CommandUsageError, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS } from "./commands";
+import { COMMANDS, CommandUsageError, commandWantsJson, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
 
 describe("parseCommandArgs", () => {
   it("reads values from both --flag value and --flag=value, including dash-led values", () => {
@@ -47,6 +47,27 @@ describe("getCommandUsage", () => {
     expect(usage).toContain("  --from-linear ID         Bootstrap from a Linear issue");
     expect(usage).toContain("\n                           context, plus the branch of any linked PR");
     expect(usage).not.toContain("--branch");
+  });
+});
+
+describe("--json", () => {
+  it("is accepted only by commands that declare a JSON output", () => {
+    expect(parseCommandArgs("open", ["b", "--json"])?.flag("json")).toBe(true);
+    expect(() => parseCommandArgs("init", ["--json"])).toThrow(new CommandUsageError("Unknown option: --json"));
+    expect(supportsJson("list")).toBe(true);
+    expect(supportsJson("serve")).toBe(false);
+  });
+
+  it("is found among a command's arguments, but not as another flag's value", () => {
+    expect(commandWantsJson("list", ["--all", "--json"])).toBe(true);
+    expect(commandWantsJson("send", ["b", "--prompt", "--json"])).toBe(false);
+    expect(commandWantsJson("init", ["--json"])).toBe(false);
+  });
+
+  it("shows the flag and the JSON shape in the command help", () => {
+    const usage = getCommandUsage("open");
+    expect(usage).toContain("  --json                   Print one JSON object on stdout, errors included");
+    expect(usage).toContain("JSON output (--json):\n  Snapshot, after opening");
   });
 });
 

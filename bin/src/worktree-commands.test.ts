@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildWorktreeTmuxTarget } from "../../backend/src/adapters/tmux";
-import type { TmuxTarget, WorktreeCreationPhase } from "@webmux/api-contract";
+import type { ProjectWorktreeSnapshot, TmuxTarget, WorktreeCreationPhase } from "@webmux/api-contract";
 import {
   findArtifactByIdOrPath,
   parseAddCommandArgs,
@@ -13,10 +13,11 @@ import {
   parseListCommandArgs,
   parsePortCommandArgs,
   parseSendCommandArgs,
-  formatWorktreeList,
+  listNotices,
   runWorktreeCommand,
+  selectWorktrees,
   type ParsedAddCommand,
-  type ListedWorktreeRow,
+  type ParsedListCommand,
   type ParsedSendCommand,
 } from "./worktree-commands";
 
@@ -56,6 +57,37 @@ function stubProjectApi(
 
 function snapshot(branch: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { id: `wt_${branch}`, branch, label: null, archived: false, profile: "default", agentName: "codex", mux: false, ...overrides };
+}
+
+function typedSnapshot(branch: string, overrides: Partial<ProjectWorktreeSnapshot> = {}): ProjectWorktreeSnapshot {
+  return {
+    id: `wt_${branch}`,
+    branch,
+    label: null,
+    path: `/repo/${branch}`,
+    dir: branch,
+    archived: false,
+    profile: "default",
+    agentName: "codex",
+    agentLabel: null,
+    agentTerminalStale: false,
+    mux: false,
+    dirty: false,
+    unpushed: false,
+    paneCount: 0,
+    status: "closed",
+    elapsed: "",
+    services: [],
+    prs: [],
+    linearIssue: null,
+    creation: null,
+    source: "ui",
+    oneshot: null,
+    oneshotOutcome: null,
+    tabs: [],
+    activeTabId: null,
+    ...overrides,
+  };
 }
 
 function tmuxTargetFor(branch: string): TmuxTarget {
@@ -108,29 +140,30 @@ function stubCreateApi(
 
 const SEARCH_TMUX_TARGET: TmuxTarget = { session: "webmux-repo", windowTarget: "=webmux-repo:=wm-feature/search" };
 
-describe("formatWorktreeList", () => {
-  function row(branch: string, archived: boolean): ListedWorktreeRow {
-    return { branch, label: null, isOpen: false, creating: false, archived, info: "", searchText: branch };
-  }
+describe("selectWorktrees / listNotices", () => {
+  const worktree = (branch: string, archived: boolean): ProjectWorktreeSnapshot => typedSnapshot(branch, { archived });
+  const list = (worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand) => {
+    const selection = selectWorktrees(worktrees, options);
+    return { branches: selection.worktrees.map(({ branch }) => branch), notices: listNotices(worktrees.length, selection, options) };
+  };
 
   it("hides archived worktrees in active mode with a notice", () => {
-    const result = formatWorktreeList([row("live", false), row("old-a", true), row("old-b", true)], { mode: "active", search: "", allProjects: false });
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toMatch(/^live +closed$/);
-    expect(result.notices).toEqual(["Hidden 2 archived worktrees. Use --all or --archived."]);
+    expect(list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], { mode: "active", search: "", allProjects: false })).toEqual({
+      branches: ["live"],
+      notices: ["Hidden 2 archived worktrees. Use --all or --archived."],
+    });
   });
 
   it("explains when only archived worktrees exist", () => {
-    expect(formatWorktreeList([row("old", true)], { mode: "active", search: "", allProjects: false })).toEqual({
-      rows: [],
+    expect(list([worktree("old", true)], { mode: "active", search: "", allProjects: false })).toEqual({
+      branches: [],
       notices: ["No active worktrees found. 1 archived worktree hidden. Use --all or --archived."],
     });
   });
 
   it("reports an empty search result", () => {
-    expect(formatWorktreeList([row("live", false)], { mode: "active", search: " x ", allProjects: false })).toEqual({
-      rows: [],
+    expect(list([worktree("live", false)], { mode: "active", search: " x ", allProjects: false })).toEqual({
+      branches: [],
       notices: ['No worktrees found for "x".'],
     });
   });
@@ -633,7 +666,123 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(stdout).toEqual(["Usage:\n  webmux remove <branch>"]);
+    expect(stdout).toHaveLength(1);
+    expect(stdout[0]).toStartWith("Usage:\n  webmux remove <branch>\n\nOptions:\n  --json");
+    expect(stdout[0]).toContain("JSON output (--json):\n  { removed: <id> }");
+  });
+
+  describe("--json", () => {
+    const runJson = async (command: Parameters<typeof runWorktreeCommand>[0]["command"], args: string[]) => {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const switchCalls: TmuxTarget[] = [];
+      const exitCode = await runWorktreeCommand(
+        { command, args, projectDir: "/repo", port: 5111, json: true },
+        {
+          resolveServedProject: async () => "myproject",
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+          switchToTmuxWindow: (target) => switchCalls.push(target),
+          creationPollIntervalMs: 1,
+        },
+      );
+      return { exitCode, stdout, stderr, switchCalls, json: stdout.length === 1 ? JSON.parse(stdout[0]) : undefined };
+    };
+
+    it("reports a usage error as a JSON error on stdout", async () => {
+      const { exitCode, json, stderr } = await runJson("open", []);
+
+      expect(exitCode).toBe(2);
+      expect(json).toEqual({ error: { code: "usage", message: "Missing required argument: <branch>" } });
+      expect(stderr).toEqual([]);
+    });
+
+    it("open and close print the snapshot fetched after the action", async () => {
+      stubProjectApi(() => Response.json({ ok: true, tmux: SEARCH_TMUX_TARGET }));
+      const opened = await runJson("open", ["feature/search"]);
+      expect(opened.json).toMatchObject({ id: "wt_search", branch: "feature/search" });
+      expect(opened.switchCalls).toEqual([SEARCH_TMUX_TARGET]);
+
+      stubProjectApi();
+      expect((await runJson("close", ["feature/search"])).json).toMatchObject({ id: "wt_search" });
+    });
+
+    it("remove, label and send print what they changed", async () => {
+      stubProjectApi();
+      expect((await runJson("remove", ["feature/search"])).json).toEqual({ removed: "wt_search" });
+
+      stubProjectApi(() => Response.json({ ok: true, label: "Search" }));
+      expect((await runJson("label", ["feature/search", "Search"])).json).toEqual({ label: "Search" });
+
+      stubProjectApi();
+      expect((await runJson("send", ["feature/search", "hi"])).json).toEqual({ sent: true, worktree: "wt_search" });
+    });
+
+    it("add prints the created snapshots and sends progress to stderr", async () => {
+      let worktreeId: string | null = null;
+      stubFetch(async (input, init) => {
+        const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+        if (call === "GET /project") {
+          return Response.json({ project: { name: "repo", mainBranch: "main" }, worktrees: [], pendingCreations: [], notifications: [] });
+        }
+        if (call === "GET /worktrees") {
+          return Response.json({ worktrees: [{ id: worktreeId, branch: "feature/search", tabs: [], activeTabId: null }, { id: "other", branch: "x", tabs: [], activeTabId: null }] });
+        }
+        worktreeId = JSON.parse(String(init?.body)).worktreeId;
+        return Response.json({ worktrees: [{ worktreeId, branch: "feature/search", tabs: [], tmux: SEARCH_TMUX_TARGET }] }, { status: 201 });
+      });
+
+      const { exitCode, json, stderr } = await runJson("add", ["feature/search", "--from-linear", "ENG-1"]);
+
+      expect(exitCode).toBe(0);
+      expect(json.worktrees.map((worktree: { branch: string }) => worktree.branch)).toEqual(["feature/search"]);
+      expect(stderr).toEqual(["Resolving Linear issue ENG-1..."]);
+    });
+
+    it("prune prints removed, skipped and failed, drawing the prompt on stderr", async () => {
+      stubProjectApi((_call, body) => Response.json((body as { dryRun?: boolean }).dryRun
+        ? { branches: ["a", "b"], skipped: [{ branch: "c", reason: "busy" }], failed: [] }
+        : { branches: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] }));
+      const prompts: boolean[] = [];
+      const stdout: string[] = [];
+
+      const exitCode = await runWorktreeCommand(
+        { command: "prune", args: [], projectDir: "/repo", port: 5111, json: true },
+        {
+          resolveServedProject: async () => "myproject",
+          stdout: (message) => stdout.push(message),
+          confirmPrune: async (_count, toStderr) => {
+            prompts.push(toStderr);
+            return true;
+          },
+        },
+      );
+
+      expect(exitCode).toBe(1);
+      expect(prompts).toEqual([true]);
+      expect(stdout).toHaveLength(1);
+      expect(JSON.parse(stdout[0])).toEqual({ removed: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] });
+    });
+
+    it("prune prints the dry-run skips when nothing is closed", async () => {
+      stubProjectApi(() => Response.json({ branches: [], skipped: [{ branch: "c", reason: "busy" }], failed: [] }));
+
+      const { exitCode, json } = await runJson("prune", []);
+
+      expect(exitCode).toBe(0);
+      expect(json).toEqual({ removed: [], skipped: [{ branch: "c", reason: "busy" }], failed: [] });
+    });
+
+    it("restore prints the server's outcome", async () => {
+      const outcome = { restored: [{ branch: "a", tmux: SEARCH_TMUX_TARGET }], skipped: [], failed: [] };
+      stubProjectApi(() => Response.json(outcome));
+
+      const { exitCode, json, switchCalls } = await runJson("restore", []);
+
+      expect(exitCode).toBe(0);
+      expect(json).toEqual(outcome);
+      expect(switchCalls).toEqual([SEARCH_TMUX_TARGET]);
+    });
   });
 
   describe("prune", () => {
@@ -810,23 +959,31 @@ describe("runWorktreeCommand", () => {
   });
 
   describe("list", () => {
-    const runList = async (args: string[], worktrees: Array<Record<string, unknown>>) => {
+    const HEADER = "branch\tid\tlabel\tstatus\tmux\tarchived\tprofile\tagentName";
+    const runList = async (args: string[], worktrees: Array<Record<string, unknown>>, json = false) => {
       stubProjectApi(undefined, worktrees);
       const stdout: string[] = [];
+      const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
-        { command: "list", args, projectDir: "/repo", port: 5111 },
-        { resolveServedProject: async () => "myproject", stdout: (message) => stdout.push(message) },
+        { command: "list", args, projectDir: "/repo", port: 5111, json },
+        { resolveServedProject: async () => "myproject", stdout: (message) => stdout.push(message), stderr: (message) => stderr.push(message) },
       );
-      return { exitCode, stdout };
+      return { exitCode, stdout, stderr };
     };
 
-    it("lists the served snapshots in server order with open/closed status and profile / agent", async () => {
-      const { exitCode, stdout } = await runList([], [snapshot("fix-bug"), snapshot("my-feature", { mux: true, agentName: "claude" })]);
+    it("lists the served snapshots in server order as tab-separated columns under a header", async () => {
+      const { exitCode, stdout, stderr } = await runList([], [
+        snapshot("fix-bug", { status: "closed" }),
+        snapshot("my-feature", { mux: true, agentName: "claude", status: "running", label: "Search" }),
+      ]);
 
       expect(exitCode).toBe(0);
-      expect(stdout).toHaveLength(2);
-      expect(stdout[0]).toMatch(/^fix-bug +closed +default \/ codex$/);
-      expect(stdout[1]).toMatch(/^my-feature +open +default \/ claude$/);
+      expect(stdout).toEqual([
+        HEADER,
+        "fix-bug\twt_fix-bug\t-\tclosed\tfalse\tfalse\tdefault\tcodex",
+        "my-feature\twt_my-feature\tSearch\trunning\ttrue\tfalse\tdefault\tclaude",
+      ]);
+      expect(stderr).toEqual([]);
     });
 
     it("lists and searches workspace labels, base branches, profiles and agents", async () => {
@@ -834,31 +991,44 @@ describe("runWorktreeCommand", () => {
 
       for (const search of ["ranking", "develop", "fast"]) {
         const { stdout } = await runList(["--search", search], worktrees);
-        expect(stdout).toHaveLength(1);
-        expect(stdout[0]).toContain("Search ranking (random-name)");
+        expect(stdout).toHaveLength(2);
+        expect(stdout[1]).toStartWith("random-name\twt_random-name\tSearch ranking\t");
       }
-      expect((await runList(["--search", "claude"], worktrees)).stdout).toEqual(['No worktrees found for "claude".']);
+      const none = await runList(["--search", "claude"], worktrees);
+      expect(none.stdout).toEqual([HEADER]);
+      expect(none.stderr).toEqual(['No worktrees found for "claude".']);
     });
 
-    it("hides archived worktrees with a notice unless --all or --archived is given", async () => {
+    it("hides archived worktrees with a notice on stderr unless --all or --archived is given", async () => {
       const worktrees = [snapshot("live"), snapshot("old", { archived: true })];
 
       const active = await runList([], worktrees);
       expect(active.stdout).toHaveLength(2);
-      expect(active.stdout[0]).toMatch(/^live +closed/);
-      expect(active.stdout[1]).toBe("Hidden 1 archived worktree. Use --all or --archived.");
+      expect(active.stdout[1]).toStartWith("live\t");
+      expect(active.stderr).toEqual(["Hidden 1 archived worktree. Use --all or --archived."]);
 
       const all = await runList(["--all"], worktrees);
-      expect(all.stdout).toHaveLength(2);
-      expect(all.stdout[1]).toMatch(/^old +closed archived/);
+      expect(all.stdout).toHaveLength(3);
+      expect(all.stdout[2]).toStartWith("old\twt_old\t-\t-\tfalse\ttrue\t");
 
       const archived = await runList(["--archived"], worktrees);
-      expect(archived.stdout).toHaveLength(1);
-      expect(archived.stdout[0]).toMatch(/^old +closed archived/);
+      expect(archived.stdout).toHaveLength(2);
+      expect(archived.stdout[1]).toStartWith("old\t");
     });
 
-    it("prints empty message when no worktrees exist", async () => {
-      expect(await runList([], [])).toEqual({ exitCode: 0, stdout: ["No worktrees found."] });
+    it("prints only the header, and a notice on stderr, when no worktrees exist", async () => {
+      expect(await runList([], [])).toEqual({ exitCode: 0, stdout: [HEADER], stderr: ["No worktrees found."] });
+    });
+
+    it("prints the filtered snapshots as one JSON object with --json", async () => {
+      const { exitCode, stdout, stderr } = await runList(["--search", "live"], [snapshot("live"), snapshot("other"), snapshot("live-old", { archived: true })], true);
+
+      expect(exitCode).toBe(0);
+      expect(stdout).toHaveLength(1);
+      const parsed = JSON.parse(stdout[0]);
+      expect(parsed.worktrees.map((worktree: { branch: string }) => worktree.branch)).toEqual(["live"]);
+      expect(parsed.worktrees[0]).toMatchObject({ id: "wt_live", profile: "default", agentName: "codex" });
+      expect(stderr).toEqual([]);
     });
   });
 
@@ -878,11 +1048,12 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toHaveLength(1);
     expect(stdout[0]).toContain("webmux list [--all|--archived] [--search <text>] [--all-projects]");
     expect(stdout[0]).toContain("--all-projects");
+    expect(stdout[0]).toContain("JSON output (--json):\n  { worktrees: Snapshot[] }");
   });
 
   describe("list --all-projects", () => {
-    const stripAnsi = (line: string): string => line.replace(/\u001b\[\d+m/g, "");
     const HUB_BASE = "http://localhost:5111/api/projects";
+    const HEADER = "project\tbranch\tid\tlabel\tstatus\tmux\tarchived\tprofile\tagentName";
 
     const registered = [
       { prefix: "alpha", name: "alpha", path: "/alpha", active: false },
@@ -893,7 +1064,7 @@ describe("runWorktreeCommand", () => {
     // A project's value is its worktrees; a string is the HTTP 500 error message the project's API answers with.
     type Listing = Array<Record<string, unknown>> | string;
     const listings = (): Record<string, Listing> => ({
-      alpha: [snapshot("fix-bug", { mux: true }), snapshot("add-search"), snapshot("fresh", { creation: { phase: "creating_worktree" } })],
+      alpha: [snapshot("fix-bug", { mux: true }), snapshot("add-search"), snapshot("fresh", { status: "creating", creation: { phase: "creating_worktree" } })],
       broken: "fatal: not a git repository\nhint: run git init",
       empty: [],
       gamma: [snapshot("live"), snapshot("old-idea", { archived: true })],
@@ -904,6 +1075,7 @@ describe("runWorktreeCommand", () => {
       projects: Array<Record<string, unknown>> = registered,
       worktrees: Record<string, Listing> = listings(),
       fetchProjectsResponse: () => Response = () => Response.json({ projects }),
+      json = false,
     ): Promise<{ exitCode: number; stdout: string[]; stderr: string[]; requests: string[] }> {
       const requests: string[] = [];
       stubFetch(async (input) => {
@@ -919,76 +1091,62 @@ describe("runWorktreeCommand", () => {
       const stdout: string[] = [];
       const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
-        { command: "list", args, projectDir: "/not-a-project", port: 5111 },
+        { command: "list", args, projectDir: "/not-a-project", port: 5111, json },
         { stdout: (msg) => stdout.push(msg), stderr: (msg) => stderr.push(msg) },
       );
-      return { exitCode, stdout: stdout.map(stripAnsi), stderr, requests };
+      return { exitCode, stdout, stderr, requests };
     }
 
-    it("groups worktrees per project, indents multi-line errors and exits 1 when a project failed", async () => {
-      const { exitCode, stdout, requests } = await runListAllProjects(["--all-projects"]);
+    it("prints one table with a project column, reports a failed project on stderr and exits 1", async () => {
+      const { exitCode, stdout, stderr, requests } = await runListAllProjects(["--all-projects"]);
 
       expect(exitCode).toBe(1);
       expect(requests.sort()).toEqual([HUB_BASE, ...["alpha", "broken", "empty", "gamma"].map((name) => `${HUB_BASE}/${name}/worktrees`)]);
-      expect(stdout).toHaveLength(15);
-      expect(stdout[0]).toBe("alpha /alpha");
-      expect(stdout[1]).toMatch(/^ {2}fix-bug +open/);
-      expect(stdout[2]).toMatch(/^ {2}add-search +closed/);
-      expect(stdout[3]).toMatch(/^ {2}fresh +creating/);
-      expect(stdout.slice(4, 11)).toEqual([
-        "",
-        "broken /broken",
-        "  Failed to list worktrees: fatal: not a git repository",
-        "  hint: run git init",
-        "",
-        "empty /empty",
-        "  No worktrees found.",
+      expect(stdout.map((line) => line.split("\t").slice(0, 2).join(" "))).toEqual([
+        "project branch",
+        "alpha fix-bug",
+        "alpha add-search",
+        "alpha fresh",
+        "gamma live",
       ]);
-      expect(stdout[11]).toBe("");
-      expect(stdout[12]).toBe("gamma /gamma");
-      expect(stdout[13]).toMatch(/^ {2}live +closed/);
-      expect(stdout[14]).toBe("  Hidden 1 archived worktree. Use --all or --archived.");
+      expect(stdout[0]).toBe(HEADER);
+      expect(stdout[3]).toContain("\tcreating\t");
+      expect(stderr).toEqual(["error: failed to list worktrees of broken (broken): fatal: not a git repository\nhint: run git init"]);
     });
 
     it("applies --search and archive filters to every project", async () => {
-      const { stdout } = await runListAllProjects(["--all-projects", "--archived", "--search", "search"]);
+      const { stdout } = await runListAllProjects(["--all-projects", "--all", "--search", "i"]);
 
-      expect(stdout).toEqual([
-        "alpha /alpha",
-        "  No archived worktrees found.",
-        "",
-        "broken /broken",
-        "  Failed to list worktrees: fatal: not a git repository",
-        "  hint: run git init",
-        "",
-        "empty /empty",
-        "  No worktrees found.",
-        "",
-        "gamma /gamma",
-        "  No archived worktrees found.",
+      expect(stdout.map((line) => line.split("\t").slice(0, 2).join(" "))).toEqual([
+        "project branch",
+        "alpha fix-bug",
+        "gamma live",
+        "gamma old-idea",
       ]);
+    });
+
+    it("prints every project as one JSON object with --json, with an error on the failed one", async () => {
+      const { exitCode, stdout, stderr } = await runListAllProjects(["--all-projects"], registered, listings(), undefined, true);
+
+      expect(exitCode).toBe(1);
+      expect(stdout).toHaveLength(1);
+      const { projects } = JSON.parse(stdout[0]);
+      expect(projects.map((project: { prefix: string; worktrees: { branch: string }[] }) => [project.prefix, project.worktrees.map((worktree) => worktree.branch)])).toEqual([
+        ["alpha", ["fix-bug", "add-search", "fresh"]],
+        ["broken", []],
+        ["empty", []],
+        ["gamma", ["live"]],
+      ]);
+      expect(projects[0]).toMatchObject({ name: "alpha", path: "/alpha" });
+      expect(projects[0].error).toBeUndefined();
+      expect(projects[1].error).toBe("fatal: not a git repository\nhint: run git init");
+      expect(stderr).toEqual([]);
     });
 
     it("exits 0 when every project lists", async () => {
       const { exitCode } = await runListAllProjects(["--all-projects"], registered.slice(0, 1), { alpha: [snapshot("fix-bug")] });
 
       expect(exitCode).toBe(0);
-    });
-
-    it("reports a failing project and still lists the others", async () => {
-      const { exitCode, stdout } = await runListAllProjects(["--all-projects"], registered.slice(0, 2), {
-        alpha: [snapshot("fix-bug")],
-        broken: "boom",
-      });
-
-      expect(exitCode).toBe(1);
-      expect(stdout.map((line) => line.trimEnd())).toEqual([
-        "alpha /alpha",
-        expect.stringMatching(/^ {2}fix-bug +closed/),
-        "",
-        "broken /broken",
-        "  Failed to list worktrees: boom",
-      ]);
     });
 
     it("uses the standard connection wording when the server is unreachable", async () => {
@@ -1001,11 +1159,22 @@ describe("runWorktreeCommand", () => {
       expect(stderr).toEqual(["error: Could not connect to webmux server on port 5111. Is it running?"]);
     });
 
-    it("prints a hint when no project is registered", async () => {
-      const { exitCode, stdout } = await runListAllProjects(["--all-projects"], [], {});
+    it("reports an unreachable server as a JSON error on stdout with --json", async () => {
+      const { exitCode, stdout, stderr } = await runListAllProjects(["--all-projects"], registered, listings(), () => {
+        throw new TypeError("fetch failed");
+      }, true);
+
+      expect(exitCode).toBe(5);
+      expect(JSON.parse(stdout[0])).toEqual({ error: { code: "unreachable", message: "Could not connect to webmux server on port 5111. Is it running?" } });
+      expect(stderr).toEqual([]);
+    });
+
+    it("prints a hint on stderr when no project is registered", async () => {
+      const { exitCode, stdout, stderr } = await runListAllProjects(["--all-projects"], [], {});
 
       expect(exitCode).toBe(0);
-      expect(stdout).toEqual(["No projects registered. Use `webmux project add` to add one."]);
+      expect(stdout).toEqual([HEADER]);
+      expect(stderr).toEqual(["No projects registered. Use `webmux project add` to add one."]);
     });
   });
 
@@ -1022,7 +1191,8 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(stdout).toEqual(["Usage:\n  webmux prune"]);
+    expect(stdout).toHaveLength(1);
+    expect(stdout[0]).toStartWith("Usage:\n  webmux prune\n");
   });
 
   describe("send", () => {
@@ -1335,10 +1505,44 @@ describe("runWorktreeCommand port", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual([
-      "web          4100   running",
-      "api          4101   idle",
-      "oauth        4102   idle    kept",
+      "label\tport\tkeep\trunning",
+      "web\t4100\tfalse\ttrue",
+      "api\t4101\tfalse\tfalse",
+      "oauth\t4102\ttrue\tfalse",
     ]);
+  });
+
+  describe("--json", () => {
+    const runPort = async (args: string[], respond: (call: string) => Response) => {
+      const calls = stubProjectApi((call) => respond(call));
+      const stdout: string[] = [];
+      const exitCode = await runWorktreeCommand(
+        { command: "port", args, projectDir: "/repo", port: 5111, json: true },
+        {
+          resolveServedProject: async () => "myproject",
+          resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
+          stdout: (msg) => stdout.push(msg),
+        },
+      );
+      return { exitCode, calls, stdout };
+    };
+
+    it("prints the registered port with its running state", async () => {
+      const { exitCode, calls, stdout } = await runPort(["web"], (call) => call.startsWith("POST ")
+        ? Response.json({ label: "web", port: 4100, keep: false })
+        : Response.json({ ports: [{ label: "web", port: 4100, keep: false, running: true }] }));
+
+      expect(exitCode).toBe(0);
+      expect(calls.map(({ call }) => call)).toEqual(["POST /worktrees/wt_search/ports", "GET /worktrees/wt_search/ports"]);
+      expect(stdout).toHaveLength(1);
+      expect(JSON.parse(stdout[0])).toEqual({ label: "web", port: 4100, keep: false, running: true });
+    });
+
+    it("prints the list and the released label", async () => {
+      const ports = [{ label: "web", port: 4100, keep: false, running: true }];
+      expect(JSON.parse((await runPort(["ls"], () => Response.json({ ports }))).stdout[0])).toEqual({ ports });
+      expect(JSON.parse((await runPort(["rm", "web"], () => Response.json({ ok: true }))).stdout[0])).toEqual({ released: "web" });
+    });
   });
   describe("default target", () => {
     const originalWorktreeId = process.env.WEBMUX_WORKTREE_ID;
@@ -1554,9 +1758,33 @@ describe("runWorktreeCommand artifact", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual([
-      `${"plan".padEnd(12)} ${"markdown".padEnd(8)} Plan  /work/plan.md`,
-      `${"old".padEnd(12)} ${"text".padEnd(8)} Old  /work/old.txt (missing)`,
+      "id\tkind\ttitle\tpath\texists",
+      "plan\tmarkdown\tPlan\t/work/plan.md\ttrue",
+      "old\ttext\tOld\t/work/old.txt\tfalse",
     ]);
+  });
+
+  it("prints the artifact, the list and the removed id as JSON with --json", async () => {
+    const runJson = async (args: string[], respond: (call: string) => Response): Promise<unknown> => {
+      stubProjectApi((call) => respond(call));
+      const stdout: string[] = [];
+      await runWorktreeCommand(
+        { command: "artifact", args, projectDir: "/repo", port: 5111, json: true },
+        {
+          resolveServedProject: async () => "myproject",
+          resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
+          cwd: "/work",
+          stdout: (msg) => stdout.push(msg),
+        },
+      );
+      expect(stdout).toHaveLength(1);
+      return JSON.parse(stdout[0]);
+    };
+
+    expect(await runJson(["plan.md"], () => Response.json(artifact()))).toEqual(artifact());
+    expect(await runJson(["ls"], () => Response.json({ artifacts: [artifact()] }))).toEqual({ artifacts: [artifact()] });
+    expect(await runJson(["rm", "plan"], (call) => call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] })))
+      .toEqual({ removed: "plan" });
   });
 
   it("removes by id or by path and reports unknown artifacts", async () => {

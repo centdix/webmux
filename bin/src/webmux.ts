@@ -7,7 +7,7 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
-import { CommandUsageError, ROOT_FLAGS, getCommandUsage, isCommandName, isWorktreeCommandName, parseNoArgCommand, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
+import { CommandUsageError, ROOT_FLAGS, commandWantsJson, getCommandUsage, isCommandName, isWorktreeCommandName, parseNoArgCommand, supportsJson, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
 import { getRootUsage } from "./help";
 
@@ -25,6 +25,8 @@ interface ParsedRootArgs {
   portExplicit: boolean;
   debug: boolean;
   app: boolean;
+  /** The global `--json`, given before the command. */
+  json: boolean;
   command: RootCommand;
   commandArgs: string[];
 }
@@ -37,6 +39,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   let portFromFlag = false;
   let debug = false;
   let app = false;
+  let json = false;
   let command: RootCommand = null;
   let commandIndex = args.length;
   const serveArgIndexes = new Set<number>();
@@ -72,6 +75,9 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
       case "app":
         app = true;
         break;
+      case "json":
+        json = true;
+        break;
       case "debug":
         debug = true;
         break;
@@ -103,6 +109,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     portExplicit,
     debug,
     app,
+    json,
     command,
     commandArgs,
   };
@@ -112,13 +119,26 @@ function isWorktreeCommand(command: RootCommand): command is WorktreeCommandName
   return command !== null && isWorktreeCommandName(command);
 }
 
+/** True when the command line asks for JSON: the global `--json`, or `--json` among the command's own arguments. */
+export function wantsJson(parsed: Pick<ParsedRootArgs, "json" | "command" | "commandArgs">): boolean {
+  return parsed.json || (parsed.command !== null && commandWantsJson(parsed.command, parsed.commandArgs));
+}
+
+/** The global `--json` before a command without JSON output is a usage error. `oneshot` accepts it and still
+ *  streams text until it gets its NDJSON output. */
+export function checkJsonSupport(command: RootCommand, json: boolean): void {
+  if (json && command !== null && command !== "oneshot" && !supportsJson(command)) {
+    throw new CommandUsageError(`webmux ${command} has no JSON output`);
+  }
+}
+
 /** Runs a command entry point and exits with its code, or with the code of the error it throws. */
-async function exitWith(command: CommandName, run: () => number | Promise<number>): Promise<never> {
+async function exitWith(command: CommandName, run: () => number | Promise<number>, json = false): Promise<never> {
   let code: number;
   try {
     code = await run();
   } catch (error) {
-    code = reportError(error, { command });
+    code = reportError(error, { command, json });
   }
   process.exit(code);
 }
@@ -267,12 +287,20 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   try {
     parsed = parseRootArgs(args);
   } catch (error) {
-    process.exit(reportError(error, { command: null }));
+    // The root parser failed, so which `--json` is a flag is unknown: any literal one asks for a JSON error.
+    process.exit(reportError(error, { command: null, json: args.includes("--json") }));
+  }
+
+  const json = wantsJson(parsed);
+  try {
+    checkJsonSupport(parsed.command, parsed.json);
+  } catch (error) {
+    process.exit(reportError(error, { command: parsed.command, json }));
   }
 
   if (parsed.command === "help") {
     const { runHelpCommand } = await import("./help.ts");
-    await exitWith("help", () => runHelpCommand(parsed.commandArgs));
+    await exitWith("help", () => runHelpCommand(parsed.commandArgs, { json }), json);
   }
 
   if (parsed.command === "completion") {
@@ -289,7 +317,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
 
   if (parsed.command === "service") {
     const { default: service } = await import("./service.ts");
-    process.exit(await service(parsed.commandArgs));
+    process.exit(await service(parsed.commandArgs, json));
   }
 
   if (parsed.command === "update") {
@@ -330,7 +358,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
 
   if (parsed.command === "project") {
     const { runProjectCommand } = await import("./project-commands.ts");
-    const exitCode = await runProjectCommand(parsed.commandArgs, effectivePort);
+    const exitCode = await runProjectCommand(parsed.commandArgs, effectivePort, { json });
     process.exit(exitCode);
   }
 
@@ -341,13 +369,14 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       args: parsed.commandArgs,
       projectDir: process.cwd(),
       port: effectivePort,
+      json,
     });
     process.exit(exitCode);
   }
 
   if (parsed.command === null) {
-    console.log(getRootUsage());
-    process.exit(0);
+    const { runHelpCommand } = await import("./help.ts");
+    process.exit(runHelpCommand([], { json }));
   }
 
   if (parsed.commandArgs[0] !== undefined) {
