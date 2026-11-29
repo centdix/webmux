@@ -10,7 +10,7 @@ export interface FileLockOptions {
 }
 
 /** Run `fn` while holding an exclusive lock file, shared by every process of
- *  the same user (the server and CLI commands). The file holds the holder's
+ *  the same user (e.g. several webmux servers). The file holds the holder's
  *  PID, so a lock left behind by a dead process is taken over. */
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, opts: FileLockOptions): Promise<T> {
   await acquireFileLock(path, opts);

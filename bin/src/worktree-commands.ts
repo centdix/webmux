@@ -9,7 +9,7 @@ import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
 
 /** The worktree a `webmux port` / `webmux artifact` call targets: a `--worktree` branch (or the current git branch),
  *  or the agent pane's `$WEBMUX_WORKTREE_ID`. Resolved to an id before calling the server. */
-export type PortTarget = { kind: "branch"; name: string } | { kind: "id"; id: string };
+export type WorktreeTarget = { kind: "branch"; name: string } | { kind: "id"; id: string };
 
 const PHASE_LABELS: Record<WorktreeCreationPhase, string> = {
   naming_branch: "Naming branch",
@@ -44,7 +44,7 @@ interface WorktreeCommandDependencies {
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
   /** Worktree `port` and `artifact` target when `--worktree` is omitted. Defaults to the agent's
    *  `$WEBMUX_WORKTREE_ID`, else the current git branch of `projectDir`. */
-  resolveDefaultPortTarget?: (projectDir: string) => PortTarget | null;
+  resolveDefaultWorktreeTarget?: (projectDir: string) => WorktreeTarget | null;
   /** Directory `artifact` paths are resolved against. Defaults to `process.cwd()`. */
   cwd?: string;
   /** How often `add` polls the creation progress. */
@@ -358,8 +358,8 @@ export function parseTabCommandArgs(args: string[]): ParsedTabCommand | null {
 }
 
 /** `--worktree <branch>` wins over the default target; shared by `port` and `artifact`. */
-function pickWorktreeTarget(branch: string | null, defaultTarget: PortTarget | null): PortTarget {
-  const target: PortTarget | null = branch !== null ? { kind: "branch", name: branch } : defaultTarget;
+function pickWorktreeTarget(branch: string | null, defaultTarget: WorktreeTarget | null): WorktreeTarget {
+  const target: WorktreeTarget | null = branch !== null ? { kind: "branch", name: branch } : defaultTarget;
   if (!target) {
     throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <branch>");
   }
@@ -368,11 +368,11 @@ function pickWorktreeTarget(branch: string | null, defaultTarget: PortTarget | n
 }
 
 export type ParsedPortCommand =
-  | { action: "register"; target: PortTarget; label: string; port?: number; keep?: true }
-  | { action: "list"; target: PortTarget }
-  | { action: "remove"; target: PortTarget; label: string };
+  | { action: "register"; target: WorktreeTarget; label: string; port?: number; keep?: true }
+  | { action: "list"; target: WorktreeTarget }
+  | { action: "remove"; target: WorktreeTarget; label: string };
 
-export function parsePortCommandArgs(args: string[], defaultTarget: PortTarget | null): ParsedPortCommand | null {
+export function parsePortCommandArgs(args: string[], defaultTarget: WorktreeTarget | null): ParsedPortCommand | null {
   const positional: string[] = [];
   let branch: string | null = null;
   let port: number | undefined;
@@ -442,12 +442,12 @@ export function parsePortCommandArgs(args: string[], defaultTarget: PortTarget |
 }
 
 export type ParsedArtifactCommand =
-  | { action: "register"; target: PortTarget; path: string; title?: string }
-  | { action: "list"; target: PortTarget }
-  | { action: "remove"; target: PortTarget; arg: string };
+  | { action: "register"; target: WorktreeTarget; path: string; title?: string }
+  | { action: "list"; target: WorktreeTarget }
+  | { action: "remove"; target: WorktreeTarget; arg: string };
 
 /** `<path>` is resolved against `cwd` (the caller's shell directory) so the server gets an absolute path. */
-export function parseArtifactCommandArgs(args: string[], defaultTarget: PortTarget | null, cwd: string): ParsedArtifactCommand | null {
+export function parseArtifactCommandArgs(args: string[], defaultTarget: WorktreeTarget | null, cwd: string): ParsedArtifactCommand | null {
   const positional: string[] = [];
   let branch: string | null = null;
   let title: string | undefined;
@@ -526,7 +526,7 @@ export function findArtifactByIdOrPath<T extends { id: string; path: string }>(a
 /** The worktree `webmux port` / `webmux artifact` targets without `--worktree`. An agent pane's
  *  `$WEBMUX_WORKTREE_ID` wins: unlike `$WEBMUX_BRANCH` it stays valid after the
  *  worktree checks out another branch. Elsewhere, the current git branch. */
-function defaultResolvePortTarget(projectDir: string): PortTarget | null {
+function defaultResolveWorktreeTarget(projectDir: string): WorktreeTarget | null {
   if (Bun.env.WEBMUX_WORKTREE_ID) return { kind: "id", id: Bun.env.WEBMUX_WORKTREE_ID };
   const result = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: projectDir });
   const branch = result.success ? result.stdout.toString().trim() : "";
@@ -1016,7 +1016,7 @@ export async function runWorktreeCommand(
   };
   const withWorktree = <T>(branch: string, fn: (api: ProjectApi, worktree: ProjectWorktreeSnapshot) => Promise<T>): Promise<T> =>
     withProjectApi(async (api) => fn(api, await findWorktree(api, branch)));
-  const resolveTargetId = async (api: ProjectApi, target: PortTarget): Promise<string> =>
+  const resolveTargetId = async (api: ProjectApi, target: WorktreeTarget): Promise<string> =>
     target.kind === "id" ? target.id : (await findWorktree(api, target.name)).id;
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
@@ -1196,8 +1196,8 @@ export async function runWorktreeCommand(
     }
 
     if (context.command === "port") {
-      const resolveDefaultPortTarget = deps.resolveDefaultPortTarget ?? defaultResolvePortTarget;
-      const parsed = parsePortCommandArgs(context.args, resolveDefaultPortTarget(context.projectDir));
+      const resolveDefaultWorktreeTarget = deps.resolveDefaultWorktreeTarget ?? defaultResolveWorktreeTarget;
+      const parsed = parsePortCommandArgs(context.args, resolveDefaultWorktreeTarget(context.projectDir));
       if (!parsed) {
         stdout(getWorktreeCommandUsage("port"));
         return 0;
@@ -1232,7 +1232,7 @@ export async function runWorktreeCommand(
     }
 
     if (context.command === "artifact") {
-      const resolveDefaultTarget = deps.resolveDefaultPortTarget ?? defaultResolvePortTarget;
+      const resolveDefaultTarget = deps.resolveDefaultWorktreeTarget ?? defaultResolveWorktreeTarget;
       const cwd = deps.cwd ?? process.cwd();
       const parsed = parseArtifactCommandArgs(context.args, resolveDefaultTarget(context.projectDir), cwd);
       if (!parsed) {

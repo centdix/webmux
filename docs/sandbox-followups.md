@@ -28,10 +28,6 @@ Known limitations and open work on the Docker sandbox. Remove an item once it is
 
 - **`docker inspect` still shows the container env** (`GH_TOKEN`, agent keys, passthrough). Secret values are only kept out of `docker run`'s argv, so host `ps` no longer shows them. Hiding them from `inspect` would need files mounted instead of env vars, and `inspect` already requires docker (root-equivalent) access.
 
-## Concurrent launches
-
-- **`webmux add` runs the lifecycle in the CLI process, outside the server.** While a CLI-created worktree is starting, the dashboard shows it as closed. Opening it then makes the server launch its own session in resume mode (`claude --continue`), which replaces the fresh session and its prompt. The branch lock now prevents the duplicate container, but not the replaced session. This was seen in a monchef test, where the ~50 s default image build left a wide window. Fix: route `webmux add` through the live server when one is running, so the dashboard knows a creation is in flight.
-
 ## Private git common dir
 
 Each container gets its own git common dir: a writable config that includes the host's, a copy of the hooks, and symlinks to everything else in the host `.git`.

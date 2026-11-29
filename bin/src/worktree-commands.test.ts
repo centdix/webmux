@@ -1469,7 +1469,7 @@ describe("runWorktreeCommand port", () => {
       { command: "port", args: ["web"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
-        resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
+        resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
         stdout: (msg) => stdout.push(msg),
       },
     );
@@ -1487,7 +1487,7 @@ describe("runWorktreeCommand port", () => {
       { command: "port", args: ["web", "--keep"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
-        resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
+        resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
         stdout: (msg) => stdout.push(msg),
       },
     );
@@ -1511,7 +1511,7 @@ describe("runWorktreeCommand port", () => {
       { command: "port", args: ["ls"], projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
-        resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
+        resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
         stdout: (msg) => stdout.push(msg),
       },
     );
@@ -1708,7 +1708,7 @@ describe("runWorktreeCommand artifact", () => {
       { command: "artifact", args, projectDir: "/repo", port: 5111 },
       {
         resolveServedProject: async () => "myproject",
-        resolveDefaultPortTarget: () => ({ kind: "branch", name: "feature/search" }),
+        resolveDefaultWorktreeTarget: () => ({ kind: "branch", name: "feature/search" }),
         cwd: "/work",
         stdout: (msg) => stdout.push(msg),
         stderr: (msg) => stderr.push(msg),
@@ -1780,7 +1780,7 @@ describe("runWorktreeCommand artifact", () => {
       return Response.json({ artifacts: [] });
     });
     const { exitCode } = await runArtifact(["ls"], {
-      resolveDefaultPortTarget: () => ({ kind: "id", id: "wt_direct" }),
+      resolveDefaultWorktreeTarget: () => ({ kind: "id", id: "wt_direct" }),
     });
     expect(exitCode).toBe(0);
     expect(urls).toEqual([`${PROJECT_API_BASE}/worktrees/wt_direct/artifacts`]);

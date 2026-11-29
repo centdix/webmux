@@ -432,8 +432,9 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
  * If a container for this branch is already running, returns its name without launching a second one.
  */
 export async function launchContainer(opts: LaunchContainerOpts): Promise<string> {
-  // One launch per branch at a time, across the server and CLI processes: a
-  // concurrent launch waits, then reuses the container the first one started.
+  // A file lock serializes launches across webmux server processes (e.g. two
+  // servers on different ports for the same project): a concurrent launch
+  // waits, then reuses the container the first one started.
   const lockPath = join(webmuxRuntimeStateDir(), "docker", "locks", `wm-${sanitiseBranchForName(opts.branch)}.lock`);
   return withFileLock(lockPath, () => launchContainerLocked(opts), { timeoutMs: LAUNCH_LOCK_TIMEOUT_MS });
 }
