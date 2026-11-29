@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  applyFromLinearSeed,
   buildSeedFromLinear,
   resolveFromLinearTarget,
   type SeedFromLinearDependencies,
@@ -12,7 +13,7 @@ describe("buildSeedFromLinear", () => {
       fetchIssueWithAttachments: async (id) => ({
         ok: true,
         data: {
-          id, identifier: id, title: "t", description: "Issue body here", url: `https://linear.app/${id}`, branchName,
+          identifier: id, title: "t", description: "Issue body here", url: `https://linear.app/${id}`, branchName,
           attachments,
         },
       }),
@@ -22,10 +23,7 @@ describe("buildSeedFromLinear", () => {
   it("uses the branch of a linked GitHub PR", async () => {
     const result = await buildSeedFromLinear({ issueId: "ENG-2" }, makeDeps([
       {
-        id: "pr1",
         url: "https://github.com/org/repo/pull/12",
-        title: "PR 12",
-        subtitle: null,
         sourceType: "github",
         metadata: { state: "open", branchName: "feat/foo" },
         createdAt: "2026-05-10T00:00:00.000Z",
@@ -53,10 +51,7 @@ describe("buildSeedFromLinear", () => {
   it("ignores attachments that are not GitHub PRs", async () => {
     const result = await buildSeedFromLinear({ issueId: "ENG-4" }, makeDeps([
       {
-        id: "a",
         url: "https://linear.app/asset/x",
-        title: "webmux-state:feat/old",
-        subtitle: null,
         sourceType: null,
         metadata: null,
         createdAt: "2026-05-11T00:00:00.000Z",
@@ -100,5 +95,32 @@ describe("resolveFromLinearTarget", () => {
 
   it("does not pick existing mode without any branch", () => {
     expect(resolveFromLinearTarget({}, { branch: null, source: "github-integration" })).toEqual({ branch: undefined, mode: undefined });
+  });
+});
+
+describe("applyFromLinearSeed", () => {
+  const linked = { source: "github-integration" as const, branch: "eng-1-linked", conversationMarkdown: "HEADER" };
+  const none = { source: "none" as const, branch: "eng-1-fresh", conversationMarkdown: "HEADER" };
+
+  it("takes the branch from the seed when the request has none", () => {
+    expect(applyFromLinearSeed({}, none).branch).toBe("eng-1-fresh");
+  });
+
+  it("keeps an explicit branch", () => {
+    expect(applyFromLinearSeed({ branch: "mine" }, linked).branch).toBe("mine");
+  });
+
+  it("picks existing mode for a linked PR when mode is unset, but never overrides an explicit mode", () => {
+    expect(applyFromLinearSeed({}, linked).mode).toBe("existing");
+    expect(applyFromLinearSeed({ mode: "new" }, linked).mode).toBe("new");
+    expect(applyFromLinearSeed({}, none).mode).toBeUndefined();
+  });
+
+  it("uses the issue header as the prompt when the request has none", () => {
+    expect(applyFromLinearSeed({}, none).prompt).toBe("HEADER");
+  });
+
+  it("prefixes the user prompt with the issue header", () => {
+    expect(applyFromLinearSeed({ prompt: "do it" }, none).prompt).toBe("HEADER\n\n---\n\ndo it");
   });
 });

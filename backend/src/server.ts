@@ -94,7 +94,7 @@ import {
 import {
   buildSeedFromLinear,
   defaultSeedFromLinearDeps,
-  resolveFromLinearTarget,
+  applyFromLinearSeed,
 } from "./services/linear-seed-service";
 import { buildCreateWorktreeTargets, LifecycleError } from "./services/lifecycle-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "./services/native-terminal-service";
@@ -1297,11 +1297,10 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
     if (!seedResult.ok) {
       return errorResponse(`Linear seed lookup failed: ${seedResult.error}`, seedResult.status);
     }
-    const conversationContext = seedResult.data.conversationMarkdown;
-    ({ branch: resolvedBranch, mode: resolvedMode } = resolveFromLinearTarget({ branch: resolvedBranch, mode: resolvedMode }, seedResult.data));
-    resolvedPrompt = resolvedPrompt
-      ? `${conversationContext}\n\n---\n\n${resolvedPrompt}`
-      : conversationContext;
+    ({ branch: resolvedBranch, mode: resolvedMode, prompt: resolvedPrompt } = applyFromLinearSeed(
+      { branch: resolvedBranch, mode: resolvedMode, prompt: resolvedPrompt },
+      seedResult.data,
+    ));
   }
 
   if (resolvedBranch) {

@@ -299,7 +299,6 @@ async function requestAssignedIssues(): Promise<FetchIssuesResult> {
 const ISSUE_WITH_ATTACHMENTS_QUERY = `
   query IssueWithAttachments($id: String!) {
     issue(id: $id) {
-      id
       identifier
       title
       description
@@ -307,10 +306,7 @@ const ISSUE_WITH_ATTACHMENTS_QUERY = `
       branchName
       attachments {
         nodes {
-          id
           url
-          title
-          subtitle
           sourceType
           metadata
           createdAt
@@ -333,17 +329,13 @@ const COMMENT_CREATE_MUTATION = `
 `;
 
 interface GqlAttachmentNode {
-  id: string;
   url: string;
-  title: string;
-  subtitle: string | null;
   sourceType: string | null;
   metadata: Record<string, unknown> | null;
   createdAt: string;
 }
 
 interface GqlIssueWithAttachments {
-  id: string;
   identifier: string;
   title: string;
   description: string | null;
@@ -364,17 +356,13 @@ interface CommentCreateMutationData {
 }
 
 export interface LinearAttachment {
-  id: string;
   url: string;
-  title: string;
-  subtitle: string | null;
   sourceType: string | null;
   metadata: Record<string, unknown> | null;
   createdAt: string;
 }
 
 export interface LinearIssueWithAttachments {
-  id: string;
   identifier: string;
   title: string;
   description: string | null;
@@ -392,7 +380,6 @@ export type CreateCommentResult =
   | { ok: false; error: string };
 
 export interface LinkedGitHubPr {
-  url: string;
   branch: string | null;
   state: "open" | "closed" | "merged" | "unknown";
 }
@@ -436,7 +423,6 @@ export function findLinkedGitHubPr(
   if (githubAttachments.length === 0) return null;
 
   const prs: LinkedGitHubPr[] = githubAttachments.map((a) => ({
-    url: a.url,
     branch: inferPrBranchFromAttachment(a),
     state: inferPrStateFromAttachment(a),
   }));
@@ -485,17 +471,13 @@ export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Pr
   return {
     ok: true,
     data: {
-      id: issue.id,
       identifier: issue.identifier,
       title: issue.title,
       description: issue.description,
       url: issue.url,
       branchName: issue.branchName,
       attachments: issue.attachments.nodes.map((node) => ({
-        id: node.id,
         url: node.url,
-        title: node.title,
-        subtitle: node.subtitle,
         sourceType: node.sourceType,
         metadata: node.metadata,
         createdAt: node.createdAt,

@@ -240,9 +240,8 @@ import {
   type LinearAttachment,
 } from "../services/linear-service";
 
-function attachment(partial: Partial<LinearAttachment> & { id: string; url: string; title: string; createdAt: string }): LinearAttachment {
+function attachment(partial: Partial<LinearAttachment> & { url: string; createdAt: string }): LinearAttachment {
   return {
-    subtitle: null,
     sourceType: null,
     metadata: null,
     ...partial,
@@ -258,18 +257,15 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          id: "1", url: "https://github.com/org/repo/pull/1", title: "PR 1",
-          createdAt: "2026-05-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/1", createdAt: "2026-05-01", sourceType: "github",
           metadata: { state: "closed", branchName: "feat/old" },
         }),
         attachment({
-          id: "2", url: "https://github.com/org/repo/pull/2", title: "PR 2",
-          createdAt: "2026-04-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/2", createdAt: "2026-04-01", sourceType: "github",
           metadata: { state: "open", branchName: "feat/foo" },
         }),
         attachment({
-          id: "3", url: "https://github.com/org/repo/pull/3", title: "PR 3",
-          createdAt: "2026-06-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/3", createdAt: "2026-06-01", sourceType: "github",
           metadata: { state: "merged", branchName: "feat/done" },
         }),
       ],
@@ -282,12 +278,10 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          id: "1", url: "https://github.com/org/repo/pull/42", title: "Pull 42",
-          createdAt: "2026-05-01",
+          url: "https://github.com/org/repo/pull/42", createdAt: "2026-05-01",
         }),
       ],
     });
-    expect(result?.url).toBe("https://github.com/org/repo/pull/42");
     expect(result?.state).toBe("unknown");
   });
 
@@ -298,8 +292,7 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          id: "1", url: "https://github.com/org/repo/issues/10105", title: "#10105 bug",
-          createdAt: "2026-05-01", sourceType: "github",
+          url: "https://github.com/org/repo/issues/10105", createdAt: "2026-05-01", sourceType: "github",
         }),
       ],
     });

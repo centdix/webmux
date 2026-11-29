@@ -23,7 +23,7 @@ shared by the dashboard and the CLI.
 | `prune` | in-process runtime + local closed-window detection | **missing** |
 | `restore` | reads `openSessions` + tmux, opens in-process | **missing** (server already snapshots open sessions every 30s) |
 | `send` `tab` `port` `linear` `project` | API | done |
-| `oneshot` | API + local Linear (seed, title polish, dedup, issue create) | partial (Linear parts are being removed, not migrated) |
+| `oneshot` | API | partial (Linear seed, title polish, dedup and issue create were removed, not migrated) |
 
 ### Problems caused by the in-process runtime
 

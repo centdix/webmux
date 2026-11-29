@@ -38,6 +38,19 @@ export function resolveFromLinearTarget(
   return { branch, mode };
 }
 
+/** Applies a `fromLinear` seed to a create request: resolves branch/mode and prefixes the prompt with the issue
+ *  header (separated by a rule when the caller also gave a prompt). */
+export function applyFromLinearSeed(
+  request: { branch?: string; mode?: "new" | "existing"; prompt?: string },
+  seed: LinearSeedResult,
+): { branch: string | undefined; mode: "new" | "existing" | undefined; prompt: string } {
+  const { branch, mode } = resolveFromLinearTarget(request, seed);
+  const prompt = request.prompt
+    ? `${seed.conversationMarkdown}\n\n---\n\n${request.prompt}`
+    : seed.conversationMarkdown;
+  return { branch, mode, prompt };
+}
+
 export type BuildSeedResult =
   | { ok: true; data: LinearSeedResult }
   | { ok: false; error: string; status: number };
