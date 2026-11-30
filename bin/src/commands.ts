@@ -445,8 +445,11 @@ export function formatRows(rows: { label: string; help: string | readonly string
   });
 }
 
-export function formatFlagRows(flags: FlagSpec[], width: number): string[] {
-  return formatRows(flags.filter((flag) => !flag.hidden).map((flag) => ({ label: flagLabel(flag), help: flag.help })), width);
+/** Flag rows with the label column at least `minWidth` wide, widened so the longest label still gets a space before its text. */
+export function formatFlagRows(flags: FlagSpec[], minWidth: number): string[] {
+  const rows = flags.filter((flag) => !flag.hidden).map((flag) => ({ label: flagLabel(flag), help: flag.help }));
+  const width = Math.max(minWidth, ...rows.map(({ label }) => label.length + 1));
+  return formatRows(rows, width);
 }
 
 export function formatExitCodeRows(entries: readonly ExitCodeEntry[]): string[] {

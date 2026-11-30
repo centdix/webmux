@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { COMMANDS, CommandUsageError, commandWantsJson, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
+import { COMMANDS, CommandUsageError, commandWantsJson, formatFlagRows, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
 
 describe("parseCommandArgs", () => {
   it("reads values from both --flag value and --flag=value, including dash-led values", () => {
@@ -68,6 +68,16 @@ describe("--json", () => {
     const usage = getCommandUsage("show");
     expect(usage).toContain("  --json                   Print one JSON object on stdout, errors included");
     expect(usage).toContain("JSON output (--json):\n  Snapshot & { ports, artifacts }");
+  });
+});
+
+describe("formatFlagRows", () => {
+  it("starts every help text in the same column, even when a label fills the minimum width", () => {
+    const rows = formatFlagRows([
+      { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree" },
+      { name: "json", help: "Print JSON" },
+    ], 25);
+    expect(rows).toEqual(["  -w, --worktree <worktree> Target worktree", "  --json                    Print JSON"]);
   });
 });
 
