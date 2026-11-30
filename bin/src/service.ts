@@ -122,11 +122,10 @@ Description=webmux dashboard
 
 [Service]
 Type=simple
-ExecStart=${config.webmuxPath} serve --port ${config.port}
+ExecStart=${config.webmuxPath} serve --server ${config.port}
 WorkingDirectory=${homedir()}
 Restart=on-failure
 RestartSec=5
-Environment=PORT=${config.port}
 Environment=PATH=${process.env.PATH}${extra ? "\n" + extra : ""}
 
 [Install]
@@ -156,7 +155,7 @@ function generateLaunchdPlist(config: ServiceConfig): string {
   <array>
     <string>${config.webmuxPath}</string>
     <string>serve</string>
-    <string>--port</string>
+    <string>--server</string>
     <string>${config.port}</string>
   </array>
   <key>WorkingDirectory</key>
@@ -174,8 +173,6 @@ function generateLaunchdPlist(config: ServiceConfig): string {
   <string>${logPath}</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PORT</key>
-    <string>${config.port}</string>
     <key>PATH</key>
     <string>${process.env.PATH}</string>${extra ? "\n" + extra : ""}
   </dict>
@@ -189,13 +186,13 @@ export function generateServiceFile(config: ServiceConfig): string {
   return generateLaunchdPlist(config);
 }
 
-const SYSTEMD_PORT_RE = /--port\s+(\d+)/;
-const LAUNCHD_PORT_RE = /<string>--port<\/string>\s*<string>(\d+)<\/string>/;
+const SYSTEMD_PORT_RE = /--(?:server|port)\s+(\d+)/;
+const LAUNCHD_PORT_RE = /<string>--(?:server|port)<\/string>\s*<string>(\d+)<\/string>/;
 const SYSTEMD_ENV_RE = /^Environment=([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm;
 const LAUNCHD_ENV_DICT_RE = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/;
 const LAUNCHD_ENV_ENTRY_RE = /<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g;
 
-/** Parse the `--port N` value out of an installed unit file (systemd or
+/** Parse the `--server N` value (or the legacy `--port N`) out of an installed unit file (systemd or
  *  launchd). Used to keep a reinstall idempotent (reuse the running port) and
  *  to regenerate units on `webmux update`. */
 export function readPortFromUnit(filePath: string): number | null {
@@ -439,7 +436,7 @@ async function install(
   const filePath = serviceFilePath(config);
   const alreadyInstalled = isInstalled(config);
 
-  // Pick the port for the unit. An explicit `--port` wins; otherwise, on
+  // Pick the port for the unit. An explicit `--server` wins; otherwise, on
   // reinstall, reuse the existing unit's port so a bare re-run is idempotent;
   // otherwise the default. webmux is one service per machine — there's no
   // other-instance scan.
@@ -451,7 +448,7 @@ async function install(
     const existingPort = readPortFromUnit(filePath);
     if (existingPort !== null && existingPort !== requestedPort) {
       chosenPort = existingPort;
-      portNote = `Reusing port ${existingPort} from the existing service unit (pass --port to override).`;
+      portNote = `Reusing port ${existingPort} from the existing service unit (pass --server to override).`;
     }
   }
 
@@ -665,7 +662,7 @@ async function logs(config: ServiceConfig): Promise<number> {
 
 export interface ParsedServiceCommand {
   action: string;
-  /** The `--port` value, null when omitted. */
+  /** The `--server` value, null when omitted. */
   port: number | null;
   autoPickup: boolean;
   autoConfirm: boolean;
@@ -678,9 +675,9 @@ export function parseServiceArgs(args: string[]): ParsedServiceCommand | null {
   const action = requireSubcommand("service", parsed);
   if (parsed.positionals[1]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[1]}`);
 
-  const rawPort = parsed.string("port");
+  const rawPort = parsed.string("server");
   const port = rawPort === undefined ? null : parseInt(rawPort, 10);
-  if (Number.isNaN(port)) throw new CommandUsageError("--port requires a numeric value");
+  if (Number.isNaN(port)) throw new CommandUsageError("--server requires a numeric value");
 
   const cliEnv = parseEnvCliArgs(parsed.strings("env"));
   if (cliEnv.errors.length > 0) throw new CommandUsageError(cliEnv.errors.join("; "));
@@ -737,7 +734,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
     platform,
     serviceName,
     webmuxPath,
-    port: parsed.port ?? parseInt(process.env.PORT || "5111", 10),
+    port: parsed.port ?? parseInt(process.env.WEBMUX_PORT || "5111", 10),
     envVars,
   };
 

@@ -148,7 +148,7 @@ export async function updateInstalledService(
   webmuxPath: string,
   runner: ServiceRunner = defaultRunner,
 ): Promise<UpdateOutcome> {
-  // Empty webmuxPath would write `ExecStart=  serve --port N` into the unit
+  // Empty webmuxPath would write `ExecStart=  serve --server N` into the unit
   // and silently break the next restart. Happens when `which webmux` returns
   // nothing after a botched global install. Skip regeneration entirely; the
   // existing unit's ExecStart is still valid, so a plain restart picks up the

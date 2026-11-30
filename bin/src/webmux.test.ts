@@ -10,6 +10,7 @@ const tempDirs: string[] = [];
 const decoder = new TextDecoder();
 const webmuxEntry = join(dirname(fileURLToPath(import.meta.url)), "webmux.ts");
 const originalPort = process.env.PORT;
+const originalServerPort = process.env.WEBMUX_PORT;
 const originalWorktreeId = process.env.WEBMUX_WORKTREE_ID;
 
 function runOrThrow(cmd: string[], cwd: string): void {
@@ -41,11 +42,10 @@ describe("webmux entrypoint", () => {
   });
 
   afterEach(async () => {
-    if (originalPort === undefined) {
-      delete process.env.PORT;
-    } else {
-      process.env.PORT = originalPort;
-    }
+    if (originalPort === undefined) delete process.env.PORT;
+    else process.env.PORT = originalPort;
+    if (originalServerPort === undefined) delete process.env.WEBMUX_PORT;
+    else process.env.WEBMUX_PORT = originalServerPort;
     if (originalWorktreeId === undefined) {
       delete process.env.WEBMUX_WORKTREE_ID;
     } else {
@@ -55,9 +55,9 @@ describe("webmux entrypoint", () => {
   });
 
   it("parses serve flags after the subcommand", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
-    expect(parseRootArgs(["serve", "--port", "8080", "--debug"])).toEqual({
+    expect(parseRootArgs(["serve", "--server", "8080", "--debug"])).toEqual({
       port: 8080,
       portExplicit: true,
       debug: true,
@@ -69,7 +69,7 @@ describe("webmux entrypoint", () => {
   });
 
   it("parses the global --json, and finds a --json among the command's own arguments", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
     expect(parseRootArgs(["--json", "list"])).toMatchObject({ json: true, command: "list", commandArgs: [] });
     expect(parseRootArgs(["list", "--json"])).toMatchObject({ json: false, command: "list", commandArgs: ["--json"] });
@@ -87,15 +87,15 @@ describe("webmux entrypoint", () => {
   });
 
   it("skips empty arguments before the command and after serve", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
     expect(parseRootArgs(["", "list", "--all"])).toMatchObject({ command: "list", commandArgs: ["--all"] });
     expect(parseRootArgs(["serve", "", "--debug"])).toMatchObject({ command: "serve", debug: true, commandArgs: [] });
   });
 
-  it("throws usage errors for an unknown command or a non-numeric --port", () => {
+  it("throws usage errors for an unknown command or a non-numeric --server", () => {
     expect(() => parseRootArgs(["bogus"])).toThrow(new CommandUsageError("Unknown command or option: bogus"));
-    expect(() => parseRootArgs(["--port", "abc", "list"])).toThrow(new CommandUsageError("--port requires a numeric value"));
+    expect(() => parseRootArgs(["--server", "abc", "list"])).toThrow(new CommandUsageError("--server requires a numeric value"));
   });
 
   it("exits 2 with the command synopsis on a usage error", () => {
@@ -105,7 +105,7 @@ describe("webmux entrypoint", () => {
   });
 
   it("parses --app flag", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
     expect(parseRootArgs(["serve", "--app"])).toEqual({
       port: 5111,
@@ -118,8 +118,8 @@ describe("webmux entrypoint", () => {
     });
   });
 
-  it("treats PORT from env as an explicit port", () => {
-    process.env.PORT = "5500";
+  it("treats WEBMUX_PORT from env as an explicit port", () => {
+    process.env.WEBMUX_PORT = "5500";
 
     expect(parseRootArgs(["serve"])).toEqual({
       port: 5500,
@@ -133,21 +133,21 @@ describe("webmux entrypoint", () => {
   });
 
   it("leaves service subcommand flags untouched", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
-    expect(parseRootArgs(["service", "install", "--port", "8080"])).toEqual({
+    expect(parseRootArgs(["service", "install", "--server", "8080"])).toEqual({
       port: 5111,
       portExplicit: false,
       debug: false,
       app: false,
       json: false,
       command: "service",
-      commandArgs: ["install", "--port", "8080"],
+      commandArgs: ["install", "--server", "8080"],
     });
   });
 
   it("parses prune as a worktree command", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
     expect(parseRootArgs(["prune"])).toEqual({
       port: 5111,
@@ -161,7 +161,7 @@ describe("webmux entrypoint", () => {
   });
 
   it("parses label as a worktree command", () => {
-    delete process.env.PORT;
+    delete process.env.WEBMUX_PORT;
 
     expect(parseRootArgs(["label", "feature/search", "--text", "Search ranking"])).toEqual({
       port: 5111,
@@ -174,67 +174,30 @@ describe("webmux entrypoint", () => {
     });
   });
 
-  it("ignores an inherited PORT for the port command so it finds the live server", () => {
-    process.env.PORT = "4100";
-
-    expect(parseRootArgs(["port", "get", "web", "--port", "5173"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      json: false,
-      command: "port",
-      commandArgs: ["get", "web", "--port", "5173"],
-    });
-    expect(parseRootArgs(["--port", "6000", "port", "get", "web"]).port).toBe(6000);
-  });
-
-  it("treats artifact as a worktree command that ignores an inherited PORT", () => {
-    process.env.PORT = "4100";
-
-    expect(parseRootArgs(["artifact", "add", "plan.md", "--title", "Plan"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      json: false,
-      command: "artifact",
-      commandArgs: ["add", "plan.md", "--title", "Plan"],
-    });
-    expect(parseRootArgs(["--port", "6000", "artifact", "ls"]).port).toBe(6000);
-  });
-
-  it("ignores an inherited PORT for every command inside a worktree shell", () => {
+  it("never reads PORT, for any command or inside a worktree shell", () => {
     process.env.PORT = "4100";
     process.env.WEBMUX_WORKTREE_ID = "wt_test";
 
-    expect(parseRootArgs(["send", "feature/search", "--prompt", "hi"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      json: false,
-      command: "send",
-      commandArgs: ["feature/search", "--prompt", "hi"],
-    });
     expect(parseRootArgs(["list"])).toMatchObject({ port: 5111, portExplicit: false });
-    expect(parseRootArgs(["oneshot"])).toMatchObject({ port: 5111, portExplicit: false });
+    expect(parseRootArgs(["port", "get", "web"])).toMatchObject({ port: 5111, portExplicit: false });
+    expect(parseRootArgs(["artifact", "ls"])).toMatchObject({ port: 5111, portExplicit: false });
     expect(parseRootArgs(["serve"])).toMatchObject({ port: 5111, portExplicit: false });
   });
 
-  it("honors an explicit --port flag inside a worktree shell", () => {
-    process.env.PORT = "4100";
-    process.env.WEBMUX_WORKTREE_ID = "wt_test";
-
-    expect(parseRootArgs(["--port", "6000", "list"])).toMatchObject({ port: 6000, portExplicit: true });
-    expect(parseRootArgs(["--port", "6000", "port", "get", "web"])).toMatchObject({ port: 6000, portExplicit: true });
+  it("keeps --port after the command for the command itself", () => {
+    expect(parseRootArgs(["port", "get", "web", "--port", "5173"])).toMatchObject({
+      port: 5111,
+      portExplicit: false,
+      commandArgs: ["get", "web", "--port", "5173"],
+    });
   });
 
-  it("keeps an inherited PORT outside a worktree shell", () => {
-    process.env.PORT = "4100";
+  it("honors --server and WEBMUX_PORT, the flag winning", () => {
+    process.env.WEBMUX_PORT = "4100";
 
     expect(parseRootArgs(["list"])).toMatchObject({ port: 4100, portExplicit: true });
-    expect(parseRootArgs(["--port", "6000", "list"])).toMatchObject({ port: 6000, portExplicit: true });
+    expect(parseRootArgs(["--server", "6000", "list"])).toMatchObject({ port: 6000, portExplicit: true });
+    expect(parseRootArgs(["--server", "6000", "port", "get", "web"])).toMatchObject({ port: 6000, portExplicit: true });
   });
 
   it("resolves the project from a subdirectory", async () => {
@@ -256,7 +219,7 @@ describe("webmux entrypoint", () => {
       cwd: nestedDir,
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...process.env, HOME: home, PORT: "1" },
+      env: { ...process.env, HOME: home, WEBMUX_PORT: "1" },
     });
     const stderr = decoder.decode(result.stderr).trim();
 

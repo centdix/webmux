@@ -21,7 +21,7 @@ Run those commands through `scripts/run-with-isolated-tmux.sh` so tmux uses a di
 Examples:
 
 - `bash scripts/run-with-isolated-tmux.sh bun test backend/src/__tests__/tmux-adapter.test.ts -t BunTmuxGateway`
-- `bash scripts/run-with-isolated-tmux.sh bun bin/webmux.js serve --port 6121`
+- `bash scripts/run-with-isolated-tmux.sh bun bin/webmux.js serve --server 6121`
 - `cfg="$(mktemp)" && printf '%s\n' 'set-option -g destroy-unattached on' > "$cfg" && WEBMUX_ISOLATED_TMUX_CONFIG="$cfg" bash scripts/run-with-isolated-tmux.sh bun test backend/src/__tests__/tmux-adapter.test.ts -t BunTmuxGateway; rm -f "$cfg"`
 
 ## Push & Open a Draft PR

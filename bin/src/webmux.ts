@@ -19,7 +19,7 @@ type RootCommand = CommandName | null;
 
 interface ParsedRootArgs {
   port: number;
-  /** True when the port came from the user (--port flag or pre-existing PORT
+  /** True when the port came from the user (--server flag or WEBMUX_PORT
    *  env). When false (the default 5111), server-backed CLI commands resolve to
    *  the live server for this project instead of assuming 5111. */
   portExplicit: boolean;
@@ -34,9 +34,8 @@ interface ParsedRootArgs {
 /** Global options come before the command; `serve` also takes them after it.
  *  Every other argument after the command is passed to the command untouched. */
 export function parseRootArgs(args: string[]): ParsedRootArgs {
-  let port = parseInt(process.env.PORT || "5111", 10);
-  let portExplicit = process.env.PORT !== undefined;
-  let portFromFlag = false;
+  let port = parseInt(process.env.WEBMUX_PORT || "5111", 10);
+  let portExplicit = process.env.WEBMUX_PORT !== undefined;
   let debug = false;
   let app = false;
   let json = false;
@@ -50,7 +49,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     if (command !== null && command !== "serve") break;
     if (token.kind === "positional" && token.value === "") continue;
 
-    // Only the exact spellings: `--port=N`, `--app=x` and grouped `-Vh` are not global options.
+    // Only the exact spellings: `--server=N`, `--app=x` and grouped `-Vh` are not global options.
     if (token.kind !== "option" || !rootFlagNames.has(token.name) || arg !== token.rawName) {
       if (command === "serve") {
         serveArgIndexes.add(token.index);
@@ -64,13 +63,12 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     }
 
     switch (token.name) {
-      case "port":
+      case "server":
         port = parseInt(token.value ?? "", 10);
         if (Number.isNaN(port)) {
-          throw new CommandUsageError("--port requires a numeric value");
+          throw new CommandUsageError("--server requires a numeric value");
         }
         portExplicit = true;
-        portFromFlag = true;
         break;
       case "app":
         app = true;
@@ -94,15 +92,6 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   const commandArgs = command === "serve"
     ? args.filter((_, index) => serveArgIndexes.has(index))
     : args.slice(commandIndex + 1);
-
-  // Inside a worktree shell (and for `webmux port` / `webmux artifact`, which run in agent shells),
-  // an inherited PORT is the app's dev-server port, not webmux's — only an
-  // explicit --port flag pins the server.
-  const inWorktreeShell = Boolean(process.env.WEBMUX_WORKTREE_ID);
-  if ((inWorktreeShell || command === "port" || command === "artifact") && !portFromFlag) {
-    port = 5111;
-    portExplicit = false;
-  }
 
   return {
     port,
