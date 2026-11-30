@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type { AgentSummary, AgentsUiConversationMessage } from "@webmux/api-contract";
-import { agentStreamsConversation, parseOneshotArgs, printNewMessages, resolveOneshotPrompt, runOneshot, runOneshotCommand, type ConversationPrintState } from "./oneshot";
+import type { AgentSummary, AgentsUiConversationMessage, ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { agentStreamsConversation, parseOneshotArgs, printNewMessages, reportOneshotEnd, resolveOneshotPrompt, runOneshot, runOneshotCommand, type ConversationPrintState } from "./oneshot";
 
 describe("parseOneshotArgs", () => {
   it("requires --prompt for new oneshots", () => {
@@ -43,7 +43,7 @@ describe("parseOneshotArgs", () => {
   it("rejects an empty stdin prompt", async () => {
     const parsed = parseOneshotArgs(["feature/search", "--prompt", "-"]);
     if (!parsed) throw new Error("expected parsed args");
-    await expect(resolveOneshotPrompt(parsed, async () => "\n")).rejects.toThrow("non-empty --prompt");
+    await expect(resolveOneshotPrompt(parsed, async () => "\n")).rejects.toThrow("--prompt cannot be empty");
   });
 
   it("parses agent, base, profile, env overrides", () => {
@@ -123,10 +123,11 @@ describe("runOneshot on an existing worktree", () => {
     }, { preconnect: originalFetch.preconnect });
   }
 
-  /** One served project `myproject` with one worktree `feature/search` whose id is `wt_1`. */
+  /** One served project `myproject` where `feature/search` names worktree `wt_1`, since renamed to `feature/renamed`. */
   const deps = {
     resolveServedProject: async (): Promise<string> => "myproject",
-    findWorktreeId: async (branch: string): Promise<string | null> => branch === "feature/search" ? "wt_1" : null,
+    findWorktree: async (ref: string): Promise<ProjectWorktreeSnapshot | null> =>
+      ref === "feature/search" ? { id: "wt_1", branch: "feature/renamed" } as ProjectWorktreeSnapshot : null,
   };
 
   function captureStderr(): string[] {
@@ -161,6 +162,20 @@ describe("runOneshot on an existing worktree", () => {
     expect(calls.some((call) => call.endsWith("/open"))).toBe(false);
     expect(calls).toContain("POST /api/projects/myproject/worktrees");
     expect(stderr.join("")).toContain("error: ");
+  });
+
+  it("fails with exit 3, creating nothing, for a worktree id that matches no worktree", async () => {
+    for (const ref of ["0b6f3c1e-8d2a-4f7b-9c3e-5a1d2e4f6b7c", "u-0123456789abcdef"]) {
+      const calls: string[] = [];
+      stubServer(calls);
+      const stderr = captureStderr();
+      const parsed = parseOneshotArgs([ref, "--prompt", "Keep going"]);
+      if (!parsed) throw new Error("expected parsed args");
+
+      expect(await runOneshot(parsed, 5111, deps)).toBe(3);
+      expect(calls).toEqual([]);
+      expect(stderr.join("")).toContain(`error: Worktree not found: ${ref}`);
+    }
   });
 
   /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`
@@ -270,7 +285,7 @@ describe("runOneshot on an existing worktree", () => {
 
     expect(await runResume(["--json"])).toBe(0);
     expect(ndjson(output)).toEqual([
-      { type: "started", worktree: "wt_1", branch: "feature/search", resumed: true },
+      { type: "started", worktree: "wt_1", branch: "feature/renamed", resumed: true },
       { type: "pr", number: 7, url: "https://github.com/o/r/pull/7", state: "opened" },
       {
         type: "outcome", kind: "agentFinished", prOpened: true, exitCode: 0, agentStatus: "idle",
@@ -296,12 +311,55 @@ describe("runOneshot on an existing worktree", () => {
     expect(ndjson(output).at(-1)).toMatchObject({ type: "outcome", kind: "disarmed", exitCode: 1, message: "oneshot watcher disarmed without an outcome" });
   }, 20_000);
 
-  it("reports a failure before the run starts as one JSON error object", async () => {
+  it("reports a failure before the run starts as one NDJSON outcome line", async () => {
     stubServer([]);
     const output = captureOutput();
 
     expect(await runResume(["--json"])).toBe(4);
-    expect(JSON.parse(output.stdout.join(""))).toEqual({ error: { code: "conflict", message: expect.any(String) } });
+    expect(output.stdout.join("").trimEnd().split("\n")).toHaveLength(1);
+    expect(ndjson(output)).toEqual([{ type: "outcome", kind: "error", prOpened: false, prs: [], exitCode: 4, message: expect.any(String) }]);
+  });
+
+  /** Sends SIGINT once `ready` holds, polling every 50ms. */
+  function interruptWhen(ready: () => boolean): void {
+    const timer = setInterval(() => {
+      if (!ready()) return;
+      clearInterval(timer);
+      process.emit("SIGINT");
+    }, 50);
+  }
+
+  it("prints only the interrupted and resume lines on Ctrl-C, naming the real branch", async () => {
+    const calls: string[] = [];
+    stubRunningServer(calls, { oneshot: { autoCloseOnDone: true }, oneshotOutcome: null });
+    const output = captureOutput();
+    interruptWhen(() => calls.filter((call) => call.startsWith("GET")).length >= 3);
+
+    expect(await runResume()).toBe(130);
+    const stdout = output.stdout.join("");
+    expect(stdout).toContain("[event] interrupted — worktree feature/renamed keeps running");
+    expect(stdout).toContain("resume with: webmux oneshot feature/renamed");
+    expect(output.stderr.join("")).not.toContain("[error]");
+    expect(process.listenerCount("SIGINT")).toBe(0);
+  });
+
+  it("ends --json with an interrupted outcome on Ctrl-C before the run starts", async () => {
+    const output = captureOutput();
+    const parsed = parseOneshotArgs(["feature/search", "--prompt", "Keep going", "--json"]);
+    if (!parsed) throw new Error("expected parsed args");
+    let resolving = false;
+    interruptWhen(() => resolving);
+
+    const code = await runOneshot(parsed, 5111, {
+      ...deps,
+      resolveServedProject: () => {
+        resolving = true;
+        return new Promise<string>(() => {});
+      },
+    });
+    expect(code).toBe(130);
+    expect(ndjson(output)).toEqual([{ type: "outcome", kind: "interrupted", prOpened: false, prs: [], exitCode: 130 }]);
+    expect(process.listenerCount("SIGINT")).toBe(0);
   });
 
   it("reports a usage error as JSON when --json is given to runOneshotCommand", async () => {
@@ -314,7 +372,8 @@ describe("runOneshot on an existing worktree", () => {
     } finally {
       console.log = originalLog;
     }
-    expect(JSON.parse(lines.join(""))).toEqual({ error: { code: "usage", message: "oneshot requires --prompt" } });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toEqual({ type: "outcome", kind: "error", prOpened: false, prs: [], exitCode: 2, message: "oneshot requires --prompt" });
   });
 });
 
@@ -340,5 +399,28 @@ describe("printNewMessages in json mode", () => {
     printNewMessages(state, [message("m1", "completed", "Hello"), message("m2", "completed", "  ")]);
     printNewMessages(state, [message("m1", "completed", "Hello")]);
     expect(events).toEqual([{ type: "message", role: "assistant", kind: "text", text: "Hello" }]);
+  });
+
+  it("emits a message that started empty once it completes", () => {
+    const events: unknown[] = [];
+    const state: ConversationPrintState = {
+      printedMessageIds: new Set(),
+      streamingItemId: null,
+      streamingText: "",
+      streamingTurnId: null,
+      streamingNeedsHeader: false,
+      lastStreamRevision: 0,
+      emit: (event) => void events.push(event),
+    };
+
+    printNewMessages(state, [message("m1", "inProgress", "")]);
+    printNewMessages(state, [message("m1", "completed", "Hello")]);
+    expect(events).toEqual([{ type: "message", role: "assistant", kind: "text", text: "Hello" }]);
+  });
+});
+
+describe("reportOneshotEnd", () => {
+  it("prints nothing for an interrupt, whose lines the signal handler prints", () => {
+    expect(reportOneshotEnd({ kind: "interrupted", exitCode: 130 }, null)).toBeNull();
   });
 });

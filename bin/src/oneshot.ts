@@ -1,6 +1,6 @@
 import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { commandWantsJson, getCommandUsage, parseCommandArgs, parseEnvOverrides } from "./commands";
-import { reportError } from "./errors";
+import { reportError, toCliError } from "./errors";
 import { EXIT_CODES, type ExitCode } from "./exit-codes";
 import { buildMessageEvent, buildOutcomeEvent, endFromOutcome, formatNdjsonLine, type OneshotEnd, type OneshotEvent, type OneshotPr } from "./oneshot-events";
 import { readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
@@ -208,7 +208,7 @@ export function printNewMessages(
   for (const message of messages) {
     if (state.printedMessageIds.has(message.id)) continue;
     if (state.emit) {
-      if (message.status === "inProgress" && message.text.trim().length > 0) continue;
+      if (message.status === "inProgress") continue;
       state.printedMessageIds.add(message.id);
       if (message.text.trim().length > 0) state.emit(buildMessageEvent(message));
       continue;
@@ -355,8 +355,9 @@ interface PollState {
   disarmedWithoutOutcomeReadings: number;
 }
 
-/** The text line printed when a run ends, and the stream it goes to. */
-function reportOneshotEnd(end: OneshotEnd, outcome: OneshotOutcome | null): { stream: "stdout" | "stderr"; line: string } {
+/** The text line printed when a run ends, and the stream it goes to; null for an interrupt, whose lines the signal handler prints. */
+export function reportOneshotEnd(end: OneshotEnd, outcome: OneshotOutcome | null): { stream: "stdout" | "stderr"; line: string } | null {
+  if (end.kind === "interrupted") return null;
   if (outcome) {
     const description = describeOneshotOutcome(outcome);
     return end.exitCode === EXIT_CODES.oneshotNoPr
@@ -511,13 +512,46 @@ function pollConversationHistory(
   };
 }
 
+/** A runtime worktree id: a UUID for worktrees webmux created, `u-<hash of path>` for unmanaged ones. */
+const WORKTREE_ID_PATTERN = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|u-[0-9a-f]{16})$/i;
+
 export interface OneshotDependencies {
   resolveServedProject?: (port: number) => Promise<string>;
-  /** The id of the worktree on a branch, null when none (see `findWorktreeOrNull`). */
-  findWorktreeId?: (branch: string) => Promise<string | null>;
+  /** The worktree a branch or an id names, null when none (see `findWorktreeOrNull`). */
+  findWorktree?: (ref: string) => Promise<ProjectWorktreeSnapshot | null>;
+}
+
+/** A failure before the run starts: text on stderr, or with `--json` one outcome line on stdout. */
+function reportOneshotFailure(error: unknown, json: boolean, stdout: (line: string) => void, stderr: (line: string) => void): ExitCode {
+  if (!json) return reportError(error, { command: "oneshot", stdout, stderr });
+  const { code, message } = toCliError(error);
+  stdout(formatNdjsonLine(buildOutcomeEvent({ kind: "error", exitCode: code, message }, [])));
+  return code;
 }
 
 export async function runOneshot(parsed: ParsedOneshotCommand, port: number, deps: OneshotDependencies = {}): Promise<number> {
+  // Signals are handled from the start: before the run starts an interrupt just
+  // exits, after it the run ends through `finish`.
+  let onInterrupt: () => void = () => {};
+  const onSignal = (): void => onInterrupt();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    return await followOneshot(parsed, port, deps, (handler) => {
+      onInterrupt = handler;
+    });
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+}
+
+async function followOneshot(
+  parsed: ParsedOneshotCommand,
+  port: number,
+  deps: OneshotDependencies,
+  setInterruptHandler: (handler: () => void) => void,
+): Promise<number> {
   const stdout = (line: string): void => {
     process.stdout.write(`${line}\n`);
   };
@@ -528,60 +562,63 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   // With --json stdout carries only NDJSON events; the human lines move to stderr.
   const log = json ? stderr : stdout;
   const emit = json ? (event: OneshotEvent): void => stdout(formatNdjsonLine(event)) : null;
-  const reportFailure = (error: unknown): ExitCode => reportError(error, { command: "oneshot", json, stdout, stderr });
 
-  try {
+  const interrupted = Promise.withResolvers<null>();
+  setInterruptHandler(() => interrupted.resolve(null));
+
+  const start = async (): Promise<{ worktreeId: string; branch: string; resumed: boolean }> => {
     oneshotProject = await (deps.resolveServedProject ?? resolveServedProjectPrefix)(port);
-  } catch (error) {
-    return reportFailure(toServerError(error, port));
-  }
-  const api = oneshotApi(port);
-  let branch = parsed.branch;
-  let worktreeId: string | null = null;
-  let resumed = false;
-  const body: CreateWorktreeRequest = { ...parsed.body };
-
-  try {
-    // If a worktree already exists for this branch, open it and send the
-    // prompt as a follow-up. Claude's --continue keeps the existing JSONL session.
-    const findWorktreeId = deps.findWorktreeId ?? (async (name: string) => (await findWorktreeOrNull(api, name))?.id ?? null);
-    const existingWorktreeId = branch ? await findWorktreeId(branch) : null;
+    const api = oneshotApi(port);
+    // If the worktree already exists, open it and send the prompt as a
+    // follow-up. Claude's --continue keeps the existing JSONL session.
+    const findWorktree = deps.findWorktree ?? ((ref: string) => findWorktreeOrNull(api, ref));
+    const existing = parsed.branch ? await findWorktree(parsed.branch) : null;
 
     // Hand the server the close responsibility so the run can finish
     // safely even if this CLI is killed. The watcher disarms itself the moment
     // a user interacts with the session in the browser.
     const oneshotConfig = { autoCloseOnDone: !parsed.keepOpen };
 
-    if (existingWorktreeId) {
-      resumed = true;
-      worktreeId = existingWorktreeId;
-      log(`[${timestamp()}] [event] worktree exists, resuming ${branch}`);
+    if (existing) {
+      log(`[${timestamp()}] [event] worktree exists, resuming ${existing.branch}`);
       // Pass the prompt directly to the agent's CLI (`claude --continue
       // <prompt>` / `codex resume --last -- <prompt>`) so it's processed
       // before the TUI starts. Avoids the paste/Enter race against Claude's
       // input loop.
       await api.openWorktree({
-        params: { id: worktreeId },
+        params: { id: existing.id },
         body: { prompt: parsed.prompt, oneshot: oneshotConfig },
       });
       log(`[${timestamp()}] [event] sent prompt`);
-    } else {
-      log(`[${timestamp()}] [event] creating worktree${branch ? ` ${branch}` : ""}...`);
-      const result = await api.createWorktree({
-        body: { ...body, source: "oneshot", oneshot: oneshotConfig },
-      });
-      ({ branch, worktreeId } = result.worktrees[0]);
-      log(`[${timestamp()}] [event] created ${branch}`);
+      return { worktreeId: existing.id, branch: existing.branch, resumed: true };
     }
-  } catch (error) {
-    return reportFailure(toServerError(error, port));
-  }
+    if (parsed.branch && WORKTREE_ID_PATTERN.test(parsed.branch)) {
+      throw new NotFoundError(`Worktree not found: ${parsed.branch}`);
+    }
+    log(`[${timestamp()}] [event] creating worktree${parsed.branch ? ` ${parsed.branch}` : ""}...`);
+    const result = await api.createWorktree({
+      body: { ...parsed.body, source: "oneshot", oneshot: oneshotConfig },
+    });
+    const { branch, worktreeId } = result.worktrees[0];
+    log(`[${timestamp()}] [event] created ${branch}`);
+    return { worktreeId, branch, resumed: false };
+  };
 
-  if (!branch || !worktreeId) {
-    return reportFailure(new Error("could not resolve branch"));
+  let started: Awaited<ReturnType<typeof start>> | null;
+  try {
+    started = await Promise.race([start(), interrupted.promise]);
+  } catch (error) {
+    return reportOneshotFailure(toServerError(error, port), json, stdout, stderr);
   }
+  if (!started) {
+    log(`\n[${timestamp()}] [event] interrupted`);
+    emit?.(buildOutcomeEvent({ kind: "interrupted", exitCode: EXIT_CODES.interrupted }, []));
+    return EXIT_CODES.interrupted;
+  }
+  const { worktreeId, branch, resumed } = started;
   emit?.({ type: "started", worktree: worktreeId, branch, resumed });
 
+  const api = oneshotApi(port);
   const pollState: PollState = {
     prs: [],
     seenPrUrls: new Set(),
@@ -593,25 +630,10 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
 
   /** Ends the run: the human line, then in `--json` mode the closing outcome event. */
   const reportEnd = (end: OneshotEnd, outcome: OneshotOutcome | null): void => {
-    const { stream, line } = reportOneshotEnd(end, outcome);
-    (stream === "stdout" ? log : stderr)(`[${timestamp()}] ${line}`);
+    const report = reportOneshotEnd(end, outcome);
+    if (report) (report.stream === "stdout" ? log : stderr)(`[${timestamp()}] ${report.line}`);
     emit?.(buildOutcomeEvent(end, pollState.prs));
   };
-
-  // `closed` is the default lifecycle for a freshly upserted worktree before
-  // the agent's first event arrives — don't treat it as ready in that window or
-  // the watcher (also driven by `closed`) and our own poller could race on
-  // a cold-start session.
-  const worktree = await waitForWorktree(
-    oneshotApi(port),
-    worktreeId,
-    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
-    { intervalMs: 500, timeoutMs: 60_000 },
-  );
-  if (!worktree) {
-    reportEnd({ kind: "error", exitCode: EXIT_CODES.failed, message: `timed out waiting for ${branch} session to start` }, null);
-    return EXIT_CODES.failed;
-  }
 
   const conversationState: ConversationPrintState = {
     printedMessageIds: new Set(),
@@ -623,10 +645,53 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     emit,
   };
 
+  let resolveExit!: (code: number) => void;
+  const exitPromise = new Promise<number>((resolve) => {
+    resolveExit = resolve;
+  });
+  let exiting = false;
+  const abort = new AbortController();
+  let stream: { close: () => void } | null = null;
+  let historyPoller: { stop: () => void } | null = null;
+  let poller: { stop: () => void } | null = null;
+  const finish = (end: OneshotEnd, outcome: OneshotOutcome | null = null): void => {
+    if (exiting) return;
+    exiting = true;
+    abort.abort();
+    stream?.close();
+    historyPoller?.stop();
+    poller?.stop();
+    flushStreamingLine(conversationState);
+    reportEnd(end, outcome);
+    resolveExit(end.exitCode);
+  };
+
+  setInterruptHandler(() => {
+    log(`\n[${timestamp()}] [event] interrupted — worktree ${branch} keeps running`);
+    log(`[${timestamp()}] [event] resume with: webmux oneshot ${branch} --prompt "…"`);
+    finish({ kind: "interrupted", exitCode: EXIT_CODES.interrupted });
+  });
+
+  // `closed` is the default lifecycle for a freshly upserted worktree before
+  // the agent's first event arrives — don't treat it as ready in that window or
+  // the watcher (also driven by `closed`) and our own poller could race on
+  // a cold-start session.
+  const worktree = await waitForWorktree(
+    api,
+    worktreeId,
+    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
+    { intervalMs: 500, timeoutMs: 60_000, signal: abort.signal },
+  );
+  if (!worktree) {
+    finish({ kind: "error", exitCode: EXIT_CODES.failed, message: `timed out waiting for ${branch} session to start` });
+    return await exitPromise;
+  }
+
   // Agents without a readable transcript (opencode, pi, custom agents) have no conversation to
   // stream: the server rejects the socket, so opening it would retry itself into a failure.
   // The run is still driven to completion by the project-state poller below.
   const streamsConversation = await agentHasConversationHistory(worktree.agentName, port);
+  if (exiting) return await exitPromise;
   if (!streamsConversation) {
     log(`[${timestamp()}] [event] ${worktree.agentLabel ?? "this agent"} has no readable transcript — reporting run events only`);
   }
@@ -635,30 +700,12 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   if (streamsConversation) {
     try {
       const initial = await api.fetchAgentsWorktreeConversationHistory({ params: { id: worktreeId } });
-      printConversationHistory(initial, conversationState);
+      if (!exiting) printConversationHistory(initial, conversationState);
     } catch {
       // History may not exist yet on a fresh worktree — fall through to streaming.
     }
   }
-
-  let resolveExit!: (code: number) => void;
-  const exitPromise = new Promise<number>((resolve) => {
-    resolveExit = resolve;
-  });
-  let exiting = false;
-  let stream: { close: () => void } | null = null;
-  let historyPoller: { stop: () => void } | null = null;
-  let poller: { stop: () => void } | null = null;
-  const finish = (end: OneshotEnd, outcome: OneshotOutcome | null = null): void => {
-    if (exiting) return;
-    exiting = true;
-    stream?.close();
-    historyPoller?.stop();
-    poller?.stop();
-    flushStreamingLine(conversationState);
-    reportEnd(end, outcome);
-    resolveExit(end.exitCode);
-  };
+  if (exiting) return await exitPromise;
 
   if (streamsConversation) {
     stream = streamConversation(worktreeId, port, conversationState, stderr, (reason) => {
@@ -689,24 +736,11 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
     },
   });
 
-  const onSignal = (): void => {
-    log(`\n[${timestamp()}] [event] interrupted — worktree ${branch} keeps running`);
-    log(`[${timestamp()}] [event] resume with: webmux oneshot ${branch} --prompt "…"`);
-    finish({ kind: "interrupted", exitCode: EXIT_CODES.interrupted });
-  };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
-
-  const finalExit = await exitPromise;
-  process.off("SIGINT", onSignal);
-  process.off("SIGTERM", onSignal);
-
   // Auto-close is driven by the server-side oneshot
   // watcher (see backend/src/services/oneshot-watcher-service.ts). The CLI
   // armed the watcher on create/open via `oneshot: { ... }` in the request
   // body, so the run can finish safely even if this CLI is killed.
-
-  return finalExit;
+  return await exitPromise;
 }
 
 export async function runOneshotCommand(
@@ -719,7 +753,7 @@ export async function runOneshotCommand(
     parsed = parseOneshotArgs(args);
     if (parsed) parsed = await resolveOneshotPrompt({ ...parsed, json: parsed.json || json }, readStdin);
   } catch (error) {
-    return reportError(error, { command: "oneshot", json: json || commandWantsJson("oneshot", args) });
+    return reportOneshotFailure(error, json || commandWantsJson("oneshot", args), (line) => console.log(line), (line) => console.error(line));
   }
 
   if (!parsed) {

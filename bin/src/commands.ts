@@ -170,6 +170,7 @@ export const COMMANDS = [
       "Runs an agent worktree start-to-finish, streaming the conversation to stdout.",
       "If <worktree> (a branch or an id) exists, it is resumed and the prompt is sent",
       "to its agent; otherwise it is created, with <worktree> as the new branch name.",
+      "A <worktree> that looks like a worktree id but matches none fails with exit 3.",
       "Does not change the focused tmux session. The server-side oneshot watcher",
       "closes the worktree session once the agent finishes, even if this CLI is",
       "killed mid-run.",
@@ -188,6 +189,7 @@ export const COMMANDS = [
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
       { name: "keep-open", help: "Don't auto-close the worktree session when the agent finishes" },
+      { name: "json", help: "Print NDJSON events on stdout; the last line is the outcome" },
     ],
     exitCodes: [
       { code: 0, meaning: "the agent finished after opening a PR" },
@@ -440,7 +442,8 @@ export function getCommandSpec(name: CommandName): CommandSpec {
 
 /** The command's own flags, plus `--json` when it has a JSON output. */
 export function commandFlags(spec: CommandSpec): FlagSpec[] {
-  return [...spec.flags ?? [], ...spec.json ? [JSON_FLAG] : []];
+  const flags = spec.flags ?? [];
+  return spec.json && !flags.some((flag) => flag.name === JSON_FLAG.name) ? [...flags, JSON_FLAG] : [...flags];
 }
 
 export function supportsJson(name: CommandName): boolean {
@@ -450,7 +453,7 @@ export function supportsJson(name: CommandName): boolean {
 /** True when `--json` appears among a command's own arguments (not as the value of another flag). */
 export function commandWantsJson(name: CommandName, args: string[]): boolean {
   const flags = commandFlags(getCommandSpec(name));
-  if (!flags.includes(JSON_FLAG)) return false;
+  if (!flags.some((flag) => flag.name === JSON_FLAG.name)) return false;
   return tokenizeArgs(args, flags).some((token) => token.kind === "option" && token.name === JSON_FLAG.name && args[token.index] === "--json");
 }
 
