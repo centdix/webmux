@@ -351,15 +351,6 @@ export const COMMANDS = [
     json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }; with --dry-run, removed lists what would be removed",
   },
   {
-    name: "restore",
-    summary: "Re-open all worktree sessions that were open before",
-    usage: ["webmux restore [--focus | --no-focus]"],
-    description: ["Re-open every worktree session that was open the last time sessions were saved."],
-    flags: focusFlags(true, "the first restored session"),
-    exitCodes: [{ code: 1, meaning: "a session failed to restore" }],
-    json: "{ restored: [{ branch, tmux }], skipped: [{ branch, reason }], failed: [{ branch, error }] }",
-  },
-  {
     name: "project",
     summary: "List, add, or remove projects served by the dashboard",
     usage: ["webmux project ls | add [<path>] | rm <prefix>"],
