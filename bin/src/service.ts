@@ -567,7 +567,7 @@ function requireInstalled(config: ServiceConfig): void {
   if (!isInstalled(config)) throw new NotFoundError("Service is not installed.");
 }
 
-async function uninstall(config: ServiceConfig): Promise<number> {
+async function uninstall(config: ServiceConfig, autoConfirm: boolean): Promise<number> {
   const filePath = serviceFilePath(config);
   requireInstalled(config);
 
@@ -583,10 +583,16 @@ async function uninstall(config: ServiceConfig): Promise<number> {
     "Uninstall service",
   );
 
-  const ok = await p.confirm({ message: "Proceed?" });
-  if (p.isCancel(ok) || !ok) {
-    p.log.info("Aborted.");
-    return 0;
+  const decision = resolveConfirmDecision(autoConfirm, isInteractive());
+  if (decision === "abort-noninteractive") {
+    throw new CommandUsageError("Non-interactive environment — not uninstalling. Re-run with --yes to confirm and apply the plan above.");
+  }
+  if (decision === "prompt") {
+    const ok = await p.confirm({ message: "Proceed?" });
+    if (p.isCancel(ok) || !ok) {
+      p.log.info("Aborted.");
+      return 0;
+    }
   }
 
   // Removal is best-effort on purpose: a failing systemctl/launchctl step must not stop the unit file removal.
@@ -745,7 +751,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
     case "install":
       return await install(config, parsed.port !== null, envVarNotes, parsed.autoConfirm);
     case "uninstall":
-      return await uninstall(config);
+      return await uninstall(config, parsed.autoConfirm);
     case "restart":
       return restart(config);
     case "status":
