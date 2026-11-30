@@ -8,6 +8,7 @@ import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./comman
 import { NotFoundError, reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson } from "./output";
+import { isInteractive } from "./stdin";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -416,13 +417,6 @@ function redactSecretsInUnit(content: string, envVars: Record<string, string>): 
     out = out.split(value).join(masked);
   }
   return out;
-}
-
-/** Whether we can prompt the user. In a non-TTY (CI, a pipe, a service runner)
- *  stdin can't answer a confirm, so callers print the plan and bail with a
- *  `--yes` hint instead of hanging on a prompt nobody can see. */
-function isInteractive(): boolean {
-  return Boolean(process.stdin.isTTY);
 }
 
 export type ConfirmDecision = "proceed" | "prompt" | "abort-noninteractive";

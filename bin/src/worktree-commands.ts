@@ -18,7 +18,7 @@ import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, requireSubcomma
 import { reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson, formatRow, formatTable, infoSink, type Cell } from "./output";
-import { readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
+import { isInteractive as isStdinInteractive, readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
 import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -60,8 +60,7 @@ interface WorktreeCommandDependencies {
   switchToTmuxWindow?: (target: TmuxTarget) => void;
   /** Whether stdin can answer a confirmation prompt. Defaults to `process.stdin.isTTY`. */
   isInteractive?: () => boolean;
-  /** With `toStderr`, the prompt is drawn on stderr so stdout holds only the JSON result. */
-  confirmPrune?: (worktreeCount: number, toStderr: boolean) => Promise<boolean>;
+  confirmPrune?: (worktreeCount: number) => Promise<boolean>;
   /** Resolve the served project's prefix for server-backed commands.
    *  Injectable so tests can exercise the HTTP shape without a live server. */
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
@@ -353,11 +352,10 @@ export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
   return { search: parsed.string("search") ?? "", allProjects: parsed.flag("all-projects") };
 }
 
-async function defaultConfirmPrune(worktreeCount: number, toStderr: boolean): Promise<boolean> {
+async function defaultConfirmPrune(worktreeCount: number): Promise<boolean> {
   const response = await p.confirm({
     message: `Prune ${worktreeCount} closed worktree${worktreeCount === 1 ? "" : "s"}? This action cannot be undone.`,
     initialValue: false,
-    ...(toStderr ? { output: process.stderr } : {}),
   });
   return !p.isCancel(response) && response;
 }
@@ -513,7 +511,7 @@ export async function runWorktreeCommand(
   const readStdin = deps.readStdin ?? readProcessStdin;
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
-  const isInteractive = deps.isInteractive ?? ((): boolean => Boolean(process.stdin.isTTY));
+  const isInteractive = deps.isInteractive ?? isStdinInteractive;
 
   try {
     if (context.command === "add") {
@@ -622,7 +620,7 @@ export async function runWorktreeCommand(
           return { preview, result: null };
         }
         if (dryRun) return { preview, result: null };
-        if (!yes && !await confirmPrune(preview.branches.length, json)) {
+        if (!yes && !await confirmPrune(preview.branches.length)) {
           info("Aborted.");
           return { preview, result: null };
         }

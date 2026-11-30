@@ -902,7 +902,7 @@ describe("runWorktreeCommand", () => {
       stubProjectApi((_call, body) => Response.json((body as { dryRun?: boolean }).dryRun
         ? { branches: ["a", "b"], skipped: [{ branch: "c", reason: "busy" }], failed: [] }
         : { branches: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] }));
-      const prompts: boolean[] = [];
+      const prompts: number[] = [];
       const stdout: string[] = [];
 
       const exitCode = await runWorktreeCommand(
@@ -910,8 +910,8 @@ describe("runWorktreeCommand", () => {
         {
           resolveServedProject: async () => "myproject",
           stdout: (message) => stdout.push(message),
-          confirmPrune: async (_count, toStderr) => {
-            prompts.push(toStderr);
+          confirmPrune: async (count) => {
+            prompts.push(count);
             return true;
           },
         },
