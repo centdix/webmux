@@ -2,7 +2,7 @@ import * as p from "@clack/prompts";
 import { createHubApi, createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getCommandUsage, parseCommandArgs, parseEnvOverrides, type WorktreeCommandName } from "./commands";
+import { getCommandUsage, parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
 import { CommandUsageError, findWorktree, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
@@ -345,14 +345,6 @@ export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   }
 
   return { branch: validBranch, text, preamble: parsed.string("preamble") };
-}
-
-/** `prune` and `restore` take no arguments; false means `--help`. */
-function parseNoArgCommand(command: "prune" | "restore", args: string[]): boolean {
-  const parsed = parseCommandArgs(command, args);
-  if (!parsed) return false;
-  if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
-  return true;
 }
 
 export function parseListCommandArgs(args: string[]): ParsedListCommand | null {

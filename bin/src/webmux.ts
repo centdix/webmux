@@ -7,7 +7,7 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
-import { CommandUsageError, ROOT_FLAGS, getCommandUsage, isCommandName, isWorktreeCommandName, parseCommandArgs, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
+import { CommandUsageError, ROOT_FLAGS, getCommandUsage, isCommandName, isWorktreeCommandName, parseNoArgCommand, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
 import { getRootUsage } from "./help";
 
@@ -123,15 +123,11 @@ async function exitWith(command: CommandName, run: () => number | Promise<number
   process.exit(code);
 }
 
-/** Parses a command that takes no arguments; false means `--help` was printed. */
+/** Runs a no-argument command's handler, printing its usage for `--help`. */
 function parseNoArgs(command: CommandName, args: string[]): boolean {
-  const parsed = parseCommandArgs(command, args);
-  if (!parsed) {
-    console.log(getCommandUsage(command));
-    return false;
-  }
-  if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
-  return true;
+  if (parseNoArgCommand(command, args)) return true;
+  console.log(getCommandUsage(command));
+  return false;
 }
 
 async function runUpdate(): Promise<number> {
@@ -355,7 +351,9 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   if (parsed.commandArgs[0] !== undefined) {
-    process.exit(reportError(new CommandUsageError(`Unexpected argument: ${parsed.commandArgs[0]}`), { command: "serve" }));
+    const [extra] = parsed.commandArgs;
+    const message = extra.startsWith("-") ? `Unknown option: ${extra}` : `Unexpected argument: ${extra}`;
+    process.exit(reportError(new CommandUsageError(message), { command: "serve" }));
   }
 
   // No `.webmux.yaml` requirement here: the server serves every known project

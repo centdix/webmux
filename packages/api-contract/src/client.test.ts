@@ -144,6 +144,22 @@ describe("createProjectApi", () => {
     await expect(api.fetchWorktrees()).rejects.toThrow("expected JSON, got HTML");
   });
 
+  it("keeps ts-rest's error for an undeclared 2xx status instead of surfacing the body as an ApiError", async () => {
+    const api = createProjectApi("myproject", {
+      origin: "https://example.com",
+      api: async () => ({
+        status: 200,
+        body: "<!doctype html><html></html>",
+        headers: new Headers({ "content-type": "text/html;charset=utf-8" }),
+      }),
+    });
+
+    const error = await api.createWorktreeTab({ params: { id: "wt_1" } }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect((error as Error).message).not.toContain("<!doctype html>");
+  });
+
   it("throws API error messages from json error bodies", async () => {
     const api = createProjectApi("myproject", {
       origin: "https://example.com",

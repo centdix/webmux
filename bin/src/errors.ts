@@ -12,7 +12,8 @@ export class ServerUnreachableError extends Error {}
  *  `TypeError`/`Error` with `code: "ConnectionRefused"` (or `ConnectionClosed`/`FailedToOpenSocket`); Node-style
  *  runtimes throw `TypeError: fetch failed`, whose `cause.code` is an errno such as `ECONNREFUSED`. */
 export function isConnectionError(error: Error): boolean {
-  const codeOf = (value: unknown): unknown => (value as { code?: unknown } | null)?.code;
+  const codeOf = (value: unknown): unknown =>
+    typeof value === "object" && value !== null && "code" in value ? value.code : undefined;
   const code = codeOf(error) ?? codeOf(error.cause);
   if (typeof code === "string") {
     return code === "ConnectionRefused" || code === "ConnectionClosed" || code === "FailedToOpenSocket" || code.startsWith("ECONN");

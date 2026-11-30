@@ -104,7 +104,7 @@ export const COMMANDS = [
       { name: "no-auto-env", help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"] },
     ],
     exitCodes: [
-      { code: 1, meaning: "status: the service is not running" },
+      { code: 1, meaning: "status: the service is not loaded or not running (Linux: not active)" },
       { code: 2, meaning: "install in a non-interactive shell without --yes" },
       { code: 3, meaning: "the service is not installed" },
     ],
@@ -350,6 +350,14 @@ export function requireSubcommand(name: CommandName, parsed: ParsedCommandArgs):
   if (!subcommand) throw new CommandUsageError(`Missing subcommand: ${choices.join("|")}`);
   if (!choices.includes(subcommand)) throw new CommandUsageError(`Unknown ${name} subcommand: ${subcommand}`);
   return subcommand;
+}
+
+/** Parses a command that takes no arguments; false means `--help` (the caller prints the usage). */
+export function parseNoArgCommand(name: CommandName, args: string[]): boolean {
+  const parsed = parseCommandArgs(name, args);
+  if (!parsed) return false;
+  if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
+  return true;
 }
 
 /** Commands whose first argument is a worktree branch (completed from `git worktree list`). */

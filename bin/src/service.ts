@@ -587,6 +587,7 @@ async function uninstall(config: ServiceConfig): Promise<number> {
     return 0;
   }
 
+  // Removal is best-effort on purpose: a failing systemctl/launchctl step must not stop the unit file removal.
   for (const cmd of commands) {
     const result = runCommand(cmd);
     if (!result.success) {

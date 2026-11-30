@@ -93,12 +93,12 @@ function withEncodedPathParams(args: unknown[]): unknown[] {
   ];
 }
 
-/** A status the route does not declare still carries the server's error text. */
+/** A non-2xx status the route does not declare still carries the server's error text. */
 async function callRoute(routeCall: RouteCall, args: unknown[]): Promise<unknown> {
   try {
     return await routeCall(...withEncodedPathParams(args));
   } catch (error) {
-    if (error instanceof UnknownStatusError) {
+    if (error instanceof UnknownStatusError && (error.response.status < 200 || error.response.status > 299)) {
       throw new ApiError(errorMessageFromResponse(error.response.body, error.response.status), error.response.status);
     }
     throw error;
