@@ -10,7 +10,6 @@ import {
   RemoveWorktreeRequestSchema,
   RemoveWorktreeResponseSchema,
   RegisterWorktreeArtifactRequestSchema,
-  RestoreSessionsResponseSchema,
   WorktreeArtifactSchema,
 } from "./schemas";
 
@@ -122,17 +121,9 @@ describe("CreateWorktreeResponseSchema", () => {
 });
 
 describe("tmux targets", () => {
-  it("are required on open and restore responses", () => {
+  it("are required on open responses", () => {
     expect(OpenWorktreeResponseSchema.parse({ ok: true, tmux: tmuxTarget })).toEqual({ ok: true, tmux: tmuxTarget });
     expect(OpenWorktreeResponseSchema.safeParse({ ok: true }).success).toBe(false);
-
-    const restore = {
-      restored: [{ branch: "feature/a", tmux: tmuxTarget }],
-      skipped: [{ branch: "feature/b", reason: "already open" }],
-      failed: [{ branch: "feature/c", error: "boom" }],
-    };
-    expect(RestoreSessionsResponseSchema.parse(restore)).toEqual(restore);
-    expect(RestoreSessionsResponseSchema.safeParse({ ...restore, restored: [{ branch: "feature/a" }] }).success).toBe(false);
   });
 });
 

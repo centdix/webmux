@@ -1,4 +1,4 @@
-import type { RestoreSessionsResponse, TmuxTarget } from "@webmux/api-contract";
+import type { TmuxTarget } from "@webmux/api-contract";
 import { basename, resolve } from "node:path";
 import type { GitGateway, GitWorktreeEntry } from "../adapters/git";
 import {
@@ -117,6 +117,12 @@ export async function readOpenSessionsSnapshot(gitDir: string): Promise<OpenSess
   return await readOpenSessionsState(gitDir);
 }
 
+export interface RestoreSessionsResult {
+  restored: Array<{ branch: string; tmux: TmuxTarget }>;
+  skipped: Array<{ branch: string; reason: string }>;
+  failed: Array<{ branch: string; error: string }>;
+}
+
 export interface RestoreSessionsDependencies {
   /** Branches open when sessions were last saved. */
   readSavedBranches: () => Promise<string[]>;
@@ -129,8 +135,8 @@ export interface RestoreSessionsDependencies {
 /** Re-open every saved session that is closed, one at a time; a failure doesn't stop the others. */
 export async function restoreOpenSessions(
   deps: RestoreSessionsDependencies,
-): Promise<RestoreSessionsResponse> {
-  const result: RestoreSessionsResponse = { restored: [], skipped: [], failed: [] };
+): Promise<RestoreSessionsResult> {
+  const result: RestoreSessionsResult = { restored: [], skipped: [], failed: [] };
   for (const branch of await deps.readSavedBranches()) {
     const worktree = deps.findWorktree(branch);
     if (!worktree) {
@@ -153,7 +159,7 @@ export async function restoreOpenSessions(
 
 export interface StartupRestoreDependencies {
   /** Re-opens the saved sessions of the project. */
-  restore: () => Promise<RestoreSessionsResponse>;
+  restore: () => Promise<RestoreSessionsResult>;
   /** Starts the snapshot saver and returns its stop function. */
   startSnapshotMonitor: () => () => void;
   /** Names the project in the logs. */

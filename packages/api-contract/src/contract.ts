@@ -20,7 +20,6 @@ import {
   PruneWorktreesResponseSchema,
   RemoveWorktreeRequestSchema,
   RemoveWorktreeResponseSchema,
-  RestoreSessionsResponseSchema,
   EnabledResponseSchema,
   ErrorResponseSchema,
   OkResponseSchema,
@@ -100,7 +99,6 @@ export const projectApiPaths = {
   fetchWorktrees: "/worktrees",
   createWorktree: "/worktrees",
   pruneWorktrees: "/worktrees/prune",
-  restoreSessions: "/sessions/restore",
   removeWorktree: "/worktrees/:id",
   openWorktree: "/worktrees/:id/open",
   fetchNativeTerminalLaunch: "/worktrees/:id/terminal-launch",
@@ -237,15 +235,6 @@ export const projectContract = c.router({
     body: PruneWorktreesRequestSchema,
     responses: {
       200: PruneWorktreesResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  restoreSessions: {
-    method: "POST",
-    path: projectApiPaths.restoreSessions,
-    body: c.noBody(),
-    responses: {
-      200: RestoreSessionsResponseSchema,
       ...commonErrorResponses,
     },
   },

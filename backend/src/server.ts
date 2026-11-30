@@ -25,7 +25,6 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
-  type RestoreSessionsResponse,
   type TmuxTarget,
   UpsertCustomAgentRequestSchema,
   WorktreeIdParamsSchema,
@@ -120,6 +119,7 @@ import { pullMainBranch, forcePullMainBranch, startAutoPullMonitor } from "./ser
 import {
   readOpenSessionsSnapshot,
   restoreOpenSessions,
+  type RestoreSessionsResult,
   startSessionSnapshotMonitor,
   startSessionsWithRestore,
 } from "./services/session-restore-service";
@@ -1403,7 +1403,7 @@ async function apiPruneWorktrees(req: Request): Promise<Response> {
   return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
 }
 
-async function restoreSavedSessions(): Promise<RestoreSessionsResponse> {
+async function restoreSavedSessions(): Promise<RestoreSessionsResult> {
   await reconciliationService.reconcile(PROJECT_DIR, { force: true });
   return await restoreOpenSessions({
     readSavedBranches: async () => (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
@@ -1413,12 +1413,6 @@ async function restoreSavedSessions(): Promise<RestoreSessionsResponse> {
     },
     openWorktree: openGuardedWorktree,
   });
-}
-
-async function apiRestoreSessions(): Promise<Response> {
-  const result = await restoreSavedSessions();
-  log.info(`[sessions:restore] restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
-  return jsonResponse(result);
 }
 
 async function apiCloseWorktree(id: string): Promise<Response> {
@@ -1840,10 +1834,6 @@ function parseNotificationIdParam(params: Record<string, string>):
 
     [projectApiPaths.pruneWorktrees]: {
       POST: (req) => catching(routeLabel("POST", projectApiPaths.pruneWorktrees), () => apiPruneWorktrees(req)),
-    },
-
-    [projectApiPaths.restoreSessions]: {
-      POST: () => catching(routeLabel("POST", projectApiPaths.restoreSessions), () => apiRestoreSessions()),
     },
 
     [projectApiPaths.removeWorktree]: {

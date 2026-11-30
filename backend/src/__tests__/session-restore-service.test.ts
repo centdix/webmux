@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import type { RestoreSessionsResponse } from "@webmux/api-contract";
 import {
   buildOpenSessionsState,
   computeOpenBranches,
   restoreOpenSessions,
   saveOpenSessionsSnapshot,
   startSessionsWithRestore,
+  type RestoreSessionsResult,
 } from "../services/session-restore-service";
 import { log } from "../lib/log";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../adapters/tmux";
@@ -179,7 +179,7 @@ describe("restoreOpenSessions", () => {
 });
 
 describe("startSessionsWithRestore", () => {
-  const EMPTY: RestoreSessionsResponse = { restored: [], skipped: [], failed: [] };
+  const EMPTY: RestoreSessionsResult = { restored: [], skipped: [], failed: [] };
   const spies = [spyOn(log, "info").mockImplementation(() => {}), spyOn(log, "warn").mockImplementation(() => {}), spyOn(log, "error").mockImplementation(() => {})];
   const [info, warn, error] = spies;
 
@@ -187,23 +187,23 @@ describe("startSessionsWithRestore", () => {
     for (const spy of spies) spy.mockClear();
   });
 
-  function deferred(): { promise: Promise<RestoreSessionsResponse>; resolve: (value: RestoreSessionsResponse) => void; reject: (reason: Error) => void } {
-    let resolve: (value: RestoreSessionsResponse) => void = () => {};
+  function deferred(): { promise: Promise<RestoreSessionsResult>; resolve: (value: RestoreSessionsResult) => void; reject: (reason: Error) => void } {
+    let resolve: (value: RestoreSessionsResult) => void = () => {};
     let reject: (reason: Error) => void = () => {};
-    const promise = new Promise<RestoreSessionsResponse>((res, rej) => {
+    const promise = new Promise<RestoreSessionsResult>((res, rej) => {
       resolve = res;
       reject = rej;
     });
     return { promise, resolve, reject };
   }
 
-  function makeDeps(restore: () => Promise<RestoreSessionsResponse>) {
+  function makeDeps(restore: () => Promise<RestoreSessionsResult>) {
     const events: string[] = [];
     return {
       events,
       deps: {
         label: "/repo",
-        restore: async (): Promise<RestoreSessionsResponse> => {
+        restore: async (): Promise<RestoreSessionsResult> => {
           events.push("restore");
           return await restore();
         },
