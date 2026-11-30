@@ -27,7 +27,7 @@ describe("buildHelpJson", () => {
     expect(help.exitCodes).toEqual([...EXIT_CODE_TABLE]);
     const add = help.commands.find((command) => command.name === "add");
     expect(add?.flags.some((flag) => flag.name === "branch")).toBe(false);
-    expect(add?.flags).toContainEqual({ name: "detach", short: "d", help: "Create worktree without switching to it" });
+    expect(add?.flags).toContainEqual({ name: "no-focus", help: "Stay in the current tmux window (default)" });
     const service = help.commands.find((command) => command.name === "service");
     expect(service?.subcommands.map((subcommand) => subcommand.name)).toEqual(["install", "uninstall", "restart", "status", "logs"]);
     expect(add?.flags).toContainEqual({ name: "json", help: "Print one JSON object on stdout, errors included" });

@@ -43,7 +43,8 @@ describe("parseCommandArgs", () => {
 describe("getCommandUsage", () => {
   it("lists visible flags with aligned help and hides hidden ones", () => {
     const usage = getCommandUsage("add");
-    expect(usage).toContain("  -d, --detach             Create worktree without switching to it");
+    expect(usage).toContain("  --focus                  Switch tmux to the new worktree's tmux window");
+    expect(usage).toContain("  --no-focus               Stay in the current tmux window (default)");
     expect(usage).toContain("  --from-linear ID         Bootstrap from a Linear issue");
     expect(usage).toContain("\n                           context, plus the branch of any linked PR");
     expect(usage).not.toContain("--branch");

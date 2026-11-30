@@ -145,7 +145,7 @@ async function exitWith(command: CommandName, run: () => number | Promise<number
 
 /** Runs a no-argument command's handler, printing its usage for `--help`. */
 function parseNoArgs(command: CommandName, args: string[]): boolean {
-  if (parseNoArgCommand(command, args)) return true;
+  if (parseNoArgCommand(command, args) !== null) return true;
   console.log(getCommandUsage(command));
   return false;
 }

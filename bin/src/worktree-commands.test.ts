@@ -243,42 +243,40 @@ describe("parseAddCommandArgs", () => {
           BAR: "baz",
         },
       },
-      detach: false,
+      focus: false,
     } satisfies ParsedAddCommand);
   });
 
   it("parses --existing flag", () => {
     expect(parseAddCommandArgs(["feature/search", "--existing"])).toEqual({
       input: { branch: "feature/search", mode: "existing" },
-      detach: false,
+      focus: false,
     });
   });
 
   it("parses --existing with other flags", () => {
-    expect(parseAddCommandArgs(["feature/search", "--existing", "--agent", "claude", "--detach"])).toEqual({
+    expect(parseAddCommandArgs(["feature/search", "--existing", "--agent", "claude", "--focus"])).toEqual({
       input: { branch: "feature/search", mode: "existing", agents: ["claude"] },
-      detach: true,
+      focus: true,
     });
   });
 
-  it("parses --detach flag", () => {
-    expect(parseAddCommandArgs(["feature/search", "--detach"])).toEqual({
-      input: { branch: "feature/search" },
-      detach: true,
-    });
+  it("parses --focus and --no-focus, without focus by default", () => {
+    expect(parseAddCommandArgs(["feature/search", "--focus"])?.focus).toBe(true);
+    expect(parseAddCommandArgs(["feature/search", "--no-focus"])?.focus).toBe(false);
+    expect(parseAddCommandArgs(["feature/search"])?.focus).toBe(false);
   });
 
-  it("parses -d shorthand", () => {
-    expect(parseAddCommandArgs(["-d", "feature/search"])).toEqual({
-      input: { branch: "feature/search" },
-      detach: true,
-    });
+  it("rejects --focus together with --no-focus and the removed --detach", () => {
+    expect(() => parseAddCommandArgs(["feature/search", "--focus", "--no-focus"])).toThrow("--focus and --no-focus cannot be used together");
+    expect(() => parseAddCommandArgs(["feature/search", "--detach"])).toThrow("Unknown option: --detach");
+    expect(() => parseAddCommandArgs(["-d", "feature/search"])).toThrow("Unknown option: -d");
   });
 
   it("parses repeated --agent flags", () => {
     expect(parseAddCommandArgs(["feature/search", "--agent=claude", "--agent", "gemini"])).toEqual({
       input: { branch: "feature/search", agents: ["claude", "gemini"] },
-      detach: false,
+      focus: false,
     });
   });
 
@@ -293,7 +291,7 @@ describe("parseAddCommandArgs", () => {
   it("parses --from-linear", () => {
     expect(parseAddCommandArgs(["--from-linear", "ENG-12"])).toEqual({
       input: { fromLinear: { issueId: "ENG-12" } },
-      detach: false,
+      focus: false,
     });
   });
 
@@ -456,7 +454,7 @@ describe("runWorktreeCommand", () => {
     const calls = stubCreateApi([]);
 
     const { exitCode, stdout, stderr, switchCalls } = await runAdd(
-      ["feature/search", "--base", "release/base", "--agent", "codex", "--env", "FOO=bar"],
+      ["feature/search", "--base", "release/base", "--agent", "codex", "--env", "FOO=bar", "--focus"],
     );
 
     expect(exitCode).toBe(0);
@@ -532,7 +530,7 @@ describe("runWorktreeCommand", () => {
       throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ConnectionClosed" });
     });
 
-    const { exitCode, stdout, stderr, switchCalls } = await runAdd(["feature/search"]);
+    const { exitCode, stdout, stderr, switchCalls } = await runAdd(["feature/search", "--focus"]);
 
     expect(exitCode).toBe(0);
     expect(stdout.slice(-2)).toEqual(["Created worktree feature/search", "Run webmux open feature/search"]);
@@ -552,14 +550,24 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toEqual(["Created worktree feature/remote-branch"]);
   });
 
-  it("skips tmux switch when --detach is passed to add", async () => {
+  it("does not switch tmux on add unless --focus is passed", async () => {
     stubCreateApi([]);
 
-    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--detach"]);
+    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search"]);
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(switchCalls).toEqual([]);
+  });
+
+  it("rejects add --focus --no-focus before calling the API", async () => {
+    const calls = stubCreateApi([]);
+
+    const { exitCode, stderr } = await runAdd(["feature/search", "--focus", "--no-focus"]);
+
+    expect(exitCode).toBe(2);
+    expect(calls).toEqual([]);
+    expect(stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
   });
 
   it("sends repeated --agent flags and switches to the primary worktree", async () => {
@@ -568,7 +576,7 @@ describe("runWorktreeCommand", () => {
       () => Response.json(createdResponse(["claude/feature/search", "codex/feature/search"]), { status: 201 }),
     );
 
-    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--agent=claude", "--agent=codex"]);
+    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--agent=claude", "--agent=codex", "--focus"]);
 
     expect(exitCode).toBe(0);
     expect(calls.map(({ body }) => body)).toEqual([
@@ -624,6 +632,21 @@ describe("runWorktreeCommand", () => {
     expect(switchCalls).toEqual([SEARCH_TMUX_TARGET]);
   });
 
+  it("opens without switching tmux with --no-focus, and rejects --focus together with it", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, tmux: SEARCH_TMUX_TARGET }));
+    const switchCalls: TmuxTarget[] = [];
+    const stderr: string[] = [];
+    const deps = { resolveServedProject: async () => "myproject", stdout: () => {}, stderr: (message: string) => stderr.push(message), switchToTmuxWindow: (target: TmuxTarget) => switchCalls.push(target) };
+
+    expect(await runWorktreeCommand({ command: "open", args: ["feature/search", "--no-focus"], projectDir: "/repo", port: 5111 }, deps)).toBe(0);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/open", body: {} }]);
+    expect(switchCalls).toEqual([]);
+
+    expect(await runWorktreeCommand({ command: "open", args: ["feature/search", "--focus", "--no-focus"], projectDir: "/repo", port: 5111 }, deps)).toBe(2);
+    expect(calls).toHaveLength(1);
+    expect(stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
+  });
+
   it("reports a missing worktree whose branch contains 'fetch' as not found, not as a connection error", async () => {
     stubProjectApi();
     const stderr: string[] = [];
@@ -657,8 +680,8 @@ describe("runWorktreeCommand", () => {
     expect(stdout).toEqual(["Closed worktree feature/search"]);
   });
 
-  it("removes the worktree through the API", async () => {
-    const calls = stubProjectApi();
+  it("removes the worktree through the API without force and reports the branch deletion", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, branchDeleted: true }));
     const stdout: string[] = [];
 
     const exitCode = await runWorktreeCommand(
@@ -670,8 +693,22 @@ describe("runWorktreeCommand", () => {
     );
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "DELETE /worktrees/wt_search" }]);
-    expect(stdout).toEqual(["Removed worktree feature/search"]);
+    expect(calls).toEqual([{ call: "DELETE /worktrees/wt_search", body: { force: false, keepBranch: false } }]);
+    expect(stdout).toEqual(["Removed worktree feature/search and deleted its branch"]);
+  });
+
+  it("passes --force and --keep-branch to the remove request", async () => {
+    const calls = stubProjectApi(() => Response.json({ ok: true, branchDeleted: false }));
+    const stdout: string[] = [];
+
+    const exitCode = await runWorktreeCommand(
+      { command: "remove", args: ["feature/search", "--force", "--keep-branch"], projectDir: "/repo", port: 5111 },
+      { resolveServedProject: async () => "myproject", stdout: (message) => stdout.push(message) },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([{ call: "DELETE /worktrees/wt_search", body: { force: true, keepBranch: true } }]);
+    expect(stdout).toEqual(["Removed worktree feature/search and kept its branch"]);
   });
 
   it("sets a worktree label through the API", async () => {
@@ -753,8 +790,9 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
     expect(stdout).toHaveLength(1);
-    expect(stdout[0]).toStartWith("Usage:\n  webmux remove <worktree>\n\nOptions:\n  --json");
-    expect(stdout[0]).toContain("JSON output (--json):\n  { removed: <id> }");
+    expect(stdout[0]).toStartWith("Usage:\n  webmux remove <worktree> [--force] [--keep-branch]\n");
+    expect(stdout[0]).toContain("--keep-branch");
+    expect(stdout[0]).toContain("JSON output (--json):\n  { removed: <id>, branchDeleted: boolean }");
   });
 
   describe("--json", () => {
@@ -829,8 +867,8 @@ describe("runWorktreeCommand", () => {
     });
 
     it("remove, label and send print what they changed", async () => {
-      stubProjectApi();
-      expect((await runJson("remove", ["feature/search"])).json).toEqual({ removed: "wt_search" });
+      stubProjectApi(() => Response.json({ ok: true, branchDeleted: true }));
+      expect((await runJson("remove", ["feature/search"])).json).toEqual({ removed: "wt_search", branchDeleted: true });
 
       stubProjectApi(() => Response.json({ ok: true, label: "Search" }));
       expect((await runJson("label", ["feature/search", "--text", "Search"])).json).toEqual({ label: "Search" });
@@ -860,7 +898,7 @@ describe("runWorktreeCommand", () => {
       expect(stderr).toEqual(["Resolving Linear issue ENG-1..."]);
     });
 
-    it("prune prints removed, skipped and failed, drawing the prompt on stderr", async () => {
+    it("prune prints removed, skipped and failed without prompting under --yes", async () => {
       stubProjectApi((_call, body) => Response.json((body as { dryRun?: boolean }).dryRun
         ? { branches: ["a", "b"], skipped: [{ branch: "c", reason: "busy" }], failed: [] }
         : { branches: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] }));
@@ -868,7 +906,7 @@ describe("runWorktreeCommand", () => {
       const stdout: string[] = [];
 
       const exitCode = await runWorktreeCommand(
-        { command: "prune", args: [], projectDir: "/repo", port: 5111, json: true },
+        { command: "prune", args: ["--yes"], projectDir: "/repo", port: 5111, json: true },
         {
           resolveServedProject: async () => "myproject",
           stdout: (message) => stdout.push(message),
@@ -880,7 +918,7 @@ describe("runWorktreeCommand", () => {
       );
 
       expect(exitCode).toBe(1);
-      expect(prompts).toEqual([true]);
+      expect(prompts).toEqual([]);
       expect(stdout).toHaveLength(1);
       expect(JSON.parse(stdout[0])).toEqual({ removed: ["a"], skipped: [{ branch: "c", reason: "busy" }], failed: [{ branch: "b", error: "dirty" }] });
     });
@@ -888,10 +926,30 @@ describe("runWorktreeCommand", () => {
     it("prune prints the dry-run skips when nothing is closed", async () => {
       stubProjectApi(() => Response.json({ branches: [], skipped: [{ branch: "c", reason: "busy" }], failed: [] }));
 
-      const { exitCode, json } = await runJson("prune", []);
+      const { exitCode, json } = await runJson("prune", ["--yes"]);
 
       expect(exitCode).toBe(0);
       expect(json).toEqual({ removed: [], skipped: [{ branch: "c", reason: "busy" }], failed: [] });
+    });
+
+    it("prune without --yes is a usage error under --json and never prompts", async () => {
+      const calls = stubProjectApi();
+
+      const { exitCode, json } = await runJson("prune", []);
+
+      expect(exitCode).toBe(2);
+      expect(json).toEqual({ error: { code: "usage", message: expect.stringContaining("pass --yes") } });
+      expect(calls).toEqual([]);
+    });
+
+    it("prune --dry-run prints what would be removed and deletes nothing", async () => {
+      const calls = stubProjectApi(() => Response.json({ branches: ["a"], skipped: [{ branch: "b", reason: "dirty" }], failed: [] }));
+
+      const { exitCode, json } = await runJson("prune", ["--dry-run"]);
+
+      expect(exitCode).toBe(0);
+      expect(json).toEqual({ removed: ["a"], skipped: [{ branch: "b", reason: "dirty" }], failed: [] });
+      expect(calls).toEqual([{ call: "POST /worktrees/prune", body: { dryRun: true } }]);
     });
 
     it("restore prints the server's outcome", async () => {
@@ -912,13 +970,15 @@ describe("runWorktreeCommand", () => {
     const runPrune = async (
       respond: (body: { dryRun?: boolean; branches?: string[] }) => Record<string, unknown>,
       confirm: (count: number) => boolean = () => true,
+      { args = [] as string[], interactive = true } = {},
     ) => {
       const calls = stubProjectApi((_call, body) => Response.json(respond(body as { dryRun?: boolean; branches?: string[] })));
       const out = { stdout: [] as string[], stderr: [] as string[], confirmCalls: [] as number[] };
       const exitCode = await runWorktreeCommand(
-        { command: "prune", args: [], projectDir: "/repo", port: 5111 },
+        { command: "prune", args, projectDir: "/repo", port: 5111 },
         {
           resolveServedProject: async () => "myproject",
+          isInteractive: () => interactive,
           confirmPrune: async (count) => {
             out.confirmCalls.push(count);
             return confirm(count);
@@ -955,6 +1015,7 @@ describe("runWorktreeCommand", () => {
         { command: "prune", args: [], projectDir: "/repo", port: 5111 },
         {
           resolveServedProject: async () => "myproject",
+          isInteractive: () => true,
           confirmPrune: async () => {
             order.push(`confirm after ${stdout.length} lines`);
             return true;
@@ -1008,6 +1069,38 @@ describe("runWorktreeCommand", () => {
       expect(exitCode).toBe(1);
       expect(stdout).toEqual(["Skipped b: busy", "Pruned 1 worktree: a"]);
       expect(stderr).toEqual(["Failed to prune c: dirty"]);
+    });
+
+    it("prunes without asking under --yes, even without a TTY", async () => {
+      const { exitCode, calls, confirmCalls, stdout } = await runPrune((body) =>
+        pruneResponse({ branches: body.dryRun ? ["a"] : body.branches }), () => true, { args: ["--yes"], interactive: false });
+
+      expect(exitCode).toBe(0);
+      expect(confirmCalls).toEqual([]);
+      expect(calls).toHaveLength(2);
+      expect(stdout).toEqual(["Pruned 1 worktree: a"]);
+    });
+
+    it("fails with a usage error telling to pass --yes when there is no TTY", async () => {
+      const { exitCode, calls, confirmCalls, stderr } = await runPrune(() => pruneResponse({ branches: ["a"] }), () => true, { interactive: false });
+
+      expect(exitCode).toBe(2);
+      expect(calls).toEqual([]);
+      expect(confirmCalls).toEqual([]);
+      expect(stderr[0]).toContain("pass --yes");
+    });
+
+    it("lists what would be removed with --dry-run, without asking or pruning, even without a TTY", async () => {
+      const { exitCode, calls, confirmCalls, stdout } = await runPrune(
+        () => pruneResponse({ branches: ["a", "b"], skipped: [{ branch: "c", reason: "unpushed" }] }),
+        () => true,
+        { args: ["--dry-run"], interactive: false },
+      );
+
+      expect(exitCode).toBe(0);
+      expect(confirmCalls).toEqual([]);
+      expect(calls).toEqual([{ call: "POST /worktrees/prune", body: { dryRun: true } }]);
+      expect(stdout).toEqual(["Skipped c: unpushed", "Would remove a", "Would remove b"]);
     });
 
     it("exits 1 when every prune failed", async () => {
@@ -1076,7 +1169,7 @@ describe("runWorktreeCommand", () => {
 
     expect(exitCode).toBe(2);
     expect(calls).toEqual([]);
-    expect(stderr).toEqual(["error: Invalid worktree name", "usage: webmux open <worktree>"]);
+    expect(stderr).toEqual(["error: Invalid worktree name", "usage: webmux open <worktree> [--focus | --no-focus]"]);
   });
 
   describe("list", () => {
@@ -1306,7 +1399,7 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(calls).toEqual([]);
     expect(stdout).toHaveLength(1);
-    expect(stdout[0]).toStartWith("Usage:\n  webmux prune\n");
+    expect(stdout[0]).toStartWith("Usage:\n  webmux prune [--dry-run] [--yes]\n");
   });
 
   describe("send", () => {
@@ -1482,6 +1575,19 @@ describe("runWorktreeCommand restore", () => {
     ]);
     expect(stderr).toEqual([]);
     expect(switchCalls).toEqual([tmuxTargetFor("feature-a")]);
+  });
+
+  it("restores without switching tmux under --no-focus, and rejects --focus together with it", async () => {
+    const restored = [{ branch: "feature-a", tmux: tmuxTargetFor("feature-a") }];
+
+    const noFocus = await runRestore({ restored }, ["--no-focus"]);
+    expect(noFocus.exitCode).toBe(0);
+    expect(noFocus.switchCalls).toEqual([]);
+
+    const both = await runRestore({ restored }, ["--focus", "--no-focus"]);
+    expect(both.exitCode).toBe(2);
+    expect(both.calls).toEqual([]);
+    expect(both.stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
   });
 
   it("reports when there are no saved sessions", async () => {
