@@ -122,10 +122,9 @@ export function wantsJson(parsed: Pick<ParsedRootArgs, "json" | "command" | "com
   return parsed.json || (parsed.command !== null && commandWantsJson(parsed.command, parsed.commandArgs));
 }
 
-/** The global `--json` before a command without JSON output is a usage error. `oneshot` accepts it and still
- *  streams text until it gets its NDJSON output. */
+/** The global `--json` before a command without JSON output is a usage error. */
 export function checkJsonSupport(command: RootCommand, json: boolean): void {
-  if (json && command !== null && command !== "oneshot" && !supportsJson(command)) {
+  if (json && command !== null && !supportsJson(command)) {
     throw new CommandUsageError(`webmux ${command} has no JSON output`);
   }
 }
@@ -350,7 +349,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
 
   if (parsed.command === "oneshot") {
     const { runOneshotCommand } = await import("./oneshot.ts");
-    const exitCode = await runOneshotCommand(parsed.commandArgs, effectivePort);
+    const exitCode = await runOneshotCommand(parsed.commandArgs, effectivePort, { json });
     process.exit(exitCode);
   }
 

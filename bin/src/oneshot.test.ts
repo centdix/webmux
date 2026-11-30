@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type { AgentSummary } from "@webmux/api-contract";
-import { agentStreamsConversation, parseOneshotArgs, runOneshot } from "./oneshot";
+import type { AgentSummary, AgentsUiConversationMessage } from "@webmux/api-contract";
+import { agentStreamsConversation, parseOneshotArgs, printNewMessages, resolveOneshotPrompt, runOneshot, runOneshotCommand, type ConversationPrintState } from "./oneshot";
 
 describe("parseOneshotArgs", () => {
   it("requires --prompt for new oneshots", () => {
@@ -11,7 +11,7 @@ describe("parseOneshotArgs", () => {
     const parsed = parseOneshotArgs(["feature/search", "--prompt", "Fix bug"]);
     expect(parsed?.body.branch).toBe("feature/search");
     expect(parsed?.body.prompt).toBe("Fix bug");
-    expect(parsed?.resume).toBe(false);
+    expect(parsed?.json).toBe(false);
   });
 
   it("parses --keep-open", () => {
@@ -19,24 +19,31 @@ describe("parseOneshotArgs", () => {
     expect(parsed?.keepOpen).toBe(true);
   });
 
-  it("rejects --resume without --prompt", () => {
-    expect(() => parseOneshotArgs(["--resume", "feature/search"]))
-      .toThrow("--resume requires --prompt");
+  it("parses a worktree to resume with a follow-up prompt, and a missing positional", () => {
+    expect(parseOneshotArgs(["feature/search", "--prompt", "you're stuck, continue"])?.prompt).toBe("you're stuck, continue");
+    expect(parseOneshotArgs(["--prompt", "Fix bug"])?.branch).toBeNull();
   });
 
-  it("parses --resume with follow-up prompt", () => {
-    const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "you're stuck, continue"]);
-    expect(parsed?.resume).toBe(true);
-    expect(parsed?.prompt).toBe("you're stuck, continue");
+  it("rejects the removed --resume option", () => {
+    expect(() => parseOneshotArgs(["--resume", "feature/search", "--prompt", "x"])).toThrow("Unknown option: --resume");
   });
 
-  it("rejects --resume without a branch", () => {
-    expect(() => parseOneshotArgs(["--resume="])).toThrow("--resume requires a branch name");
+  it("accepts --json after the command", () => {
+    expect(parseOneshotArgs(["feature/search", "--prompt", "Fix bug", "--json"])?.json).toBe(true);
   });
 
-  it("rejects positional branch combined with --resume of a different branch", () => {
-    expect(() => parseOneshotArgs(["other", "--resume", "feature/search", "--prompt", "x"]))
-      .toThrow("Cannot pass both a positional branch and --resume");
+  it("reads a - prompt from stdin", async () => {
+    const parsed = parseOneshotArgs(["feature/search", "--prompt", "-"]);
+    if (!parsed) throw new Error("expected parsed args");
+    const resolved = await resolveOneshotPrompt(parsed, async () => "from stdin\n");
+    expect(resolved.prompt).toBe("from stdin");
+    expect(resolved.body.prompt).toBe("from stdin");
+  });
+
+  it("rejects an empty stdin prompt", async () => {
+    const parsed = parseOneshotArgs(["feature/search", "--prompt", "-"]);
+    if (!parsed) throw new Error("expected parsed args");
+    await expect(resolveOneshotPrompt(parsed, async () => "\n")).rejects.toThrow("non-empty --prompt");
   });
 
   it("parses agent, base, profile, env overrides", () => {
@@ -96,7 +103,7 @@ describe("agentStreamsConversation", () => {
   });
 });
 
-describe("runOneshot --resume", () => {
+describe("runOneshot on an existing worktree", () => {
   const originalFetch = globalThis.fetch;
   const originalWrite = process.stderr.write;
   const originalStdoutWrite = process.stdout.write;
@@ -136,23 +143,24 @@ describe("runOneshot --resume", () => {
     const calls: string[] = [];
     stubServer(calls);
     captureStderr();
-    const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
+    const parsed = parseOneshotArgs(["feature/search", "--prompt", "Keep going"]);
     if (!parsed) throw new Error("expected parsed args");
 
     expect(await runOneshot(parsed, 5111, deps)).toBe(4);
     expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/open");
   });
 
-  it("names the typed branch when no worktree matches it", async () => {
+  it("creates the worktree, naming the typed branch, when none matches it", async () => {
     const calls: string[] = [];
     stubServer(calls);
     const stderr = captureStderr();
-    const parsed = parseOneshotArgs(["--resume", "feature/missing", "--prompt", "Keep going"]);
+    const parsed = parseOneshotArgs(["feature/missing", "--prompt", "Keep going"]);
     if (!parsed) throw new Error("expected parsed args");
 
-    expect(await runOneshot(parsed, 5111, deps)).toBe(3);
+    expect(await runOneshot(parsed, 5111, deps)).toBe(4);
     expect(calls.some((call) => call.endsWith("/open"))).toBe(false);
-    expect(stderr.join("")).toBe("error: Worktree not found: feature/missing\n");
+    expect(calls).toContain("POST /api/projects/myproject/worktrees");
+    expect(stderr.join("")).toContain("error: ");
   });
 
   /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`
@@ -192,8 +200,8 @@ describe("runOneshot --resume", () => {
     return { stdout, stderr };
   }
 
-  async function runResume(): Promise<number> {
-    const parsed = parseOneshotArgs(["--resume", "feature/search", "--prompt", "Keep going"]);
+  async function runResume(extraArgs: string[] = []): Promise<number> {
+    const parsed = parseOneshotArgs(["feature/search", "--prompt", "Keep going", ...extraArgs]);
     if (!parsed) throw new Error("expected parsed args");
     return await runOneshot(parsed, 5111, deps);
   }
@@ -203,7 +211,7 @@ describe("runOneshot --resume", () => {
     stubRunningServer(calls, { oneshotOutcome: { kind: "agentFinished", agentStatus: "stopped", prOpened: false } });
     const output = captureOutput();
 
-    expect(await runResume()).toBe(1);
+    expect(await runResume()).toBe(10);
     expect(output.stderr.join("")).toContain("[error] agent stopped without opening a PR");
     expect(calls).toContain("POST /api/projects/myproject/worktrees/wt_1/open");
   });
@@ -222,19 +230,19 @@ describe("runOneshot --resume", () => {
     expect(stdout.indexOf("PR #7 opened")).toBeLessThan(stdout.indexOf("agent idle after opening PR"));
   });
 
-  it("exits 0 when the server reports the user took over", async () => {
+  it("exits 11 when the server reports the user took over", async () => {
     stubRunningServer([], { oneshotOutcome: { kind: "userTookOver" } });
     const output = captureOutput();
 
-    expect(await runResume()).toBe(0);
+    expect(await runResume()).toBe(11);
     expect(output.stdout.join("")).toContain("[event] user took over from the browser — exiting");
   });
 
-  it("exits 0 when the server reports the session closed", async () => {
+  it("exits 12 when the server reports the session closed", async () => {
     stubRunningServer([], { oneshotOutcome: { kind: "sessionClosed" } });
     const output = captureOutput();
 
-    expect(await runResume()).toBe(0);
+    expect(await runResume()).toBe(12);
     expect(output.stdout.join("")).toContain("[event] session closed — exiting");
   });
 
@@ -248,4 +256,89 @@ describe("runOneshot --resume", () => {
     expect(await runResume()).toBe(1);
     expect(output.stderr.join("")).toContain("[error] oneshot watcher disarmed without an outcome");
   }, 20_000);
+
+  function ndjson(output: { stdout: string[] }): Record<string, unknown>[] {
+    return output.stdout.join("").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  it("prints NDJSON with --json: started, pr, then the outcome last", async () => {
+    stubRunningServer([], {
+      prs: [{ number: 7, url: "https://github.com/o/r/pull/7", state: "open" }],
+      oneshotOutcome: { kind: "agentFinished", agentStatus: "idle", prOpened: true },
+    });
+    const output = captureOutput();
+
+    expect(await runResume(["--json"])).toBe(0);
+    expect(ndjson(output)).toEqual([
+      { type: "started", worktree: "wt_1", branch: "feature/search", resumed: true },
+      { type: "pr", number: 7, url: "https://github.com/o/r/pull/7", state: "opened" },
+      {
+        type: "outcome", kind: "agentFinished", prOpened: true, exitCode: 0, agentStatus: "idle",
+        prs: [{ number: 7, url: "https://github.com/o/r/pull/7", state: "open" }],
+      },
+    ]);
+    expect(output.stderr.join("")).toContain("no readable transcript");
+  });
+
+  it("ends --json with an outcome of the matching kind and exit code", async () => {
+    stubRunningServer([], { oneshotOutcome: { kind: "userTookOver" } });
+    const output = captureOutput();
+
+    expect(await runResume(["--json"])).toBe(11);
+    expect(ndjson(output).at(-1)).toEqual({ type: "outcome", kind: "userTookOver", prOpened: false, prs: [], exitCode: 11 });
+  });
+
+  it("ends --json with a disarmed outcome and exit 1 when the watcher disarms without an outcome", async () => {
+    stubRunningServer([], (read) => ({ oneshot: read <= 2 ? { autoCloseOnDone: true } : null, oneshotOutcome: null }));
+    const output = captureOutput();
+
+    expect(await runResume(["--json"])).toBe(1);
+    expect(ndjson(output).at(-1)).toMatchObject({ type: "outcome", kind: "disarmed", exitCode: 1, message: "oneshot watcher disarmed without an outcome" });
+  }, 20_000);
+
+  it("reports a failure before the run starts as one JSON error object", async () => {
+    stubServer([]);
+    const output = captureOutput();
+
+    expect(await runResume(["--json"])).toBe(4);
+    expect(JSON.parse(output.stdout.join(""))).toEqual({ error: { code: "conflict", message: expect.any(String) } });
+  });
+
+  it("reports a usage error as JSON when --json is given to runOneshotCommand", async () => {
+    const lines: string[] = [];
+    const originalLog = console.log;
+    console.log = (line: string) => void lines.push(line);
+
+    try {
+      expect(await runOneshotCommand(["feature/search"], 5111, { json: true })).toBe(2);
+    } finally {
+      console.log = originalLog;
+    }
+    expect(JSON.parse(lines.join(""))).toEqual({ error: { code: "usage", message: "oneshot requires --prompt" } });
+  });
+});
+
+describe("printNewMessages in json mode", () => {
+  const message = (id: string, status: AgentsUiConversationMessage["status"], text: string): AgentsUiConversationMessage => ({
+    id, turnId: "t1", order: 0, role: "assistant", text, status, createdAt: null, kind: "text",
+  });
+
+  it("emits each completed message once and waits for in-progress ones to complete", () => {
+    const events: unknown[] = [];
+    const state: ConversationPrintState = {
+      printedMessageIds: new Set(),
+      streamingItemId: null,
+      streamingText: "",
+      streamingTurnId: null,
+      streamingNeedsHeader: false,
+      lastStreamRevision: 0,
+      emit: (event) => void events.push(event),
+    };
+
+    printNewMessages(state, [message("m1", "inProgress", "Hel")]);
+    expect(events).toEqual([]);
+    printNewMessages(state, [message("m1", "completed", "Hello"), message("m2", "completed", "  ")]);
+    printNewMessages(state, [message("m1", "completed", "Hello")]);
+    expect(events).toEqual([{ type: "message", role: "assistant", kind: "text", text: "Hello" }]);
+  });
 });
