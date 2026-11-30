@@ -31,7 +31,8 @@ describe("buildHelpJson", () => {
     const service = help.commands.find((command) => command.name === "service");
     expect(service?.subcommands.map((subcommand) => subcommand.name)).toEqual(["install", "uninstall", "restart", "status", "logs"]);
     expect(add?.flags).toContainEqual({ name: "json", help: "Print one JSON object on stdout, errors included" });
-    expect(add?.json).toContain("{ worktrees: Snapshot[] }");
+    expect(add?.json?.[0]).toContain("{ worktrees: Snapshot[] }");
+    expect(help.commands.find((command) => command.name === "project")?.json).toHaveLength(3);
     expect(help.commands.find((command) => command.name === "serve")?.json).toBeNull();
     expect(help.globalFlags.map((flag) => flag.name)).toContain("json");
     expect(service?.flags).toContainEqual({ name: "env", value: "KEY=VALUE", help: "Bake an environment variable into the unit (repeatable). PORT, WEBMUX_PROJECT_DIR and PATH are rejected." });
@@ -49,7 +50,7 @@ describe("runHelpCommand", () => {
   it("prints JSON for the global --json given before the command", () => {
     let output = "";
     runHelpCommand(["show"], { json: true, stdout: (text) => { output += text; } });
-    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <branch>"], json: "Snapshot & { ports, artifacts }" });
+    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <branch>"], json: ["Snapshot & { ports, artifacts }"] });
   });
 
   it("rejects an unknown command or an extra argument", () => {

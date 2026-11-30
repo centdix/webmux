@@ -134,6 +134,12 @@ describe("runProjectCommand --json", () => {
     expect(stderr).toEqual([]);
   });
 
+  it("prints the command help as JSON for --help", async () => {
+    const { code, stdout } = await run(["--help"], () => Response.json({}));
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout[0])).toMatchObject({ name: "project" });
+  });
+
   it("prints the removed prefix", async () => {
     const { code, stdout } = await run(["rm", "web"], () => Response.json({ ok: true }));
     expect(code).toBe(0);

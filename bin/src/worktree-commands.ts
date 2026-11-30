@@ -14,9 +14,10 @@ import {
 } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getCommandUsage, parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
+import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
-import { formatJson, formatRow, formatTable, type Cell } from "./output";
+import { formatCommandHelp } from "./help";
+import { formatJson, formatRow, formatTable, infoSink, type Cell } from "./output";
 import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -410,7 +411,7 @@ function defaultSwitchToTmuxWindow({ session, windowTarget }: TmuxTarget): void 
     if (result.exitCode !== 0) {
       console.error(`Warning: failed to switch tmux client to ${session}`);
     }
-  } else {
+  } else if (process.stdout.isTTY && process.stdin.isTTY) {
     const result = Bun.spawnSync(["tmux", "attach-session", "-t", session], {
       stdin: "inherit",
       stdout: "inherit",
@@ -549,8 +550,7 @@ export async function runWorktreeCommand(
   const stdout = deps.stdout ?? ((message: string) => console.log(message));
   const stderr = deps.stderr ?? ((message: string) => console.error(message));
   const json = context.json ?? false;
-  /** Human lines that are not the result (progress, hints): stderr with --json so stdout holds only the JSON. */
-  const info = json ? stderr : stdout;
+  const info = infoSink(json, stdout, stderr);
   const printJson = (value: unknown): void => stdout(formatJson(value));
   const resolveServedProject = deps.resolveServedProject ?? resolveServedProjectPrefix;
   const withProjectApi = async <T>(fn: (api: ProjectApi) => Promise<T>): Promise<T> => {
@@ -571,7 +571,7 @@ export async function runWorktreeCommand(
     if (context.command === "add") {
       const parsed = parseAddCommandArgs(context.args);
       if (!parsed) {
-        stdout(getCommandUsage("add"));
+        stdout(formatCommandHelp("add", json));
         return 0;
       }
 
@@ -622,7 +622,7 @@ export async function runWorktreeCommand(
     if (context.command === "list") {
       const parsed = parseListCommandArgs(context.args);
       if (!parsed) {
-        stdout(getCommandUsage("list"));
+        stdout(formatCommandHelp("list", json));
         return 0;
       }
 
@@ -653,7 +653,7 @@ export async function runWorktreeCommand(
 
     if (context.command === "prune") {
       if (!parseNoArgCommand("prune", context.args)) {
-        stdout(getCommandUsage("prune"));
+        stdout(formatCommandHelp("prune", json));
         return 0;
       }
 
@@ -671,7 +671,7 @@ export async function runWorktreeCommand(
         return { dryRunSkipped: skipped, result: await api.pruneWorktrees({ body: { branches } }) };
       });
       if (json) {
-        printJson({ removed: result?.branches ?? [], skipped: result?.skipped ?? dryRunSkipped, failed: result?.failed ?? [] });
+        printJson({ removed: result?.branches ?? [], skipped: [...dryRunSkipped, ...(result?.skipped ?? [])], failed: result?.failed ?? [] });
         return result && result.failed.length > 0 ? 1 : 0;
       }
       if (!result) return 0;
@@ -688,7 +688,7 @@ export async function runWorktreeCommand(
 
     if (context.command === "restore") {
       if (!parseNoArgCommand("restore", context.args)) {
-        stdout(getCommandUsage("restore"));
+        stdout(formatCommandHelp("restore", json));
         return 0;
       }
 
@@ -720,7 +720,7 @@ export async function runWorktreeCommand(
     if (context.command === "send") {
       const parsed = parseSendCommandArgs(context.args);
       if (!parsed) {
-        stdout(getCommandUsage("send"));
+        stdout(formatCommandHelp("send", json));
         return 0;
       }
 
@@ -743,7 +743,7 @@ export async function runWorktreeCommand(
       const resolveDefaultWorktreeTarget = deps.resolveDefaultWorktreeTarget ?? defaultResolveWorktreeTarget;
       const parsed = parsePortCommandArgs(context.args, resolveDefaultWorktreeTarget(context.projectDir));
       if (!parsed) {
-        stdout(getCommandUsage("port"));
+        stdout(formatCommandHelp("port", json));
         return 0;
       }
 
@@ -784,7 +784,7 @@ export async function runWorktreeCommand(
       const cwd = deps.cwd ?? process.cwd();
       const parsed = parseArtifactCommandArgs(context.args, resolveDefaultTarget(context.projectDir), cwd);
       if (!parsed) {
-        stdout(getCommandUsage("artifact"));
+        stdout(formatCommandHelp("artifact", json));
         return 0;
       }
 
@@ -815,7 +815,7 @@ export async function runWorktreeCommand(
     if (context.command === "label") {
       const parsed = parseLabelCommandArgs(context.args);
       if (!parsed) {
-        stdout(getCommandUsage("label"));
+        stdout(formatCommandHelp("label", json));
         return 0;
       }
 
@@ -830,7 +830,7 @@ export async function runWorktreeCommand(
     const command: BranchSubcommand = context.command;
     const branch = parseBranchCommandArgs(context.args, command);
     if (!branch) {
-      stdout(getCommandUsage(command));
+      stdout(formatCommandHelp(command, json));
       return 0;
     }
 

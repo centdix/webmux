@@ -847,7 +847,7 @@ describe("runWorktreeCommand", () => {
       expect(exitCode).toBe(1);
       expect(prompts).toEqual([true]);
       expect(stdout).toHaveLength(1);
-      expect(JSON.parse(stdout[0])).toEqual({ removed: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] });
+      expect(JSON.parse(stdout[0])).toEqual({ removed: ["a"], skipped: [{ branch: "c", reason: "busy" }], failed: [{ branch: "b", error: "dirty" }] });
     });
 
     it("prune prints the dry-run skips when nothing is closed", async () => {

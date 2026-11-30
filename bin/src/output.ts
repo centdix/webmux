@@ -21,3 +21,8 @@ export function formatRow(cells: readonly Cell[]): string {
 export function formatTable(header: readonly string[], rows: readonly (readonly Cell[])[]): string[] {
   return [header, ...rows].map(formatRow);
 }
+
+/** Human lines that are not the result (progress, hints): stderr with `--json` so stdout holds only the JSON. */
+export function infoSink(json: boolean, stdout: (line: string) => void, stderr: (line: string) => void): (line: string) => void {
+  return json ? stderr : stdout;
+}

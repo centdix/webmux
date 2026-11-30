@@ -11,6 +11,7 @@ import {
   getCommandUsage,
   isCommandName,
   parseCommandArgs,
+  type CommandName,
   type CommandSpec,
   type CompletionChoice,
   type FlagSpec,
@@ -60,8 +61,8 @@ export interface HelpCommandJson {
   flags: HelpFlagJson[];
   subcommands: CompletionChoice[];
   exitCodes: ExitCodeEntry[];
-  /** The object printed with `--json`; null when the command has no JSON output. */
-  json: string | null;
+  /** The object(s) printed with `--json`, one entry per form; null when the command has no JSON output. */
+  json: string[] | null;
 }
 
 export interface HelpJson {
@@ -93,7 +94,7 @@ export function toCommandJson(spec: CommandSpec): HelpCommandJson {
     flags: visibleFlagsJson(commandFlags(spec)),
     subcommands: [...spec.subcommands ?? []],
     exitCodes: [...spec.exitCodes ?? []],
-    json: spec.json === undefined ? null : typeof spec.json === "string" ? spec.json : spec.json.join("; "),
+    json: spec.json === undefined ? null : typeof spec.json === "string" ? [spec.json] : [...spec.json],
   };
 }
 
@@ -106,6 +107,11 @@ export function buildHelpJson(): HelpJson {
     exitCodes: [...EXIT_CODE_TABLE],
     commands: specs.map(toCommandJson),
   };
+}
+
+/** A command's `--help` text, or its help JSON object when the global `--json` is set. */
+export function formatCommandHelp(name: CommandName, json: boolean): string {
+  return json ? formatJson(toCommandJson(getCommandSpec(name))) : getCommandUsage(name);
 }
 
 export interface HelpCommandOptions {
@@ -125,9 +131,9 @@ export function runHelpCommand(args: string[], { json = false, stdout = console.
   if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
   if (name !== undefined && !isCommandName(name)) throw new CommandUsageError(`Unknown command: ${name}`);
   if (json || parsed.flag("json")) {
-    stdout(formatJson(name === undefined ? buildHelpJson() : toCommandJson(getCommandSpec(name))));
+    stdout(name === undefined ? formatJson(buildHelpJson()) : formatCommandHelp(name, true));
   } else {
-    stdout(name === undefined ? getRootUsage() : getCommandUsage(name));
+    stdout(name === undefined ? getRootUsage() : formatCommandHelp(name, false));
   }
   return 0;
 }

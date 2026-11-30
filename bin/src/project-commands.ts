@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { createHubApi, type HubApi, type ProjectInitPhase, type ProjectInitState, type ProjectSummary } from "@webmux/api-contract";
-import { getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
+import { parseCommandArgs, requireSubcommand } from "./commands";
 import { NotFoundError, reportError } from "./errors";
-import { formatJson, formatTable } from "./output";
+import { formatCommandHelp } from "./help";
+import { formatJson, formatTable, infoSink } from "./output";
 import { CommandUsageError, serverOrigin, withServerConnection } from "./shared";
 
 const PROJECT_SETUP_POLL_INTERVAL_MS = 700;
@@ -102,8 +103,7 @@ interface ProjectOutput {
 
 async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: number, { json, stdout, stderr }: ProjectOutput): Promise<number> {
   const api = createHubApi({ origin: serverOrigin(port) });
-  // Human lines that are not the result: stderr with --json so stdout holds only the JSON object.
-  const info = json ? stderr : stdout;
+  const info = infoSink(json, stdout, stderr);
   if (parsed.subcommand === "ls") {
     const { projects } = await withServerConnection(port, () => api.fetchProjects());
     if (json) {
@@ -145,7 +145,7 @@ export async function runProjectCommand(args: string[], port: number, output: Pa
   try {
     const parsed = parseProjectArgs(args);
     if (!parsed) {
-      stdout(getCommandUsage("project"));
+      stdout(formatCommandHelp("project", json));
       return 0;
     }
     return await runParsedProjectCommand(parsed, port, { json, stdout, stderr });

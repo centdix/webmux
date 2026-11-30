@@ -4,8 +4,9 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
-import { CommandUsageError, getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
+import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./commands";
 import { NotFoundError, reportError } from "./errors";
+import { formatCommandHelp } from "./help";
 import { formatJson } from "./output";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
@@ -760,7 +761,7 @@ export default async function service(args: string[], json = false): Promise<num
   try {
     const parsed = parseServiceArgs(args);
     if (!parsed) {
-      console.log(getCommandUsage("service"));
+      console.log(formatCommandHelp("service", json));
       return 0;
     }
     return await runService(parsed, json);
