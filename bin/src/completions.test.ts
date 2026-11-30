@@ -186,9 +186,9 @@ describe("runCompletionCommand", () => {
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "ls rm"'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "get ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects --json"'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--search --all-projects --json"'));
     spy.mockRestore();
   });
 });

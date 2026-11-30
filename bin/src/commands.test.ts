@@ -30,7 +30,7 @@ describe("parseCommandArgs", () => {
   });
 
   it("returns null for --help / -h unless an earlier argument is invalid", () => {
-    expect(parseCommandArgs("list", ["--all", "-h"])).toBeNull();
+    expect(parseCommandArgs("list", ["--json", "-h"])).toBeNull();
     expect(parseCommandArgs("add", ["--help", "--bogus"])).toBeNull();
     expect(() => parseCommandArgs("add", ["--bogus", "--help"])).toThrow("Unknown option: --bogus");
   });
@@ -85,7 +85,7 @@ describe("getCommandUsage sections", () => {
   it("lists subcommands and command-specific exit codes", () => {
     const usage = getCommandUsage("service");
     expect(usage).toContain("Subcommands:\n  install                  Install, enable, and start the service");
-    expect(usage).toContain("Exit codes (see webmux --help for the shared ones):\n  1     status: the service is not running");
+    expect(usage).toContain("Exit codes (see webmux --help for the shared ones):\n  1     status: the service is not loaded or not running");
   });
 
   it("gives every command a usage line", () => {

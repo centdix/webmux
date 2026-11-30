@@ -157,9 +157,9 @@ describe("selectWorktrees / listNotices", () => {
   });
 
   it("reports an empty search result", () => {
-    expect(list([worktree("live", false)], { search: " x ", allProjects: false })).toEqual({
+    expect(list([worktree("live", false)], { search: " zzz ", allProjects: false })).toEqual({
       branches: [],
-      notices: ['No worktrees found for "x".'],
+      notices: ['No worktrees found for "zzz".'],
     });
   });
 
@@ -404,7 +404,7 @@ describe("parseLabelCommandArgs", () => {
   it("parses the worktree and --text", () => {
     expect(parseLabelCommandArgs(["feature/search", "--text", " Search ranking "])).toEqual({
       branch: "feature/search",
-      label: "Search ranking",
+      label: " Search ranking ",
     });
   });
 
@@ -833,10 +833,10 @@ describe("runWorktreeCommand", () => {
       expect((await runJson("remove", ["feature/search"])).json).toEqual({ removed: "wt_search" });
 
       stubProjectApi(() => Response.json({ ok: true, label: "Search" }));
-      expect((await runJson("label", ["feature/search", "Search"])).json).toEqual({ label: "Search" });
+      expect((await runJson("label", ["feature/search", "--text", "Search"])).json).toEqual({ label: "Search" });
 
       stubProjectApi();
-      expect((await runJson("send", ["feature/search", "hi"])).json).toEqual({ sent: true, worktree: "wt_search" });
+      expect((await runJson("send", ["feature/search", "--prompt", "hi"])).json).toEqual({ sent: true, worktree: "wt_search" });
     });
 
     it("add prints the created snapshots and sends progress to stderr", async () => {

@@ -18,4 +18,8 @@ describe("resolveStdinValues", () => {
       new CommandUsageError("Only one option can read stdin: --prompt and --preamble are both -"),
     );
   });
+
+  it("rejects blank stdin, naming the option", async () => {
+    await expect(resolveStdinValues({ preamble: "-" }, async () => "\n")).rejects.toThrow(new CommandUsageError("--preamble cannot be empty"));
+  });
 });

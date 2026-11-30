@@ -138,12 +138,17 @@ function rejectOptions(parsed: ParsedCommandArgs, subcommand: string, names: str
 }
 
 /** The single positional after the subcommand, named for the usage error when missing. */
-function subcommandArgument(parsed: ParsedCommandArgs, argument: string | null): string | undefined {
+function requireSubcommandArgument(parsed: ParsedCommandArgs, argument: string): string {
   const [, first, extra] = parsed.positionals;
   if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
-  if (argument === null && first) throw new CommandUsageError(`Unexpected argument: ${first}`);
-  if (argument !== null && !first) throw new CommandUsageError(`Missing required argument: ${argument}`);
+  if (!first) throw new CommandUsageError(`Missing required argument: ${argument}`);
   return first;
+}
+
+/** For subcommands that take no positional after the subcommand. */
+function rejectSubcommandArgument(parsed: ParsedCommandArgs): void {
+  const [, first] = parsed.positionals;
+  if (first) throw new CommandUsageError(`Unexpected argument: ${first}`);
 }
 
 export type ParsedPortCommand =
@@ -159,11 +164,11 @@ export function parsePortCommandArgs(args: string[], defaultTarget: WorktreeTarg
 
   if (subcommand === "ls") {
     rejectOptions(parsed, subcommand, ["port", "keep"]);
-    subcommandArgument(parsed, null);
+    rejectSubcommandArgument(parsed);
     return { action: "list", target };
   }
 
-  const label = subcommandArgument(parsed, "<label>") ?? "";
+  const label = requireSubcommandArgument(parsed, "<label>");
   if (!isValidPortLabel(label)) {
     throw new CommandUsageError(`Invalid label: ${label} (use lowercase letters, digits, - or _)`);
   }
@@ -203,19 +208,19 @@ export function parseArtifactCommandArgs(args: string[], defaultTarget: Worktree
 
   if (subcommand === "ls") {
     rejectOptions(parsed, subcommand, ["title"]);
-    subcommandArgument(parsed, null);
+    rejectSubcommandArgument(parsed);
     return { action: "list", target };
   }
   if (subcommand === "rm") {
     rejectOptions(parsed, subcommand, ["title"]);
-    return { action: "remove", target, arg: subcommandArgument(parsed, "<id|path>") ?? "" };
+    return { action: "remove", target, arg: requireSubcommandArgument(parsed, "<id|path>") };
   }
 
   const title = parsed.string("title");
   return {
     action: "add",
     target,
-    path: resolve(cwd, subcommandArgument(parsed, "<path>") ?? ""),
+    path: resolve(cwd, requireSubcommandArgument(parsed, "<path>")),
     ...(title !== undefined ? { title } : {}),
   };
 }
@@ -315,7 +320,7 @@ export function parseLabelCommandArgs(args: string[]): ParsedLabelCommand | null
     return { branch, label: null };
   }
   if (text === undefined) throw new CommandUsageError("Missing required option: --text or --clear");
-  return { branch, label: requireText("text", text).trim() };
+  return { branch, label: requireText("text", text) };
 }
 
 export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {

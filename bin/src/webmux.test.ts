@@ -163,43 +163,43 @@ describe("webmux entrypoint", () => {
   it("parses label as a worktree command", () => {
     delete process.env.PORT;
 
-    expect(parseRootArgs(["label", "feature/search", "Search", "ranking"])).toEqual({
+    expect(parseRootArgs(["label", "feature/search", "--text", "Search ranking"])).toEqual({
       port: 5111,
       portExplicit: false,
       debug: false,
       app: false,
       json: false,
       command: "label",
-      commandArgs: ["feature/search", "Search", "ranking"],
+      commandArgs: ["feature/search", "--text", "Search ranking"],
     });
   });
 
   it("ignores an inherited PORT for the port command so it finds the live server", () => {
     process.env.PORT = "4100";
 
-    expect(parseRootArgs(["port", "web", "--port", "5173"])).toEqual({
+    expect(parseRootArgs(["port", "get", "web", "--port", "5173"])).toEqual({
       port: 5111,
       portExplicit: false,
       debug: false,
       app: false,
       json: false,
       command: "port",
-      commandArgs: ["web", "--port", "5173"],
+      commandArgs: ["get", "web", "--port", "5173"],
     });
-    expect(parseRootArgs(["--port", "6000", "port", "web"]).port).toBe(6000);
+    expect(parseRootArgs(["--port", "6000", "port", "get", "web"]).port).toBe(6000);
   });
 
   it("treats artifact as a worktree command that ignores an inherited PORT", () => {
     process.env.PORT = "4100";
 
-    expect(parseRootArgs(["artifact", "plan.md", "--title", "Plan"])).toEqual({
+    expect(parseRootArgs(["artifact", "add", "plan.md", "--title", "Plan"])).toEqual({
       port: 5111,
       portExplicit: false,
       debug: false,
       app: false,
       json: false,
       command: "artifact",
-      commandArgs: ["plan.md", "--title", "Plan"],
+      commandArgs: ["add", "plan.md", "--title", "Plan"],
     });
     expect(parseRootArgs(["--port", "6000", "artifact", "ls"]).port).toBe(6000);
   });
@@ -208,14 +208,14 @@ describe("webmux entrypoint", () => {
     process.env.PORT = "4100";
     process.env.WEBMUX_WORKTREE_ID = "wt_test";
 
-    expect(parseRootArgs(["send", "feature/search", "hi"])).toEqual({
+    expect(parseRootArgs(["send", "feature/search", "--prompt", "hi"])).toEqual({
       port: 5111,
       portExplicit: false,
       debug: false,
       app: false,
       json: false,
       command: "send",
-      commandArgs: ["feature/search", "hi"],
+      commandArgs: ["feature/search", "--prompt", "hi"],
     });
     expect(parseRootArgs(["list"])).toMatchObject({ port: 5111, portExplicit: false });
     expect(parseRootArgs(["oneshot"])).toMatchObject({ port: 5111, portExplicit: false });
@@ -227,7 +227,7 @@ describe("webmux entrypoint", () => {
     process.env.WEBMUX_WORKTREE_ID = "wt_test";
 
     expect(parseRootArgs(["--port", "6000", "list"])).toMatchObject({ port: 6000, portExplicit: true });
-    expect(parseRootArgs(["--port", "6000", "port", "web"])).toMatchObject({ port: 6000, portExplicit: true });
+    expect(parseRootArgs(["--port", "6000", "port", "get", "web"])).toMatchObject({ port: 6000, portExplicit: true });
   });
 
   it("keeps an inherited PORT outside a worktree shell", () => {
