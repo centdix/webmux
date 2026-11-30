@@ -175,6 +175,7 @@ describe("webmux entrypoint", () => {
   });
 
   it("never reads PORT, for any command or inside a worktree shell", () => {
+    delete process.env.WEBMUX_PORT;
     process.env.PORT = "4100";
     process.env.WEBMUX_WORKTREE_ID = "wt_test";
 
@@ -185,11 +186,32 @@ describe("webmux entrypoint", () => {
   });
 
   it("keeps --port after the command for the command itself", () => {
+    delete process.env.WEBMUX_PORT;
     expect(parseRootArgs(["port", "get", "web", "--port", "5173"])).toMatchObject({
       port: 5111,
       portExplicit: false,
       commandArgs: ["get", "web", "--port", "5173"],
     });
+  });
+
+  it("accepts the deprecated --port alias for serve only, with a warning", () => {
+    delete process.env.WEBMUX_PORT;
+    const original = console.error;
+    const warnings: string[] = [];
+    console.error = (message: string) => { warnings.push(message); };
+    try {
+      for (const args of [["serve", "--port", "5117"], ["--port", "5117", "serve"]]) {
+        expect(parseRootArgs(args)).toMatchObject({ port: 5117, portExplicit: true, command: "serve", commandArgs: [] });
+      }
+      expect(warnings).toEqual(Array(2).fill(
+        "warning: --port is deprecated, use --server (reinstall the service with `webmux service install` to update it)",
+      ));
+      expect(() => parseRootArgs(["--port", "5117", "list"])).toThrow();
+      expect(() => parseRootArgs(["serve", "--port", "x"])).toThrow("--port requires a numeric value");
+      expect(parseRootArgs(["list", "--port", "1"])).toMatchObject({ port: 5111, portExplicit: false, commandArgs: ["--port", "1"] });
+    } finally {
+      console.error = original;
+    }
   });
 
   it("honors --server and WEBMUX_PORT, the flag winning", () => {

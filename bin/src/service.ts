@@ -33,7 +33,7 @@ export const AUTO_PICKUP_ENV_VARS = ["LINEAR_API_KEY"] as const;
 
 /** Env-var names the generator owns and refuses to accept as user envVars —
  *  the unit file sets them separately. */
-const RESERVED_ENV_KEYS = new Set(["PORT", "WEBMUX_PROJECT_DIR", "PATH"]);
+const RESERVED_ENV_KEYS = new Set(["PORT", "WEBMUX_PORT", "WEBMUX_PROJECT_DIR", "PATH"]);
 
 // ── Platform helpers ────────────────────────────────────────────────────────
 

@@ -125,7 +125,7 @@ export const COMMANDS = [
     flags: [
       { name: "server", value: "N", help: ["Pin the service to a port (default: 5111). On", "reinstall without --server the existing port is kept."] },
       { name: "yes", short: "y", help: ["Skip the confirmation prompt. In a non-interactive", "shell, install and uninstall stop unless --yes is passed."] },
-      { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
+      { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
       { name: "no-auto-env", help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"] },
     ],
     exitCodes: [
@@ -406,6 +406,8 @@ const HELP_FLAG: FlagSpec = { name: "help", short: "h", help: "Show this help me
 /** Global options, accepted before the command (and after `serve`). */
 export const ROOT_FLAGS: FlagSpec[] = [
   { name: "server", value: "N", help: ["Port of the webmux server (default: $WEBMUX_PORT, else 5111).", "Without --server, CLI commands target the live server for this project."] },
+  // Deprecated alias of --server, only honored for `serve` (installed service units still run `serve --port N`).
+  { name: "port", value: "N", hidden: true, help: "Deprecated alias of --server (serve only)" },
   { name: "json", help: ["Print one JSON object on stdout, errors included.", "Also accepted after the command."] },
   appFlag,
   debugFlag,

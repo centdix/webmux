@@ -39,6 +39,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   let debug = false;
   let app = false;
   let json = false;
+  let deprecatedPort = false;
   let command: RootCommand = null;
   let commandIndex = args.length;
   const serveArgIndexes = new Set<number>();
@@ -63,10 +64,13 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     }
 
     switch (token.name) {
+      case "port":
+        deprecatedPort = true;
+      // falls through: `--port` is a deprecated alias of `--server` (serve only)
       case "server":
         port = parseInt(token.value ?? "", 10);
         if (Number.isNaN(port)) {
-          throw new CommandUsageError("--server requires a numeric value");
+          throw new CommandUsageError(`--${token.name} requires a numeric value`);
         }
         portExplicit = true;
         break;
@@ -87,6 +91,11 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
         console.log(command === "serve" ? getCommandUsage("serve") : getRootUsage());
         process.exit(0);
     }
+  }
+
+  if (deprecatedPort) {
+    if (command !== "serve") throw new CommandUsageError("Unknown command or option: --port");
+    console.error("warning: --port is deprecated, use --server (reinstall the service with `webmux service install` to update it)");
   }
 
   const commandArgs = command === "serve"
