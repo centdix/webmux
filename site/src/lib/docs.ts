@@ -24,7 +24,7 @@ export const featureHighlights: DocFeature[] = [
   {
     title: "Managed worktree lifecycle",
     description:
-      "Create, open, close, remove, and merge worktrees through one dashboard or the CLI while keeping branch metadata and runtime state in sync.",
+      "Create, open, close, and remove worktrees through one dashboard or the CLI while keeping branch metadata and runtime state in sync.",
   },
   {
     title: "Embedded terminals and agent panes",
@@ -44,7 +44,7 @@ export const featureHighlights: DocFeature[] = [
   {
     title: "Service health and port management",
     description:
-      "Dev servers get a port from webmux port <label> that no other worktree holds, and the dashboard links each one while it listens.",
+      "Dev servers get a port from webmux port get <label> that no other worktree holds, and the dashboard links each one while it listens.",
   },
   {
     title: "Host and docker runtimes",
@@ -62,7 +62,7 @@ export const installCommand = "bun install -g webmux";
 
 export const defaultsAtAGlance: DocFact[] = [
   { label: "Dashboard command", value: "webmux serve" },
-  { label: "Default port", value: "5111 via --port or PORT" },
+  { label: "Default port", value: "5111 via --server or WEBMUX_PORT" },
   { label: "Main branch default", value: "main" },
   { label: "Worktree root default", value: "../worktrees" },
   { label: "Default agent", value: "claude" },
@@ -95,7 +95,7 @@ export const landingQuickStartSteps: DocStep[] = [
     description: "Launch the local dashboard server for the current project.",
     command: "webmux serve",
     outcome:
-      "The dashboard runs on http://localhost:5111 by default. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface instead of the embedded terminal. Add --app for Chromium app mode or use --port to override the port.",
+      "The dashboard runs on http://localhost:5111 by default. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface instead of the embedded terminal. Add --app for Chromium app mode or use --server to override the port.",
   },
 ];
 
@@ -118,7 +118,7 @@ export const quickStartSteps: DocStep[] = [
     description: "Launch the local app and open the UI in your browser.",
     command: "webmux serve",
     outcome:
-      "Starts the dashboard on http://localhost:5111 unless you override it with --port. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface.",
+      "Starts the dashboard on http://localhost:5111 unless you override it with --server or WEBMUX_PORT. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface.",
   },
   {
     title: "Create your first worktree",
@@ -163,14 +163,14 @@ export const prerequisites: DocTool[] = [
 export const rootCommands: DocCommand[] = [
   {
     title: "serve",
-    usage: "webmux serve [--port <number>] [--app] [--debug]",
+    usage: "webmux serve [--server <number>] [--app] [--debug]",
     description: "Start the dashboard server for the current project.",
     details: [
       "Requires .webmux.yaml in the current directory.",
       "Reads .env.local first, then .env, before launching.",
-      "Starts the dashboard on --port (default: 5111).",
+      "Starts the dashboard on --server (default: $WEBMUX_PORT, else 5111).",
       "On mobile, open Codex and Claude worktrees use the built-in chat view instead of the embedded terminal.",
-      "Uses PORT as a fallback when --port is omitted.",
+      "Restores saved sessions in the background when the server starts, so there is no separate restore command.",
       "Use --app to open a Chromium-based app window after the backend starts.",
     ],
   },
@@ -187,15 +187,16 @@ export const rootCommands: DocCommand[] = [
   {
     title: "service",
     usage:
-      "webmux service install [--port <number>] [--env KEY=VALUE]... [--no-auto-env]\nwebmux service uninstall\nwebmux service status\nwebmux service logs",
+      "webmux service install [--server <number>] [--env KEY=VALUE]... [--no-auto-env] [--yes]\nwebmux service uninstall [--yes]\nwebmux service restart\nwebmux service status\nwebmux service logs",
     description: "Manage webmux as a user-level service on Linux or macOS.",
     details: [
       "Uses systemctl --user on Linux and launchctl on macOS.",
-      "install writes a service file that runs webmux serve --port ... from the git root.",
+      "install writes a service file that runs webmux serve --server ... from the git root.",
       "--env KEY=VALUE bakes an env var into the unit (repeatable). Reserved keys PORT, WEBMUX_PROJECT_DIR, PATH are rejected.",
       "By default, install auto-picks LINEAR_API_KEY from the installing shell's environment. Pass --no-auto-env to disable.",
       "Reinstall preserves env vars already in the existing unit file unless overridden by --env or auto-pickup.",
       "The unit file is chmod'd to 0600 whenever any env var is set.",
+      "install and uninstall ask for confirmation; without a TTY they stop unless you pass --yes.",
       "Not supported on other platforms.",
     ],
   },
@@ -206,11 +207,22 @@ export const rootCommands: DocCommand[] = [
     details: ["Runs bun install --global webmux@latest under the hood."],
   },
   {
+    title: "help",
+    usage: "webmux help [<command>] [--json]",
+    description: "Show help for webmux or one command; with --json, describe every command for scripts and agents.",
+    details: [
+      "<worktree> arguments take a branch name or a worktree id. Free-text options such as --prompt, --text, and --title take - to read stdin.",
+      "Target another server with --server <port> or WEBMUX_PORT (default 5111).",
+      "Add --json to any command to print one JSON object on stdout; errors are {\"error\":{\"code\",\"message\"}}.",
+      "Exit codes: 0 success, 1 failed, 2 usage, 3 not found, 4 conflict, 5 server unreachable, 10-12 oneshot outcomes.",
+    ],
+  },
+  {
     title: "completion",
     usage: "webmux completion <bash|zsh>",
     description: "Emit shell completion setup for bash or zsh.",
     details: [
-      "Completions include worktree branch names for open, close, remove, and send.",
+      "Completions include worktree branch names for open, close, remove, send, show, label, and the other commands that take a worktree.",
       "Add the output to your shell config with eval \"$(webmux completion zsh)\" or the bash equivalent.",
     ],
   },
@@ -220,53 +232,78 @@ export const worktreeCommands: DocCommand[] = [
   {
     title: "add",
     usage:
-      "webmux add [branch] [--base <branch>] [--profile <name>] [--agent <claude|codex|opencode|pi>] [--prompt <text>] [--env KEY=VALUE] [--detach]",
+      "webmux add [<branch>] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--detach] [--focus | --no-focus]",
     description: "Create a managed worktree through the same lifecycle the dashboard uses.",
     details: [
       "Branch is optional. When omitted, webmux uses auto_name if configured, otherwise it generates a change-<id> branch name.",
       "Use --base to override workspace.mainBranch for a new worktree.",
       "Repeat --env KEY=VALUE to override runtime env values for that worktree.",
-      "After creation, webmux switches tmux to the new worktree window unless you pass --detach.",
+      "Pass --detach to create the worktree without opening its tmux session; --focus / --no-focus controls whether tmux switches to it.",
+    ],
+  },
+  {
+    title: "oneshot",
+    usage:
+      "webmux oneshot [<worktree>] --prompt <text|-> [--agent <id>] [--base <branch>] [--profile <name>] [--env KEY=VALUE]... [--keep-open]",
+    description: "Run a worktree start to finish, streaming the agent conversation to stdout.",
+    details: [
+      "If <worktree> exists it is resumed and the prompt is sent to its agent; otherwise it is created.",
+      "Exit codes: 0 the agent opened a PR, 10 it finished without one, 11 the user took over from the browser, 12 the session closed early.",
+      "With --json, stdout is NDJSON, one event per line, and the last line is always the outcome.",
     ],
   },
   {
     title: "list",
-    usage: "webmux list",
-    description: "List managed worktrees, open or closed state, and saved profile / agent metadata.",
+    usage: "webmux list [--search <text>] [--all-projects]",
+    description: "List worktrees (archived ones included) with status, open or closed state, and saved profile / agent metadata.",
+  },
+  {
+    title: "show",
+    usage: "webmux show <worktree>",
+    description: "Print one worktree with its PRs, ports, and artifacts.",
   },
   {
     title: "open",
-    usage: "webmux open <branch>",
+    usage: "webmux open <worktree> [--focus | --no-focus]",
     description: "Open an existing worktree session and rebuild its tmux layout.",
+    details: ["tmux switches to the worktree window by default. Pass --no-focus to stay in the current window."],
   },
   {
     title: "close",
-    usage: "webmux close <branch>",
+    usage: "webmux close <worktree>",
     description: "Close the tmux session for a worktree without deleting the worktree directory.",
   },
   {
+    title: "label",
+    usage: "webmux label <worktree> --text <text|->\nwebmux label <worktree> --clear",
+    description: "Set or clear a worktree's workspace label.",
+  },
+  {
     title: "remove",
-    usage: "webmux remove <branch>",
+    usage: "webmux remove <worktree> [--force] [--keep-branch]",
     description: "Delete a managed worktree and run preRemove if configured.",
+    details: [
+      "Refuses a worktree with uncommitted changes or unpushed commits unless you pass --force (exit code 4).",
+      "The branch is deleted too unless you pass --keep-branch.",
+    ],
   },
   {
     title: "send",
-    usage:
-      "webmux send <branch> <prompt> [--preamble <text>]\nwebmux send <branch> --prompt <text> [--preamble <text>]",
+    usage: "webmux send <worktree> --prompt <text|-> [--preamble <text|->]",
     description: "Send a prompt to a running worktree agent through the local webmux server.",
     details: [
-      "Use --prompt as an alternative to the positional prompt argument, but not both.",
       "Use --preamble to prepend extra context before the prompt body.",
-      "This command posts to the current server port, so webmux serve must be running.",
+      "Pass - to read the prompt or preamble from stdin.",
+      "This command posts to the webmux server, so webmux serve must be running.",
     ],
   },
   {
     title: "port",
     usage:
-      "webmux port <label> [--port <n>] [--keep] [--worktree <branch>]\nwebmux port ls\nwebmux port rm <label>",
-    description: "Get a dev server port for the current worktree and show it in the dashboard.",
+      "webmux port get <label> [--port <n>] [--keep] [-w <worktree>]\nwebmux port ls [-w <worktree>]\nwebmux port rm <label> [-w <worktree>]",
+    description: "Get a dev server port for a worktree and show it in the dashboard.",
     details: [
-      "Prints the lowest free port in 4100-4999 that no other worktree holds. The same label returns the same port, so use it inline: PORT=$(webmux port web) bun run dev.",
+      "get prints the lowest free port in 4100-4999 that no other worktree holds. The same label returns the same port, so use it inline: PORT=$(webmux port get web) bun run dev.",
       "--port <n> registers a port the tool picked itself.",
       "A port nothing has listened on for 5 minutes is released. --keep exempts it, for ports that must stay stable such as ones written to .env or used in OAuth callbacks.",
       "ls lists the worktree's ports and which are kept; rm releases one. Removing the worktree releases all of them.",
@@ -274,13 +311,29 @@ export const worktreeCommands: DocCommand[] = [
     ],
   },
   {
-    title: "prune",
-    usage: "webmux prune",
-    description: "Confirm and remove every managed worktree in the current project.",
+    title: "artifact",
+    usage:
+      "webmux artifact add <path> [--title <text|->] [-w <worktree>]\nwebmux artifact ls [-w <worktree>]\nwebmux artifact rm <id|path> [-w <worktree>]",
+    description: "Register a file (plan, report, document) to show it in the dashboard's artifacts menu.",
     details: [
-      "Prompts before deleting anything.",
-      "Removes only the current project's managed worktrees.",
+      "add prints the artifact id. Registering the same path again updates the artifact.",
+      "rm unregisters an artifact and never deletes the file.",
     ],
+  },
+  {
+    title: "prune",
+    usage: "webmux prune [--dry-run] [--yes]",
+    description: "Remove every closed worktree in the current project.",
+    details: [
+      "Worktrees with uncommitted changes or unpushed commits are skipped.",
+      "Prompts before deleting anything unless you pass --yes; --dry-run only lists what would be removed.",
+    ],
+  },
+  {
+    title: "project",
+    usage: "webmux project ls\nwebmux project add [<path>]\nwebmux project rm <prefix>",
+    description: "List, add, or remove the projects the dashboard serves.",
+    details: ["add persists the project so it is reloaded on the next start."],
   },
 ];
 
@@ -306,7 +359,7 @@ profiles:
         split: right
         cwd: repo
         workingDir: frontend
-        command: PORT=$(webmux port web) bun run dev
+        command: PORT=$(webmux port get web) bun run dev
 
   sandbox:
     runtime: docker
@@ -349,7 +402,7 @@ profiles:
         split: bottom
         cwd: repo
         workingDir: frontend
-        command: PORT=$(webmux port web) bun run dev
+        command: PORT=$(webmux port get web) bun run dev
 
   sandbox:
     runtime: docker
@@ -417,7 +470,7 @@ export const configGroups: ConfigGroup[] = [
         type: "string",
         required: "no",
         defaultValue: "main",
-        description: "Base branch used for merge targets and new worktrees.",
+        description: "Base branch used for new worktrees.",
       },
       {
         key: "workspace.worktreeRoot",
@@ -479,7 +532,7 @@ export const configGroups: ConfigGroup[] = [
         key: "profiles.<name>.systemPrompt",
         type: "string",
         required: "no",
-        description: "Prompt template applied to the agent for that profile. webmux appends its own instructions, such as how to get server ports from webmux port; custom agents receive the combined prompt through ${SYSTEM_PROMPT} in their start command.",
+        description: "Prompt template applied to the agent for that profile. webmux appends its own instructions, such as how to get server ports from webmux port get; custom agents receive the combined prompt through ${SYSTEM_PROMPT} in their start command.",
       },
       {
         key: "profiles.<name>.yolo",
@@ -684,7 +737,7 @@ export const runtimeEnvGroups: ConfigGroup[] = [
   {
     title: "Managed runtime variables",
     description:
-      "webmux writes runtime env files for managed worktrees and injects these variables into panes and lifecycle hooks, alongside startupEnvs and worktree-local .env.local values. Dev server ports come from webmux port instead.",
+      "webmux writes runtime env files for managed worktrees and injects these variables into panes and lifecycle hooks, alongside startupEnvs and worktree-local .env.local values. Dev server ports come from webmux port get instead.",
     fields: [
       {
         key: "WEBMUX_WORKTREE_ID",
