@@ -74,6 +74,7 @@ export interface GitGateway {
   currentBranch(repoRoot: string): Promise<string>;
   readDiff(cwd: string): Promise<string>;
   listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]>;
+  countUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number>;
   fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult>;
   fastForwardMerge(repoRoot: string, ref: string): Promise<TryGitCommandResult>;
   hardReset(repoRoot: string, ref: string): Promise<TryGitCommandResult>;
@@ -312,6 +313,18 @@ export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeSta
   };
 }
 
+/** Counts the commits on HEAD that removing the worktree would lose: those on
+ *  no remote-tracking branch and in none of `baseBranches` (the missing ones are ignored). */
+export async function countGitUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number> {
+  const bases = await Promise.all(baseBranches.map(async (branch) => {
+    const resolved = await tryRunGit(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`], cwd);
+    return resolved.ok ? resolved.stdout : null;
+  }));
+  const existing = bases.filter((commit): commit is string => commit !== null);
+  const output = await runGit(["rev-list", "--count", "HEAD", "--not", "--remotes", ...existing], cwd);
+  return parseInt(output, 10) || 0;
+}
+
 export async function removeGitWorktree(
   opts: RemoveGitWorktreeOptions,
   deps: RemoveGitWorktreeDeps = {},
@@ -405,6 +418,10 @@ export class BunGitGateway implements GitGateway {
   async readDiff(cwd: string): Promise<string> {
     const result = await tryRunGit(["diff", "HEAD", "--no-color"], cwd);
     return result.ok ? result.stdout : "";
+  }
+
+  async countUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number> {
+    return await countGitUnsavedCommits(cwd, baseBranches);
   }
 
   async listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]> {

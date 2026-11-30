@@ -161,6 +161,8 @@ export interface LifecycleServiceDependencies {
   reconciliation: ReconciliationService;
   /** Agent-registered ports (`webmux port`); a removed worktree releases all of its own. */
   portRegistrations: { releaseWorktree(projectDir: string, worktreeId: string): void };
+  /** Whether the worktree has a merged PR, which makes its commits safe to drop. */
+  hasMergedPr: (worktreeId: string) => boolean;
   hooks: LifecycleHookRunner;
   autoName: AutoNameGenerator;
   onCreateProgress?: (progress: CreateWorktreeProgress) => void | Promise<void>;
@@ -772,10 +774,10 @@ export class LifecycleService {
       if (!options.force) {
         const blocker = await this.findRemovalBlocker(resolved);
         if (blocker === "dirty") {
-          throw new LifecycleError(`Worktree ${resolved.branch} has uncommitted changes; pass force to remove it anyway`, 409);
+          throw new LifecycleError(`Worktree ${resolved.branch} has uncommitted changes; use --force to remove it anyway`, 409);
         }
         if (blocker === "unpushed") {
-          throw new LifecycleError(`Worktree ${resolved.branch} has unpushed commits; pass force to remove it anyway`, 409);
+          throw new LifecycleError(`Worktree ${resolved.branch} has unpushed commits; use --force to remove it anyway`, 409);
         }
       }
       return await this.removeResolvedWorktree(resolved, { keepBranch: options.keepBranch === true });
@@ -1402,10 +1404,17 @@ export class LifecycleService {
     return { controlUrl: this.controlUrl(), controlToken: await this.deps.getControlToken() };
   }
 
+  /** "unpushed" only counts commits that removal would lose: on no remote branch and
+   *  not in the base or main branch. A merged PR (e.g. squash-merged, remote branch
+   *  deleted) vouches for the branch. */
   private async findRemovalBlocker(resolved: ResolvedLifecycleWorktree): Promise<RemovalBlocker | null> {
     const status = await this.deps.git.readWorktreeStatus(resolved.entry.path);
     if (status.dirty) return "dirty";
-    return status.aheadCount > 0 ? "unpushed" : null;
+    if (this.deps.hasMergedPr(resolved.worktreeId)) return null;
+    const baseBranches = [...new Set([resolved.meta?.baseBranch, this.deps.config.workspace.mainBranch])]
+      .filter((branch): branch is string => Boolean(branch));
+    const unsaved = await this.deps.git.countUnsavedCommits(resolved.entry.path, baseBranches);
+    return unsaved > 0 ? "unpushed" : null;
   }
 
   private async removeResolvedWorktree(

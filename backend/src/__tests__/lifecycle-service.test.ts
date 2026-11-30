@@ -249,18 +249,11 @@ class AheadTrackingGitGateway extends BunGitGateway {
     super();
   }
 
-  async readWorktreeStatus(cwd: string): ReturnType<BunGitGateway["readWorktreeStatus"]> {
-    const status = await super.readWorktreeStatus(cwd);
+  async countUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number> {
     for (const branch of this.branches) {
-      if (cwd.endsWith(branch)) {
-        return {
-          ...status,
-          dirty: false,
-          aheadCount: 2,
-        };
-      }
+      if (cwd.endsWith(branch)) return 2;
     }
-    return status;
+    return await super.countUnsavedCommits(cwd, baseBranches);
   }
 }
 
@@ -377,6 +370,7 @@ function makeLifecycleService(
   controlBaseUrl = "http://127.0.0.1:5111/api/projects/webmux",
   portRegistrations: LifecycleServiceDependencies["portRegistrations"] = { releaseWorktree: () => {} },
   customAgents: CustomAgents = {},
+  hasMergedPr: LifecycleServiceDependencies["hasMergedPr"] = () => false,
 ): LifecycleService {
   const reconciliation = new ReconciliationService({
     git,
@@ -399,6 +393,7 @@ function makeLifecycleService(
     docker,
     reconciliation,
     portRegistrations,
+    hasMergedPr,
     hooks,
     autoName,
     onCreateProgress: createCallbacks.onProgress,
@@ -2523,6 +2518,80 @@ describe("LifecycleService", () => {
 
     expect(hooks.calls.filter((call) => call.name === "preRemove")).toHaveLength(1);
     expect(run(["git", "branch", "--list", "feature-ahead"], repoRoot)).toBe("");
+  });
+
+  it("removes a fresh worktree without force when the repo has no remote", async () => {
+    const repoRoot = await initRepo();
+    run(["git", "update-ref", "-d", "refs/remotes/origin/main"], repoRoot);
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    await lifecycle.createWorktree({ branch: "feature-no-remote" });
+
+    expect(await lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-no-remote"))).toEqual({ branchDeleted: true });
+  });
+
+  it("removes a fresh worktree without force when the base branch is ahead of origin", async () => {
+    const repoRoot = await initRepo();
+    await Bun.write(join(repoRoot, "local.txt"), "local\n");
+    run(["git", "add", "local.txt"], repoRoot);
+    run(["git", "commit", "-m", "local only"], repoRoot);
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    await lifecycle.createWorktree({ branch: "feature-base-ahead" });
+
+    expect(await lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-base-ahead"))).toEqual({ branchDeleted: true });
+  });
+
+  it("refuses to remove a worktree with a local-only commit unless forced", async () => {
+    const repoRoot = await initRepo();
+    const lifecycle = makeLifecycleService(repoRoot, new FakeTmuxGateway(), new ProjectRuntime());
+    await lifecycle.createWorktree({ branch: "feature-local-commit" });
+    const worktreePath = join(repoRoot, "__worktrees", "feature-local-commit");
+    await Bun.write(join(worktreePath, "work.txt"), "work\n");
+    run(["git", "add", "work.txt"], worktreePath);
+    run(["git", "commit", "-m", "work"], worktreePath);
+
+    await expect(lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-local-commit"))).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("unpushed commits; use --force"),
+    });
+
+    expect(await lifecycle.removeWorktree(await worktreeIdOf(repoRoot, "feature-local-commit"), { force: true })).toEqual({ branchDeleted: true });
+    expect(run(["git", "branch", "--list", "feature-local-commit"], repoRoot)).toBe("");
+  });
+
+  it("prunes a worktree with local-only commits once its PR is merged", async () => {
+    const repoRoot = await initRepo();
+    const tmux = new FakeTmuxGateway();
+    let mergedId: string | null = null;
+    const lifecycle = makeLifecycleService(
+      repoRoot,
+      tmux,
+      new ProjectRuntime(),
+      new FakeDockerGateway(),
+      new FakeHookRunner(),
+      TEST_CONFIG,
+      new BunGitGateway(),
+      new FakeAutoNameService(),
+      {},
+      { listSessionIds: async () => [] },
+      undefined,
+      undefined,
+      {},
+      (worktreeId) => worktreeId === mergedId,
+    );
+    for (const branch of ["feature-squashed", "feature-unmerged"]) {
+      await lifecycle.createWorktree({ branch });
+      await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, branch));
+      const worktreePath = join(repoRoot, "__worktrees", branch);
+      await Bun.write(join(worktreePath, "work.txt"), `${branch}\n`);
+      run(["git", "add", "work.txt"], worktreePath);
+      run(["git", "commit", "-m", "work"], worktreePath);
+    }
+    mergedId = await worktreeIdOf(repoRoot, "feature-squashed");
+
+    const result = await lifecycle.pruneWorktrees();
+
+    expect(result.removedBranches).toEqual(["feature-squashed"]);
+    expect(result.skipped).toEqual([{ branch: "feature-unmerged", reason: "unpushed" }]);
   });
 
   it("prunes only closed worktrees, leaving open ones untouched", async () => {
