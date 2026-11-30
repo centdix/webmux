@@ -211,10 +211,19 @@ interface PruneWorktreesOptions {
   guardRemoval?: (worktreeId: string, branch: string, remove: () => Promise<PruneRemoval>) => Promise<PruneRemoval>;
 }
 
+export interface RemoveWorktreeOptions {
+  /** Remove even when the worktree is dirty or has unpushed commits. */
+  force?: boolean;
+  /** Keep the branch after removing the worktree. */
+  keepBranch?: boolean;
+}
+
+type RemovalBlocker = "dirty" | "unpushed";
+
 interface PruneWorktreesResult {
   /** Branches removed, or with `dryRun` the ones that would be. */
   removedBranches: string[];
-  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  /** Closed worktrees left alone: busy, dirty, unpushed, or reopened before their removal. */
   skipped: Array<{ branch: string; reason: string }>;
   failed: Array<{ branch: string; error: string }>;
 }
@@ -756,10 +765,20 @@ export class LifecycleService {
     }
   }
 
-  async removeWorktree(worktreeId: string): Promise<void> {
+  /** Without `force`, refuses (409) a worktree that is dirty or has unpushed commits. */
+  async removeWorktree(worktreeId: string, options: RemoveWorktreeOptions = {}): Promise<{ branchDeleted: boolean }> {
     try {
       const resolved = await this.resolveExistingWorktree(worktreeId);
-      await this.removeResolvedWorktree(resolved);
+      if (!options.force) {
+        const blocker = await this.findRemovalBlocker(resolved);
+        if (blocker === "dirty") {
+          throw new LifecycleError(`Worktree ${resolved.branch} has uncommitted changes; pass force to remove it anyway`, 409);
+        }
+        if (blocker === "unpushed") {
+          throw new LifecycleError(`Worktree ${resolved.branch} has unpushed commits; pass force to remove it anyway`, 409);
+        }
+      }
+      return await this.removeResolvedWorktree(resolved, { keepBranch: options.keepBranch === true });
     } catch (error) {
       throw this.wrapOperationError(error);
     }
@@ -782,6 +801,16 @@ export class LifecycleService {
         const { worktreeId, branch } = resolved;
         if (options.skip?.(worktreeId)) {
           result.skipped.push({ branch, reason: "busy" });
+          continue;
+        }
+        try {
+          const blocker = await this.findRemovalBlocker(resolved);
+          if (blocker) {
+            result.skipped.push({ branch, reason: blocker });
+            continue;
+          }
+        } catch (error) {
+          result.failed.push({ branch, error: toErrorMessage(error) });
           continue;
         }
         if (options.dryRun) {
@@ -1373,9 +1402,16 @@ export class LifecycleService {
     return { controlUrl: this.controlUrl(), controlToken: await this.deps.getControlToken() };
   }
 
+  private async findRemovalBlocker(resolved: ResolvedLifecycleWorktree): Promise<RemovalBlocker | null> {
+    const status = await this.deps.git.readWorktreeStatus(resolved.entry.path);
+    if (status.dirty) return "dirty";
+    return status.aheadCount > 0 ? "unpushed" : null;
+  }
+
   private async removeResolvedWorktree(
     resolved: ResolvedLifecycleWorktree,
-  ): Promise<void> {
+    options: { keepBranch?: boolean } = {},
+  ): Promise<{ branchDeleted: boolean }> {
     await this.runLifecycleHook({
       name: "preRemove",
       command: this.deps.config.lifecycleHooks.preRemove,
@@ -1389,14 +1425,15 @@ export class LifecycleService {
     }
 
     await this.killWorktreeWindows(resolved.worktreeId, branch);
+    const branchDeleted = !options.keepBranch && resolved.entry.branch !== null;
     await removeManagedWorktree(
       {
         repoRoot: this.deps.projectRoot,
         worktreePath: resolved.entry.path,
         branch: resolved.entry.branch ?? undefined,
         force: true,
-        deleteBranch: true,
-        deleteBranchForce: true,
+        deleteBranch: branchDeleted,
+        deleteBranchForce: branchDeleted,
       },
       this.deps.git,
     );
@@ -1407,6 +1444,7 @@ export class LifecycleService {
     );
 
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
+    return { branchDeleted };
   }
 
   private async runLifecycleHook(input: {
@@ -1487,7 +1525,7 @@ export class LifecycleService {
 
     for (const { branch, worktreeId } of [...created].reverse()) {
       try {
-        await this.removeWorktree(worktreeId);
+        await this.removeWorktree(worktreeId, { force: true });
       } catch (error) {
         cleanupErrors.push(`rollback failed for ${branch}: ${toErrorMessage(error)}`);
       }

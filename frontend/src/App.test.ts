@@ -547,7 +547,7 @@ describe("App create selection", () => {
     vi.mocked(subscribeNotifications).mockReturnValue(() => {});
     vi.mocked(api.openWorktree).mockResolvedValue({ ok: true, tmux: tmuxTarget("feature/x") });
     vi.mocked(api.closeWorktree).mockResolvedValue({ ok: true });
-    vi.mocked(api.removeWorktree).mockResolvedValue({ ok: true });
+    vi.mocked(api.removeWorktree).mockResolvedValue({ ok: true, branchDeleted: true });
     vi.mocked(api.setWorktreeArchived).mockResolvedValue({ ok: true, archived: true });
     vi.mocked(api.pullMain).mockResolvedValue({ status: "updated" });
     vi.mocked(dismissNotification).mockResolvedValue(undefined);
@@ -1208,7 +1208,7 @@ describe("App create selection", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent('Remove worktree "feature/doc" from docs?');
     await fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "doc-id" } }));
+    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "doc-id" }, body: { force: true } }));
     expect(projectOfFirstCall(api.removeWorktree)).toBe("docs");
   });
 
@@ -1224,7 +1224,7 @@ describe("App create selection", () => {
     await fireEvent.keyDown(window, { key: "d", metaKey: true });
     await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
 
-    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "wt-feature/img" } }));
+    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "wt-feature/img" }, body: { force: true } }));
     expect(projectOfFirstCall(api.removeWorktree)).toBe("images");
     await waitFor(() => expect(window.location.hash).toBe("#images/main"));
   });

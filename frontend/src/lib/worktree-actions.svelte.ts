@@ -86,7 +86,7 @@ export class WorktreeActions {
     this.#deps.leave(ref);
     await this.#deps.store.removing.during(ref, async () => {
       try {
-        await projectApi(ref.project).removeWorktree({ params: { id: ref.id } });
+        await projectApi(ref.project).removeWorktree({ params: { id: ref.id }, body: { force: true } });
         this.#deps.onBranchesChanged();
         await this.#deps.store.refresh();
       } catch (err) {

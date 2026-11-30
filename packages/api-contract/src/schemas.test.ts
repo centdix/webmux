@@ -7,6 +7,8 @@ import {
   ProjectWorktreeSnapshotSchema,
   PruneWorktreesRequestSchema,
   PruneWorktreesResponseSchema,
+  RemoveWorktreeRequestSchema,
+  RemoveWorktreeResponseSchema,
   RegisterWorktreeArtifactRequestSchema,
   RestoreSessionsResponseSchema,
   WorktreeArtifactSchema,
@@ -157,6 +159,19 @@ describe("worktree artifact schemas", () => {
     expect(WorktreeArtifactSchema.parse(artifact)).toEqual(artifact);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, kind: "pdf" }).success).toBe(false);
     expect(WorktreeArtifactSchema.safeParse({ ...artifact, size: undefined }).success).toBe(false);
+  });
+});
+
+describe("RemoveWorktreeSchema", () => {
+  it("accepts an empty body and the force and keepBranch options", () => {
+    expect(RemoveWorktreeRequestSchema.parse({})).toEqual({});
+    expect(RemoveWorktreeRequestSchema.parse({ force: true, keepBranch: true })).toEqual({ force: true, keepBranch: true });
+    expect(RemoveWorktreeRequestSchema.safeParse({ force: "yes" }).success).toBe(false);
+  });
+
+  it("reports whether the branch was deleted", () => {
+    expect(RemoveWorktreeResponseSchema.parse({ ok: true, branchDeleted: false })).toEqual({ ok: true, branchDeleted: false });
+    expect(RemoveWorktreeResponseSchema.safeParse({ ok: true }).success).toBe(false);
   });
 });
 

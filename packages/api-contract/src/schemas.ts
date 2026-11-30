@@ -163,6 +163,18 @@ export const CreateWorktreeResponseSchema = z.object({
   worktrees: z.array(z.object({ worktreeId: z.string(), branch: z.string(), tmux: TmuxTargetSchema })).min(1),
 });
 
+export const RemoveWorktreeRequestSchema = z.object({
+  /** Remove even when the worktree has uncommitted changes or unpushed commits. */
+  force: z.boolean().optional(),
+  /** Keep the branch after removing the worktree. */
+  keepBranch: z.boolean().optional(),
+});
+
+export const RemoveWorktreeResponseSchema = z.object({
+  ok: z.literal(true),
+  branchDeleted: z.boolean(),
+});
+
 export const PruneWorktreesRequestSchema = z.object({
   dryRun: z.boolean().optional(),
   /** The branches confirmed from a dry run; only those still closed are removed. */
@@ -172,7 +184,7 @@ export const PruneWorktreesRequestSchema = z.object({
 export const PruneWorktreesResponseSchema = z.object({
   /** Closed worktrees removed, or with `dryRun` the ones that would be. */
   branches: z.array(z.string()),
-  /** Closed worktrees left alone: busy, or reopened before their removal. */
+  /** Closed worktrees left alone: busy, dirty, unpushed, or reopened before their removal. */
   skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
   failed: z.array(z.object({ branch: z.string(), error: z.string() })),
 });
@@ -788,6 +800,8 @@ export type WorktreeSource = z.infer<typeof WorktreeSourceSchema>;
 export type CreateWorktreeResponse = z.infer<typeof CreateWorktreeResponseSchema>;
 export type TmuxTarget = z.infer<typeof TmuxTargetSchema>;
 export type OpenWorktreeResponse = z.infer<typeof OpenWorktreeResponseSchema>;
+export type RemoveWorktreeRequest = z.infer<typeof RemoveWorktreeRequestSchema>;
+export type RemoveWorktreeResponse = z.infer<typeof RemoveWorktreeResponseSchema>;
 export type PruneWorktreesRequest = z.infer<typeof PruneWorktreesRequestSchema>;
 export type PruneWorktreesResponse = z.infer<typeof PruneWorktreesResponseSchema>;
 export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSchema>;
