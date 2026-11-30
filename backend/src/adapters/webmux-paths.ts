@@ -15,12 +15,17 @@ export function resolveRuntimeStateDir(input: RuntimeStateDirInput): string {
   return join(input.tempDir, "webmux-dev", scope);
 }
 
+/** Whether this server is a dev server on its own tmux socket (`scripts/dev-backend.sh`). */
+export function isIsolatedDev(): boolean {
+  return Bun.env.WEBMUX_DEV_ISOLATED === "1";
+}
+
 export function webmuxRuntimeStateDir(): string {
   return resolveRuntimeStateDir({
     homeDir: homedir(),
     tempDir: tmpdir(),
     projectDir: Bun.env.WEBMUX_DEV_STATE_SCOPE ?? Bun.env.WEBMUX_PROJECT_DIR ?? process.cwd(),
-    isolatedDev: Bun.env.WEBMUX_DEV_ISOLATED === "1",
+    isolatedDev: isIsolatedDev(),
   });
 }
 

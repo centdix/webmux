@@ -25,6 +25,7 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
+  type RestoreSessionsResponse,
   type TmuxTarget,
   UpsertCustomAgentRequestSchema,
   WorktreeIdParamsSchema,
@@ -120,7 +121,9 @@ import {
   readOpenSessionsSnapshot,
   restoreOpenSessions,
   startSessionSnapshotMonitor,
+  startSessionsWithRestore,
 } from "./services/session-restore-service";
+import { isIsolatedDev } from "./adapters/webmux-paths";
 import {
   AgentsConversationStreamSession,
   readAgentsNotificationThreadId,
@@ -1400,9 +1403,9 @@ async function apiPruneWorktrees(req: Request): Promise<Response> {
   return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
 }
 
-async function apiRestoreSessions(): Promise<Response> {
+async function restoreSavedSessions(): Promise<RestoreSessionsResponse> {
   await reconciliationService.reconcile(PROJECT_DIR, { force: true });
-  const result = await restoreOpenSessions({
+  return await restoreOpenSessions({
     readSavedBranches: async () => (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
     findWorktree: (branch) => {
       const state = projectRuntime.getWorktreeByBranch(branch);
@@ -1410,6 +1413,10 @@ async function apiRestoreSessions(): Promise<Response> {
     },
     openWorktree: openGuardedWorktree,
   });
+}
+
+async function apiRestoreSessions(): Promise<Response> {
+  const result = await restoreSavedSessions();
   log.info(`[sessions:restore] restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
   return jsonResponse(result);
 }
@@ -2238,7 +2245,12 @@ function parseNotificationIdParam(params: Record<string, string>):
         config.workspace.autoPull.intervalSeconds * 1000,
       );
     }
-    stopSessionSnapshot = startSessionSnapshotMonitor({ git, tmux, projectRoot: PROJECT_DIR });
+    const startSnapshotMonitor = (): (() => void) => startSessionSnapshotMonitor({ git, tmux, projectRoot: PROJECT_DIR });
+    // An isolated dev server shares the repo's saved sessions but runs its own tmux
+    // socket: restoring there would launch a second agent in every live worktree.
+    stopSessionSnapshot = isIsolatedDev()
+      ? startSnapshotMonitor()
+      : startSessionsWithRestore({ restore: restoreSavedSessions, startSnapshotMonitor, label: PROJECT_DIR });
   }
 
   function stopLight(): void {

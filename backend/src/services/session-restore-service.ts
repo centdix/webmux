@@ -59,14 +59,13 @@ export interface SessionSnapshotDependencies {
   writeState?: (gitDir: string, state: OpenSessionsState) => Promise<void>;
 }
 
-/** Persist the currently-open worktree sessions for `webmux restore`.
+/** Persist the currently-open worktree sessions, re-opened when the project next starts.
  *
  *  Returns the branches written, or null when nothing was written.
  *
- *  An empty open set never overwrites the snapshot: on a reboot the server (and
- *  the snapshot monitor) start before any session is re-opened, so writing an
- *  empty list here would clobber the very data `restore` needs. Keeping the last
- *  non-empty snapshot makes `restore` re-open your last working set. */
+ *  An empty open set never overwrites the snapshot: if every session is closed
+ *  (e.g. tmux died), writing an empty list would clobber the very data the
+ *  restore needs. Keeping the last non-empty snapshot re-opens your last working set. */
 export async function saveOpenSessionsSnapshot(
   deps: SessionSnapshotDependencies,
 ): Promise<string[] | null> {
@@ -150,4 +149,43 @@ export async function restoreOpenSessions(
     }
   }
   return result;
+}
+
+export interface StartupRestoreDependencies {
+  /** Re-opens the saved sessions of the project. */
+  restore: () => Promise<RestoreSessionsResponse>;
+  /** Starts the snapshot saver and returns its stop function. */
+  startSnapshotMonitor: () => () => void;
+  /** Names the project in the logs. */
+  label: string;
+}
+
+/** Restore the saved sessions in the background, then start the snapshot saver.
+ *
+ *  The saver only starts once the restore has settled: a save while sessions are
+ *  still being re-opened would replace the snapshot with a partial set. Returns a
+ *  stop function; stopping before the restore settles keeps the saver from starting. */
+export function startSessionsWithRestore(deps: StartupRestoreDependencies): () => void {
+  let stopped = false;
+  let stopMonitor: (() => void) | null = null;
+
+  void deps.restore()
+    .then((result) => {
+      log.info(`[sessions:restore] project=${deps.label} restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
+      for (const { branch, error } of result.failed) {
+        log.warn(`[sessions:restore] project=${deps.label} branch=${branch} failed: ${error}`);
+      }
+    })
+    .catch((error: unknown) => {
+      log.error(`[sessions:restore] project=${deps.label} failed: ${error instanceof Error ? error.message : String(error)}`);
+    })
+    .finally(() => {
+      if (!stopped) stopMonitor = deps.startSnapshotMonitor();
+    });
+
+  return (): void => {
+    stopped = true;
+    stopMonitor?.();
+    stopMonitor = null;
+  };
 }

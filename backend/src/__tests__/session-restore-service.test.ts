@@ -1,10 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import type { RestoreSessionsResponse } from "@webmux/api-contract";
 import {
   buildOpenSessionsState,
   computeOpenBranches,
   restoreOpenSessions,
   saveOpenSessionsSnapshot,
+  startSessionsWithRestore,
 } from "../services/session-restore-service";
+import { log } from "../lib/log";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../adapters/tmux";
 import { WorktreeBusyError } from "../services/lifecycle-service";
 import { OPEN_SESSIONS_STATE_VERSION, type OpenSessionsState } from "../domain/model";
@@ -172,5 +175,94 @@ describe("restoreOpenSessions", () => {
     });
 
     expect(result).toEqual({ restored: [], skipped: [], failed: [] });
+  });
+});
+
+describe("startSessionsWithRestore", () => {
+  const EMPTY: RestoreSessionsResponse = { restored: [], skipped: [], failed: [] };
+  const spies = [spyOn(log, "info").mockImplementation(() => {}), spyOn(log, "warn").mockImplementation(() => {}), spyOn(log, "error").mockImplementation(() => {})];
+  const [info, warn, error] = spies;
+
+  afterEach(() => {
+    for (const spy of spies) spy.mockClear();
+  });
+
+  function deferred(): { promise: Promise<RestoreSessionsResponse>; resolve: (value: RestoreSessionsResponse) => void; reject: (reason: Error) => void } {
+    let resolve: (value: RestoreSessionsResponse) => void = () => {};
+    let reject: (reason: Error) => void = () => {};
+    const promise = new Promise<RestoreSessionsResponse>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function makeDeps(restore: () => Promise<RestoreSessionsResponse>) {
+    const events: string[] = [];
+    return {
+      events,
+      deps: {
+        label: "/repo",
+        restore: async (): Promise<RestoreSessionsResponse> => {
+          events.push("restore");
+          return await restore();
+        },
+        startSnapshotMonitor: (): (() => void) => {
+          events.push("monitor:start");
+          return (): void => {
+            events.push("monitor:stop");
+          };
+        },
+      },
+    };
+  }
+
+  it("restores once without blocking and starts the saver only after the restore settles", async () => {
+    const pending = deferred();
+    const { events, deps } = makeDeps(() => pending.promise);
+
+    const stop = startSessionsWithRestore(deps);
+    expect(events).toEqual(["restore"]);
+
+    await Bun.sleep(0);
+    expect(events).toEqual(["restore"]);
+
+    pending.resolve({
+      restored: [{ branch: "feature-a", tmux: { session: "wm-repo", windowTarget: "wm-repo:=wm-feature-a" } }],
+      skipped: [{ branch: "feature-b", reason: "already open" }],
+      failed: [{ branch: "feature-c", error: "boom" }],
+    });
+    await Bun.sleep(0);
+
+    expect(events).toEqual(["restore", "monitor:start"]);
+    expect(info).toHaveBeenCalledWith("[sessions:restore] project=/repo restored=1 skipped=1 failed=1");
+    expect(warn).toHaveBeenCalledWith("[sessions:restore] project=/repo branch=feature-c failed: boom");
+
+    stop();
+    expect(events).toEqual(["restore", "monitor:start", "monitor:stop"]);
+  });
+
+  it("logs a failed restore instead of throwing and still starts the saver", async () => {
+    const { events, deps } = makeDeps(async () => {
+      throw new Error("tmux down");
+    });
+
+    startSessionsWithRestore(deps);
+    await Bun.sleep(0);
+
+    expect(events).toEqual(["restore", "monitor:start"]);
+    expect(error).toHaveBeenCalledWith("[sessions:restore] project=/repo failed: tmux down");
+  });
+
+  it("never starts the saver when stopped before the restore settles", async () => {
+    const pending = deferred();
+    const { events, deps } = makeDeps(() => pending.promise);
+
+    const stop = startSessionsWithRestore(deps);
+    stop();
+    pending.resolve(EMPTY);
+    await Bun.sleep(0);
+
+    expect(events).toEqual(["restore"]);
   });
 });
