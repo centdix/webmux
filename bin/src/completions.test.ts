@@ -104,6 +104,8 @@ describe("generateCompletionScript", () => {
   it("completes branches for every branch command in both scripts", () => {
     const arm = `    ${BRANCH_COMMANDS.join("|")})`;
     expect(BRANCH_COMMANDS).toContain("label");
+    expect(BRANCH_COMMANDS).not.toContain("merge");
+    expect(BRANCH_COMMANDS).not.toContain("tab");
     expect(zsh).toContain(arm);
     expect(bash).toContain(arm);
   });

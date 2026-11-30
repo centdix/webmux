@@ -303,5 +303,4 @@ When `auto_name` is enabled, `webmux` calls the provider API directly with struc
 |----------|--------|
 | `Cmd+Up/Down` | Navigate between worktrees |
 | `Cmd+K` | Create new worktree |
-| `Cmd+M` | Merge selected worktree |
 | `Cmd+D` | Remove selected worktree |

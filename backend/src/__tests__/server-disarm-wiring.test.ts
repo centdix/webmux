@@ -15,7 +15,6 @@ describe("server.ts disarm-on-interaction wiring", () => {
     "upload-files",
     "close-worktree",
     "archive-worktree",
-    "merge-worktree",
     "terminal-ws-input",
     "terminal-ws-send-keys",
   ];
