@@ -125,7 +125,7 @@ export const quickStartSteps: DocStep[] = [
     description: "Create a managed worktree from the CLI or from the dashboard UI.",
     command: "webmux add my-change --prompt \"ship the change\"",
     outcome:
-      "webmux creates the worktree, allocates ports, runs lifecycle hooks, and starts the tmux session unless you pass --detach.",
+      "webmux creates the worktree, allocates ports, runs lifecycle hooks, and starts the tmux session but stays in your current window; pass --focus to switch to it.",
   },
 ];
 
@@ -214,7 +214,7 @@ export const rootCommands: DocCommand[] = [
       "<worktree> arguments take a branch name or a worktree id. Free-text options such as --prompt, --text, and --title take - to read stdin.",
       "Target another server with --server <port> or WEBMUX_PORT (default 5111).",
       "Add --json to any command to print one JSON object on stdout; errors are {\"error\":{\"code\",\"message\"}}.",
-      "Exit codes: 0 success, 1 failed, 2 usage, 3 not found, 4 conflict, 5 server unreachable, 10-12 oneshot outcomes.",
+      "Exit codes: 0 success, 1 failed, 2 usage, 3 not found, 4 conflict, 5 server unreachable, 10-12 oneshot outcomes, 130 interrupted.",
     ],
   },
   {
@@ -232,13 +232,14 @@ export const worktreeCommands: DocCommand[] = [
   {
     title: "add",
     usage:
-      "webmux add [<branch>] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--detach] [--focus | --no-focus]",
+      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]",
     description: "Create a managed worktree through the same lifecycle the dashboard uses.",
     details: [
       "Branch is optional. When omitted, webmux uses auto_name if configured, otherwise it generates a change-<id> branch name.",
       "Use --base to override workspace.mainBranch for a new worktree.",
       "Repeat --env KEY=VALUE to override runtime env values for that worktree.",
-      "Pass --detach to create the worktree without opening its tmux session; --focus / --no-focus controls whether tmux switches to it.",
+      "Pass --existing to use an existing local or remote branch. --agent and --env are repeatable. --from-linear <issue-id> loads a Linear issue (and the branch of any linked PR) as context.",
+      "add starts the tmux session but stays in the current window by default; --focus switches to it.",
     ],
   },
   {

@@ -14,8 +14,8 @@ export function buildArtifactSystemPrompt(): string {
 export function buildCliConventionsSystemPrompt(): string {
   return [
     "webmux CLI conventions: `webmux help --json` describes every command. Add `--json` to any command for one JSON object on stdout (errors: `{\"error\":{\"code\",\"message\"}}`).",
-    "- Exit codes: 0 ok, 1 other failure, 2 usage, 3 not found, 4 conflict, 5 server unreachable.",
-    "- `<worktree>` accepts a branch or an id. Pass `--no-focus` to `webmux open` so it doesn't switch the user's tmux window (`webmux add` never does). Free-text options (`--prompt`, `--text`, `--title`) take `-` to read stdin.",
+    "- Exit codes: 0 ok, 1 other failure, 2 usage, 3 not found, 4 conflict, 5 server unreachable, 10–12 oneshot outcomes (see `webmux help oneshot`).",
+    "- `<worktree>` accepts a branch or an id. Pass `--no-focus` to `webmux open` so it doesn't switch the user's tmux window (`webmux add` doesn't by default). Free-text options (`--prompt`, `--text`, `--title`) take `-` to read stdin.",
   ].join("\n");
 }
 

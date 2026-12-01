@@ -302,7 +302,7 @@ When `auto_name` is enabled, `webmux` calls the provider API directly with struc
 The CLI drives the same server as the dashboard. `webmux help` lists the commands, `webmux help <command>` shows one command's options, and `webmux help --json` describes the whole CLI for scripts and agents.
 
 ```bash
-webmux add [<branch>] --prompt "…"      # create a worktree (--agent, --base, --profile, --env, --detach; --focus/--no-focus)
+webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>; --focus/--no-focus)
 webmux oneshot <branch> --prompt "…"    # run start to finish, streaming logs (resumes the worktree if it exists)
 webmux list [--search x] [--all-projects]
 webmux show <worktree>                  # one worktree with its ports and artifacts
@@ -318,6 +318,7 @@ webmux project ls|add|rm
 webmux serve | init | service | update | completion
 ```
 
+- `add` starts the tmux session but stays in your current window by default; `--focus` switches to it.
 - `<worktree>` is a branch name or a worktree id. An ambiguous branch is reported as a conflict.
 - Free-text options (`--prompt`, `--preamble`, `--text`, `--title`) take `-` to read the value from stdin.
 - `remove` refuses a worktree with uncommitted changes or unpushed commits unless you pass `--force`. `prune` skips those and asks for confirmation unless you pass `--yes`.
@@ -337,6 +338,7 @@ Add `--json` to any command to get one JSON object on stdout; errors are `{"erro
 | `4` | conflict or refusal (e.g. dirty worktree without `--force`) |
 | `5` | webmux server unreachable |
 | `10`-`12` | `oneshot` only: no PR opened, user took over, session ended early |
+| `130` | interrupted |
 
 ## Keyboard Shortcuts
 
