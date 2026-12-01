@@ -102,8 +102,8 @@ export interface WorktreeArchiveState {
   entries: ArchivedWorktreeEntry[];
 }
 
-/** A periodically-saved snapshot of which worktree sessions were open, so
- *  `webmux restore` can re-open them after a server restart or reboot. */
+/** A periodically-saved snapshot of which worktree sessions were open, so they
+ *  are re-opened when the project next starts (e.g. after a server restart or reboot). */
 export interface OpenSessionsState {
   schemaVersion: number;
   savedAt: string;
