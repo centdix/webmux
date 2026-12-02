@@ -33,6 +33,7 @@ import {
   WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
 import { log } from "./lib/log";
+import { buildNoProjectsMessage } from "./services/no-projects-message";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import {
   attach,
@@ -2537,6 +2538,15 @@ function reloadRoutes(): void {
   server.reload({ routes: buildServeRoutes(), fetch: globalFetch, websocket: globalWebsocket });
 }
 
+function cwdRepoRoot(): string | null {
+  const cwd = Bun.env.WEBMUX_PROJECT_DIR ?? process.cwd();
+  return isGitRepo(cwd) ? projectRoot(cwd) : null;
+}
+
+function hasProjectConfig(repoRoot: string): boolean {
+  return existsSync(join(repoRoot, ".webmux.yaml")) || existsSync(join(repoRoot, ".webmux.local.yaml"));
+}
+
 /** Add the current repo as a project when it is a webmux project (has a config
  *  file). Lets `webmux serve` inside a repo behave like today with zero setup.
  *  The auto-add is in-memory only (not persisted): with one shared
@@ -2544,10 +2554,8 @@ function reloadRoutes(): void {
  *  server reload — and double-serve — this repo on its next restart. Only an
  *  explicit `webmux project add` persists. */
 function autoAddCwd(): void {
-  const cwd = Bun.env.WEBMUX_PROJECT_DIR ?? process.cwd();
-  if (!isGitRepo(cwd)) return;
-  const repoRoot = projectRoot(cwd);
-  if (!existsSync(join(repoRoot, ".webmux.yaml")) && !existsSync(join(repoRoot, ".webmux.local.yaml"))) return;
+  const repoRoot = cwdRepoRoot();
+  if (!repoRoot || !hasProjectConfig(repoRoot)) return;
   try {
     manager.addEphemeral(repoRoot);
   } catch (err: unknown) {
@@ -2624,4 +2632,13 @@ for (const addrs of Object.values(nets)) {
       log.info(`  Network: http://${a.address}:${BOUND_PORT}`);
     }
   }
+}
+
+if (manager.list().length === 0) {
+  const repoRoot = cwdRepoRoot();
+  const lines = buildNoProjectsMessage({
+    url: `http://localhost:${BOUND_PORT}`,
+    inUnconfiguredRepo: repoRoot !== null && !hasProjectConfig(repoRoot),
+  });
+  for (const line of lines) log.info(line);
 }
