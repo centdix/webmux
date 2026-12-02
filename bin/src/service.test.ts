@@ -122,7 +122,7 @@ describe("parseServiceArgs", () => {
   });
 
   it("parses the action and its flags", () => {
-    expect(parseServiceArgs(["install", "--port", "5112", "-y", "--no-auto-env", "--env", "A=1", "--env=B=x=y"])).toEqual({
+    expect(parseServiceArgs(["install", "--server", "5112", "-y", "--no-auto-env", "--env", "A=1", "--env=B=x=y"])).toEqual({
       action: "install",
       port: 5112,
       autoPickup: false,
@@ -139,8 +139,8 @@ describe("parseServiceArgs", () => {
     expect(() => parseServiceArgs(["install", "--bogus"])).toThrow(new CommandUsageError("Unknown option: --bogus"));
   });
 
-  it("keeps the --port and --env validation messages", () => {
-    expect(() => parseServiceArgs(["install", "--port", "abc"])).toThrow(new CommandUsageError("--port requires a numeric value"));
+  it("keeps the --server and --env validation messages", () => {
+    expect(() => parseServiceArgs(["install", "--server", "abc"])).toThrow(new CommandUsageError("--server requires a numeric value"));
     expect(() => parseServiceArgs(["install", "--env"])).toThrow(new CommandUsageError("--env requires a value"));
     expect(() => parseServiceArgs(["install", "--env", "PATH=/tmp", "--env", "nope"])).toThrow(
       new CommandUsageError("--env cannot set PATH — it is managed by the service unit; --env expects KEY=VALUE (got: nope)"),
@@ -219,6 +219,25 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
     });
   });
 
+  it("strips a legacy PORT env line from an old unit", async () => {
+    await withTempDir(async (dir) => {
+      const filePath = join(dir, "webmux.service");
+      await writeFile(filePath, "[Service]\nExecStart=/bin/webmux serve --port 5117\nEnvironment=PORT=5117\nEnvironment=FOO=bar\n");
+      expect(readEnvVarsFromUnit(filePath, "linux")).toEqual({ FOO: "bar" });
+      expect(readPortFromUnit(filePath)).toBe(5117);
+    });
+  });
+
+  it("passes the port to serve with --server and no PORT env", () => {
+    const base = { webmuxPath: "/usr/local/bin/webmux", serviceName: "webmux", port: 5119, envVars: {} };
+    const systemd = generateServiceFile({ ...base, platform: "linux" });
+    expect(systemd).toContain("ExecStart=/usr/local/bin/webmux serve --server 5119");
+    expect(systemd).not.toContain("PORT=");
+    const plist = generateServiceFile({ ...base, platform: "darwin" });
+    expect(plist).toContain("<string>--server</string>\n    <string>5119</string>");
+    expect(plist).not.toContain("<key>PORT</key>");
+  });
+
   it("strips reserved generator keys from the parsed result", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "webmux-roundtrip.service");
@@ -274,7 +293,19 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
 });
 
 describe("readPortFromUnit", () => {
-  it("parses --port out of a systemd unit", async () => {
+  it("parses --server out of a systemd unit and a launchd plist", async () => {
+    await withTempDir(async (dir) => {
+      const systemd = join(dir, "webmux.service");
+      await writeFile(systemd, "ExecStart=/usr/local/bin/webmux serve --server 5118\nEnvironment=PATH=/bin\n");
+      expect(readPortFromUnit(systemd)).toBe(5118);
+
+      const plist = join(dir, "com.webmux.webmux.plist");
+      await writeFile(plist, "<array><string>serve</string>\n<string>--server</string>\n<string>5223</string></array>");
+      expect(readPortFromUnit(plist)).toBe(5223);
+    });
+  });
+
+  it("parses the legacy --port out of a systemd unit", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "webmux.service");
       await writeFile(
@@ -291,7 +322,7 @@ describe("readPortFromUnit", () => {
     });
   });
 
-  it("parses --port out of a launchd plist", async () => {
+  it("parses the legacy --port out of a launchd plist", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "com.webmux.webmux.plist");
       await writeFile(
@@ -313,7 +344,7 @@ describe("readPortFromUnit", () => {
     });
   });
 
-  it("returns null for a unit file without --port", async () => {
+  it("returns null for a unit file without a port", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "other.service");
       await writeFile(filePath, "ExecStart=/usr/bin/something else\n");

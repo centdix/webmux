@@ -2603,7 +2603,7 @@ function bindServer(routes: ProjectRoutes): Server<WsData> {
   } catch (err: unknown) {
     const code = (err as { code?: string } | null)?.code;
     if (code === "EADDRINUSE") {
-      log.error(`[serve] port ${PORT} is already in use — another webmux is likely running there. Stop it or pick another --port.`);
+      log.error(`[serve] port ${PORT} is already in use — another webmux is likely running there. Stop it or pick another --server.`);
     }
     throw err;
   }

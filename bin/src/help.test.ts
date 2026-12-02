@@ -35,7 +35,7 @@ describe("buildHelpJson", () => {
     expect(help.commands.find((command) => command.name === "project")?.json).toHaveLength(3);
     expect(help.commands.find((command) => command.name === "serve")?.json).toBeNull();
     expect(help.globalFlags.map((flag) => flag.name)).toContain("json");
-    expect(service?.flags).toContainEqual({ name: "env", value: "KEY=VALUE", help: "Bake an environment variable into the unit (repeatable). PORT, WEBMUX_PROJECT_DIR and PATH are rejected." });
+    expect(service?.flags).toContainEqual({ name: "env", value: "KEY=VALUE", help: "Bake an environment variable into the unit (repeatable). PORT, WEBMUX_PORT, WEBMUX_PROJECT_DIR and PATH are rejected." });
   });
 });
 

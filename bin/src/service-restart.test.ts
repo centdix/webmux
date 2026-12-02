@@ -135,7 +135,7 @@ describe("parseInstalledServiceConfig", () => {
     expect(parsed?.serviceName).toBe("webmux-roundtrip");
   });
 
-  it("returns null when the unit file lacks --port", async () => {
+  it("returns null when the unit file lacks a port", async () => {
     const dir = await makeTempDir();
     const filePath = join(dir, "broken.service");
     await writeFile(filePath, "[Service]\nWorkingDirectory=/x\n");

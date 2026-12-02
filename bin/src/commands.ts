@@ -100,8 +100,8 @@ export const COMMANDS = [
   {
     name: "serve",
     summary: "Start the dashboard server (--app opens in app mode)",
-    usage: ["webmux serve [--port N] [--app] [--debug]"],
-    flags: [{ name: "port", value: "N", help: "Port to listen on (default: $PORT, else 5111)" }, appFlag, debugFlag],
+    usage: ["webmux serve [--server N] [--app] [--debug]"],
+    flags: [{ name: "server", value: "N", help: "Port to listen on (default: $WEBMUX_PORT, else 5111)" }, appFlag, debugFlag],
   },
   {
     name: "init",
@@ -112,7 +112,7 @@ export const COMMANDS = [
   {
     name: "service",
     summary: "Manage webmux as a system service",
-    usage: ["webmux service install|uninstall|restart|status|logs [--port N] [--env KEY=VALUE]... [--no-auto-env] [--yes]"],
+    usage: ["webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes]"],
     description: [
       "webmux runs as a single multi-project service per machine. Install it once;",
       "add more projects from the dashboard or with `webmux project add`.",
@@ -123,9 +123,9 @@ export const COMMANDS = [
     ],
     subcommands: serviceActions,
     flags: [
-      { name: "port", value: "N", help: ["Pin the service to a port (default: 5111). On", "reinstall without --port the existing port is kept."] },
+      { name: "server", value: "N", help: ["Pin the service to a port (default: 5111). On", "reinstall without --server the existing port is kept."] },
       { name: "yes", short: "y", help: ["Skip the confirmation prompt. In a non-interactive", "shell, install and uninstall stop unless --yes is passed."] },
-      { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
+      { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
       { name: "no-auto-env", help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"] },
     ],
     exitCodes: [
@@ -353,7 +353,7 @@ export const COMMANDS = [
     description: [
       "All projects are served together on one dashboard and one port. `add` persists",
       "the project so it is reloaded on the next start. These commands talk to the live",
-      "webmux server for this directory (or the server on --port when given).",
+      "webmux server for this directory (or the server on --server when given).",
       "",
       "\"ls\" prints a header line, then one tab-separated line per project with the",
       "columns prefix, name, path, active.",
@@ -405,7 +405,9 @@ const HELP_FLAG: FlagSpec = { name: "help", short: "h", help: "Show this help me
 
 /** Global options, accepted before the command (and after `serve`). */
 export const ROOT_FLAGS: FlagSpec[] = [
-  { name: "port", value: "N", help: ["Set port (default: 5111).", "Without --port, CLI commands target the live server for this project."] },
+  { name: "server", value: "N", help: ["Port of the webmux server (default: $WEBMUX_PORT, else 5111).", "Without --server, CLI commands target the live server for this project."] },
+  // Deprecated alias of --server, only honored for `serve` (installed service units still run `serve --port N`).
+  { name: "port", value: "N", hidden: true, help: "Deprecated alias of --server (serve only)" },
   { name: "json", help: ["Print one JSON object on stdout, errors included.", "Also accepted after the command."] },
   appFlag,
   debugFlag,
@@ -413,7 +415,7 @@ export const ROOT_FLAGS: FlagSpec[] = [
   HELP_FLAG,
 ];
 
-export const ROOT_SYNOPSIS = "webmux [--port N] [--json] [--debug] <command> [<args>]";
+export const ROOT_SYNOPSIS = "webmux [--server N] [--json] [--debug] <command> [<args>]";
 
 export function isCommandName(value: string): value is CommandName {
   return COMMANDS.some((command) => command.name === value);
