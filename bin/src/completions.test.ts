@@ -110,15 +110,18 @@ describe("generateCompletionScript", () => {
     expect(bash).toContain(arm);
   });
 
-  it("offers artifact subcommands as separate words in bash despite the newline IFS", async () => {
+  it("offers port and artifact subcommands as separate words in bash, and files only after the artifact subcommand", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-completion-"));
     try {
-      const result = Bun.spawnSync(["bash", "-c", `${bash}\nCOMP_WORDS=(webmux artifact ""); COMP_CWORD=2; _webmux; printf '%s|' "\${COMPREPLY[@]}"`], {
+      await Bun.write(join(dir, "plan.md"), "# plan");
+      const complete = (words: string, cword: number): string => Bun.spawnSync(["bash", "-c", `${bash}\nCOMP_WORDS=(${words}); COMP_CWORD=${cword}; _webmux; printf '%s|' "\${COMPREPLY[@]}"`], {
         cwd: dir,
         stdout: "pipe",
         stderr: "pipe",
-      });
-      expect(result.stdout.toString()).toBe("ls|rm|");
+      }).stdout.toString();
+      expect(complete('webmux artifact ""', 2)).toBe("add|ls|rm|");
+      expect(complete('webmux port ""', 2)).toBe("get|ls|rm|");
+      expect(complete('webmux artifact add ""', 3)).toBe("plan.md|");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -170,7 +173,7 @@ describe("runCompletionCommand", () => {
     expect(output).toContain("label:Set or clear a workspace label");
     expect(output).toContain("prune:Remove all closed (not open) worktrees in the current project");
     expect(output).toContain("artifact:Register, list, or unregister a file shown in the dashboard");
-    expect(output).toContain("'rm:Unregister an artifact'");
+    expect(output).toContain("'rm:Unregister an artifact (never deletes the file)'");
     expect(output).not.toContain('_webmux "$@"');
     expect(output).toContain("'--all-projects:List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)'");
     spy.mockRestore();
@@ -183,9 +186,9 @@ describe("runCompletionCommand", () => {
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "ls rm"'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "get ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects --json"'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--search --all-projects --json"'));
     spy.mockRestore();
   });
 });

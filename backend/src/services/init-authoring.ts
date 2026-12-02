@@ -105,8 +105,8 @@ export function buildInitPromptSpec(context: InitProjectContext): InitPromptSpec
     "profiles.default.runtime: host",
     "profiles.default.envPassthrough: []",
     "profiles.default.panes: start with an agent pane focused true, then add command panes for real services",
-    "Command panes should use the repository's real dev command. When it starts a server that listens on a port, get the port from webmux with a short label and pass it in the env var the dev server reads, e.g. `PORT=$(webmux port web) bun run dev`.",
-    "Do not add a services section; webmux assigns ports on demand through `webmux port`.",
+    "Command panes should use the repository's real dev command. When it starts a server that listens on a port, get the port from webmux with a short label and pass it in the env var the dev server reads, e.g. `PORT=$(webmux port get web) bun run dev`.",
+    "Do not add a services section; webmux assigns ports on demand through `webmux port get`.",
     "Use split: right for the first command pane and split: bottom for later command panes.",
     "Include integrations.github.linkedRepos as an empty list, integrations.linear.enabled as true, and startupEnvs as an empty object.",
     "Only include optional sections like auto_name, lifecycleHooks, sandbox/docker config, mounts, or systemPrompt if the repository gives clear evidence they are needed.",
@@ -340,9 +340,9 @@ profiles:
       #   cwd: worktree
       #   # Change into a subdirectory before running the command.
       #   workingDir: frontend
-      #   # Command run when the pane starts. \`webmux port <label>\` prints a free
+      #   # Command run when the pane starts. \`webmux port get <label>\` prints a free
       #   # port for this worktree and shows the server in the dashboard.
-      #   command: PORT=$(webmux port app) ${devCommand}
+      #   command: PORT=$(webmux port get app) ${devCommand}
       # Example shell pane for manual commands.
       # - id: shell
       #   # Pane type: agent, command, or shell.

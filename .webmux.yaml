@@ -31,12 +31,12 @@ profiles:
         kind: command
         split: right
         workingDir: backend
-        command: bun install && PORT=$(webmux port be) bun run dev
+        command: bun install && PORT=$(webmux port get be) bun run dev
       - id: frontend
         kind: command
         split: bottom
         workingDir: frontend
-        command: bun install && PORT=$(webmux port be) FRONTEND_PORT=$(webmux port fe) bun run dev
+        command: bun install && PORT=$(webmux port get be) FRONTEND_PORT=$(webmux port get fe) bun run dev
     systemPrompt: >
       The backend and frontend dev servers run in the other panes; `webmux port ls` shows their ports.
       IMPORTANT: Read docs/autonomous-mode.md before starting any work.
@@ -58,12 +58,12 @@ profiles:
         kind: command
         split: bottom
         workingDir: backend
-        command: PORT=$(webmux port be) bun run dev
+        command: PORT=$(webmux port get be) bun run dev
       - id: frontend
         kind: command
         split: bottom
         workingDir: frontend
-        command: PORT=$(webmux port be) FRONTEND_PORT=$(webmux port fe) bun run dev
+        command: PORT=$(webmux port get be) FRONTEND_PORT=$(webmux port get fe) bun run dev
     systemPrompt: >
       You are running inside a sandboxed container with full permissions.
       IMPORTANT: Read docs/autonomous-mode.md before starting any work.
@@ -79,7 +79,7 @@ profiles:
       for use in PR descriptions.
       1) Take a screenshot:
          bunx playwright screenshot --browser chromium
-         "http://localhost:$(webmux port fe)/path/to/page" /tmp/screenshot.png
+         "http://localhost:$(webmux port get fe)/path/to/page" /tmp/screenshot.png
       2) Upload to R2:
          aws s3 cp /tmp/screenshot.png
          "s3://$(printenv R2_BUCKET)/$(git rev-parse --abbrev-ref HEAD)/screenshot.png"

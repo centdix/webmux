@@ -168,10 +168,10 @@ describe("buildPortRegistrationSystemPrompt", () => {
   it("tells the agent to get server ports from webmux", () => {
     const prompt = buildPortRegistrationSystemPrompt();
 
-    expect(prompt).toContain("`PORT=$(webmux port web) bun run dev`");
-    expect(prompt).toContain("`webmux port web --port 5173`");
+    expect(prompt).toContain("`PORT=$(webmux port get web) bun run dev`");
+    expect(prompt).toContain("`webmux port get web --port 5173`");
     expect(prompt).toContain("`webmux port rm <label>`");
-    expect(prompt).toContain("`webmux port web --keep`");
+    expect(prompt).toContain("`webmux port get web --keep`");
   });
 
   it("is kept out of the tmux pane instructions", () => {
@@ -183,7 +183,7 @@ describe("buildPortRegistrationSystemPrompt", () => {
 
 describe("buildArtifactSystemPrompt", () => {
   it("tells the agent to register documents for the dashboard", () => {
-    expect(buildArtifactSystemPrompt()).toContain("`webmux artifact <path> [--title \"…\"]`");
+    expect(buildArtifactSystemPrompt()).toContain("`webmux artifact add <path> [--title \"…\"]`");
   });
 
   it("is part of the webmux CLI prompt, after the port instructions", () => {

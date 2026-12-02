@@ -14,10 +14,11 @@ import {
 } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
+import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, requireSubcommand, type ParsedCommandArgs, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson, formatRow, formatTable, infoSink, type Cell } from "./output";
+import { readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
 import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -44,8 +45,6 @@ type BranchSubcommand = "show" | "open" | "close" | "remove";
 
 export type WorktreeSubcommand = WorktreeCommandName;
 
-type WorktreeListMode = "active" | "all" | "archived";
-
 interface WorktreeCommandContext {
   command: WorktreeSubcommand;
   args: string[];
@@ -69,6 +68,8 @@ interface WorktreeCommandDependencies {
   resolveDefaultWorktreeTarget?: (projectDir: string) => WorktreeTarget | null;
   /** Directory `artifact` paths are resolved against. Defaults to `process.cwd()`. */
   cwd?: string;
+  /** Reads stdin for a free-text option given as `-`. Defaults to the process's stdin. */
+  readStdin?: StdinReader;
   /** How often `add` polls the creation progress. */
   creationPollIntervalMs?: number;
 }
@@ -91,17 +92,9 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
   if (!parsed) return null;
 
   const input: CreateWorktreeRequest = {};
-  for (const token of parsed.tokens) {
-    if (token.kind === "positional") {
-      if (input.branch) throw new CommandUsageError(`Unexpected argument: ${token.value}`);
-      input.branch = token.value;
-    } else if (token.name === "branch" && token.value !== undefined) {
-      if (input.branch && input.branch !== token.value) {
-        throw new CommandUsageError(`Conflicting branch values: "${input.branch}" and "${token.value}"`);
-      }
-      input.branch = token.value.trim();
-    }
-  }
+  const [branch, extra] = parsed.positionals;
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  if (branch) input.branch = branch;
 
   if (parsed.flag("existing")) input.mode = "existing";
   const profile = parsed.string("profile");
@@ -138,14 +131,51 @@ function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeT
   return target;
 }
 
+/** Rejects an option that the chosen subcommand does not take, e.g. `port ls --keep`. */
+function rejectOptions(parsed: ParsedCommandArgs, subcommand: string, names: string[]): void {
+  const given = names.find((name) => parsed.flag(name));
+  if (given) throw new CommandUsageError(`The "${subcommand}" subcommand does not take --${given}`);
+}
+
+/** The single positional after the subcommand, named for the usage error when missing. */
+function requireSubcommandArgument(parsed: ParsedCommandArgs, argument: string): string {
+  const [, first, extra] = parsed.positionals;
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  if (!first) throw new CommandUsageError(`Missing required argument: ${argument}`);
+  return first;
+}
+
+/** For subcommands that take no positional after the subcommand. */
+function rejectSubcommandArgument(parsed: ParsedCommandArgs): void {
+  const [, first] = parsed.positionals;
+  if (first) throw new CommandUsageError(`Unexpected argument: ${first}`);
+}
+
 export type ParsedPortCommand =
-  | { action: "register"; target: WorktreeTarget; label: string; port?: number; keep?: true }
+  | { action: "get"; target: WorktreeTarget; label: string; port?: number; keep?: true }
   | { action: "list"; target: WorktreeTarget }
   | { action: "remove"; target: WorktreeTarget; label: string };
 
 export function parsePortCommandArgs(args: string[], defaultTarget: WorktreeTarget | null): ParsedPortCommand | null {
   const parsed = parseCommandArgs("port", args);
   if (!parsed) return null;
+  const subcommand = requireSubcommand("port", parsed);
+  const target = pickWorktreeTarget(parsed.string("worktree"), defaultTarget);
+
+  if (subcommand === "ls") {
+    rejectOptions(parsed, subcommand, ["port", "keep"]);
+    rejectSubcommandArgument(parsed);
+    return { action: "list", target };
+  }
+
+  const label = requireSubcommandArgument(parsed, "<label>");
+  if (!isValidPortLabel(label)) {
+    throw new CommandUsageError(`Invalid label: ${label} (use lowercase letters, digits, - or _)`);
+  }
+  if (subcommand === "rm") {
+    rejectOptions(parsed, subcommand, ["port", "keep"]);
+    return { action: "remove", target, label };
+  }
 
   const rawPort = parsed.string("port");
   let port: number | undefined;
@@ -155,40 +185,17 @@ export function parsePortCommandArgs(args: string[], defaultTarget: WorktreeTarg
       throw new CommandUsageError(`Invalid port: ${rawPort}`);
     }
   }
-  const keep = parsed.flag("keep");
-  const target = pickWorktreeTarget(parsed.string("worktree"), defaultTarget);
-
-  const [first, second, ...rest] = parsed.positionals;
-  if (!first) throw new CommandUsageError("Missing required argument: <label>");
-
-  if (first === "ls") {
-    if (second || port !== undefined || keep) throw new CommandUsageError("The \"ls\" action takes no arguments");
-    return { action: "list", target };
-  }
-
-  const isRemove = first === "rm";
-  const label = isRemove ? second : first;
-  const extra = isRemove ? rest[0] : second;
-  if (!label) throw new CommandUsageError("Missing required argument: <label>");
-  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
-  if (!isValidPortLabel(label)) {
-    throw new CommandUsageError(`Invalid label: ${label} (use lowercase letters, digits, - or _)`);
-  }
-  if (isRemove) {
-    if (port !== undefined || keep) throw new CommandUsageError("The \"rm\" action does not take --port or --keep");
-    return { action: "remove", target, label };
-  }
   return {
-    action: "register",
+    action: "get",
     target,
     label,
     ...(port !== undefined ? { port } : {}),
-    ...(keep ? { keep: true as const } : {}),
+    ...(parsed.flag("keep") ? { keep: true as const } : {}),
   };
 }
 
 export type ParsedArtifactCommand =
-  | { action: "register"; target: WorktreeTarget; path: string; title?: string }
+  | { action: "add"; target: WorktreeTarget; path: string; title?: string }
   | { action: "list"; target: WorktreeTarget }
   | { action: "remove"; target: WorktreeTarget; arg: string };
 
@@ -196,30 +203,24 @@ export type ParsedArtifactCommand =
 export function parseArtifactCommandArgs(args: string[], defaultTarget: WorktreeTarget | null, cwd: string): ParsedArtifactCommand | null {
   const parsed = parseCommandArgs("artifact", args);
   if (!parsed) return null;
-
-  const title = parsed.string("title");
+  const subcommand = requireSubcommand("artifact", parsed);
   const target = pickWorktreeTarget(parsed.string("worktree"), defaultTarget);
 
-  const [first, second, ...rest] = parsed.positionals;
-  if (!first) throw new CommandUsageError("Missing required argument: <path>");
-
-  if (first === "ls") {
-    if (second || title !== undefined) throw new CommandUsageError("The \"ls\" action takes no arguments");
+  if (subcommand === "ls") {
+    rejectOptions(parsed, subcommand, ["title"]);
+    rejectSubcommandArgument(parsed);
     return { action: "list", target };
   }
-
-  if (first === "rm") {
-    if (!second) throw new CommandUsageError("Missing required argument: <id|path>");
-    if (rest[0]) throw new CommandUsageError(`Unexpected argument: ${rest[0]}`);
-    if (title !== undefined) throw new CommandUsageError("The \"rm\" action does not take --title");
-    return { action: "remove", target, arg: second };
+  if (subcommand === "rm") {
+    rejectOptions(parsed, subcommand, ["title"]);
+    return { action: "remove", target, arg: requireSubcommandArgument(parsed, "<id|path>") };
   }
 
-  if (second) throw new CommandUsageError(`Unexpected argument: ${second}`);
+  const title = parsed.string("title");
   return {
-    action: "register",
+    action: "add",
     target,
-    path: resolve(cwd, first),
+    path: resolve(cwd, requireSubcommandArgument(parsed, "<path>")),
     ...(title !== undefined ? { title } : {}),
   };
 }
@@ -270,9 +271,7 @@ function requireBranch(branch: string | undefined): string {
 export function parseBranchCommandArgs(args: string[], command: BranchSubcommand): string | null {
   const parsed = parseCommandArgs(command, args);
   if (!parsed) return null;
-  const [branch, extra] = parsed.positionals;
-  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
-  return requireBranch(branch);
+  return parseWorktreeArgument(parsed);
 }
 
 export interface ParsedSendCommand {
@@ -287,104 +286,57 @@ export interface ParsedLabelCommand {
 }
 
 export interface ParsedListCommand {
-  mode: WorktreeListMode;
   search: string;
   allProjects: boolean;
+}
+
+/** The single `<worktree>` positional of a command that takes nothing else. */
+function parseWorktreeArgument(parsed: ParsedCommandArgs): string {
+  const [branch, extra] = parsed.positionals;
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  return requireBranch(branch);
+}
+
+/** The value of a free-text option that may be given once; `-` stays as is until stdin is read. */
+function singleText(parsed: ParsedCommandArgs, option: string): string | undefined {
+  if (parsed.strings(option).length > 1) throw new CommandUsageError(`Cannot use --${option} more than once`);
+  return parsed.string(option);
+}
+
+function requireText(option: string, value: string | undefined): string {
+  if (value === undefined) throw new CommandUsageError(`Missing required option: --${option}`);
+  if (!value.trim()) throw new CommandUsageError(`--${option} cannot be empty`);
+  return value;
 }
 
 export function parseLabelCommandArgs(args: string[]): ParsedLabelCommand | null {
   const parsed = parseCommandArgs("label", args);
   if (!parsed) return null;
 
-  let branch: string | undefined;
-  let optionLabel: string | null = null;
-  const labelParts: string[] = [];
-  for (const token of parsed.tokens) {
-    if (token.kind === "option") {
-      if (token.name !== "label") continue;
-      if (optionLabel !== null) {
-        throw new CommandUsageError("Cannot use --label more than once");
-      }
-      optionLabel = token.value ?? "";
-    } else if (!branch) {
-      branch = token.value;
-    } else if (optionLabel !== null) {
-      throw new CommandUsageError("Cannot use --label with a positional label");
-    } else {
-      labelParts.push(token.value);
-    }
+  const branch = parseWorktreeArgument(parsed);
+  const text = singleText(parsed, "text");
+  if (parsed.flag("clear")) {
+    if (text !== undefined) throw new CommandUsageError("Cannot use --clear with --text");
+    return { branch, label: null };
   }
-
-  const validBranch = requireBranch(branch);
-  if (optionLabel !== null && labelParts.length > 0) {
-    throw new CommandUsageError("Cannot use --label with a positional label");
-  }
-
-  const clear = parsed.flag("clear");
-  const label = (optionLabel ?? labelParts.join(" ")).trim();
-  if (clear && label) {
-    throw new CommandUsageError("Cannot use --clear with a label");
-  }
-
-  if (!clear && !label) {
-    throw new CommandUsageError("Missing required argument: <label>");
-  }
-
-  return {
-    branch: validBranch,
-    label: clear ? null : label,
-  };
+  if (text === undefined) throw new CommandUsageError("Missing required option: --text or --clear");
+  return { branch, label: requireText("text", text) };
 }
 
 export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   const parsed = parseCommandArgs("send", args);
   if (!parsed) return null;
 
-  let branch: string | undefined;
-  let text: string | undefined;
-  for (const token of parsed.tokens) {
-    if (token.kind === "option") {
-      if (token.name !== "prompt") continue;
-      if (text) throw new CommandUsageError("Cannot use --prompt with a positional prompt argument");
-      text = token.value;
-    } else if (!branch) {
-      branch = token.value;
-    } else if (!text) {
-      text = token.value;
-    } else {
-      throw new CommandUsageError(`Unexpected argument: ${token.value}. Use either a positional prompt or --prompt, not both`);
-    }
-  }
-
-  const validBranch = requireBranch(branch);
-  if (!text) {
-    throw new CommandUsageError("Missing required argument: <prompt>");
-  }
-
-  return { branch: validBranch, text, preamble: parsed.string("preamble") };
+  const branch = parseWorktreeArgument(parsed);
+  return { branch, text: requireText("prompt", singleText(parsed, "prompt")), preamble: singleText(parsed, "preamble") };
 }
 
 export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
   const parsed = parseCommandArgs("list", args);
   if (!parsed) return null;
-
-  let mode: WorktreeListMode = "active";
-  for (const token of parsed.tokens) {
-    if (token.kind === "positional") throw new CommandUsageError(`Unknown option: ${token.value}`);
-    if (token.name === "all") {
-      if (mode === "archived") {
-        throw new CommandUsageError("Cannot use --all with --archived");
-      }
-      mode = "all";
-    } else if (token.name === "archived") {
-      if (mode === "all") {
-        throw new CommandUsageError("Cannot use --archived with --all");
-      }
-      mode = "archived";
-    }
-  }
-
-  return { mode, search: parsed.string("search") ?? "", allProjects: parsed.flag("all-projects") };
+  const [unexpected] = parsed.positionals;
+  if (unexpected) throw new CommandUsageError(`Unexpected argument: ${unexpected}`);
+  return { search: parsed.string("search") ?? "", allProjects: parsed.flag("all-projects") };
 }
 
 async function defaultConfirmPrune(worktreeCount: number, toStderr: boolean): Promise<boolean> {
@@ -423,42 +375,22 @@ function defaultSwitchToTmuxWindow({ session, windowTarget }: TmuxTarget): void 
   }
 }
 
-/** The worktrees `list` shows once its search and archive filters apply, and how many archived ones it hid. */
-export interface WorktreeSelection {
-  worktrees: ProjectWorktreeSnapshot[];
-  hiddenArchivedCount: number;
-}
-
 function matchesListSearch(worktree: ProjectWorktreeSnapshot, query: string): boolean {
   const searchText = [worktree.label ?? "", worktree.branch, worktree.baseBranch ?? "", worktree.profile ?? "", worktree.agentName ?? ""].join(" ");
   return query.length === 0 || searchText.toLowerCase().includes(query.toLowerCase());
 }
 
-export function selectWorktrees(worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand): WorktreeSelection {
+/** The worktrees `list` shows: every one, archived included, that matches the search. */
+export function selectWorktrees(worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand): ProjectWorktreeSnapshot[] {
   const query = options.search.trim();
-  const matching = worktrees.filter((worktree) => matchesListSearch(worktree, query));
-  return {
-    worktrees: matching.filter((worktree) => {
-      if (options.mode === "all") return true;
-      if (options.mode === "archived") return worktree.archived;
-      return !worktree.archived;
-    }),
-    hiddenArchivedCount: options.mode === "active" ? matching.filter((worktree) => worktree.archived).length : 0,
-  };
+  return worktrees.filter((worktree) => matchesListSearch(worktree, query));
 }
 
-/** What `list` says about the rows it did not print, on stderr so stdout keeps only the table. */
-export function listNotices(totalCount: number, selection: WorktreeSelection, options: ParsedListCommand): string[] {
-  if (totalCount === 0) return ["No worktrees found."];
-  const { hiddenArchivedCount } = selection;
-  const hiddenSuffix = `${hiddenArchivedCount} archived worktree${hiddenArchivedCount === 1 ? "" : "s"}`;
-  if (selection.worktrees.length > 0) {
-    return hiddenArchivedCount > 0 ? [`Hidden ${hiddenSuffix}. Use --all or --archived.`] : [];
-  }
-  if (hiddenArchivedCount > 0) return [`No active worktrees found. ${hiddenSuffix} hidden. Use --all or --archived.`];
-  if (options.mode === "archived") return ["No archived worktrees found."];
+/** What `list` says about an empty result, on stderr so stdout keeps only the table. */
+export function listNotices(totalCount: number, shownCount: number, options: ParsedListCommand): string[] {
+  if (shownCount > 0) return [];
   const query = options.search.trim();
-  return [query ? `No worktrees found for "${query}".` : "No worktrees found."];
+  return [totalCount > 0 && query ? `No worktrees found for "${query}".` : "No worktrees found."];
 }
 
 export const WORKTREE_COLUMNS = ["branch", "id", "label", "status", "mux", "archived", "profile", "agentName"] as const;
@@ -539,7 +471,7 @@ async function listAllProjects(port: number, options: ParsedListCommand): Promis
     const base = { prefix: project.prefix, name: project.name, path: project.path };
     const listing = listings[index];
     if (listing.status === "rejected") return { ...base, worktrees: [], error: formatServerError(listing.reason, port) };
-    return { ...base, worktrees: selectWorktrees(listing.value.worktrees, options).worktrees };
+    return { ...base, worktrees: selectWorktrees(listing.value.worktrees, options) };
   });
 }
 
@@ -564,6 +496,7 @@ export async function runWorktreeCommand(
     withProjectApi(async (api) => fn(api, await findWorktree(api, branch)));
   const resolveTargetId = async (api: ProjectApi, target: WorktreeTarget): Promise<string> =>
     target.kind === "id" ? target.id : (await findWorktree(api, target.name)).id;
+  const readStdin = deps.readStdin ?? readProcessStdin;
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
 
@@ -575,6 +508,9 @@ export async function runWorktreeCommand(
         return 0;
       }
 
+      if (parsed.input.prompt !== undefined) {
+        parsed.input.prompt = (await resolveStdinValues({ prompt: parsed.input.prompt }, readStdin)).prompt;
+      }
       if (parsed.input.fromLinear) info(`Resolving Linear issue ${parsed.input.fromLinear.issueId}...`);
       const created = await withProjectApi(async (api): Promise<{ ids: string[]; branches: string[]; tmux: TmuxTarget | null }> => {
         const worktreeId = crypto.randomUUID();
@@ -641,13 +577,13 @@ export async function runWorktreeCommand(
       }
 
       const { worktrees } = await withProjectApi((api) => api.fetchWorktrees());
-      const selection = selectWorktrees(worktrees, parsed);
+      const shown = selectWorktrees(worktrees, parsed);
       if (json) {
-        printJson({ worktrees: selection.worktrees });
+        printJson({ worktrees: shown });
         return 0;
       }
-      for (const line of formatWorktreeTable(selection.worktrees)) stdout(line);
-      for (const line of listNotices(worktrees.length, selection, parsed)) stderr(line);
+      for (const line of formatWorktreeTable(shown)) stdout(line);
+      for (const line of listNotices(worktrees.length, shown.length, parsed)) stderr(line);
       return 0;
     }
 
@@ -724,12 +660,14 @@ export async function runWorktreeCommand(
         return 0;
       }
 
+      const { prompt, preamble } = await resolveStdinValues({ prompt: parsed.text, preamble: parsed.preamble }, readStdin);
+      const text = requireText("prompt", prompt);
       const id = await withWorktree(parsed.branch, async (api, { id }) => {
         await api.sendWorktreePrompt({
           params: { id },
           body: {
-            text: parsed.text,
-            ...(parsed.preamble ? { preamble: parsed.preamble } : {}),
+            text,
+            ...(preamble ? { preamble } : {}),
           },
         });
         return id;
@@ -750,7 +688,7 @@ export async function runWorktreeCommand(
       const { target } = parsed;
       await withProjectApi(async (api) => {
         const id = await resolveTargetId(api, target);
-        if (parsed.action === "register") {
+        if (parsed.action === "get") {
           const body = {
             label: parsed.label,
             ...(parsed.port !== undefined ? { port: parsed.port } : {}),
@@ -758,7 +696,7 @@ export async function runWorktreeCommand(
           };
           const registered = await api.registerWorktreePort({ params: { id }, body });
           if (!json) {
-            // Bare port on stdout so `PORT=$(webmux port web)` works.
+            // Bare port on stdout so `PORT=$(webmux port get web)` works.
             stdout(String(registered.port));
             return;
           }
@@ -791,10 +729,11 @@ export async function runWorktreeCommand(
       const { target } = parsed;
       await withProjectApi(async (api) => {
         const id = await resolveTargetId(api, target);
-        if (parsed.action === "register") {
-          const body = { path: parsed.path, ...(parsed.title !== undefined ? { title: parsed.title } : {}) };
+        if (parsed.action === "add") {
+          const { title } = await resolveStdinValues({ title: parsed.title }, readStdin);
+          const body = { path: parsed.path, ...(title !== undefined ? { title } : {}) };
           const artifact = await api.registerWorktreeArtifact({ params: { id }, body });
-          // Bare id on stdout so `ID=$(webmux artifact plan.md)` works.
+          // Bare id on stdout so `ID=$(webmux artifact add plan.md)` works.
           stdout(json ? formatJson(artifact) : artifact.id);
           return;
         }
@@ -819,8 +758,10 @@ export async function runWorktreeCommand(
         return 0;
       }
 
+      const { text } = await resolveStdinValues({ text: parsed.label ?? undefined }, readStdin);
+      const label = parsed.label === null ? null : requireText("text", text).trim();
       const result = await withWorktree(parsed.branch, (api, { id }) =>
-        api.setWorktreeLabel({ params: { id }, body: { label: parsed.label } }),
+        api.setWorktreeLabel({ params: { id }, body: { label } }),
       );
       if (json) printJson({ label: result.label });
       else stdout(result.label ? `Labeled worktree ${parsed.branch} as "${result.label}"` : `Cleared label for ${parsed.branch}`);

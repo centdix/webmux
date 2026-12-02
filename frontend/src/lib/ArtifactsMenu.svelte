@@ -71,7 +71,7 @@
 
   {#if artifacts.length === 0}
     <div class="px-3 py-4 text-xs text-muted text-center">
-      No artifacts yet. Agents add one with <code class="font-mono">webmux artifact &lt;path&gt;</code>.
+      No artifacts yet. Agents add one with <code class="font-mono">webmux artifact add &lt;path&gt;</code>.
     </div>
   {:else}
     <ul class="list-none max-h-80 overflow-y-auto">

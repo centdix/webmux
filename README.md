@@ -30,7 +30,7 @@ See pull request status, CI check results, and review comments right next to eac
 
 ![service health](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/health.gif)
 
-Track dev server ports across worktrees. Servers started with `PORT=$(webmux port <label>) <cmd>` get a port no other worktree holds, and the dashboard shows a live link for each one while it listens.
+Track dev server ports across worktrees. Servers started with `PORT=$(webmux port get <label>) <cmd>` get a port no other worktree holds, and the dashboard shows a live link for each one while it listens.
 
 ### Docker Sandbox Mode
 
@@ -53,7 +53,7 @@ webmux does the rest:
 
 A custom `image` only needs `sh`, `awk`/`find`/`stat` (busybox is fine), `useradd` (or busybox `adduser`), git, and Node/npm. Node/npm is used to install agents and the `bun` that runs the in-container `webmux` CLI.
 
-Containers use host networking (`--network host`): a dev server in the container listens directly on the host, and the `webmux` CLI is mounted into the container so agents can run `webmux port <label>` there too. On macOS this needs Docker Desktop 4.34 or later with *Settings → Resources → Network → Enable host networking* turned on (signed in; not compatible with Enhanced Container Isolation), or OrbStack, which supports it natively. webmux can't detect the setting, so it logs a reminder when it launches a container on macOS.
+Containers use host networking (`--network host`): a dev server in the container listens directly on the host, and the `webmux` CLI is mounted into the container so agents can run `webmux port get <label>` there too. On macOS this needs Docker Desktop 4.34 or later with *Settings → Resources → Network → Enable host networking* turned on (signed in; not compatible with Enhanced Container Isolation), or OrbStack, which supports it natively. webmux can't detect the setting, so it logs a reminder when it launches a container on macOS.
 
 ### Linear Integration
 
@@ -165,7 +165,7 @@ profiles:
         kind: command
         split: right
         workingDir: frontend
-        command: PORT=$(webmux port web) npm run dev
+        command: PORT=$(webmux port get web) npm run dev
 
   sandbox:
     runtime: docker
@@ -205,7 +205,7 @@ lifecycleHooks:
 
 </details>
 
-For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port <label>` and to register documents it writes with `webmux artifact <path>`. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
+For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port get <label>` and to register documents it writes with `webmux artifact add <path>`. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
 
 <details>
 <summary><strong>.webmux.yaml full schema</strong></summary>
@@ -266,12 +266,12 @@ agents:
 
 ### Dev server ports
 
-webmux hands out dev server ports on demand instead of from config. Run a server as `PORT=$(webmux port <label>) <cmd>` in a command pane, a hook or an agent shell:
+webmux hands out dev server ports on demand instead of from config. Run a server as `PORT=$(webmux port get <label>) <cmd>` in a command pane, a hook or an agent shell:
 
 ```bash
-webmux port web                  # print a free port for "web" in this worktree
-webmux port web --keep           # same, but never release it for being idle
-webmux port web --port 5173      # register a port the tool picked itself
+webmux port get web              # print a free port for "web" in this worktree
+webmux port get web --keep       # same, but never release it for being idle
+webmux port get web --port 5173  # register a port the tool picked itself
 webmux port ls                   # list this worktree's ports (and which are kept)
 webmux port rm web               # release it
 ```
@@ -280,17 +280,17 @@ webmux port rm web               # release it
 - The dashboard links each port while something listens on it.
 - A port nothing has listened on for 5 minutes is released, unless it was registered with `--keep`. Use `--keep` for ports that must stay stable, such as ones written to `.env` or used in OAuth callbacks.
 - Removing a worktree releases all its ports.
-- Docker sandboxes use host networking, so `webmux port` works the same inside them. On macOS this needs Docker Desktop with host networking enabled, or OrbStack (see [Docker Sandbox Mode](#docker-sandbox-mode)).
+- Docker sandboxes use host networking, so `webmux port get` works the same inside them. On macOS this needs Docker Desktop with host networking enabled, or OrbStack (see [Docker Sandbox Mode](#docker-sandbox-mode)).
 
 ### Artifacts
 
 Register a file (a plan, report or generated document) to show it in the dashboard's artifacts menu:
 
 ```bash
-webmux artifact plan.md                  # register a file and print its id
-webmux artifact plan.md --title "Plan"   # same, with a custom title
-webmux artifact ls                       # list this worktree's artifacts
-webmux artifact rm <id|path>             # unregister it (never deletes the file)
+webmux artifact add plan.md                 # register a file and print its id
+webmux artifact add plan.md --title "Plan"  # same, with a custom title
+webmux artifact ls                          # list this worktree's artifacts
+webmux artifact rm <id|path>                # unregister it (never deletes the file)
 ```
 
 Registering a new file sends a dashboard notification. Registering the same path again updates the artifact without notifying.

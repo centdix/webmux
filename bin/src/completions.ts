@@ -182,7 +182,7 @@ function zshScript(): string {
       "        local -a choices",
       `        choices=(${completion.choices.map((choice) => zshDescribe(choice.name, choice.help)).join(" ")})`,
       `        _describe ${zshQuote(completion.label)} choices`,
-      ...(completion.files ? ["        _files", "      else", "        _files"] : []),
+      ...(completion.files ? ["      else", "        _files"] : []),
       "      fi",
       "      ;;",
     );
@@ -242,7 +242,7 @@ function bashScript(): string {
         "      compopt -o filenames 2>/dev/null",
         "      local IFS=$'\\n'",
         "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
-        `        COMPREPLY=($(compgen -W $'${lineWords}' -- "\${cur}") $(compgen -f -- "\${cur}"))`,
+        `        COMPREPLY=($(compgen -W $'${lineWords}' -- "\${cur}"))`,
         "      else",
         '        COMPREPLY=($(compgen -f -- "${cur}"))',
         "      fi",

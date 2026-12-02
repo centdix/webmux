@@ -70,6 +70,18 @@ const serviceActions: readonly CompletionChoice[] = [
   { name: "logs", help: "Tail service logs" },
 ];
 
+const portSubcommands: readonly CompletionChoice[] = [
+  { name: "get", help: "Get a port for a label and print it" },
+  { name: "ls", help: "List registered ports" },
+  { name: "rm", help: "Release a port" },
+];
+
+const artifactSubcommands: readonly CompletionChoice[] = [
+  { name: "add", help: "Register a file and print its id" },
+  { name: "ls", help: "List registered artifacts" },
+  { name: "rm", help: "Unregister an artifact (never deletes the file)" },
+];
+
 const projectSubcommands: readonly CompletionChoice[] = [
   { name: "ls", help: "List projects the dashboard is serving" },
   { name: "add", help: "Add a project (defaults to the current repo)" },
@@ -126,17 +138,16 @@ export const COMMANDS = [
   {
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
-    usage: ["webmux add [branch] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text>] [--env KEY=VALUE] [--detach] [--from-linear <issue-id>]"],
+    usage: ["webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--detach] [--from-linear <issue-id>]"],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
       { name: "agent", value: "<id>", help: "Agent id to launch (repeatable)" },
-      { name: "prompt", value: "<text>", help: "Initial agent prompt" },
+      { name: "prompt", value: "<text>", help: "Initial agent prompt (- reads stdin)" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
       { name: "detach", short: "d", help: "Create worktree without switching to it" },
       { name: "from-linear", value: "ID", help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"] },
-      { name: "branch", value: "<branch>", help: "Branch name (alternative to positional arg)", hidden: true },
     ],
     json: "{ worktrees: Snapshot[] }, the created worktrees; creation phases go to stderr",
   },
@@ -187,16 +198,14 @@ export const COMMANDS = [
   {
     name: "list",
     summary: "List worktrees and their status",
-    usage: ["webmux list [--all|--archived] [--search <text>] [--all-projects]"],
+    usage: ["webmux list [--search <text>] [--all-projects]"],
     description: [
       "Prints a header line, then one tab-separated line per worktree with the columns",
       "branch, id, label, status, mux (true while the tmux session is open), archived,",
-      "profile, agentName. --all-projects adds a first column, project (its prefix).",
-      "Notices (hidden archived worktrees, empty results) go to stderr.",
+      "profile, agentName. Archived worktrees are listed too. --all-projects adds a first",
+      "column, project (its prefix). The notice for an empty result goes to stderr.",
     ],
     flags: [
-      { name: "all", help: "Include archived worktrees" },
-      { name: "archived", help: "Show only archived worktrees" },
       { name: "search", value: "<text>", help: "Filter worktrees by branch/profile/agent" },
       {
         name: "all-projects",
@@ -215,10 +224,10 @@ export const COMMANDS = [
   {
     name: "label",
     summary: "Set or clear a workspace label",
-    usage: ["webmux label <worktree> <label>", "webmux label <worktree> --clear"],
+    usage: ["webmux label <worktree> --text <text|->", "webmux label <worktree> --clear"],
     flags: [
+      { name: "text", value: "<text>", help: "Label text (- reads stdin)" },
       { name: "clear", help: "Clear the workspace label" },
-      { name: "label", value: "<text>", help: "Label text" },
     ],
     json: "{ label: string | null }",
     completion: { kind: "branch" },
@@ -227,10 +236,10 @@ export const COMMANDS = [
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
-    usage: ["webmux send <worktree> <prompt> [--preamble <text>]"],
+    usage: ["webmux send <worktree> --prompt <text|-> [--preamble <text|->]"],
     flags: [
-      { name: "prompt", value: "<text>", help: "Prompt text (alternative to positional arg)" },
-      { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt" },
+      { name: "prompt", value: "<text>", help: "Prompt text, required (- reads stdin)" },
+      { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt (- reads stdin)" },
     ],
     json: "{ sent: true, worktree: <id> }",
     completion: { kind: "branch" },
@@ -239,9 +248,9 @@ export const COMMANDS = [
     name: "port",
     summary: "Get, list, or release a dev-server port for a worktree",
     usage: [
-      "webmux port <label> [--port <n>] [--keep]   Get a port for a service and print it",
-      "webmux port ls                              List registered ports",
-      "webmux port rm <label>                      Release a port",
+      "webmux port get <label> [--port <n>] [--keep] [-w <worktree>]   Get a port for a service and print it",
+      "webmux port ls [-w <worktree>]                                  List registered ports",
+      "webmux port rm <label> [-w <worktree>]                          Release a port",
     ],
     description: [
       "The same label returns the same port. A port is shown in the dashboard",
@@ -251,44 +260,40 @@ export const COMMANDS = [
       "\"ls\" prints a header line, then one tab-separated line per port with the",
       "columns label, port, keep, running.",
     ],
+    subcommands: portSubcommands,
     flags: [
-      { name: "port", value: "<n>", help: "Register a port the service already uses" },
-      { name: "keep", help: "Never release the port for being idle" },
+      { name: "port", value: "<n>", help: "get: register a port the service already uses" },
+      { name: "keep", help: "get: never release the port for being idle" },
       worktreeFlag,
     ],
-    json: ["<label>: { label, port, keep, running }", "ls: { ports }", "rm: { released: <label> }"],
-    completion: {
-      kind: "choices",
-      label: "port subcommand",
-      choices: [{ name: "ls", help: "List registered ports" }, { name: "rm", help: "Release a port" }],
-    },
+    exitCodes: [
+      { code: 3, meaning: "rm: no such port" },
+      { code: 4, meaning: "get: the port is already registered by another label or worktree" },
+    ],
+    json: ["get: { label, port, keep, running }", "ls: { ports }", "rm: { released: <label> }"],
+    completion: { kind: "choices", label: "port subcommand", choices: portSubcommands },
   },
   {
     name: "artifact",
     summary: "Register, list, or unregister a file shown in the dashboard",
     usage: [
-      "webmux artifact <path> [--title <text>]   Register a file to show in the dashboard and print its id",
-      "webmux artifact ls                        List registered artifacts",
-      "webmux artifact rm <id|path>              Unregister an artifact (never deletes the file)",
+      "webmux artifact add <path> [--title <text|->] [-w <worktree>]   Register a file to show in the dashboard and print its id",
+      "webmux artifact ls [-w <worktree>]                              List registered artifacts",
+      "webmux artifact rm <id|path> [-w <worktree>]                    Unregister an artifact (never deletes the file)",
     ],
     description: [
-      "\"ls\" and \"rm\" are reserved: register a file named \"ls\" as ./ls.",
       "Registering the same path again updates the existing artifact.",
       "",
       "\"ls\" prints a header line, then one tab-separated line per artifact with the",
       "columns id, kind, title, path, exists.",
     ],
+    subcommands: artifactSubcommands,
     flags: [
-      { name: "title", value: "<text>", help: "Title shown in the dashboard (register only)" },
+      { name: "title", value: "<text>", help: "add: title shown in the dashboard (- reads stdin)" },
       worktreeFlag,
     ],
-    json: ["<path>: the artifact", "ls: { artifacts }", "rm: { removed: <id> }"],
-    completion: {
-      kind: "choices",
-      label: "artifact subcommand",
-      choices: [{ name: "ls", help: "List artifacts" }, { name: "rm", help: "Unregister an artifact" }],
-      files: true,
-    },
+    json: ["add: the artifact", "ls: { artifacts }", "rm: { removed: <id> }"],
+    completion: { kind: "choices", label: "artifact subcommand", choices: artifactSubcommands, files: true },
   },
   {
     name: "prune",

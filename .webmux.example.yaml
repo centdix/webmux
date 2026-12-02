@@ -74,14 +74,14 @@ profiles:
         cwd: worktree
 
       # `command` panes run a startup command.
-      # `webmux port <label>` prints a free port for this worktree and shows
+      # `webmux port get <label>` prints a free port for this worktree and shows
       # the server in the dashboard while it listens.
       - id: frontend
         kind: command
         split: right
         sizePct: 40
         cwd: worktree
-        command: PORT=$(webmux port web) bun run frontend:dev
+        command: PORT=$(webmux port get web) bun run frontend:dev
 
   sandbox:
     runtime: docker
@@ -121,7 +121,7 @@ profiles:
         kind: command
         split: right
         cwd: worktree
-        command: PORT=$(webmux port api) bun run backend:dev
+        command: PORT=$(webmux port get api) bun run backend:dev
 
 integrations:
   github:

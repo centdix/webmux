@@ -280,7 +280,7 @@ describe("buildInitPromptSpec", () => {
     expect(prompt.systemPrompt).toContain("Infer the config from the repository contents.");
     expect(prompt.systemPrompt).toContain("Do not remove other starter sections or their explanatory comments just because they are unused.");
     expect(prompt.systemPrompt).toContain("Keep optional examples and comments in place so the user can uncomment and use them later.");
-    expect(prompt.systemPrompt).toContain("`PORT=$(webmux port web) bun run dev`");
+    expect(prompt.systemPrompt).toContain("`PORT=$(webmux port get web) bun run dev`");
     expect(prompt.systemPrompt).toContain("Do not add a services section");
     expect(prompt.systemPrompt).not.toContain("portEnv");
     expect(prompt.userPrompt).toBe("Adapt the existing starter `.webmux.yaml` for this repository.");
@@ -307,7 +307,7 @@ describe("buildStarterTemplate", () => {
 
     expect(template).toContain("defaultAgent: codex");
     expect(template).toContain("mainBranch: main");
-    expect(template).toContain("#   command: PORT=$(webmux port app) bun run dev");
+    expect(template).toContain("#   command: PORT=$(webmux port get app) bun run dev");
   });
 
   it("defaults worktrees to opencode while keeping a supported auto_name provider", async () => {
@@ -391,6 +391,6 @@ describe("buildStarterTemplate", () => {
     expect(template).not.toContain("portEnv");
     expect(template).not.toContain("urlTemplate");
     expect(template).not.toContain("${PORT}");
-    expect(template).toContain("#   command: PORT=$(webmux port app) npm run dev");
+    expect(template).toContain("#   command: PORT=$(webmux port get app) npm run dev");
   });
 });
