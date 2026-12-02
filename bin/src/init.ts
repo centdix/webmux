@@ -13,7 +13,7 @@ import {
   type InitAgentStreamEvent,
   type InitAuthoringChoice,
 } from "../../backend/src/services/init-authoring.ts";
-import { buildStarterTemplate, detectProjectConfigContext } from "../../backend/src/services/project-config-template.ts";
+import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "../../backend/src/services/project-config-template.ts";
 
 // ── Dependency checks ───────────────────────────────────────────────────────
 
@@ -58,11 +58,6 @@ function agentLabel(agent: AgentKind): string {
 
 function isAgentInstalled(agent: AgentKind): boolean {
   return Boolean(which(AGENT_ADAPTERS[agent].binary));
-}
-
-/** Agent the generated config should default to: the first installed one, in registry order. */
-function defaultTemplateAgent(): AgentKind {
-  return AGENT_KINDS.find(isAgentInstalled) ?? "claude";
 }
 
 function createAgentStreamPrinter(label: string): {
@@ -216,7 +211,7 @@ if (existsSync(webmuxYaml)) {
     process.exit(1);
   }
 
-  const selectedAgent: AgentKind = choice === "manual" ? defaultTemplateAgent() : choice;
+  const selectedAgent: AgentKind = choice === "manual" ? detectDefaultAgent() : choice;
   const context = detectProjectConfigContext(gitRoot, selectedAgent);
 
   if (choice === "manual") {

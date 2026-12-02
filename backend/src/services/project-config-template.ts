@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { AGENT_ADAPTERS, AGENT_KINDS } from "../agents";
 import type { AgentKind } from "../domain/config";
-import { detectProjectName, run } from "../lib/shell";
+import { detectProjectName, run, which } from "../lib/shell";
 
 export type PackageManager = "bun" | "npm" | "pnpm" | "yarn";
 
@@ -49,6 +50,11 @@ function buildRunScriptCommand(packageManager: PackageManager, scriptName: "dev"
   return `npm run ${scriptName}`;
 }
 
+/** Agent a new config defaults to: the first installed one in registry order, else Claude. */
+export function detectDefaultAgent(isInstalled: (binary: string) => boolean = which): AgentKind {
+  return AGENT_KINDS.find((agent) => isInstalled(AGENT_ADAPTERS[agent].binary)) ?? "claude";
+}
+
 export function detectProjectConfigContext(gitRoot: string, defaultAgent: AgentKind): ProjectConfigContext {
   return {
     gitRoot,
@@ -72,9 +78,9 @@ export function buildStarterTemplate(input: {
   // supported provider even when worktrees default to another agent.
   const autoNameProvider = defaultAgent === "codex" ? "codex" : "claude";
 
-  return `# Starter config for webmux.
-# Keep the active keys below as a minimal working setup, then uncomment
-# the examples to enable more profiles, integrations, or hooks.
+  return `# This is webmux's default config. Every option is documented inline:
+# the active keys are a minimal working setup and the commented examples show
+# the rest. Trim what you don't need, then commit this file.
 
 # Project display name shown in the dashboard and browser title.
 name: ${input.projectName}
@@ -92,6 +98,8 @@ workspace:
   #   enabled: false
   #   # Seconds between pull attempts.
   #   intervalSeconds: 300
+  # Editor the dashboard opens worktrees in: cursor or vscode.
+  # ide: cursor
 
 # Profiles define runtime, permissions, and tmux pane layout.
 profiles:
@@ -105,8 +113,9 @@ profiles:
     # Extra system instructions for the agent in this profile.
     # systemPrompt: >
     #   You are working in \${WEBMUX_WORKTREE_PATH}
-    # Skip agent permission prompts in this profile.
-    # yolo: true
+    # Agents in this profile run without permission prompts. Remove this line
+    # to get the prompts back.
+    yolo: true
     # Panes define the tmux layout created for each worktree session.
     panes:
       # Main AI coding pane.
@@ -232,5 +241,12 @@ startupEnvs:
 #   # Prompt that tells the model how to name branches.
 #   system_prompt: >
 #     Generate a short kebab-case git branch name.
+
+# oneshot configures worktrees created in oneshot mode, where the agent works
+# unattended until it opens a pull request.
+# oneshot:
+#   # Replaces webmux's built-in oneshot instructions for the agent.
+#   systemPrompt: >
+#     Finish the task without asking questions, then open a pull request.
 `;
 }
