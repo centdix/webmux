@@ -1,6 +1,7 @@
 import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
 import { getCommandUsage, parseCommandArgs, parseEnvOverrides } from "./commands";
-import { CommandUsageError, findWorktreeOrNull, formatServerError, resolveServedProjectPrefix, serverOrigin, waitForWorktree } from "./shared";
+import { reportError } from "./errors";
+import { CommandUsageError, findWorktreeOrNull, NotFoundError, resolveServedProjectPrefix, serverOrigin, toServerError, waitForWorktree } from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -516,8 +517,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
   try {
     oneshotProject = await (deps.resolveServedProject ?? resolveServedProjectPrefix)(port);
   } catch (error) {
-    stderr(`[${timestamp()}] [error] ${formatServerError(error, port)}`);
-    return 1;
+    return reportError(toServerError(error, port), { command: "oneshot", stderr });
   }
   const api = oneshotApi(port);
   let branch = parsed.branch;
@@ -537,7 +537,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
 
     if (parsed.resume || existingWorktreeId) {
       if (!branch) throw new Error("resume requires a branch name");
-      if (!existingWorktreeId) throw new Error(`Worktree not found: ${branch}`);
+      if (!existingWorktreeId) throw new NotFoundError(`Worktree not found: ${branch}`);
       worktreeId = existingWorktreeId;
       const reason = parsed.resume ? "resuming" : `worktree exists, resuming ${branch}`;
       stdout(`[${timestamp()}] [event] ${reason}`);
@@ -562,8 +562,7 @@ export async function runOneshot(parsed: ParsedOneshotCommand, port: number, dep
       stdout(`[${timestamp()}] [event] created ${branch}`);
     }
   } catch (error) {
-    stderr(`[${timestamp()}] [error] ${formatServerError(error, port)}`);
-    return 1;
+    return reportError(toServerError(error, port), { command: "oneshot", stderr });
   }
 
   if (!branch || !worktreeId) {
@@ -699,9 +698,7 @@ export async function runOneshotCommand(args: string[], port: number): Promise<n
   try {
     parsed = parseOneshotArgs(args);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    console.error(getCommandUsage("oneshot"));
-    return 1;
+    return reportError(error, { command: "oneshot" });
   }
 
   if (!parsed) {

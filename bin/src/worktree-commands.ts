@@ -2,8 +2,9 @@ import * as p from "@clack/prompts";
 import { createHubApi, createProjectApi, type CreateWorktreeRequest, type ProjectApi, type ProjectWorktreeSnapshot, type TmuxTarget, type WorktreeCreationPhase } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getCommandUsage, parseCommandArgs, parseEnvOverrides, type WorktreeCommandName } from "./commands";
-import { CommandUsageError, findWorktree, formatServerError, isConnectionError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
+import { getCommandUsage, parseCommandArgs, parseEnvOverrides, parseNoArgCommand, type WorktreeCommandName } from "./commands";
+import { reportError } from "./errors";
+import { CommandUsageError, findWorktree, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
@@ -344,14 +345,6 @@ export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   }
 
   return { branch: validBranch, text, preamble: parsed.string("preamble") };
-}
-
-/** `prune` and `restore` take no arguments; false means `--help`. */
-function parseNoArgCommand(command: "prune" | "restore", args: string[]): boolean {
-  const parsed = parseCommandArgs(command, args);
-  if (!parsed) return false;
-  if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
-  return true;
 }
 
 export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
@@ -745,7 +738,7 @@ export async function runWorktreeCommand(
         const { artifacts } = await api.fetchWorktreeArtifacts({ params: { id } });
         if (parsed.action === "remove") {
           const found = findArtifactByIdOrPath(artifacts, parsed.arg, cwd);
-          if (!found) throw new CommandUsageError(`No artifact matches: ${parsed.arg}`);
+          if (!found) throw new NotFoundError(`No artifact matches: ${parsed.arg}`);
           await api.deleteWorktreeArtifact({ params: { id, artifactId: found.id } });
           stdout(`Removed ${found.id}`);
           return;
@@ -797,7 +790,6 @@ export async function runWorktreeCommand(
         return 0;
     }
   } catch (error) {
-    stderr(`Error: ${error instanceof Error ? error.message : String(error)}`);
-    return 1;
+    return reportError(error, { command: context.command, stderr });
   }
 }

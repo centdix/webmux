@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { CommandUsageError, getCommandUsage, parseCommandArgs } from "./commands";
+import { COMMANDS, CommandUsageError, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS } from "./commands";
 
 describe("parseCommandArgs", () => {
   it("reads values from both --flag value and --flag=value, including dash-led values", () => {
@@ -47,5 +47,41 @@ describe("getCommandUsage", () => {
     expect(usage).toContain("  --from-linear ID         Bootstrap from a Linear issue");
     expect(usage).toContain("\n                           context, plus the branch of any linked PR");
     expect(usage).not.toContain("--branch");
+  });
+});
+
+describe("getCommandUsage sections", () => {
+  it("lists subcommands and command-specific exit codes", () => {
+    const usage = getCommandUsage("service");
+    expect(usage).toContain("Subcommands:\n  install                  Install, enable, and start the service");
+    expect(usage).toContain("Exit codes (see webmux --help for the shared ones):\n  1     status: the service is not running");
+  });
+
+  it("gives every command a usage line", () => {
+    for (const command of COMMANDS) {
+      expect(command.usage?.length ?? 0).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("getCommandSynopsis", () => {
+  it("returns the first usage line without its inline description", () => {
+    expect(getCommandSynopsis("open")).toBe("webmux open <branch>");
+    expect(getCommandSynopsis("port")).toBe("webmux port <label> [--port <n>] [--keep]");
+    expect(getCommandSynopsis(null)).toBe(ROOT_SYNOPSIS);
+  });
+});
+
+describe("requireSubcommand", () => {
+  const parse = (args: string[]) => {
+    const parsed = parseCommandArgs("project", args);
+    if (!parsed) throw new Error("expected parsed args");
+    return parsed;
+  };
+
+  it("returns a declared subcommand and rejects a missing or unknown one", () => {
+    expect(requireSubcommand("project", parse(["rm", "x"]))).toBe("rm");
+    expect(() => requireSubcommand("project", parse([]))).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm"));
+    expect(() => requireSubcommand("project", parse(["remove"]))).toThrow(new CommandUsageError("Unknown project subcommand: remove"));
   });
 });

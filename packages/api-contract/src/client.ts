@@ -1,5 +1,6 @@
-import { initClient, type AppRouter, type InitClientArgs } from "@ts-rest/core";
+import { initClient, UnknownStatusError, type AppRouter, type InitClientArgs } from "@ts-rest/core";
 import { hubContract, projectApiBasePath, projectContract } from "./contract";
+import { ApiError } from "./errors";
 
 export interface ApiClientOptions extends Omit<InitClientArgs, "baseUrl"> {
   /** Server origin (e.g. `http://localhost:5111`). Empty → same-origin relative URLs. */
@@ -46,7 +47,7 @@ function unwrapResponse(response: unknown): unknown {
     throw new Error("Malformed API client response");
   }
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(errorMessageFromResponse(response.body, response.status));
+    throw new ApiError(errorMessageFromResponse(response.body, response.status), response.status);
   }
   // No route returns HTML: a 2xx `text/html` is a server without this route
   // serving its SPA fallback (CLI/server version skew), not a success.
@@ -92,8 +93,20 @@ function withEncodedPathParams(args: unknown[]): unknown[] {
   ];
 }
 
+/** A non-2xx status the route does not declare still carries the server's error text. */
+async function callRoute(routeCall: RouteCall, args: unknown[]): Promise<unknown> {
+  try {
+    return await routeCall(...withEncodedPathParams(args));
+  } catch (error) {
+    if (error instanceof UnknownStatusError && (error.response.status < 200 || error.response.status > 299)) {
+      throw new ApiError(errorMessageFromResponse(error.response.body, error.response.status), error.response.status);
+    }
+    throw error;
+  }
+}
+
 function wrapRouteCall(routeCall: RouteCall): RouteCall {
-  return async (...args: unknown[]) => unwrapResponse(await routeCall(...withEncodedPathParams(args)));
+  return async (...args: unknown[]) => unwrapResponse(await callRoute(routeCall, args));
 }
 
 function wrapClient<TClient extends Record<string, unknown>>(client: TClient): UnwrappedClient<TClient> {

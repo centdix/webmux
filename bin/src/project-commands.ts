@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { createHubApi, type ProjectInitPhase, type ProjectInitState } from "@webmux/api-contract";
-import { CommandUsageError, formatServerError, serverOrigin } from "./shared";
+import { getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
+import { reportError } from "./errors";
+import { CommandUsageError, serverOrigin, withServerConnection } from "./shared";
 
 const PROJECT_SETUP_POLL_INTERVAL_MS = 700;
 const PROJECT_SETUP_TIMEOUT_MS = 5 * 60_000;
@@ -62,102 +64,68 @@ export type ParsedProjectCommand =
   | { subcommand: "add"; path: string }
   | { subcommand: "rm"; prefix: string };
 
-export function getProjectUsage(): string {
-  return [
-    "Usage:",
-    "  webmux project ls                 List projects the dashboard is serving",
-    "  webmux project add [path]         Add a project (defaults to the current repo)",
-    "  webmux project rm <prefix>        Remove a project by its prefix",
-    "",
-    "All projects are served together on one dashboard and one port. `add` persists",
-    "the project so it is reloaded on the next start. These commands talk to the live",
-    "webmux server for this directory (or the server on --port when given).",
-    "",
-    "Examples:",
-    "  webmux project ls",
-    "  webmux project add ~/code/my-service",
-    "  webmux project rm my-service",
-  ].join("\n");
-}
-
 export function parseProjectArgs(args: string[]): ParsedProjectCommand | null {
-  if (args.length === 0 || args[0] === "--help" || args[0] === "-h") return null;
-  const subcommand = args[0];
+  const parsed = parseCommandArgs("project", args);
+  if (!parsed) return null;
+  const subcommand = requireSubcommand("project", parsed);
+  const [, arg, extra] = parsed.positionals;
 
-  if (subcommand === "ls" || subcommand === "list") {
-    if (args.length > 1) throw new CommandUsageError(`Unexpected argument: ${args[1]}`);
+  if (subcommand === "ls") {
+    if (arg) throw new CommandUsageError(`Unexpected argument: ${arg}`);
     return { subcommand: "ls" };
   }
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  if (subcommand === "add") return { subcommand: "add", path: arg ?? "." };
+  if (!arg) throw new CommandUsageError("Missing required argument: <prefix>");
+  return { subcommand: "rm", prefix: arg };
+}
 
-  if (subcommand === "add") {
-    if (args.length > 2) throw new CommandUsageError(`Unexpected argument: ${args[2]}`);
-    return { subcommand: "add", path: args[1] ?? "." };
+async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: number): Promise<number> {
+  const api = createHubApi({ origin: serverOrigin(port) });
+  if (parsed.subcommand === "ls") {
+    const { projects } = await withServerConnection(port, () => api.fetchProjects());
+    if (projects.length === 0) {
+      console.log("No projects. Add one with: webmux project add [path]");
+      return 0;
+    }
+    for (const project of projects) {
+      const marker = project.active ? "●" : "○";
+      console.log(`${marker} ${project.prefix}\t${project.name}\t${project.path}`);
+    }
+    return 0;
   }
 
-  if (subcommand === "rm" || subcommand === "remove") {
-    const prefix = args[1];
-    if (!prefix) throw new CommandUsageError("project rm requires a <prefix> argument");
-    if (args.length > 2) throw new CommandUsageError(`Unexpected argument: ${args[2]}`);
-    return { subcommand: "rm", prefix };
+  if (parsed.subcommand === "add") {
+    const absolute = resolve(process.cwd(), parsed.path);
+    const res = await withServerConnection(port, () => api.addProject({ body: { path: absolute } }));
+    if (!res.initializing) {
+      if (!res.project) throw new Error("Server accepted the project but returned nothing to open.");
+      console.log(`Added ${res.project.name} (${res.project.prefix}) — ${res.project.path}`);
+      return 0;
+    }
+    // Repo had no .webmux.yaml — webmux is setting it up. Show the phases.
+    const ready = await awaitProjectSetup(res.path, {
+      poll: async () => (await api.projectInits()).inits,
+      sleep: (ms) => Bun.sleep(ms),
+    });
+    console.log(`Added ${ready.name ?? ready.prefix} (${ready.prefix}) — ${res.path}`);
+    return 0;
   }
 
-  throw new CommandUsageError(`Unknown project subcommand: ${subcommand}`);
+  await withServerConnection(port, () => api.removeProject({ params: { prefix: parsed.prefix } }));
+  console.log(`Removed project: ${parsed.prefix}`);
+  return 0;
 }
 
 export async function runProjectCommand(args: string[], port: number): Promise<number> {
-  let parsed: ParsedProjectCommand | null;
   try {
-    parsed = parseProjectArgs(args);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    console.error(getProjectUsage());
-    return 1;
-  }
-  if (!parsed) {
-    console.log(getProjectUsage());
-    return 0;
-  }
-
-  const api = createHubApi({ origin: serverOrigin(port) });
-  try {
-    if (parsed.subcommand === "ls") {
-      const { projects } = await api.fetchProjects();
-      if (projects.length === 0) {
-        console.log("No projects. Add one with: webmux project add [path]");
-        return 0;
-      }
-      for (const project of projects) {
-        const marker = project.active ? "●" : "○";
-        console.log(`${marker} ${project.prefix}\t${project.name}\t${project.path}`);
-      }
+    const parsed = parseProjectArgs(args);
+    if (!parsed) {
+      console.log(getCommandUsage("project"));
       return 0;
     }
-
-    if (parsed.subcommand === "add") {
-      const absolute = resolve(process.cwd(), parsed.path);
-      const res = await api.addProject({ body: { path: absolute } });
-      if (!res.initializing) {
-        if (!res.project) {
-          console.error("Server accepted the project but returned nothing to open.");
-          return 1;
-        }
-        console.log(`Added ${res.project.name} (${res.project.prefix}) — ${res.project.path}`);
-        return 0;
-      }
-      // Repo had no .webmux.yaml — webmux is setting it up. Show the phases.
-      const ready = await awaitProjectSetup(res.path, {
-        poll: async () => (await api.projectInits()).inits,
-        sleep: (ms) => Bun.sleep(ms),
-      });
-      console.log(`Added ${ready.name ?? ready.prefix} (${ready.prefix}) — ${res.path}`);
-      return 0;
-    }
-
-    await api.removeProject({ params: { prefix: parsed.prefix } });
-    console.log(`Removed project: ${parsed.prefix}`);
-    return 0;
+    return await runParsedProjectCommand(parsed, port);
   } catch (error) {
-    console.error(formatServerError(error, port));
-    return 1;
+    return reportError(error, { command: "project" });
   }
 }

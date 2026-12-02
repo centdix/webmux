@@ -8,6 +8,7 @@ import {
   updateInstalledService,
   type InstalledService,
   type ServiceRunner,
+  updateExitCode,
 } from "./service-restart.ts";
 import { generateServiceFile, parseInstalledServiceConfig, type ServiceConfig } from "./service.ts";
 import type { RunResult } from "./shared.ts";
@@ -316,5 +317,13 @@ describe("restartCommand", () => {
       bin: "launchctl",
       args: ["kickstart", "-k", "gui/501/com.webmux.foo"],
     });
+  });
+});
+
+describe("updateExitCode", () => {
+  it("keeps a failed install's code, else fails when any service refresh failed", () => {
+    expect(updateExitCode(7, [])).toBe(7);
+    expect(updateExitCode(0, [{}, { error: undefined }])).toBe(0);
+    expect(updateExitCode(0, [{}, { error: "daemon-reload failed" }])).toBe(1);
   });
 });

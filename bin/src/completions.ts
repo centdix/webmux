@@ -1,6 +1,6 @@
 import { basename, dirname, resolve } from "node:path";
 import { parseGitWorktreePorcelain } from "../../backend/src/adapters/git";
-import { BRANCH_COMMANDS, COMMANDS, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
+import { BRANCH_COMMANDS, COMMANDS, CommandUsageError, getCommandUsage, parseCommandArgs, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -71,28 +71,15 @@ function isCompletionShell(value: string): value is CompletionShell {
 }
 
 export function runCompletionCommand(args: string[]): number {
-  const shell = args[0];
-
-  if (!shell || shell === "--help" || shell === "-h") {
-    console.log([
-      "Usage:",
-      "  webmux completion <bash|zsh>",
-      "",
-      "Add this to your shell config to enable autocompletion:",
-      "",
-      "  # ~/.zshrc",
-      '  eval "$(webmux completion zsh)"',
-      "",
-      "  # ~/.bashrc",
-      '  eval "$(webmux completion bash)"',
-    ].join("\n"));
+  const parsed = parseCommandArgs("completion", args);
+  if (!parsed) {
+    console.log(getCommandUsage("completion"));
     return 0;
   }
-
-  if (!isCompletionShell(shell)) {
-    console.error(`Unknown shell: ${shell}. Supported: bash, zsh`);
-    return 1;
-  }
+  const [shell, extra] = parsed.positionals;
+  if (!shell) throw new CommandUsageError("Missing required argument: <bash|zsh>");
+  if (!isCompletionShell(shell)) throw new CommandUsageError(`Unknown shell: ${shell}. Supported: bash, zsh`);
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
 
   console.log(generateCompletionScript(shell));
   return 0;
@@ -111,11 +98,12 @@ export function generateCompletionScript(shell: CompletionShell): string {
 
 type ChoicesCompletion = Extract<CommandCompletion, { kind: "choices" }>;
 
-/** Commands by completion kind, in table order; branch commands share one case arm. */
-function completionCases(): { branch: string[]; flags: CommandSpec[]; choices: { name: string; completion: ChoicesCompletion }[] } {
+/** Commands by completion kind, in table order; branch commands share one case arm, as do command-name ones. */
+function completionCases(): { branch: string[]; commands: string[]; flags: CommandSpec[]; choices: { name: string; completion: ChoicesCompletion }[] } {
   const specs: readonly CommandSpec[] = COMMANDS;
   return {
     branch: [...BRANCH_COMMANDS],
+    commands: specs.filter((spec) => spec.completion?.kind === "commands").map((spec) => spec.name),
     flags: specs.filter((spec) => spec.completion?.kind === "flags"),
     choices: specs.flatMap((spec) => spec.completion?.kind === "choices" ? [{ name: spec.name, completion: spec.completion }] : []),
   };
@@ -141,7 +129,7 @@ function notAfterValueFlag(spec: CommandSpec, previousWord: string): string | nu
 }
 
 function zshScript(): string {
-  const { branch, flags, choices } = completionCases();
+  const { branch, commands, flags, choices } = completionCases();
   const lines = [
     "#compdef webmux",
     "",
@@ -164,6 +152,11 @@ function zshScript(): string {
     "        if (( ${#branches} )); then",
     "          _describe 'worktree' branches",
     "        fi",
+    "      fi",
+    "      ;;",
+    `    ${commands.join("|")})`,
+    "      if (( CURRENT == 3 )); then",
+    "        _describe 'command' commands",
     "      fi",
     "      ;;",
   ];
@@ -199,7 +192,8 @@ function zshScript(): string {
 }
 
 function bashScript(): string {
-  const { branch, flags, choices } = completionCases();
+  const { branch, commands, flags, choices } = completionCases();
+  const commandNames = COMMANDS.map((command) => command.name).join(" ");
   const lines = [
     "_webmux() {",
     "  local cur prev",
@@ -208,7 +202,7 @@ function bashScript(): string {
     '  prev="${COMP_WORDS[COMP_CWORD-1]}"',
     "",
     "  if [[ ${COMP_CWORD} -eq 1 ]]; then",
-    `    COMPREPLY=($(compgen -W "${COMMANDS.map((command) => command.name).join(" ")}" -- "\${cur}"))`,
+    `    COMPREPLY=($(compgen -W "${commandNames}" -- "\${cur}"))`,
     "    return",
     "  fi",
     "",
@@ -218,6 +212,11 @@ function bashScript(): string {
     "        local branches",
     '        branches=$(webmux --completions "${COMP_WORDS[1]}" 2>/dev/null)',
     '        COMPREPLY=($(compgen -W "${branches}" -- "${cur}"))',
+    "      fi",
+    "      ;;",
+    `    ${commands.join("|")})`,
+    "      if [[ ${COMP_CWORD} -eq 2 ]]; then",
+    `        COMPREPLY=($(compgen -W "${commandNames}" -- "\${cur}"))`,
     "      fi",
     "      ;;",
   ];
