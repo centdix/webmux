@@ -50,7 +50,7 @@ import {
   type TerminalAttachTarget,
 } from "./adapters/terminal";
 import { loadControlToken } from "./adapters/control-token";
-import { buildWorktreeTmuxTarget } from "./adapters/tmux";
+import { buildProjectSessionName, buildWorktreeTmuxTarget } from "./adapters/tmux";
 import { readWorktreeMeta, readWorktreePrs, writeWorktreeMeta } from "./adapters/fs";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient, type CodexAppServerNotification } from "./adapters/codex-app-server";
@@ -119,8 +119,11 @@ import { pullMainBranch, forcePullMainBranch, startAutoPullMonitor } from "./ser
 import {
   readOpenSessionsSnapshot,
   restoreOpenSessions,
+  type RestoreSessionsResult,
   startSessionSnapshotMonitor,
+  startSessionsWithRestore,
 } from "./services/session-restore-service";
+import { isIsolatedDev } from "./adapters/webmux-paths";
 import {
   AgentsConversationStreamSession,
   readAgentsNotificationThreadId,
@@ -1400,18 +1403,19 @@ async function apiPruneWorktrees(req: Request): Promise<Response> {
   return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
 }
 
-async function apiRestoreSessions(): Promise<Response> {
-  await reconciliationService.reconcile(PROJECT_DIR, { force: true });
-  const result = await restoreOpenSessions({
+async function restoreSavedSessions(isStopped: () => boolean): Promise<RestoreSessionsResult> {
+  return await restoreOpenSessions({
     readSavedBranches: async () => (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
+    tmux,
+    sessionName: buildProjectSessionName(PROJECT_DIR),
+    reconcile: () => reconciliationService.reconcile(PROJECT_DIR, { force: true }),
     findWorktree: (branch) => {
       const state = projectRuntime.getWorktreeByBranch(branch);
-      return state ? { worktreeId: state.worktreeId, open: state.session.exists } : null;
+      return state ? { worktreeId: state.worktreeId } : null;
     },
     openWorktree: openGuardedWorktree,
+    isStopped,
   });
-  log.info(`[sessions:restore] restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
-  return jsonResponse(result);
 }
 
 async function apiCloseWorktree(id: string): Promise<Response> {
@@ -1835,10 +1839,6 @@ function parseNotificationIdParam(params: Record<string, string>):
       POST: (req) => catching(routeLabel("POST", projectApiPaths.pruneWorktrees), () => apiPruneWorktrees(req)),
     },
 
-    [projectApiPaths.restoreSessions]: {
-      POST: () => catching(routeLabel("POST", projectApiPaths.restoreSessions), () => apiRestoreSessions()),
-    },
-
     [projectApiPaths.removeWorktree]: {
       DELETE: (req) => {
         const parsed = parseParams(req.params, WorktreeIdParamsSchema);
@@ -2238,7 +2238,16 @@ function parseNotificationIdParam(params: Record<string, string>):
         config.workspace.autoPull.intervalSeconds * 1000,
       );
     }
-    stopSessionSnapshot = startSessionSnapshotMonitor({ git, tmux, projectRoot: PROJECT_DIR });
+    // An isolated dev server shares the repo's saved sessions but runs its own tmux
+    // socket: restoring there would launch a second agent in every live worktree,
+    // and saving there would overwrite the real server's snapshot.
+    if (!isIsolatedDev()) {
+      stopSessionSnapshot = startSessionsWithRestore({
+        restore: restoreSavedSessions,
+        startSnapshotMonitor: (allowEmpty) => startSessionSnapshotMonitor({ git, tmux, projectRoot: PROJECT_DIR, allowEmpty }),
+        label: PROJECT_DIR,
+      });
+    }
   }
 
   function stopLight(): void {

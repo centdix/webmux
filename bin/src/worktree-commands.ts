@@ -651,39 +651,6 @@ export async function runWorktreeCommand(
       return result.failed.length > 0 ? 1 : 0;
     }
 
-    if (context.command === "restore") {
-      const options = parseNoArgCommand("restore", context.args);
-      if (!options) {
-        stdout(formatCommandHelp("restore", json));
-        return 0;
-      }
-      const focus = parseFocus(options, true);
-
-      const outcome = await withProjectApi((api) => api.restoreSessions());
-      const { restored, skipped, failed } = outcome;
-      if (json) {
-        printJson(outcome);
-      } else if (restored.length + skipped.length + failed.length === 0) {
-        stdout("No saved sessions to restore.");
-        return 0;
-      } else {
-        for (const { branch } of restored) stdout(`Restored ${branch}`);
-        for (const { branch, reason } of skipped) {
-          if (reason === "already open") stdout(`Already open: ${branch}`);
-          else stderr(`Skipping ${branch}: ${reason}`);
-        }
-        for (const { branch, error } of failed) stderr(`Failed to restore ${branch}: ${error}`);
-
-        const summaryParts = [`Restored ${restored.length} session${restored.length === 1 ? "" : "s"}`];
-        if (skipped.length > 0) summaryParts.push(`skipped ${skipped.length}`);
-        if (failed.length > 0) summaryParts.push(`${failed.length} failed`);
-        stdout(`${summaryParts.join(", ")}.`);
-      }
-
-      if (focus && restored.length > 0) switchToTmuxWindow(restored[0].tmux);
-      return failed.length > 0 ? 1 : 0;
-    }
-
     if (context.command === "send") {
       const parsed = parseSendCommandArgs(context.args);
       if (!parsed) {

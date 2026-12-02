@@ -189,12 +189,6 @@ export const PruneWorktreesResponseSchema = z.object({
   failed: z.array(z.object({ branch: z.string(), error: z.string() })),
 });
 
-export const RestoreSessionsResponseSchema = z.object({
-  restored: z.array(z.object({ branch: z.string(), tmux: TmuxTargetSchema })),
-  skipped: z.array(z.object({ branch: z.string(), reason: z.string() })),
-  failed: z.array(z.object({ branch: z.string(), error: z.string() })),
-});
-
 export const SetWorktreeArchivedRequestSchema = z.object({
   archived: z.boolean(),
 });
@@ -804,7 +798,6 @@ export type RemoveWorktreeRequest = z.infer<typeof RemoveWorktreeRequestSchema>;
 export type RemoveWorktreeResponse = z.infer<typeof RemoveWorktreeResponseSchema>;
 export type PruneWorktreesRequest = z.infer<typeof PruneWorktreesRequestSchema>;
 export type PruneWorktreesResponse = z.infer<typeof PruneWorktreesResponseSchema>;
-export type RestoreSessionsResponse = z.infer<typeof RestoreSessionsResponseSchema>;
 export type SetWorktreeArchivedRequest = z.infer<typeof SetWorktreeArchivedRequestSchema>;
 export type SetWorktreeArchivedResponse = z.infer<typeof SetWorktreeArchivedResponseSchema>;
 export type SetWorktreeLabelRequest = z.infer<typeof SetWorktreeLabelRequestSchema>;

@@ -951,17 +951,6 @@ describe("runWorktreeCommand", () => {
       expect(json).toEqual({ removed: ["a"], skipped: [{ branch: "b", reason: "dirty" }], failed: [] });
       expect(calls).toEqual([{ call: "POST /worktrees/prune", body: { dryRun: true } }]);
     });
-
-    it("restore prints the server's outcome", async () => {
-      const outcome = { restored: [{ branch: "a", tmux: SEARCH_TMUX_TARGET }], skipped: [], failed: [] };
-      stubProjectApi(() => Response.json(outcome));
-
-      const { exitCode, json, switchCalls } = await runJson("restore", []);
-
-      expect(exitCode).toBe(0);
-      expect(json).toEqual(outcome);
-      expect(switchCalls).toEqual([SEARCH_TMUX_TARGET]);
-    });
   });
 
   describe("prune", () => {
@@ -1531,108 +1520,6 @@ describe("runWorktreeCommand", () => {
       expect(fetchCalled).toBe(false);
       expect(stdout[0]).toContain("webmux send");
     });
-  });
-});
-
-describe("runWorktreeCommand restore", () => {
-  const originalFetch = globalThis.fetch;
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  const runRestore = async (response: Record<string, unknown>, args: string[] = []) => {
-    const calls = stubProjectApi(() => Response.json({ restored: [], skipped: [], failed: [], ...response }));
-    const out = { stdout: [] as string[], stderr: [] as string[], switchCalls: [] as TmuxTarget[] };
-    const exitCode = await runWorktreeCommand(
-      { command: "restore", args, projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: (m) => out.stdout.push(m),
-        stderr: (m) => out.stderr.push(m),
-        switchToTmuxWindow: (target) => out.switchCalls.push(target),
-      },
-    );
-    return { exitCode, calls, ...out };
-  };
-
-  it("restores through the API, reports each outcome and switches to the first restored session", async () => {
-    const { exitCode, calls, stdout, stderr, switchCalls } = await runRestore({
-      restored: [
-        { branch: "feature-a", tmux: tmuxTargetFor("feature-a") },
-        { branch: "feature-c", tmux: tmuxTargetFor("feature-c") },
-      ],
-      skipped: [{ branch: "feature-b", reason: "already open" }],
-    });
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "POST /sessions/restore" }]);
-    expect(stdout).toEqual([
-      "Restored feature-a",
-      "Restored feature-c",
-      "Already open: feature-b",
-      "Restored 2 sessions, skipped 1.",
-    ]);
-    expect(stderr).toEqual([]);
-    expect(switchCalls).toEqual([tmuxTargetFor("feature-a")]);
-  });
-
-  it("restores without switching tmux under --no-focus, and rejects --focus together with it", async () => {
-    const restored = [{ branch: "feature-a", tmux: tmuxTargetFor("feature-a") }];
-
-    const noFocus = await runRestore({ restored }, ["--no-focus"]);
-    expect(noFocus.exitCode).toBe(0);
-    expect(noFocus.switchCalls).toEqual([]);
-
-    const both = await runRestore({ restored }, ["--focus", "--no-focus"]);
-    expect(both.exitCode).toBe(2);
-    expect(both.calls).toEqual([]);
-    expect(both.stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
-  });
-
-  it("reports when there are no saved sessions", async () => {
-    const { exitCode, stdout, switchCalls } = await runRestore({});
-
-    expect(exitCode).toBe(0);
-    expect(stdout).toEqual(["No saved sessions to restore."]);
-    expect(switchCalls).toEqual([]);
-  });
-
-  it("reports skipped worktrees without switching tmux", async () => {
-    const { exitCode, stdout, stderr, switchCalls } = await runRestore({ skipped: [{ branch: "gone", reason: "worktree no longer exists" }] });
-
-    expect(exitCode).toBe(0);
-    expect(stderr).toEqual(["Skipping gone: worktree no longer exists"]);
-    expect(stdout).toEqual(["Restored 0 sessions, skipped 1."]);
-    expect(switchCalls).toEqual([]);
-  });
-
-  it("reports a busy skip on stderr", async () => {
-    const { exitCode, stdout, stderr } = await runRestore({ skipped: [{ branch: "feature-a", reason: "busy" }] });
-
-    expect(exitCode).toBe(0);
-    expect(stderr).toEqual(["Skipping feature-a: busy"]);
-    expect(stdout).toEqual(["Restored 0 sessions, skipped 1."]);
-  });
-
-  it("returns exit code 1 and reports failures, still switching to what was restored", async () => {
-    const { exitCode, stdout, stderr, switchCalls } = await runRestore({
-      restored: [{ branch: "feature-b", tmux: tmuxTargetFor("feature-b") }],
-      failed: [{ branch: "feature-a", error: "boom feature-a" }],
-    });
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toEqual(["Failed to restore feature-a: boom feature-a"]);
-    expect(stdout).toEqual(["Restored feature-b", "Restored 1 session, 1 failed."]);
-    expect(switchCalls).toEqual([tmuxTargetFor("feature-b")]);
-  });
-
-  it("prints restore help with --help without calling the API", async () => {
-    const { exitCode, calls, stdout } = await runRestore({}, ["--help"]);
-
-    expect(exitCode).toBe(0);
-    expect(calls).toEqual([]);
-    expect(stdout[0]).toContain("webmux restore");
   });
 });
 
