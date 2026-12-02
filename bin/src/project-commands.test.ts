@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import type { ProjectInitState } from "@webmux/api-contract";
-import { awaitProjectSetup, formatProjectTable, parseProjectArgs, runProjectCommand } from "./project-commands";
+import { formatProjectTable, parseProjectArgs, runProjectCommand } from "./project-commands";
 import { CommandUsageError } from "./shared";
 
 describe("parseProjectArgs", () => {
@@ -47,58 +46,6 @@ describe("parseProjectArgs", () => {
   });
 });
 
-function initState(over: Partial<ProjectInitState>): ProjectInitState {
-  return { path: "/repo/a", phase: "creating_config", prefix: null, name: null, error: null, ...over };
-}
-
-describe("awaitProjectSetup", () => {
-  it("logs each phase once and resolves with the ready state", async () => {
-    const logs: string[] = [];
-    const frames: ProjectInitState[][] = [
-      [initState({ phase: "creating_config" })],
-      [initState({ phase: "creating_config" })], // unchanged → not logged again
-      [initState({ phase: "analyzing" })],
-      [initState({ phase: "ready", prefix: "a", name: "A" })],
-    ];
-    let i = 0;
-
-    const ready = await awaitProjectSetup("/repo/a", {
-      poll: async () => frames[Math.min(i++, frames.length - 1)],
-      sleep: async () => {},
-      log: (m) => logs.push(m),
-    });
-
-    expect(ready).toMatchObject({ phase: "ready", prefix: "a", name: "A" });
-    expect(logs).toEqual([
-      "  Creating .webmux.yaml…",
-      "  Analyzing project structure…",
-    ]);
-  });
-
-  it("throws with the server error when setup fails", async () => {
-    await expect(
-      awaitProjectSetup("/repo/a", {
-        poll: async () => [initState({ phase: "failed", error: "no git" })],
-        sleep: async () => {},
-        log: () => {},
-      }),
-    ).rejects.toThrow("no git");
-  });
-
-  it("throws on timeout when the job never appears", async () => {
-    let clock = 0;
-    await expect(
-      awaitProjectSetup("/repo/a", {
-        poll: async () => [],
-        sleep: async () => { clock += 1000; },
-        now: () => clock,
-        timeoutMs: 1500,
-        log: () => {},
-      }),
-    ).rejects.toThrow("timed out");
-  });
-});
-
 describe("formatProjectTable", () => {
   it("prints a header and tab-separated columns without glyphs", () => {
     expect(formatProjectTable([
@@ -108,20 +55,20 @@ describe("formatProjectTable", () => {
   });
 });
 
-describe("runProjectCommand --json", () => {
+describe("runProjectCommand", () => {
   const originalFetch = globalThis.fetch;
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
-  const run = async (args: string[], respond: (call: string) => Response) => {
+  const run = async (args: string[], respond: (call: string) => Response, json = true) => {
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`),
       { preconnect: globalThis.fetch.preconnect },
     );
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const code = await runProjectCommand(args, 5111, { json: true, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
+    const code = await runProjectCommand(args, 5111, { json, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
     return { code, stdout, stderr };
   };
 
@@ -138,6 +85,42 @@ describe("runProjectCommand --json", () => {
     const { code, stdout } = await run(["--help"], () => Response.json({}));
     expect(code).toBe(0);
     expect(JSON.parse(stdout[0])).toMatchObject({ name: "project" });
+  });
+
+  const project = { prefix: "myrepo", name: "myrepo", path: "/path/to/myrepo", active: false };
+
+  it("prints the added project with createdConfig and configPath", async () => {
+    const configPath = "/path/to/myrepo/.webmux.yaml";
+    const { code, stdout } = await run(["add", "/path/to/myrepo"], (call) => {
+      expect(call).toBe("POST /api/projects");
+      return Response.json({ project, createdConfig: true, configPath });
+    });
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout[0])).toEqual({ ...project, createdConfig: true, configPath });
+  });
+
+  it("tells the user a default config with yolo was written", async () => {
+    const { code, stdout } = await run(
+      ["add", "/path/to/myrepo"],
+      () => Response.json({ project, createdConfig: true, configPath: "/path/to/myrepo/.webmux.yaml" }),
+      false,
+    );
+    expect(code).toBe(0);
+    expect(stdout).toEqual([
+      "Added myrepo (myrepo) — /path/to/myrepo",
+      "Created a default .webmux.yaml (agents run with yolo: true).",
+      "Every option is documented inline — review it and commit it.",
+    ]);
+  });
+
+  it("prints only the added line when the repo already had a config", async () => {
+    const { code, stdout } = await run(
+      ["add", "/path/to/myrepo"],
+      () => Response.json({ project, createdConfig: false, configPath: "/path/to/myrepo/.webmux.yaml" }),
+      false,
+    );
+    expect(code).toBe(0);
+    expect(stdout).toEqual(["Added myrepo (myrepo) — /path/to/myrepo"]);
   });
 
   it("prints the removed prefix", async () => {
