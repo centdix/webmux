@@ -24,10 +24,15 @@
   let loading = $state(true);
   let error = $state("");
 
+  // The parent's prop getters can track the whole worktree object, which every
+  // poll replaces: key the fetch on memoized values so it only reruns on change.
+  let fetchProject = $derived(project);
+  let fetchWorktreeId = $derived(worktreeId);
+
   $effect(() => {
     loading = true;
     error = "";
-    projectApi(project).fetchWorktreeDiff({ params: { id: worktreeId } })
+    projectApi(fetchProject).fetchWorktreeDiff({ params: { id: fetchWorktreeId } })
       .then((res) => {
         uncommitted = res.uncommitted;
         uncommittedTruncated = res.uncommittedTruncated;
