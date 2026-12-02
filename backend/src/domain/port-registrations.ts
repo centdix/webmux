@@ -1,4 +1,4 @@
-/** A port an agent registered for a worktree with `webmux port <label>`, persisted
+/** A port an agent registered for a worktree with `webmux port get <label>`, persisted
  *  in `~/.webmux/ports.json`. It lives only as long as something keeps listening on
  *  it: `lastSeenRunningAt` starts at registration time and is bumped by every sweep
  *  that finds the port listening; entries idle past the TTL are dropped unless

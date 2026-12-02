@@ -12,7 +12,7 @@ import {
   isWorktreeOpen,
   planSessionLayout,
 } from "../services/session-service";
-import { buildArtifactSystemPrompt, buildPortRegistrationSystemPrompt, buildWebmuxCliSystemPrompt } from "../services/port-prompt";
+import { buildArtifactSystemPrompt, buildCliConventionsSystemPrompt, buildPortRegistrationSystemPrompt, buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 
 class FakeTmuxGateway implements TmuxGateway {
@@ -187,7 +187,11 @@ describe("buildArtifactSystemPrompt", () => {
   });
 
   it("is part of the webmux CLI prompt, after the port instructions", () => {
-    expect(buildWebmuxCliSystemPrompt()).toBe(`${buildPortRegistrationSystemPrompt()}\n\n${buildArtifactSystemPrompt()}`);
+    expect(buildWebmuxCliSystemPrompt()).toBe(
+      `${buildPortRegistrationSystemPrompt()}\n\n${buildArtifactSystemPrompt()}\n\n${buildCliConventionsSystemPrompt()}`,
+    );
+    expect(buildCliConventionsSystemPrompt()).toContain("`webmux help --json`");
+    expect(buildCliConventionsSystemPrompt()).toContain("--no-focus");
   });
 });
 

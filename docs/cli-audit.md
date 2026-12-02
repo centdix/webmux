@@ -1,5 +1,7 @@
 # Refonte du CLI `webmux` : audit et plan
 
+> **Statut :** ce plan a été implémenté dans la pile `cli-refonte/*` (couches 1 à 10). Le reste du document est conservé comme trace ; la source de vérité du CLI final est `bin/src/commands.ts` et `webmux help`.
+
 État de `main` au 2026-11-29 (après #116 et #117). Lecteur principal du CLI : **un agent** qui pilote webmux en shell ; les humains s'en servent surtout pour `open`. Pas de compatibilité arrière à garder.
 
 Sources : `bin/src/commands.ts` (table des commandes), `bin/src/webmux.ts` (parsing racine), `bin/src/worktree-commands.ts`, `bin/src/oneshot.ts`, `bin/src/project-commands.ts`, `bin/src/service.ts`, `backend/src/services/port-prompt.ts` (texte injecté aux agents).
