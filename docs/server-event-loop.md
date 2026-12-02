@@ -50,7 +50,7 @@ Any new tmux code that checks whether something exists and then creates it must 
 |---|---|---|
 | `which script` / `which python3`, `locale -a` (`detectUtf8Locale`), stale-session cleanup | `backend/src/adapters/terminal.ts`, `backend/src/adapters/tmux.ts` | Run once at startup, before any client connects. `locale -a` runs on the first tmux call and is cached. |
 | `tmux list-sessions` / `new-session` in `autoAddCwd` | `backend/src/server.ts` | Startup only. |
-| `run()` | `backend/src/lib/shell.ts` | Used only by `webmux init` authoring. |
+| `run()` / `which()` in default-config detection | `backend/src/lib/shell.ts`, `backend/src/services/project-config-template.ts` | Only when `project add` writes the default config for a repo without one. A few fast `git` and `which` calls, once per added project. |
 | `spawnSync` inside generated agent plugins | `backend/src/agents/opencode.ts`, `backend/src/agents/pi.ts` | That code is written to disk and runs in the agent's process, not the server's. |
 | CLI commands | `bin/src/` | Each command is a short-lived process with no event loop shared with terminals. |
 

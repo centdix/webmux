@@ -3,6 +3,8 @@
   import DocsTable from "../components/DocsTable.svelte";
   import SiteNav from "../components/SiteNav.svelte";
   import {
+    addProjectCommand,
+    agentSetupPrompt,
     configExample,
     configGroups,
     defaultsAtAGlance,
@@ -102,7 +104,7 @@
           <p class="mt-3 leading-7 text-muted">
             webmux is a Bun-powered dashboard and CLI for managing parallel AI
             coding worktrees. It owns the worktree lifecycle, tmux layout,
-            runtime env materialization, service health checks, linked PR or
+            runtime env materialization, dev server ports, linked PR or
             issue context, and a built-in mobile chat surface for open Codex
             and Claude worktrees.
           </p>
@@ -123,10 +125,12 @@
         <div class="mb-8 max-w-3xl">
           <h2 class="text-3xl font-bold text-primary md:text-4xl">Install</h2>
           <p class="mt-3 leading-7 text-muted">
-            webmux init expects a git repository and checks the local toolchain
-            before it writes configuration. The dashboard itself is started with
-            webmux serve. On mobile, open Codex and Claude worktrees use the
-            built-in chat surface instead of the embedded terminal.
+            webmux serve starts the dashboard and checks the local toolchain
+            first; webmux service install runs the same checks. A repository
+            becomes a project with webmux project add, which writes webmux's
+            default .webmux.yaml when the repo has none. On mobile, open Codex
+            and Claude worktrees use the built-in chat surface instead of the
+            embedded terminal.
           </p>
         </div>
         <div class="grid gap-8 xl:grid-cols-[0.9fr_1.1fr]">
@@ -161,15 +165,15 @@
               </div>
               <div>
                 <div class="mb-3 text-sm font-medium text-muted">
-                  Initialize a repository
-                </div>
-                <CommandBlock command={"cd /path/to/your/project\nwebmux init"} />
-              </div>
-              <div>
-                <div class="mb-3 text-sm font-medium text-muted">
                   Start the dashboard
                 </div>
                 <CommandBlock command={"webmux serve"} />
+              </div>
+              <div>
+                <div class="mb-3 text-sm font-medium text-muted">
+                  Add a project
+                </div>
+                <CommandBlock command={addProjectCommand} />
               </div>
             </div>
           </article>
@@ -203,6 +207,17 @@
             </article>
           {/each}
         </div>
+        <article class="mt-6 rounded-2xl border border-edge bg-sidebar p-6 md:p-8">
+          <h3 class="text-xl font-semibold text-primary">Set up with your agent</h3>
+          <p class="mt-2 text-sm leading-7 text-muted">
+            Rather have your coding agent add the project and tailor its config?
+            Paste this prompt into it. webmux serve prints it when there are no
+            projects yet, and the empty dashboard shows it with a copy button.
+          </p>
+          <div class="mt-4">
+            <CommandBlock command={agentSetupPrompt} wrap />
+          </div>
+        </article>
       </section>
 
       <section id="cli" class="scroll-mt-28">

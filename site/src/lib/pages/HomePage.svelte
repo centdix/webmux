@@ -384,10 +384,10 @@
       </div>
     </div>
 
-    <!-- Demo 3: Service Health Monitoring -->
+    <!-- Demo 3: Dev Server Ports -->
     <div class="flex flex-col gap-4">
       <h3 class="text-2xl font-bold text-primary md:text-3xl">
-        Service Health Monitoring
+        Dev Server Ports
       </h3>
       <p class="max-w-2xl text-muted leading-relaxed">
         Track dev server ports across worktrees. Servers started with webmux
@@ -403,7 +403,7 @@
           playsinline
           class="w-full"
         >
-          Service health monitoring demo
+          Dev server ports demo
         </video>
       </div>
     </div>

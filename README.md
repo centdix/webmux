@@ -1,6 +1,6 @@
 # webmux
 
-A web dashboard for managing parallel AI coding agents. webmux owns git worktree lifecycle, tmux layout, agent runtime events, service health monitoring, and sandbox containers directly, and now also ships a separate mobile-friendly chat UI for checking in on worktrees away from your desktop.
+A web dashboard for managing parallel AI coding agents. webmux owns git worktree lifecycle, tmux layout, agent runtime events, dev server ports, and sandbox containers directly, and now also ships a separate mobile-friendly chat UI for checking in on worktrees away from your desktop.
 
 ![webmux demo](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/demo.gif)
 
@@ -26,11 +26,11 @@ webmux also serves a second, simplified agents UI on a separate port. It is prim
 
 See pull request status, CI check results, and review comments right next to each worktree. No more switching to GitHub to check if your agent's PR passed CI.
 
-### Service Health Monitoring
+### Dev Server Ports
 
-![service health](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/health.gif)
+![dev server ports](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/health.gif)
 
-Track dev server ports across worktrees. Servers started with `PORT=$(webmux port get <label>) <cmd>` get a port no other worktree holds, and the dashboard shows a live link for each one while it listens.
+Track dev server ports across worktrees. Servers started with `PORT=$(webmux port get <label>) <cmd>` get a port no other worktree holds, and the dashboard shows a live link for each one while it listens. See [Dev server ports](#dev-server-ports-1) under Configuration for the details.
 
 ### Docker Sandbox Mode
 
@@ -94,19 +94,33 @@ curl -fsSL https://bun.sh/install | bash
 # 2. Install webmux
 bun install -g webmux
 
-# 3. Set up your project
-cd /path/to/your/project
-webmux init                     # creates .webmux.yaml (the only per-project step)
+# 3. Start the dashboard
+webmux serve                    # dashboard on http://localhost:5111
 
-# 4. Start the dashboard
-webmux serve                         # dashboard on http://localhost:5111
+# 4. Add your project (from another shell)
+webmux project add /path/to/your/project   # writes a default .webmux.yaml if the repo has none
+
+# 5. Optional: run webmux as a background service instead of `webmux serve`
+webmux service install
 ```
+
+`webmux serve` and `webmux service install` check your toolchain first. They stop if git, bun, python3 or tmux is missing, or if Bun is older than 1.3.5. They warn, and keep going, when `gh` is missing or not logged in (PR and CI status are then unavailable) or when no agent CLI (`claude`, `codex`, `opencode`, `pi`) is installed.
+
+With no projects yet, `webmux serve` prints how to add one, and the dashboard opens on an "Add project" form. Step 4 works three ways:
+
+- **CLI:** `webmux project add <path>` (or `webmux project add .` inside the repo).
+- **Dashboard:** "Add project" on the empty dashboard, or the `+` at the bottom of the project rail.
+- **Your agent:** paste this prompt into your coding agent (the dashboard and `webmux serve` show it too, with a copy button in the dashboard):
+
+  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.
+
+When the repo has no `.webmux.yaml`, adding it writes webmux's default config. Every option is documented inline in that file, so it is the configuration reference for you and your agent: review it, trim what you don't need, and commit it. The default profile has `yolo: true`, so agents run without permission prompts; set `yolo: false` to keep them. An existing `.webmux.yaml` is never overwritten.
 
 The primary dashboard remains the best desktop experience. On mobile, the same dashboard swaps the embedded terminal for a chat view on open Codex and Claude worktrees.
 
 ### One dashboard, many projects
 
-You don't run a separate webmux per project. A single `webmux serve` serves **every project you've added, on one dashboard and one port** — each addressed by its own prefix (`/#<prefix>` in the dashboard, `/api/projects/<prefix>/...` in the API). The only per-project requirement is a `.webmux.yaml` in the repo (created by `webmux init`); webmux auto-loads it.
+You don't run a separate webmux per project. A single `webmux serve` serves **every project you've added, on one dashboard and one port** — each addressed by its own prefix (`/#<prefix>` in the dashboard, `/api/projects/<prefix>/...` in the API). The only per-project requirement is a `.webmux.yaml` in the repo, and `webmux project add` (or "Add project" in the dashboard) is how a repo gets one: it writes the default config when the file is missing, then serves the project.
 
 - The repo you launch `webmux serve` in is served automatically — but only for that session. It isn't written to `~/.webmux/projects.json`, so it isn't remembered across restarts unless you `webmux project add` it.
 - Add a project with "Add project" (the `+`) at the bottom of the project rail, then pick it in the rail to see its worktrees. The `+` next to the project name creates a worktree in it; its actions menu pulls its linked repos, opens it in your IDE, or removes it.
@@ -114,7 +128,7 @@ You don't run a separate webmux per project. A single `webmux serve` serves **ev
 
 ```bash
 webmux project ls                 # list projects the dashboard is serving
-webmux project add ~/code/other   # add another project (persists; must have a .webmux.yaml)
+webmux project add ~/code/other   # add another project (persists; writes a default .webmux.yaml if missing)
 webmux project rm other           # remove by prefix
 ```
 
@@ -131,11 +145,13 @@ Projects added with `webmux project add` are remembered in `~/.webmux/projects.j
 | **gh** | PR and CI status (optional) |
 | **docker** | Sandbox profile only (optional) |
 
+`webmux serve` and `webmux service install` check these at startup; see [Quick Start](#quick-start).
+
 ## Configuration
 
 webmux uses a project config file in the project root, plus an optional local overlay:
 
-- **`.webmux.yaml`** — Worktree root, pane layout, profiles, linked repos, and Docker sandbox settings.
+- **`.webmux.yaml`** — Worktree root, pane layout, profiles, linked repos, and Docker sandbox settings. `webmux project add` writes the default one, with every option documented inline and `yolo: true` in the `default` profile.
 - **`.webmux.local.yaml`** — Optional local-only overlay for additional `profiles` and `lifecycleHooks`, and the recommended place to override per-developer settings like `workspace.ide`. Profiles are additive, conflicting profile names are replaced by the local definition, and local lifecycle hook commands run after the project-level command for the same hook.
 
 <details>
@@ -315,7 +331,7 @@ webmux prune [--dry-run] [--yes]        # remove closed worktrees
 webmux port get|ls|rm                   # see "Dev server ports"
 webmux artifact add|ls|rm               # see "Artifacts"
 webmux project ls|add|rm
-webmux serve | init | service | update | completion
+webmux serve | service | update | completion
 ```
 
 - `add` starts the tmux session but stays in your current window by default; `--focus` switches to it.
