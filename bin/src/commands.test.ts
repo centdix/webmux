@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { COMMANDS, CommandUsageError, commandWantsJson, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
+import { COMMANDS, CommandUsageError, commandWantsJson, formatFlagRows, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
 
 describe("parseCommandArgs", () => {
   it("reads values from both --flag value and --flag=value, including dash-led values", () => {
@@ -71,6 +71,16 @@ describe("--json", () => {
   });
 });
 
+describe("formatFlagRows", () => {
+  it("starts every help text in the same column, even when a label fills the minimum width", () => {
+    const rows = formatFlagRows([
+      { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree" },
+      { name: "json", help: "Print JSON" },
+    ], 25);
+    expect(rows).toEqual(["  -w, --worktree <worktree> Target worktree", "  --json                    Print JSON"]);
+  });
+});
+
 describe("getCommandUsage sections", () => {
   it("lists subcommands and command-specific exit codes", () => {
     const usage = getCommandUsage("service");
@@ -87,7 +97,7 @@ describe("getCommandUsage sections", () => {
 
 describe("getCommandSynopsis", () => {
   it("returns the first usage line without its inline description", () => {
-    expect(getCommandSynopsis("open")).toBe("webmux open <branch>");
+    expect(getCommandSynopsis("open")).toBe("webmux open <worktree>");
     expect(getCommandSynopsis("port")).toBe("webmux port <label> [--port <n>] [--keep]");
     expect(getCommandSynopsis(null)).toBe(ROOT_SYNOPSIS);
   });

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ProjectApi } from "@webmux/api-contract";
-import { CommandUsageError, formatServerError, resolveServedProjectPrefix, ServerUnreachableError, toServerError, waitForWorktree } from "./shared";
+import type { ProjectApi, ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { CommandUsageError, ConflictError, findWorktree, findWorktreeOrNull, formatServerError, NotFoundError, resolveServedProjectPrefix, ServerUnreachableError, toServerError, waitForWorktree } from "./shared";
 
 describe("formatServerError", () => {
   test("passes HTTP errors through untouched", () => {
@@ -100,5 +100,44 @@ describe("waitForWorktree", () => {
     });
     expect(await waitForWorktree(api, "wt", found as never, { intervalMs: 1, timeoutMs: 1000 })).toBe("wt");
     expect(polls).toBe(2);
+  });
+});
+
+describe("findWorktree", () => {
+  const apiOf = (worktrees: Array<Pick<ProjectWorktreeSnapshot, "id" | "branch">>): ProjectApi =>
+    ({ fetchWorktrees: async () => ({ worktrees }) }) as unknown as ProjectApi;
+  const api = apiOf([
+    { id: "wt_1", branch: "feature/a" },
+    { id: "wt_2", branch: "feature/b" },
+    { id: "wt_3", branch: "shared" },
+    { id: "wt_4", branch: "shared" },
+  ]);
+
+  test("matches a worktree id", async () => {
+    expect((await findWorktree(api, "wt_2")).branch).toBe("feature/b");
+  });
+
+  test("matches a branch name", async () => {
+    expect((await findWorktree(api, "feature/a")).id).toBe("wt_1");
+  });
+
+  test("prefers an id over a branch of the same name", async () => {
+    const tricky = apiOf([{ id: "wt_1", branch: "x" }, { id: "x", branch: "y" }]);
+    expect((await findWorktree(tricky, "x")).branch).toBe("y");
+  });
+
+  test("passes an id through when its branch is shared", async () => {
+    expect((await findWorktree(api, "wt_4")).id).toBe("wt_4");
+  });
+
+  test("throws a ConflictError listing the ids when several share the branch", async () => {
+    const error = await findWorktree(api, "shared").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as Error).message).toContain("wt_3, wt_4");
+  });
+
+  test("throws a NotFoundError for no match, and null from the OrNull variant", async () => {
+    await expect(findWorktree(api, "nope")).rejects.toBeInstanceOf(NotFoundError);
+    expect(await findWorktreeOrNull(api, "nope")).toBeNull();
   });
 });
