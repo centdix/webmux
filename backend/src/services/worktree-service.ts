@@ -84,12 +84,6 @@ export interface RemoveManagedWorktreeOptions {
   deleteBranchForce?: boolean;
 }
 
-export interface MergeManagedWorktreeOptions {
-  repoRoot: string;
-  sourceBranch: string;
-  targetBranch: string;
-}
-
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -269,15 +263,4 @@ export async function removeManagedWorktree(
   if (opts.deleteBranch && opts.branch) {
     await git.deleteBranch(opts.repoRoot, opts.branch, opts.deleteBranchForce);
   }
-}
-
-export async function mergeManagedWorktree(
-  opts: MergeManagedWorktreeOptions,
-  git: GitGateway = new BunGitGateway(),
-): Promise<void> {
-  await git.mergeBranch({
-    repoRoot: opts.repoRoot,
-    sourceBranch: opts.sourceBranch,
-    targetBranch: opts.targetBranch,
-  });
 }

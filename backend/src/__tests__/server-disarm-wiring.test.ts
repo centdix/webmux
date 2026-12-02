@@ -15,7 +15,6 @@ describe("server.ts disarm-on-interaction wiring", () => {
     "upload-files",
     "close-worktree",
     "archive-worktree",
-    "merge-worktree",
     "terminal-ws-input",
     "terminal-ws-send-keys",
   ];
@@ -64,7 +63,6 @@ describe("server.ts id routes resolve the worktree first", () => {
     "apiSetWorktreeArchived",
     "apiSetWorktreeLabel",
     "apiSetWorktreeProfile",
-    "apiMergeWorktree",
   ];
 
   it.each(expected)("%s resolves the id and requires an idle worktree first", async (fn) => {

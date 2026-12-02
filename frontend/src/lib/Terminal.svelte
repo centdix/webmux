@@ -374,7 +374,7 @@
       }
     });
 
-    // Let app-level shortcuts (Cmd+Arrow, Cmd+K, Cmd+M, Cmd+D) bubble up
+    // Let app-level shortcuts (Cmd+Arrow, Cmd+K, Cmd+D) bubble up
     // instead of being consumed by xterm.  Return false → xterm ignores the event.
     term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
       // Shift+Enter: send CSI u escape sequence so apps like Claude Code
@@ -403,7 +403,6 @@
       }
       if (mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) return false;
       if (mod && (e.key === "k" || e.key === "K")) return false;
-      if (mod && (e.key === "m" || e.key === "M")) return false;
       if (mod && (e.key === "d" || e.key === "D")) return false;
       return true;
     });

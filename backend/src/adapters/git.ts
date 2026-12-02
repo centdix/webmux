@@ -37,12 +37,6 @@ export interface RemoveGitWorktreeOptions {
   force?: boolean;
 }
 
-export interface MergeGitBranchOptions {
-  repoRoot: string;
-  sourceBranch: string;
-  targetBranch: string;
-}
-
 export interface GitWorktreeStatus {
   dirty: boolean;
   aheadCount: number;
@@ -77,7 +71,6 @@ export interface GitGateway {
   createWorktree(opts: CreateGitWorktreeOptions): Promise<void>;
   removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void>;
   deleteBranch(repoRoot: string, branch: string, force?: boolean): Promise<void>;
-  mergeBranch(opts: MergeGitBranchOptions): Promise<void>;
   currentBranch(repoRoot: string): Promise<string>;
   readDiff(cwd: string): Promise<string>;
   listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]>;
@@ -145,21 +138,6 @@ async function removeDirectory(path: string): Promise<void> {
     recursive: true,
     force: true,
   });
-}
-
-async function currentCheckoutRef(cwd: string): Promise<{ ref: string; branch: string | null }> {
-  const symbolicRef = await tryRunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd);
-  if (symbolicRef.ok && symbolicRef.stdout.length > 0) {
-    return {
-      ref: symbolicRef.stdout,
-      branch: symbolicRef.stdout,
-    };
-  }
-
-  return {
-    ref: await runGit(["rev-parse", "--verify", "HEAD"], cwd),
-    branch: null,
-  };
 }
 
 /**
@@ -360,43 +338,6 @@ export async function removeGitWorktree(
   }
 }
 
-async function mergeGitBranch(opts: MergeGitBranchOptions): Promise<void> {
-  const current = await currentCheckoutRef(opts.repoRoot);
-  const shouldRestore = current.branch !== opts.targetBranch;
-  if (shouldRestore) {
-    await runGit(["checkout", opts.targetBranch], opts.repoRoot);
-  }
-
-  let mergeError: string | null = null;
-  const cleanupErrors: string[] = [];
-
-  try {
-    await runGit(["merge", "--no-ff", "--no-edit", opts.sourceBranch], opts.repoRoot);
-  } catch (error) {
-    mergeError = errorMessage(error);
-
-    const abort = await tryRunGit(["merge", "--abort"], opts.repoRoot);
-    if (!abort.ok && abort.stderr.length > 0 && !abort.stderr.includes("MERGE_HEAD missing")) {
-      cleanupErrors.push(`merge abort failed: ${abort.stderr}`);
-    }
-  }
-
-  if (shouldRestore) {
-    const restore = await tryRunGit(["checkout", current.ref], opts.repoRoot);
-    if (!restore.ok) {
-      cleanupErrors.push(`restore checkout failed: ${restore.stderr}`);
-    }
-  }
-
-  if (mergeError) {
-    const suffix = cleanupErrors.length > 0 ? `; ${cleanupErrors.join("; ")}` : "";
-    throw new Error(`${mergeError}${suffix}`);
-  }
-  if (cleanupErrors.length > 0) {
-    throw new Error(cleanupErrors.join("; "));
-  }
-}
-
 export class BunGitGateway implements GitGateway {
   async resolveRepoRoot(dir: string): Promise<string | null> {
     return await resolveRepoRoot(dir);
@@ -455,10 +396,6 @@ export class BunGitGateway implements GitGateway {
 
   async deleteBranch(repoRoot: string, branch: string, force = false): Promise<void> {
     await runGit(["branch", force ? "-D" : "-d", branch], repoRoot);
-  }
-
-  async mergeBranch(opts: MergeGitBranchOptions): Promise<void> {
-    await serializeCheckoutMutation(resolve(opts.repoRoot), () => mergeGitBranch(opts));
   }
 
   async currentBranch(repoRoot: string): Promise<string> {

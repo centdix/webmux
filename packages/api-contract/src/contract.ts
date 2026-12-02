@@ -116,7 +116,6 @@ export const projectApiPaths = {
   worktreeArtifacts: "/worktrees/:id/artifacts",
   deleteWorktreeArtifact: "/worktrees/:id/artifacts/:artifactId",
   fetchWorktreeArtifactContent: "/worktrees/:id/artifacts/:artifactId/content",
-  mergeWorktree: "/worktrees/:id/merge",
   fetchWorktreeDiff: "/worktrees/:id/diff",
   fetchLinearIssues: "/linear/issues",
   setLinearAutoCreate: "/linear/auto-create",
@@ -407,16 +406,6 @@ export const projectContract = c.router({
     method: "DELETE",
     path: projectApiPaths.deleteWorktreeArtifact,
     pathParams: WorktreeArtifactParamsSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  mergeWorktree: {
-    method: "POST",
-    path: projectApiPaths.mergeWorktree,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
     responses: {
       200: OkResponseSchema,
       ...commonErrorResponses,

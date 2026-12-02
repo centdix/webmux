@@ -62,7 +62,6 @@ import type { ResolvedWorktreeCreationProgress, WorktreeCreationProgress } from 
 import {
   createManagedWorktree,
   initializeManagedWorktree,
-  mergeManagedWorktree,
   removeManagedWorktree,
   type InitializeManagedWorktreeResult,
 } from "./worktree-service";
@@ -810,37 +809,6 @@ export class LifecycleService {
     }
   }
 
-  async mergeWorktree(worktreeId: string): Promise<void> {
-    try {
-      const resolved = await this.resolveExistingWorktree(worktreeId);
-      const { branch } = resolved;
-      if (!resolved.entry.branch) {
-        throw new LifecycleError(`Cannot merge a detached worktree: ${branch}`, 409);
-      }
-      await this.ensureNoUncommittedChanges(resolved.entry);
-
-      await mergeManagedWorktree(
-        {
-          repoRoot: this.deps.projectRoot,
-          sourceBranch: resolved.entry.branch,
-          targetBranch: this.deps.config.workspace.mainBranch,
-        },
-        this.deps.git,
-      );
-
-      try {
-        await this.removeResolvedWorktree(resolved);
-      } catch (error) {
-        throw new LifecycleError(
-          `Merged ${branch} into ${this.deps.config.workspace.mainBranch} but cleanup failed: ${toErrorMessage(error)}`,
-          500,
-        );
-      }
-    } catch (error) {
-      throw this.wrapOperationError(error);
-    }
-  }
-
   async setWorktreeArchived(worktreeId: string, archived: boolean): Promise<void> {
     try {
       const resolved = await this.resolveExistingWorktree(worktreeId);
@@ -1391,13 +1359,6 @@ export class LifecycleService {
     }
 
     return cleanupErrors.length > 0 ? cleanupErrors.join("; ") : null;
-  }
-
-  private async ensureNoUncommittedChanges(entry: GitWorktreeEntry): Promise<void> {
-    const status = await this.deps.git.readWorktreeStatus(entry.path);
-    if (status.dirty) {
-      throw new LifecycleError(`Worktree has uncommitted changes: ${entry.branch ?? entry.path}`, 409);
-    }
   }
 
   /** Same URL for host and docker runtimes: containers share the host network,

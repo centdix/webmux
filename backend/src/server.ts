@@ -1510,16 +1510,6 @@ async function apiSendPrompt(id: string, req: Request): Promise<Response> {
   return jsonResponse({ ok: true });
 }
 
-async function apiMergeWorktree(id: string): Promise<Response> {
-  const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
-  log.info(`[worktree:merge] branch=${branch}`);
-  const startedAt = Date.now();
-  await disarmOneshotIfArmed(worktreeId, "merge-worktree");
-  await lifecycleService.mergeWorktree(worktreeId);
-  log.info(`[worktree:merge] done branch=${branch} ms=${Date.now() - startedAt}`);
-  return jsonResponse({ ok: true });
-}
-
 async function apiSetLinearAutoCreate(req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, ToggleEnabledRequestSchema);
   if (!parsed.ok) return parsed.response;
@@ -2016,15 +2006,6 @@ function parseNotificationIdParam(params: Record<string, string>):
         if (!parsed.ok) return parsed.response;
         const { id, artifactId } = parsed.data;
         return catching(routeLabel("GET", projectApiPaths.fetchWorktreeArtifactContent, { id, artifactId }), () => apiFetchWorktreeArtifactContent(id, artifactId));
-      },
-    },
-
-    [projectApiPaths.mergeWorktree]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.mergeWorktree, { id }), () => apiMergeWorktree(id));
       },
     },
 

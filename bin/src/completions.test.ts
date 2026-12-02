@@ -103,7 +103,9 @@ describe("generateCompletionScript", () => {
 
   it("completes branches for every branch command in both scripts", () => {
     const arm = `    ${BRANCH_COMMANDS.join("|")})`;
-    expect(BRANCH_COMMANDS).toContain("tab");
+    expect(BRANCH_COMMANDS).toContain("label");
+    expect(BRANCH_COMMANDS).not.toContain("merge");
+    expect(BRANCH_COMMANDS).not.toContain("tab");
     expect(zsh).toContain(arm);
     expect(bash).toContain(arm);
   });
@@ -162,11 +164,8 @@ describe("runCompletionCommand", () => {
     const output = spy.mock.calls[0]?.[0];
     expect(output).toContain("#compdef webmux");
     expect(output).toContain("compdef _webmux webmux");
-    expect(output).toContain("archive:Hide a worktree from the default list");
-    expect(output).toContain("refresh:Refresh an agent terminal from saved chat");
     expect(output).toContain("label:Set or clear a workspace label");
     expect(output).toContain("prune:Remove all closed (not open) worktrees in the current project");
-    expect(output).toContain("tab:List, create, switch, or close agent tabs in a worktree");
     expect(output).toContain("artifact:Register, list, or unregister a file shown in the dashboard");
     expect(output).toContain("'rm:Unregister an artifact'");
     expect(output).not.toContain('_webmux "$@"');
@@ -180,7 +179,7 @@ describe("runCompletionCommand", () => {
     expect(code).toBe(0);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send tab port artifact prune"));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects"'));

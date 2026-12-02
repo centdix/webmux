@@ -100,10 +100,6 @@ class FakeGitGateway implements GitGateway {
     this.calls.push("deleteBranch");
   }
 
-  async mergeBranch(): Promise<void> {
-    this.calls.push("mergeBranch");
-  }
-
   async currentBranch(): Promise<string> {
     return "main";
   }

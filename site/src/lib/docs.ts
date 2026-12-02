@@ -210,7 +210,7 @@ export const rootCommands: DocCommand[] = [
     usage: "webmux completion <bash|zsh>",
     description: "Emit shell completion setup for bash or zsh.",
     details: [
-      "Completions include worktree branch names for open, close, remove, merge, and send.",
+      "Completions include worktree branch names for open, close, remove, and send.",
       "Add the output to your shell config with eval \"$(webmux completion zsh)\" or the bash equivalent.",
     ],
   },
@@ -248,11 +248,6 @@ export const worktreeCommands: DocCommand[] = [
     title: "remove",
     usage: "webmux remove <branch>",
     description: "Delete a managed worktree and run preRemove if configured.",
-  },
-  {
-    title: "merge",
-    usage: "webmux merge <branch>",
-    description: "Merge the worktree branch into workspace.mainBranch and remove the worktree.",
   },
   {
     title: "send",
@@ -321,7 +316,6 @@ profiles:
 export const keyboardShortcuts: Shortcut[] = [
   { keys: "Cmd+Up / Cmd+Down", action: "Move between worktrees" },
   { keys: "Cmd+K", action: "Create a new worktree" },
-  { keys: "Cmd+M", action: "Merge the selected worktree" },
   { keys: "Cmd+D", action: "Remove the selected worktree" },
 ];
 

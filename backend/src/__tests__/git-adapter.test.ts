@@ -244,102 +244,6 @@ describe("BunGitGateway", () => {
     expect(await listLocalGitBranches(repoRoot)).toEqual(["feature-a", "feature-b", "main"]);
   });
 
-  it("merges a source branch into a target branch", async () => {
-    repoRoot = await mkdtemp(join(tmpdir(), "webmux-mergegw-"));
-    run(["git", "init", "-b", "main"], repoRoot);
-    run(["git", "config", "user.name", "Test User"], repoRoot);
-    run(["git", "config", "user.email", "test@example.com"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "init"], repoRoot);
-
-    run(["git", "checkout", "-b", "feature-b"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\nfeature change\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "feature"], repoRoot);
-    run(["git", "checkout", "main"], repoRoot);
-
-    const gateway = new BunGitGateway();
-    await gateway.mergeBranch({
-      repoRoot,
-      sourceBranch: "feature-b",
-      targetBranch: "main",
-    });
-
-    const log = Bun.spawnSync(["git", "log", "--oneline", "--max-count", "1"], {
-      cwd: repoRoot,
-      stdout: "pipe",
-    });
-    const text = new TextDecoder().decode(log.stdout);
-    expect(text).toContain("Merge branch 'feature-b'");
-  });
-
-  it("restores the original branch after a successful merge into another target branch", async () => {
-    repoRoot = await mkdtemp(join(tmpdir(), "webmux-merge-restore-"));
-    run(["git", "init", "-b", "main"], repoRoot);
-    run(["git", "config", "user.name", "Test User"], repoRoot);
-    run(["git", "config", "user.email", "test@example.com"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "init"], repoRoot);
-
-    run(["git", "checkout", "-b", "feature-restore"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\nfeature change\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "feature"], repoRoot);
-    run(["git", "checkout", "-b", "dev", "main"], repoRoot);
-
-    const gateway = new BunGitGateway();
-    await gateway.mergeBranch({
-      repoRoot,
-      sourceBranch: "feature-restore",
-      targetBranch: "main",
-    });
-
-    expect(await gateway.currentBranch(repoRoot)).toBe("dev");
-    expect(read(["git", "log", "--oneline", "--max-count", "1", "main"], repoRoot).includes("Merge branch 'feature-restore'")).toBe(true);
-  });
-
-  it("aborts the merge and restores the original branch when merge conflicts", async () => {
-    repoRoot = await mkdtemp(join(tmpdir(), "webmux-merge-conflict-"));
-    run(["git", "init", "-b", "main"], repoRoot);
-    run(["git", "config", "user.name", "Test User"], repoRoot);
-    run(["git", "config", "user.email", "test@example.com"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "base\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "init"], repoRoot);
-
-    run(["git", "checkout", "-b", "feature-conflict"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "feature branch change\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "feature change"], repoRoot);
-
-    run(["git", "checkout", "main"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "main branch change\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "main change"], repoRoot);
-
-    run(["git", "checkout", "-b", "dev"], repoRoot);
-
-    const gateway = new BunGitGateway();
-    await expect(
-      gateway.mergeBranch({
-        repoRoot,
-        sourceBranch: "feature-conflict",
-        targetBranch: "main",
-      }),
-    ).rejects.toThrow();
-
-    expect(await gateway.currentBranch(repoRoot)).toBe("dev");
-    const mergeHead = Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], {
-      cwd: repoRoot,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(mergeHead.exitCode).not.toBe(0);
-    expect(read(["git", "show", "main:README.md"], repoRoot)).toBe("main branch change");
-  });
-
   it("reads dirty state, ahead count, and current commit", async () => {
     repoRoot = await mkdtemp(join(tmpdir(), "webmux-statusgw-"));
     run(["git", "init", "-b", "main"], repoRoot);
@@ -583,7 +487,6 @@ describe("BunGitGateway async contract", () => {
       ["listUnpushedCommits", () => gateway.listUnpushedCommits(repoRoot)],
       ["hardReset", () => gateway.hardReset(repoRoot, "HEAD")],
       ["fastForwardMerge", () => gateway.fastForwardMerge(repoRoot, "ahead")],
-      ["mergeBranch", () => gateway.mergeBranch({ repoRoot, sourceBranch: "feature", targetBranch: "main" })],
     ];
 
     // Bun's first spawn in a process does one-time setup that delays the first timer.
@@ -595,38 +498,28 @@ describe("BunGitGateway async contract", () => {
     expect(blocking).toEqual([]);
   });
 
-  it("does not let a fast-forward run in the middle of a merge on the same repo", async () => {
+  it("does not let a hard reset run in the middle of a fast-forward on the same repo", async () => {
     repoRoot = await initRepo("webmux-gitgw-serialize-");
-    run(["git", "checkout", "-b", "feature"], repoRoot);
-    await Bun.write(join(repoRoot, "feature.txt"), "feature\n");
-    run(["git", "add", "feature.txt"], repoRoot);
-    run(["git", "commit", "-m", "feature"], repoRoot);
+    const original = read(["git", "rev-parse", "HEAD"], repoRoot);
+    run(["git", "checkout", "-b", "ahead"], repoRoot);
+    await Bun.write(join(repoRoot, "ahead.txt"), "ahead\n");
+    run(["git", "add", "ahead.txt"], repoRoot);
+    run(["git", "commit", "-m", "ahead"], repoRoot);
+    const ahead = read(["git", "rev-parse", "HEAD"], repoRoot);
     run(["git", "checkout", "main"], repoRoot);
-    run(["git", "checkout", "-b", "other"], repoRoot);
-    run(["git", "checkout", "-b", "other-ahead"], repoRoot);
-    await Bun.write(join(repoRoot, "other.txt"), "other\n");
-    run(["git", "add", "other.txt"], repoRoot);
-    run(["git", "commit", "-m", "other ahead"], repoRoot);
-    const otherAhead = read(["git", "rev-parse", "HEAD"], repoRoot);
-    run(["git", "checkout", "other"], repoRoot);
-    // Each checkout (into main, then back to other) holds the merge open for 0.5s.
-    await Bun.write(join(repoRoot, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 0.5\n");
-    run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-checkout")], repoRoot);
+    // The fast-forward holds the queue open for 0.5s inside the post-merge hook.
+    await Bun.write(join(repoRoot, ".git", "hooks", "post-merge"), "#!/bin/sh\nsleep 0.5\n");
+    run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-merge")], repoRoot);
 
     const gateway = new BunGitGateway();
-    const merge = gateway.mergeBranch({ repoRoot, sourceBranch: "feature", targetBranch: "main" });
-    // By now the merge has switched the checkout to main and is still inside the hook.
+    const fastForward = gateway.fastForwardMerge(repoRoot, "ahead");
     await Bun.sleep(200);
-    const fastForward = gateway.fastForwardMerge(repoRoot, "other-ahead");
-    await merge;
-    const fastForwardResult = await fastForward;
+    const reset = gateway.hardReset(repoRoot, original);
+    expect((await fastForward).ok).toBe(true);
+    expect((await reset).ok).toBe(true);
 
-    // Serialized: the fast-forward lands on "other" once the merge has restored it.
-    // Interleaved, it would have fast-forwarded main mid-merge instead.
-    expect(fastForwardResult.ok).toBe(true);
-    expect(read(["git", "branch", "--show-current"], repoRoot)).toBe("other");
-    expect(read(["git", "rev-parse", "other"], repoRoot)).toBe(otherAhead);
-    expect(read(["git", "log", "--format=%s", "main"], repoRoot).split("\n")).not.toContain("other ahead");
-    expect(read(["git", "log", "--format=%s", "main"], repoRoot).split("\n")).toContain("feature");
+    // Serialized: the reset runs after the fast-forward. Interleaved, HEAD would end on "ahead".
+    expect(read(["git", "rev-parse", "HEAD"], repoRoot)).toBe(original);
+    expect(read(["git", "rev-parse", "ahead"], repoRoot)).toBe(ahead);
   });
 });

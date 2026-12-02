@@ -81,10 +81,6 @@ class FakeGitGateway implements GitGateway {
     throw new Error("not implemented");
   }
 
-  async mergeBranch(): Promise<void> {
-    throw new Error("not implemented");
-  }
-
   async currentBranch(): Promise<string> {
     return "main";
   }

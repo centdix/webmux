@@ -125,32 +125,6 @@ describe("webmux entrypoint", () => {
     });
   });
 
-  it("parses archive as a worktree command", () => {
-    delete process.env.PORT;
-
-    expect(parseRootArgs(["archive", "feature/search"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      command: "archive",
-      commandArgs: ["feature/search"],
-    });
-  });
-
-  it("parses refresh as a worktree command", () => {
-    delete process.env.PORT;
-
-    expect(parseRootArgs(["refresh", "feature/search"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      command: "refresh",
-      commandArgs: ["feature/search"],
-    });
-  });
-
   it("parses label as a worktree command", () => {
     delete process.env.PORT;
 

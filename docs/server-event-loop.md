@@ -20,7 +20,7 @@ When you change this picture, update this file.
 
 `git.ts` has one spawn path (`spawnGit` → `runGit` / `tryRunGit`). Do not add a sync helper back.
 
-Commands that move a repo's main checkout (`mergeBranch`, `fastForwardMerge`, `hardReset`) run one at a time
+Commands that move a repo's main checkout (`fastForwardMerge`, `hardReset`) run one at a time
 per repo through `createKeyedSerializer` (`backend/src/lib/async.ts`). While they were sync, nothing could run
 in the middle of them. Now that they are async, an auto-pull could otherwise land halfway through a merge.
 Any new command that checks out, merges or resets in the main checkout must go through the same queue.
