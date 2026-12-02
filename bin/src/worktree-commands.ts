@@ -18,7 +18,7 @@ import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, requireSubcomma
 import { reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson, formatRow, formatTable, infoSink, type Cell } from "./output";
-import { readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
+import { isInteractive as isStdinInteractive, readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
 import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
@@ -58,8 +58,9 @@ interface WorktreeCommandDependencies {
   stdout?: (message: string) => void;
   stderr?: (message: string) => void;
   switchToTmuxWindow?: (target: TmuxTarget) => void;
-  /** With `toStderr`, the prompt is drawn on stderr so stdout holds only the JSON result. */
-  confirmPrune?: (worktreeCount: number, toStderr: boolean) => Promise<boolean>;
+  /** Whether stdin can answer a confirmation prompt. Defaults to `process.stdin.isTTY`. */
+  isInteractive?: () => boolean;
+  confirmPrune?: (worktreeCount: number) => Promise<boolean>;
   /** Resolve the served project's prefix for server-backed commands.
    *  Injectable so tests can exercise the HTTP shape without a live server. */
   resolveServedProject?: (port: number, projectDir: string) => Promise<string>;
@@ -82,9 +83,17 @@ function parseAgent(value: string): AgentId {
   return trimmed;
 }
 
+/** `--focus` / `--no-focus`, falling back to `defaultFocus` when neither is given. */
+function parseFocus(parsed: ParsedCommandArgs, defaultFocus: boolean): boolean {
+  const focus = parsed.flag("focus");
+  const noFocus = parsed.flag("no-focus");
+  if (focus && noFocus) throw new CommandUsageError("--focus and --no-focus cannot be used together");
+  return focus ? true : noFocus ? false : defaultFocus;
+}
+
 export interface ParsedAddCommand {
   input: CreateWorktreeRequest;
-  detach: boolean;
+  focus: boolean;
 }
 
 export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
@@ -118,7 +127,7 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
     input.fromLinear = { issueId: fromLinear };
   }
 
-  return { input, detach: parsed.flag("detach") };
+  return { input, focus: parseFocus(parsed, false) };
 }
 
 /** `--worktree <worktree>` wins over the default target; shared by `port` and `artifact`. */
@@ -268,10 +277,14 @@ function requireBranch(branch: string | undefined): string {
   return branch;
 }
 
+function parseBranchCommand(args: string[], command: BranchSubcommand): { branch: string; options: ParsedCommandArgs } | null {
+  const options = parseCommandArgs(command, args);
+  if (!options) return null;
+  return { branch: parseWorktreeArgument(options), options };
+}
+
 export function parseBranchCommandArgs(args: string[], command: BranchSubcommand): string | null {
-  const parsed = parseCommandArgs(command, args);
-  if (!parsed) return null;
-  return parseWorktreeArgument(parsed);
+  return parseBranchCommand(args, command)?.branch ?? null;
 }
 
 export interface ParsedSendCommand {
@@ -339,11 +352,10 @@ export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
   return { search: parsed.string("search") ?? "", allProjects: parsed.flag("all-projects") };
 }
 
-async function defaultConfirmPrune(worktreeCount: number, toStderr: boolean): Promise<boolean> {
+async function defaultConfirmPrune(worktreeCount: number): Promise<boolean> {
   const response = await p.confirm({
     message: `Prune ${worktreeCount} closed worktree${worktreeCount === 1 ? "" : "s"}? This action cannot be undone.`,
     initialValue: false,
-    ...(toStderr ? { output: process.stderr } : {}),
   });
   return !p.isCancel(response) && response;
 }
@@ -499,6 +511,7 @@ export async function runWorktreeCommand(
   const readStdin = deps.readStdin ?? readProcessStdin;
   const switchToTmuxWindow = deps.switchToTmuxWindow ?? defaultSwitchToTmuxWindow;
   const confirmPrune = deps.confirmPrune ?? defaultConfirmPrune;
+  const isInteractive = deps.isInteractive ?? isStdinInteractive;
 
   try {
     if (context.command === "add") {
@@ -548,7 +561,7 @@ export async function runWorktreeCommand(
       } else {
         for (const branch of created.branches) stdout(`Created worktree ${branch}`);
       }
-      if (!parsed.detach) {
+      if (parsed.focus) {
         if (created.tmux) switchToTmuxWindow(created.tmux);
         else info(`Run webmux open ${created.branches[0]}`);
       }
@@ -588,26 +601,42 @@ export async function runWorktreeCommand(
     }
 
     if (context.command === "prune") {
-      if (!parseNoArgCommand("prune", context.args)) {
+      const options = parseNoArgCommand("prune", context.args);
+      if (!options) {
         stdout(formatCommandHelp("prune", json));
         return 0;
       }
+      const dryRun = options.flag("dry-run");
+      const yes = options.flag("yes");
+      if (!dryRun && !yes && (json || !isInteractive())) {
+        throw new CommandUsageError("prune asks for confirmation, which needs a terminal; pass --yes to skip it");
+      }
 
-      const { dryRunSkipped, result } = await withProjectApi(async (api): Promise<{ dryRunSkipped: PruneWorktreesResponse["skipped"]; result: PruneWorktreesResponse | null }> => {
-        const { branches, skipped } = await api.pruneWorktrees({ body: { dryRun: true } });
-        if (!json) for (const { branch, reason } of skipped) stdout(`Skipped ${branch}: ${reason}`);
-        if (branches.length === 0) {
+      const { preview, result } = await withProjectApi(async (api): Promise<{ preview: PruneWorktreesResponse; result: PruneWorktreesResponse | null }> => {
+        const preview = await api.pruneWorktrees({ body: { dryRun: true } });
+        if (!json) for (const { branch, reason } of preview.skipped) stdout(`Skipped ${branch}: ${reason}`);
+        if (preview.branches.length === 0) {
           if (!json) stdout("No closed worktrees to prune.");
-          return { dryRunSkipped: skipped, result: null };
+          return { preview, result: null };
         }
-        if (!await confirmPrune(branches.length, json)) {
+        if (dryRun) return { preview, result: null };
+        if (!yes && !await confirmPrune(preview.branches.length)) {
           info("Aborted.");
-          return { dryRunSkipped: skipped, result: null };
+          return { preview, result: null };
         }
-        return { dryRunSkipped: skipped, result: await api.pruneWorktrees({ body: { branches } }) };
+        return { preview, result: await api.pruneWorktrees({ body: { branches: preview.branches } }) };
       });
+      if (dryRun) {
+        if (json) {
+          printJson({ removed: preview.branches, skipped: preview.skipped, failed: preview.failed });
+        } else {
+          for (const branch of preview.branches) stdout(`Would remove ${branch}`);
+          for (const { branch, error } of preview.failed) stderr(`Failed to check ${branch}: ${error}`);
+        }
+        return preview.failed.length > 0 ? 1 : 0;
+      }
       if (json) {
-        printJson({ removed: result?.branches ?? [], skipped: [...dryRunSkipped, ...(result?.skipped ?? [])], failed: result?.failed ?? [] });
+        printJson({ removed: result?.branches ?? [], skipped: [...preview.skipped, ...(result?.skipped ?? [])], failed: result?.failed ?? [] });
         return result && result.failed.length > 0 ? 1 : 0;
       }
       if (!result) return 0;
@@ -623,10 +652,12 @@ export async function runWorktreeCommand(
     }
 
     if (context.command === "restore") {
-      if (!parseNoArgCommand("restore", context.args)) {
+      const options = parseNoArgCommand("restore", context.args);
+      if (!options) {
         stdout(formatCommandHelp("restore", json));
         return 0;
       }
+      const focus = parseFocus(options, true);
 
       const outcome = await withProjectApi((api) => api.restoreSessions());
       const { restored, skipped, failed } = outcome;
@@ -649,7 +680,7 @@ export async function runWorktreeCommand(
         stdout(`${summaryParts.join(", ")}.`);
       }
 
-      if (restored.length > 0) switchToTmuxWindow(restored[0].tmux);
+      if (focus && restored.length > 0) switchToTmuxWindow(restored[0].tmux);
       return failed.length > 0 ? 1 : 0;
     }
 
@@ -769,11 +800,12 @@ export async function runWorktreeCommand(
     }
 
     const command: BranchSubcommand = context.command;
-    const branch = parseBranchCommandArgs(context.args, command);
-    if (!branch) {
+    const branchCommand = parseBranchCommand(context.args, command);
+    if (!branchCommand) {
       stdout(formatCommandHelp(command, json));
       return 0;
     }
+    const { branch, options } = branchCommand;
 
     switch (command) {
       case "show": {
@@ -787,13 +819,14 @@ export async function runWorktreeCommand(
         return 0;
       }
       case "open": {
+        const focus = parseFocus(options, true);
         const { tmux, worktree } = await withWorktree(branch, async (api, { id }) => {
           const { tmux } = await api.openWorktree({ params: { id }, body: {} });
           return { tmux, worktree: json ? await findWorktreeById(api, id) : null };
         });
         if (worktree) printJson(worktree);
         else stdout(`Opened worktree ${branch}`);
-        switchToTmuxWindow(tmux);
+        if (focus) switchToTmuxWindow(tmux);
         return 0;
       }
       case "close": {
@@ -806,11 +839,13 @@ export async function runWorktreeCommand(
         return 0;
       }
       case "remove": {
-        const id = await withWorktree(branch, async (api, { id }) => {
-          await api.removeWorktree({ params: { id } });
-          return id;
+        const keepBranch = options.flag("keep-branch");
+        const { id, branchDeleted } = await withWorktree(branch, async (api, { id }) => {
+          const { branchDeleted } = await api.removeWorktree({ params: { id }, body: { force: options.flag("force"), keepBranch } });
+          return { id, branchDeleted };
         });
-        stdout(json ? formatJson({ removed: id }) : `Removed worktree ${branch}`);
+        if (json) printJson({ removed: id, branchDeleted });
+        else stdout(`Removed worktree ${branch}${branchDeleted ? " and deleted its branch" : keepBranch ? " and kept its branch" : ""}`);
         return 0;
       }
     }

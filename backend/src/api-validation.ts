@@ -77,6 +77,22 @@ export async function parseJsonBody<TSchema extends z.ZodTypeAny>(
   return parseWithSchema(schema, raw, "Invalid request body");
 }
 
+/** Like `parseJsonBody`, but an empty body counts as `{}`. */
+export async function parseOptionalJsonBody<TSchema extends z.ZodTypeAny>(
+  req: Request,
+  schema: TSchema,
+): Promise<ParseResult<z.infer<TSchema>>> {
+  const text = await req.text();
+  if (text.trim() === "") return parseWithSchema(schema, {}, "Invalid request body");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, response: errorResponse("Invalid JSON", 400) };
+  }
+  return parseWithSchema(schema, raw, "Invalid request body");
+}
+
 export function parseQuery<TSchema extends z.ZodTypeAny>(
   req: Request,
   schema: TSchema,

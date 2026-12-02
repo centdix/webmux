@@ -57,7 +57,7 @@ export async function runAutoRemove(deps: AutoRemoveDependencies): Promise<void>
     try {
       await deps.guards.withRemoving(worktreeId, branch, async () => {
         log.info(`[auto-remove] removing merged worktree: ${branch}`);
-        await deps.lifecycleService.removeWorktree(worktreeId);
+        await deps.lifecycleService.removeWorktree(worktreeId, { force: true });
         deps.notifications.notify({
           worktreeId,
           branch,

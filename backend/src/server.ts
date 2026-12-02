@@ -16,6 +16,7 @@ import {
   OpenWorktreeRequestSchema,
   PruneWorktreesRequestSchema,
   PullMainRequestSchema,
+  RemoveWorktreeRequestSchema,
   RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
   RunIdParamsSchema,
@@ -76,7 +77,7 @@ import {
   type ProjectInitDeps,
 } from "./services/project-init-service";
 import { isRecord, isStringArray } from "./lib/type-guards";
-import { parseJsonBody, parseParams, parseQuery } from "./api-validation";
+import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
 import { DashboardActivityTracker, FOCUSED_PR_SYNC_INTERVAL_MS } from "./services/dashboard-activity";
 import { NotificationHub } from "./services/notification-hub-service";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
@@ -1338,14 +1339,17 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   }, 201);
 }
 
-async function apiDeleteWorktree(id: string): Promise<Response> {
+async function apiDeleteWorktree(id: string, req: Request): Promise<Response> {
   const { worktreeId, branch } = await resolveRouteWorktree(id);
+  const parsed = await parseOptionalJsonBody(req, RemoveWorktreeRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const { force = false, keepBranch = false } = parsed.data;
   return busyGuards.withRemoving(worktreeId, branch, async () => {
-    log.info(`[worktree:rm] branch=${branch} worktreeId=${worktreeId}`);
+    log.info(`[worktree:rm] branch=${branch} worktreeId=${worktreeId} force=${force} keepBranch=${keepBranch}`);
     const startedAt = Date.now();
-    await lifecycleService.removeWorktree(worktreeId);
+    const { branchDeleted } = await lifecycleService.removeWorktree(worktreeId, { force, keepBranch });
     log.info(`[worktree:rm] done branch=${branch} ms=${Date.now() - startedAt}`);
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, branchDeleted });
   });
 }
 
@@ -1840,7 +1844,7 @@ function parseNotificationIdParam(params: Record<string, string>):
         const parsed = parseParams(req.params, WorktreeIdParamsSchema);
         if (!parsed.ok) return parsed.response;
         const { id } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.removeWorktree, { id }), () => apiDeleteWorktree(id));
+        return catching(routeLabel("DELETE", projectApiPaths.removeWorktree, { id }), () => apiDeleteWorktree(id, req));
       },
     },
 

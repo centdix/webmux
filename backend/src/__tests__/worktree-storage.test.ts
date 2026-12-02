@@ -112,6 +112,10 @@ class FakeGitGateway implements GitGateway {
     return [];
   }
 
+  async countUnsavedCommits(): Promise<number> {
+    return 0;
+  }
+
   async fetchBranch(_repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult> {
     this.calls.push(`fetchBranch:${remote}:${branch}`);
     return this.fetchResult;

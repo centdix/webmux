@@ -43,7 +43,8 @@ describe("parseCommandArgs", () => {
 describe("getCommandUsage", () => {
   it("lists visible flags with aligned help and hides hidden ones", () => {
     const usage = getCommandUsage("add");
-    expect(usage).toContain("  -d, --detach             Create worktree without switching to it");
+    expect(usage).toContain("  --focus                  Switch tmux to the new worktree's tmux window");
+    expect(usage).toContain("  --no-focus               Stay in the current tmux window (default)");
     expect(usage).toContain("  --from-linear ID         Bootstrap from a Linear issue");
     expect(usage).toContain("\n                           context, plus the branch of any linked PR");
     expect(usage).not.toContain("--branch");
@@ -97,7 +98,7 @@ describe("getCommandUsage sections", () => {
 
 describe("getCommandSynopsis", () => {
   it("returns the first usage line without its inline description", () => {
-    expect(getCommandSynopsis("open")).toBe("webmux open <worktree>");
+    expect(getCommandSynopsis("open")).toBe("webmux open <worktree> [--focus | --no-focus]");
     expect(getCommandSynopsis("port")).toBe("webmux port get <label> [--port <n>] [--keep] [-w <worktree>]");
     expect(getCommandSynopsis(null)).toBe(ROOT_SYNOPSIS);
   });

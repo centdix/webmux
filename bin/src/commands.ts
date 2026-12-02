@@ -59,6 +59,14 @@ const worktreeFlag: FlagSpec = { name: "worktree", short: "w", value: "<worktree
 /** Accepted by every command that declares a `json` output, and before any command. */
 export const JSON_FLAG: FlagSpec = { name: "json", help: "Print one JSON object on stdout, errors included" };
 
+/** `--focus` / `--no-focus`; `defaultFocus` is what happens when neither is given. */
+const focusFlags = (defaultFocus: boolean, what: string): FlagSpec[] => [
+  { name: "focus", help: `Switch tmux to ${what}${defaultFocus ? " (default)" : ""}` },
+  { name: "no-focus", help: `Stay in the current tmux window${defaultFocus ? "" : " (default)"}` },
+];
+
+const yesFlag: FlagSpec = { name: "yes", short: "y", help: ["Skip the confirmation prompt. Without a TTY or with --json,", "the command stops unless --yes is passed."] };
+
 const appFlag: FlagSpec = { name: "app", help: "Open dashboard in browser app mode (minimal window)" };
 const debugFlag: FlagSpec = { name: "debug", help: "Show debug-level logs" };
 
@@ -116,13 +124,13 @@ export const COMMANDS = [
     subcommands: serviceActions,
     flags: [
       { name: "port", value: "N", help: ["Pin the service to a port (default: 5111). On", "reinstall without --port the existing port is kept."] },
-      { name: "yes", short: "y", help: ["Skip the confirmation prompt. In a non-interactive", "shell, install stops unless --yes is passed."] },
+      { name: "yes", short: "y", help: ["Skip the confirmation prompt. In a non-interactive", "shell, install and uninstall stop unless --yes is passed."] },
       { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
       { name: "no-auto-env", help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"] },
     ],
     exitCodes: [
       { code: 1, meaning: "status: the service is not loaded or not running (Linux: not active)" },
-      { code: 2, meaning: "install in a non-interactive shell without --yes" },
+      { code: 2, meaning: "install or uninstall in a non-interactive shell without --yes" },
       { code: 3, meaning: "the service is not installed" },
     ],
     json: "status: { installed, running, port } (the other actions have no JSON output)",
@@ -138,7 +146,7 @@ export const COMMANDS = [
   {
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
-    usage: ["webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--detach] [--from-linear <issue-id>]"],
+    usage: ["webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]"],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
@@ -146,8 +154,8 @@ export const COMMANDS = [
       { name: "agent", value: "<id>", help: "Agent id to launch (repeatable)" },
       { name: "prompt", value: "<text>", help: "Initial agent prompt (- reads stdin)" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
-      { name: "detach", short: "d", help: "Create worktree without switching to it" },
       { name: "from-linear", value: "ID", help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"] },
+      ...focusFlags(false, "the new worktree's tmux window"),
     ],
     json: "{ worktrees: Snapshot[] }, the created worktrees; creation phases go to stderr",
   },
@@ -219,7 +227,14 @@ export const COMMANDS = [
     ],
     completion: { kind: "flags" },
   },
-  { name: "open", summary: "Open an existing worktree session", ...branchUsage("open"), json: "Snapshot, after opening" },
+  {
+    name: "open",
+    summary: "Open an existing worktree session",
+    usage: ["webmux open <worktree> [--focus | --no-focus]"],
+    flags: focusFlags(true, "the worktree's tmux window"),
+    json: "Snapshot, after opening",
+    completion: { kind: "branch" },
+  },
   { name: "close", summary: "Close a worktree session without removing it", ...branchUsage("close"), json: "Snapshot, after closing" },
   {
     name: "label",
@@ -232,7 +247,22 @@ export const COMMANDS = [
     json: "{ label: string | null }",
     completion: { kind: "branch" },
   },
-  { name: "remove", summary: "Remove a worktree", ...branchUsage("remove"), json: "{ removed: <id> }" },
+  {
+    name: "remove",
+    summary: "Remove a worktree",
+    usage: ["webmux remove <worktree> [--force] [--keep-branch]"],
+    description: [
+      "Removes the worktree and deletes its branch. Refuses when the worktree has",
+      "uncommitted changes or unpushed commits unless --force is passed.",
+    ],
+    flags: [
+      { name: "force", help: "Remove even with uncommitted changes or unpushed commits" },
+      { name: "keep-branch", help: "Keep the branch instead of deleting it" },
+    ],
+    exitCodes: [{ code: 4, meaning: "the worktree is dirty or has unpushed commits (pass --force), or is busy" }],
+    json: "{ removed: <id>, branchDeleted: boolean }",
+    completion: { kind: "branch" },
+  },
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
@@ -298,15 +328,21 @@ export const COMMANDS = [
   {
     name: "prune",
     summary: "Remove all closed (not open) worktrees in the current project",
-    usage: ["webmux prune"],
+    usage: ["webmux prune [--dry-run] [--yes]"],
+    description: ["Worktrees with uncommitted changes or unpushed commits are skipped."],
+    flags: [
+      { name: "dry-run", help: "List what would be removed without removing or asking" },
+      yesFlag,
+    ],
     exitCodes: [{ code: 1, meaning: "a worktree failed to prune" }],
-    json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }",
+    json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }; with --dry-run, removed lists what would be removed",
   },
   {
     name: "restore",
     summary: "Re-open all worktree sessions that were open before",
-    usage: ["webmux restore"],
+    usage: ["webmux restore [--focus | --no-focus]"],
     description: ["Re-open every worktree session that was open the last time sessions were saved."],
+    flags: focusFlags(true, "the first restored session"),
     exitCodes: [{ code: 1, meaning: "a session failed to restore" }],
     json: "{ restored: [{ branch, tmux }], skipped: [{ branch, reason }], failed: [{ branch, error }] }",
   },
@@ -421,12 +457,12 @@ export function requireSubcommand(name: CommandName, parsed: ParsedCommandArgs):
   return subcommand;
 }
 
-/** Parses a command that takes no arguments; false means `--help` (the caller prints the usage). */
-export function parseNoArgCommand(name: CommandName, args: string[]): boolean {
+/** Parses a command that takes no positional arguments; null means `--help` (the caller prints the usage). */
+export function parseNoArgCommand(name: CommandName, args: string[]): ParsedCommandArgs | null {
   const parsed = parseCommandArgs(name, args);
-  if (!parsed) return false;
+  if (!parsed) return null;
   if (parsed.positionals[0]) throw new CommandUsageError(`Unexpected argument: ${parsed.positionals[0]}`);
-  return true;
+  return parsed;
 }
 
 /** Commands whose first argument is a worktree branch (completed from `git worktree list`). */

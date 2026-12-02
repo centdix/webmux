@@ -8,6 +8,7 @@ import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./comman
 import { NotFoundError, reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson } from "./output";
+import { isInteractive } from "./stdin";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -418,13 +419,6 @@ function redactSecretsInUnit(content: string, envVars: Record<string, string>): 
   return out;
 }
 
-/** Whether we can prompt the user. In a non-TTY (CI, a pipe, a service runner)
- *  stdin can't answer a confirm, so callers print the plan and bail with a
- *  `--yes` hint instead of hanging on a prompt nobody can see. */
-function isInteractive(): boolean {
-  return Boolean(process.stdin.isTTY);
-}
-
 export type ConfirmDecision = "proceed" | "prompt" | "abort-noninteractive";
 
 /** Resolve how `service install` should confirm: `--yes` proceeds outright, an
@@ -567,7 +561,7 @@ function requireInstalled(config: ServiceConfig): void {
   if (!isInstalled(config)) throw new NotFoundError("Service is not installed.");
 }
 
-async function uninstall(config: ServiceConfig): Promise<number> {
+async function uninstall(config: ServiceConfig, autoConfirm: boolean): Promise<number> {
   const filePath = serviceFilePath(config);
   requireInstalled(config);
 
@@ -583,10 +577,16 @@ async function uninstall(config: ServiceConfig): Promise<number> {
     "Uninstall service",
   );
 
-  const ok = await p.confirm({ message: "Proceed?" });
-  if (p.isCancel(ok) || !ok) {
-    p.log.info("Aborted.");
-    return 0;
+  const decision = resolveConfirmDecision(autoConfirm, isInteractive());
+  if (decision === "abort-noninteractive") {
+    throw new CommandUsageError("Non-interactive environment — not uninstalling. Re-run with --yes to confirm and apply the plan above.");
+  }
+  if (decision === "prompt") {
+    const ok = await p.confirm({ message: "Proceed?" });
+    if (p.isCancel(ok) || !ok) {
+      p.log.info("Aborted.");
+      return 0;
+    }
   }
 
   // Removal is best-effort on purpose: a failing systemctl/launchctl step must not stop the unit file removal.
@@ -745,7 +745,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
     case "install":
       return await install(config, parsed.port !== null, envVarNotes, parsed.autoConfirm);
     case "uninstall":
-      return await uninstall(config);
+      return await uninstall(config, parsed.autoConfirm);
     case "restart":
       return restart(config);
     case "status":

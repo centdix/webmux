@@ -88,7 +88,7 @@ describe("createProjectApi", () => {
     });
     const params = { id: "wt_1" };
 
-    await api.removeWorktree({ params });
+    await api.removeWorktree({ params, body: { force: true } });
     await api.openWorktree({ params, body: {} });
     await api.closeWorktree({ params });
     await api.refreshWorktreeAgentTerminal({ params });
