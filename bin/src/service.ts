@@ -5,7 +5,9 @@ import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
 import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./commands";
+import { checkDependencies, printDependencyReport } from "./deps.ts";
 import { NotFoundError, reportError } from "./errors";
+import { EXIT_CODES } from "./exit-codes";
 import { formatCommandHelp } from "./help";
 import { formatJson } from "./output";
 import { isInteractive } from "./stdin";
@@ -712,6 +714,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
   let envVars: Record<string, string> = {};
   let envVarNotes: string[] = [];
   if (parsed.action === "install") {
+    if (!printDependencyReport(checkDependencies())) return EXIT_CODES.failed;
     const existing = isInstalledAt(platform, serviceName)
       ? readEnvVarsFromUnit(
           platform === "linux"
