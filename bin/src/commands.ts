@@ -104,12 +104,6 @@ export const COMMANDS = [
     flags: [{ name: "server", value: "N", help: "Port to listen on (default: $WEBMUX_PORT, else 5111)" }, appFlag, debugFlag],
   },
   {
-    name: "init",
-    summary: "Interactive project setup",
-    usage: ["webmux init"],
-    description: ["Checks the tools webmux needs, then writes a .webmux.yaml for the current repository."],
-  },
-  {
     name: "service",
     summary: "Manage webmux as a system service",
     usage: ["webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes]"],
@@ -397,7 +391,7 @@ export const COMMANDS = [
 export type CommandName = (typeof COMMANDS)[number]["name"];
 
 /** Commands with their own entry point; every other command is handled by `worktree-commands.ts`. */
-export const STANDALONE_COMMANDS = ["serve", "init", "service", "update", "oneshot", "project", "completion", "help"] as const satisfies readonly CommandName[];
+export const STANDALONE_COMMANDS = ["serve", "service", "update", "oneshot", "project", "completion", "help"] as const satisfies readonly CommandName[];
 
 export type WorktreeCommandName = Exclude<CommandName, (typeof STANDALONE_COMMANDS)[number]>;
 

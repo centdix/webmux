@@ -76,7 +76,7 @@ describe("webmux entrypoint", () => {
     expect(wantsJson(parseRootArgs(["--json", "list"]))).toBe(true);
     expect(wantsJson(parseRootArgs(["show", "feature/x", "--json"]))).toBe(true);
     expect(wantsJson(parseRootArgs(["send", "feature/x", "--prompt", "--json"]))).toBe(false);
-    expect(wantsJson(parseRootArgs(["init", "--json"]))).toBe(false);
+    expect(wantsJson(parseRootArgs(["update", "--json"]))).toBe(false);
   });
 
   it("rejects the global --json before a command without JSON output", () => {

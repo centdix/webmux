@@ -13,8 +13,6 @@ import type { ProjectConfigContext } from "./project-config-template";
 
 export type { InitAgentCommandSpec, InitAgentStreamEvent, InitPromptSpec };
 
-export type InitAuthoringChoice = AgentKind | "manual";
-
 export interface InitAgentRunResult {
   exitCode: number;
   stdout: string;
