@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CommandUsageError } from "./commands";
-import { parseRootArgs } from "./webmux";
+import { checkJsonSupport, parseRootArgs, wantsJson } from "./webmux";
 
 const tempDirs: string[] = [];
 const decoder = new TextDecoder();
@@ -62,9 +62,28 @@ describe("webmux entrypoint", () => {
       portExplicit: true,
       debug: true,
       app: false,
+      json: false,
       command: "serve",
       commandArgs: [],
     });
+  });
+
+  it("parses the global --json, and finds a --json among the command's own arguments", () => {
+    delete process.env.PORT;
+
+    expect(parseRootArgs(["--json", "list"])).toMatchObject({ json: true, command: "list", commandArgs: [] });
+    expect(parseRootArgs(["list", "--json"])).toMatchObject({ json: false, command: "list", commandArgs: ["--json"] });
+    expect(wantsJson(parseRootArgs(["--json", "list"]))).toBe(true);
+    expect(wantsJson(parseRootArgs(["show", "feature/x", "--json"]))).toBe(true);
+    expect(wantsJson(parseRootArgs(["send", "feature/x", "--prompt", "--json"]))).toBe(false);
+    expect(wantsJson(parseRootArgs(["init", "--json"]))).toBe(false);
+  });
+
+  it("rejects the global --json before a command without JSON output, except oneshot", () => {
+    expect(() => checkJsonSupport("update", true)).toThrow(new CommandUsageError("webmux update has no JSON output"));
+    expect(() => checkJsonSupport("oneshot", true)).not.toThrow();
+    expect(() => checkJsonSupport("list", true)).not.toThrow();
+    expect(() => checkJsonSupport("update", false)).not.toThrow();
   });
 
   it("skips empty arguments before the command and after serve", () => {
@@ -93,6 +112,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: true,
+      json: false,
       command: "serve",
       commandArgs: [],
     });
@@ -106,6 +126,7 @@ describe("webmux entrypoint", () => {
       portExplicit: true,
       debug: false,
       app: false,
+      json: false,
       command: "serve",
       commandArgs: [],
     });
@@ -119,6 +140,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "service",
       commandArgs: ["install", "--port", "8080"],
     });
@@ -132,6 +154,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "prune",
       commandArgs: [],
     });
@@ -145,6 +168,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "label",
       commandArgs: ["feature/search", "Search", "ranking"],
     });
@@ -158,6 +182,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "port",
       commandArgs: ["web", "--port", "5173"],
     });
@@ -172,6 +197,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "artifact",
       commandArgs: ["plan.md", "--title", "Plan"],
     });
@@ -187,6 +213,7 @@ describe("webmux entrypoint", () => {
       portExplicit: false,
       debug: false,
       app: false,
+      json: false,
       command: "send",
       commandArgs: ["feature/search", "hi"],
     });

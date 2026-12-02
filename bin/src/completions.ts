@@ -1,6 +1,6 @@
 import { basename, dirname, resolve } from "node:path";
 import { parseGitWorktreePorcelain } from "../../backend/src/adapters/git";
-import { BRANCH_COMMANDS, COMMANDS, CommandUsageError, getCommandUsage, parseCommandArgs, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
+import { BRANCH_COMMANDS, COMMANDS, CommandUsageError, commandFlags, getCommandUsage, parseCommandArgs, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -110,7 +110,7 @@ function completionCases(): { branch: string[]; commands: string[]; flags: Comma
 }
 
 function visibleFlags(spec: CommandSpec): FlagSpec[] {
-  return (spec.flags ?? []).filter((flag) => !flag.hidden);
+  return commandFlags(spec).filter((flag) => !flag.hidden);
 }
 
 function zshQuote(value: string): string {

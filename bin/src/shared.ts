@@ -102,10 +102,14 @@ export async function resolveServedProjectPrefix(port: number, projectDir: strin
   return match.prefix;
 }
 
+async function fetchWorktreesWhere(api: ProjectApi, predicate: (worktree: ProjectWorktreeSnapshot) => boolean): Promise<ProjectWorktreeSnapshot[]> {
+  const { worktrees } = await api.fetchWorktrees();
+  return worktrees.filter(predicate);
+}
+
 /** The worktree listed under `branch` by the served project, null when there is none. */
 export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot | null> {
-  const { worktrees } = await api.fetchWorktrees();
-  const matches = worktrees.filter((worktree) => worktree.branch === branch);
+  const matches = await fetchWorktreesWhere(api, (worktree) => worktree.branch === branch);
   return matches.find((worktree) => worktree.creation === null) ?? matches[0] ?? null;
 }
 
@@ -113,6 +117,13 @@ export async function findWorktreeOrNull(api: ProjectApi, branch: string): Promi
 export async function findWorktree(api: ProjectApi, branch: string): Promise<ProjectWorktreeSnapshot> {
   const worktree = await findWorktreeOrNull(api, branch);
   if (!worktree) throw new NotFoundError(`Worktree not found: ${branch}`);
+  return worktree;
+}
+
+/** The served project's worktree with runtime id `id`, throwing when there is none. */
+export async function findWorktreeById(api: ProjectApi, id: string): Promise<ProjectWorktreeSnapshot> {
+  const [worktree] = await fetchWorktreesWhere(api, (candidate) => candidate.id === id);
+  if (!worktree) throw new NotFoundError(`Worktree not found: ${id}`);
   return worktree;
 }
 

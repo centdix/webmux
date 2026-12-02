@@ -4,8 +4,10 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
-import { CommandUsageError, getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
+import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./commands";
 import { NotFoundError, reportError } from "./errors";
+import { formatCommandHelp } from "./help";
+import { formatJson } from "./output";
 import { createProjectsRegistry } from "../../backend/src/adapters/projects-registry";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -615,14 +617,26 @@ function restart(config: ServiceConfig): number {
   return 0;
 }
 
+export interface ServiceStatusJson {
+  installed: true;
+  running: boolean;
+  /** The port pinned in the unit, null when it cannot be read. */
+  port: number | null;
+}
+
 /** Exits 1 when the service manager reports the service as not running. */
-function status(config: ServiceConfig): number {
+function status(config: ServiceConfig, json: boolean): number {
   requireInstalled(config);
 
   const result = config.platform === "linux"
     ? run("systemctl", ["--user", "status", config.serviceName])
     : run("launchctl", ["list", `com.webmux.${config.serviceName}`]);
-  printRunResult(result);
+  if (json) {
+    const statusJson: ServiceStatusJson = { installed: true, running: result.success, port: readPortFromUnit(serviceFilePath(config)) };
+    console.log(formatJson(statusJson));
+  } else {
+    printRunResult(result);
+  }
   return result.success ? 0 : 1;
 }
 
@@ -680,7 +694,8 @@ export function parseServiceArgs(args: string[]): ParsedServiceCommand | null {
   };
 }
 
-async function runService(parsed: ParsedServiceCommand): Promise<number> {
+async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<number> {
+  if (json && parsed.action !== "status") throw new CommandUsageError(`webmux service ${parsed.action} has no JSON output`);
   const platform = getPlatform();
   if (!platform) {
     throw new Error(`Unsupported platform: ${process.platform}. Only linux and macOS are supported.`);
@@ -734,7 +749,7 @@ async function runService(parsed: ParsedServiceCommand): Promise<number> {
     case "restart":
       return restart(config);
     case "status":
-      return status(config);
+      return status(config, json);
     case "logs":
       return await logs(config);
     default:
@@ -742,16 +757,16 @@ async function runService(parsed: ParsedServiceCommand): Promise<number> {
   }
 }
 
-export default async function service(args: string[]): Promise<number> {
+export default async function service(args: string[], json = false): Promise<number> {
   try {
     const parsed = parseServiceArgs(args);
     if (!parsed) {
-      console.log(getCommandUsage("service"));
+      console.log(formatCommandHelp("service", json));
       return 0;
     }
-    return await runService(parsed);
+    return await runService(parsed, json);
   } catch (error) {
-    return reportError(error, { command: "service" });
+    return reportError(error, { command: "service", json });
   }
 }
 

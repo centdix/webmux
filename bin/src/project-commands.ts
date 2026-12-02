@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
-import { createHubApi, type ProjectInitPhase, type ProjectInitState } from "@webmux/api-contract";
-import { getCommandUsage, parseCommandArgs, requireSubcommand } from "./commands";
-import { reportError } from "./errors";
+import { createHubApi, type HubApi, type ProjectInitPhase, type ProjectInitState, type ProjectSummary } from "@webmux/api-contract";
+import { parseCommandArgs, requireSubcommand } from "./commands";
+import { NotFoundError, reportError } from "./errors";
+import { formatCommandHelp } from "./help";
+import { formatJson, formatTable, infoSink } from "./output";
 import { CommandUsageError, serverOrigin, withServerConnection } from "./shared";
 
 const PROJECT_SETUP_POLL_INTERVAL_MS = 700;
@@ -80,52 +82,74 @@ export function parseProjectArgs(args: string[]): ParsedProjectCommand | null {
   return { subcommand: "rm", prefix: arg };
 }
 
-async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: number): Promise<number> {
+export const PROJECT_COLUMNS = ["prefix", "name", "path", "active"] as const;
+
+export function formatProjectTable(projects: ProjectSummary[]): string[] {
+  return formatTable(PROJECT_COLUMNS, projects.map((project) => [project.prefix, project.name, project.path, project.active]));
+}
+
+/** The registered project with `prefix`, as `project ls` lists it. */
+async function fetchProjectSummary(api: HubApi, prefix: string): Promise<ProjectSummary> {
+  const project = (await api.fetchProjects()).projects.find((candidate) => candidate.prefix === prefix);
+  if (!project) throw new NotFoundError(`Project not found: ${prefix}`);
+  return project;
+}
+
+interface ProjectOutput {
+  json: boolean;
+  stdout: (line: string) => void;
+  stderr: (line: string) => void;
+}
+
+async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: number, { json, stdout, stderr }: ProjectOutput): Promise<number> {
   const api = createHubApi({ origin: serverOrigin(port) });
+  const info = infoSink(json, stdout, stderr);
   if (parsed.subcommand === "ls") {
     const { projects } = await withServerConnection(port, () => api.fetchProjects());
-    if (projects.length === 0) {
-      console.log("No projects. Add one with: webmux project add [path]");
+    if (json) {
+      stdout(formatJson({ projects }));
       return 0;
     }
-    for (const project of projects) {
-      const marker = project.active ? "●" : "○";
-      console.log(`${marker} ${project.prefix}\t${project.name}\t${project.path}`);
-    }
+    for (const line of formatProjectTable(projects)) stdout(line);
+    if (projects.length === 0) stderr("No projects. Add one with: webmux project add [path]");
     return 0;
   }
 
   if (parsed.subcommand === "add") {
     const absolute = resolve(process.cwd(), parsed.path);
     const res = await withServerConnection(port, () => api.addProject({ body: { path: absolute } }));
-    if (!res.initializing) {
-      if (!res.project) throw new Error("Server accepted the project but returned nothing to open.");
-      console.log(`Added ${res.project.name} (${res.project.prefix}) — ${res.project.path}`);
-      return 0;
+    let project = res.project;
+    if (res.initializing) {
+      // Repo had no .webmux.yaml — webmux is setting it up. Show the phases.
+      const ready = await awaitProjectSetup(res.path, {
+        poll: async () => (await api.projectInits()).inits,
+        sleep: (ms) => Bun.sleep(ms),
+        log: info,
+      });
+      if (!ready.prefix) throw new Error("Project setup finished without registering the project.");
+      const prefix = ready.prefix;
+      project = await withServerConnection(port, () => fetchProjectSummary(api, prefix));
     }
-    // Repo had no .webmux.yaml — webmux is setting it up. Show the phases.
-    const ready = await awaitProjectSetup(res.path, {
-      poll: async () => (await api.projectInits()).inits,
-      sleep: (ms) => Bun.sleep(ms),
-    });
-    console.log(`Added ${ready.name ?? ready.prefix} (${ready.prefix}) — ${res.path}`);
+    if (!project) throw new Error("Server accepted the project but returned nothing to open.");
+    stdout(json ? formatJson(project) : `Added ${project.name} (${project.prefix}) — ${project.path}`);
     return 0;
   }
 
   await withServerConnection(port, () => api.removeProject({ params: { prefix: parsed.prefix } }));
-  console.log(`Removed project: ${parsed.prefix}`);
+  stdout(json ? formatJson({ removed: parsed.prefix }) : `Removed project: ${parsed.prefix}`);
   return 0;
 }
 
-export async function runProjectCommand(args: string[], port: number): Promise<number> {
+export async function runProjectCommand(args: string[], port: number, output: Partial<ProjectOutput> = {}): Promise<number> {
+  const { json = false, stdout = console.log, stderr = console.error } = output;
   try {
     const parsed = parseProjectArgs(args);
     if (!parsed) {
-      console.log(getCommandUsage("project"));
+      stdout(formatCommandHelp("project", json));
       return 0;
     }
-    return await runParsedProjectCommand(parsed, port);
+    return await runParsedProjectCommand(parsed, port, { json, stdout, stderr });
   } catch (error) {
-    return reportError(error, { command: "project" });
+    return reportError(error, { command: "project", json, stdout, stderr });
   }
 }

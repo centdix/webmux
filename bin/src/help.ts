@@ -3,6 +3,7 @@ import {
   CommandUsageError,
   ROOT_FLAGS,
   ROOT_SYNOPSIS,
+  commandFlags,
   formatExitCodeRows,
   formatFlagRows,
   formatRows,
@@ -10,11 +11,13 @@ import {
   getCommandUsage,
   isCommandName,
   parseCommandArgs,
+  type CommandName,
   type CommandSpec,
   type CompletionChoice,
   type FlagSpec,
 } from "./commands";
 import { EXIT_CODE_TABLE, type ExitCodeEntry, type GlobalExitCodeEntry } from "./exit-codes";
+import { formatJson } from "./output";
 
 export function getRootUsage(): string {
   return [
@@ -58,6 +61,8 @@ export interface HelpCommandJson {
   flags: HelpFlagJson[];
   subcommands: CompletionChoice[];
   exitCodes: ExitCodeEntry[];
+  /** The object(s) printed with `--json`, one entry per form; null when the command has no JSON output. */
+  json: string[] | null;
 }
 
 export interface HelpJson {
@@ -86,9 +91,10 @@ export function toCommandJson(spec: CommandSpec): HelpCommandJson {
     summary: spec.summary,
     usage: [...spec.usage ?? [`webmux ${spec.name}`]],
     description: [...spec.description ?? []],
-    flags: visibleFlagsJson(spec.flags ?? []),
+    flags: visibleFlagsJson(commandFlags(spec)),
     subcommands: [...spec.subcommands ?? []],
     exitCodes: [...spec.exitCodes ?? []],
+    json: spec.json === undefined ? null : typeof spec.json === "string" ? [spec.json] : [...spec.json],
   };
 }
 
@@ -103,8 +109,19 @@ export function buildHelpJson(): HelpJson {
   };
 }
 
+/** A command's `--help` text, or its help JSON object when the global `--json` is set. */
+export function formatCommandHelp(name: CommandName, json: boolean): string {
+  return json ? formatJson(toCommandJson(getCommandSpec(name))) : getCommandUsage(name);
+}
+
+export interface HelpCommandOptions {
+  /** The global `--json`, given before the command. */
+  json?: boolean;
+  stdout?: (text: string) => void;
+}
+
 /** `webmux help [<command>] [--json]`. With a command and `--json`, prints only that command's entry. */
-export function runHelpCommand(args: string[], stdout: (text: string) => void = console.log): number {
+export function runHelpCommand(args: string[], { json = false, stdout = console.log }: HelpCommandOptions = {}): number {
   const parsed = parseCommandArgs("help", args);
   if (!parsed) {
     stdout(getCommandUsage("help"));
@@ -113,10 +130,10 @@ export function runHelpCommand(args: string[], stdout: (text: string) => void = 
   const [name, extra] = parsed.positionals;
   if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
   if (name !== undefined && !isCommandName(name)) throw new CommandUsageError(`Unknown command: ${name}`);
-  if (parsed.flag("json")) {
-    stdout(JSON.stringify(name === undefined ? buildHelpJson() : toCommandJson(getCommandSpec(name)), null, 2));
+  if (json || parsed.flag("json")) {
+    stdout(name === undefined ? formatJson(buildHelpJson()) : formatCommandHelp(name, true));
   } else {
-    stdout(name === undefined ? getRootUsage() : getCommandUsage(name));
+    stdout(name === undefined ? getRootUsage() : formatCommandHelp(name, false));
   }
   return 0;
 }

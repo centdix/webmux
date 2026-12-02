@@ -5,8 +5,10 @@ import { buildHelpJson, getRootUsage, runHelpCommand } from "./help";
 
 function run(args: string[]): { code: number; output: string } {
   let output = "";
-  const code = runHelpCommand(args, (text) => {
-    output += text;
+  const code = runHelpCommand(args, {
+    stdout: (text) => {
+      output += text;
+    },
   });
   return { code, output };
 }
@@ -28,6 +30,11 @@ describe("buildHelpJson", () => {
     expect(add?.flags).toContainEqual({ name: "detach", short: "d", help: "Create worktree without switching to it" });
     const service = help.commands.find((command) => command.name === "service");
     expect(service?.subcommands.map((subcommand) => subcommand.name)).toEqual(["install", "uninstall", "restart", "status", "logs"]);
+    expect(add?.flags).toContainEqual({ name: "json", help: "Print one JSON object on stdout, errors included" });
+    expect(add?.json?.[0]).toContain("{ worktrees: Snapshot[] }");
+    expect(help.commands.find((command) => command.name === "project")?.json).toHaveLength(3);
+    expect(help.commands.find((command) => command.name === "serve")?.json).toBeNull();
+    expect(help.globalFlags.map((flag) => flag.name)).toContain("json");
     expect(service?.flags).toContainEqual({ name: "env", value: "KEY=VALUE", help: "Bake an environment variable into the unit (repeatable). PORT, WEBMUX_PROJECT_DIR and PATH are rejected." });
   });
 });
@@ -38,6 +45,12 @@ describe("runHelpCommand", () => {
     expect(run(["open"]).output).toContain("Usage:\n  webmux open <branch>");
     expect(JSON.parse(run(["--json"]).output)).toEqual(JSON.parse(JSON.stringify(buildHelpJson())));
     expect(JSON.parse(run(["project", "--json"]).output)).toMatchObject({ name: "project", usage: ["webmux project ls | add [<path>] | rm <prefix>"] });
+  });
+
+  it("prints JSON for the global --json given before the command", () => {
+    let output = "";
+    runHelpCommand(["show"], { json: true, stdout: (text) => { output += text; } });
+    expect(JSON.parse(output)).toMatchObject({ name: "show", usage: ["webmux show <branch>"], json: ["Snapshot & { ports, artifacts }"] });
   });
 
   it("rejects an unknown command or an extra argument", () => {

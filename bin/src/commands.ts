@@ -44,6 +44,8 @@ export interface CommandSpec {
   subcommands?: readonly CompletionChoice[];
   /** Exit codes with a meaning specific to this command, on top of the global table. */
   exitCodes?: readonly ExitCodeEntry[];
+  /** The object printed with `--json`; its presence makes the command accept `--json`. */
+  json?: string | readonly string[];
   completion?: CommandCompletion;
 }
 
@@ -53,6 +55,9 @@ const branchUsage = (name: string): Pick<CommandSpec, "usage" | "completion"> =>
 });
 
 const worktreeFlag: FlagSpec = { name: "worktree", value: "<branch>", help: "Target worktree (defaults to the current one)" };
+
+/** Accepted by every command that declares a `json` output, and before any command. */
+export const JSON_FLAG: FlagSpec = { name: "json", help: "Print one JSON object on stdout, errors included" };
 
 const appFlag: FlagSpec = { name: "app", help: "Open dashboard in browser app mode (minimal window)" };
 const debugFlag: FlagSpec = { name: "debug", help: "Show debug-level logs" };
@@ -108,6 +113,7 @@ export const COMMANDS = [
       { code: 2, meaning: "install in a non-interactive shell without --yes" },
       { code: 3, meaning: "the service is not installed" },
     ],
+    json: "status: { installed, running, port } (the other actions have no JSON output)",
     completion: { kind: "choices", label: "action", choices: serviceActions },
   },
   {
@@ -132,6 +138,7 @@ export const COMMANDS = [
       { name: "from-linear", value: "ID", help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"] },
       { name: "branch", value: "<branch>", help: "Branch name (alternative to positional arg)", hidden: true },
     ],
+    json: "{ worktrees: Snapshot[] }, the created worktrees; creation phases go to stderr",
   },
   {
     name: "oneshot",
@@ -164,9 +171,29 @@ export const COMMANDS = [
     ],
   },
   {
+    name: "show",
+    summary: "Show one worktree with its ports and artifacts",
+    ...branchUsage("show"),
+    description: [
+      "Prints one `key<TAB>value` line per field: id, branch, label, status,",
+      "mux (true while the tmux session is open), path, baseBranch, profile, agentName,",
+      "dirty, unpushed, archived, oneshotOutcome (kind [agentStatus prOpened]). Then one",
+      "line per entry of prs (number state url), services (name port running),",
+      "ports (label port keep running) and artifacts (id kind title path exists).",
+      "An empty value prints as -.",
+    ],
+    json: "Snapshot & { ports, artifacts }",
+  },
+  {
     name: "list",
     summary: "List worktrees and their status",
     usage: ["webmux list [--all|--archived] [--search <text>] [--all-projects]"],
+    description: [
+      "Prints a header line, then one tab-separated line per worktree with the columns",
+      "branch, id, label, status, mux (true while the tmux session is open), archived,",
+      "profile, agentName. --all-projects adds a first column, project (its prefix).",
+      "Notices (hidden archived worktrees, empty results) go to stderr.",
+    ],
     flags: [
       { name: "all", help: "Include archived worktrees" },
       { name: "archived", help: "Show only archived worktrees" },
@@ -177,10 +204,14 @@ export const COMMANDS = [
       },
     ],
     exitCodes: [{ code: 1, meaning: "with --all-projects: a project failed to list" }],
+    json: [
+      "{ worktrees: Snapshot[] }",
+      "with --all-projects: { projects: [{ prefix, name, path, worktrees, error? }] }",
+    ],
     completion: { kind: "flags" },
   },
-  { name: "open", summary: "Open an existing worktree session", ...branchUsage("open") },
-  { name: "close", summary: "Close a worktree session without removing it", ...branchUsage("close") },
+  { name: "open", summary: "Open an existing worktree session", ...branchUsage("open"), json: "Snapshot, after opening" },
+  { name: "close", summary: "Close a worktree session without removing it", ...branchUsage("close"), json: "Snapshot, after closing" },
   {
     name: "label",
     summary: "Set or clear a workspace label",
@@ -189,9 +220,10 @@ export const COMMANDS = [
       { name: "clear", help: "Clear the workspace label" },
       { name: "label", value: "<text>", help: "Label text" },
     ],
+    json: "{ label: string | null }",
     completion: { kind: "branch" },
   },
-  { name: "remove", summary: "Remove a worktree", ...branchUsage("remove") },
+  { name: "remove", summary: "Remove a worktree", ...branchUsage("remove"), json: "{ removed: <id> }" },
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
@@ -200,6 +232,7 @@ export const COMMANDS = [
       { name: "prompt", value: "<text>", help: "Prompt text (alternative to positional arg)" },
       { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt" },
     ],
+    json: "{ sent: true, worktree: <id> }",
     completion: { kind: "branch" },
   },
   {
@@ -214,12 +247,16 @@ export const COMMANDS = [
       "The same label returns the same port. A port is shown in the dashboard",
       "while something listens on it, and released after 5 minutes idle (unless",
       "kept) or when the worktree is removed.",
+      "",
+      "\"ls\" prints a header line, then one tab-separated line per port with the",
+      "columns label, port, keep, running.",
     ],
     flags: [
       { name: "port", value: "<n>", help: "Register a port the service already uses" },
       { name: "keep", help: "Never release the port for being idle" },
       worktreeFlag,
     ],
+    json: ["<label>: { label, port, keep, running }", "ls: { ports }", "rm: { released: <label> }"],
     completion: {
       kind: "choices",
       label: "port subcommand",
@@ -237,11 +274,15 @@ export const COMMANDS = [
     description: [
       "\"ls\" and \"rm\" are reserved: register a file named \"ls\" as ./ls.",
       "Registering the same path again updates the existing artifact.",
+      "",
+      "\"ls\" prints a header line, then one tab-separated line per artifact with the",
+      "columns id, kind, title, path, exists.",
     ],
     flags: [
       { name: "title", value: "<text>", help: "Title shown in the dashboard (register only)" },
       worktreeFlag,
     ],
+    json: ["<path>: the artifact", "ls: { artifacts }", "rm: { removed: <id> }"],
     completion: {
       kind: "choices",
       label: "artifact subcommand",
@@ -254,6 +295,7 @@ export const COMMANDS = [
     summary: "Remove all closed (not open) worktrees in the current project",
     usage: ["webmux prune"],
     exitCodes: [{ code: 1, meaning: "a worktree failed to prune" }],
+    json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }",
   },
   {
     name: "restore",
@@ -261,6 +303,7 @@ export const COMMANDS = [
     usage: ["webmux restore"],
     description: ["Re-open every worktree session that was open the last time sessions were saved."],
     exitCodes: [{ code: 1, meaning: "a session failed to restore" }],
+    json: "{ restored: [{ branch, tmux }], skipped: [{ branch, reason }], failed: [{ branch, error }] }",
   },
   {
     name: "project",
@@ -270,8 +313,12 @@ export const COMMANDS = [
       "All projects are served together on one dashboard and one port. `add` persists",
       "the project so it is reloaded on the next start. These commands talk to the live",
       "webmux server for this directory (or the server on --port when given).",
+      "",
+      "\"ls\" prints a header line, then one tab-separated line per project with the",
+      "columns prefix, name, path, active.",
     ],
     subcommands: projectSubcommands,
+    json: ["ls: { projects }", "add: the project; setup progress goes to stderr", "rm: { removed: <prefix> }"],
     completion: { kind: "choices", label: "project subcommand", choices: projectSubcommands },
   },
   {
@@ -297,7 +344,7 @@ export const COMMANDS = [
     name: "help",
     summary: "Show help for webmux or one command",
     usage: ["webmux help [<command>] [--json]"],
-    flags: [{ name: "json", help: "Print the command table and the exit codes as JSON" }],
+    json: "The command table and the exit codes; with <command>, that command's entry",
     completion: { kind: "commands" },
   },
 ] as const satisfies readonly CommandSpec[];
@@ -318,13 +365,14 @@ const HELP_FLAG: FlagSpec = { name: "help", short: "h", help: "Show this help me
 /** Global options, accepted before the command (and after `serve`). */
 export const ROOT_FLAGS: FlagSpec[] = [
   { name: "port", value: "N", help: ["Set port (default: 5111).", "Without --port, CLI commands target the live server for this project."] },
+  { name: "json", help: ["Print one JSON object on stdout, errors included.", "Also accepted after the command."] },
   appFlag,
   debugFlag,
   { name: "version", short: "V", help: "Show version number" },
   HELP_FLAG,
 ];
 
-export const ROOT_SYNOPSIS = "webmux [--port N] [--debug] <command> [<args>]";
+export const ROOT_SYNOPSIS = "webmux [--port N] [--json] [--debug] <command> [<args>]";
 
 export function isCommandName(value: string): value is CommandName {
   return COMMANDS.some((command) => command.name === value);
@@ -334,6 +382,22 @@ export function getCommandSpec(name: CommandName): CommandSpec {
   const spec: CommandSpec | undefined = COMMANDS.find((command) => command.name === name);
   if (!spec) throw new Error(`Unknown command: ${name}`);
   return spec;
+}
+
+/** The command's own flags, plus `--json` when it has a JSON output. */
+export function commandFlags(spec: CommandSpec): FlagSpec[] {
+  return [...spec.flags ?? [], ...spec.json ? [JSON_FLAG] : []];
+}
+
+export function supportsJson(name: CommandName): boolean {
+  return getCommandSpec(name).json !== undefined;
+}
+
+/** True when `--json` appears among a command's own arguments (not as the value of another flag). */
+export function commandWantsJson(name: CommandName, args: string[]): boolean {
+  const flags = commandFlags(getCommandSpec(name));
+  if (!flags.includes(JSON_FLAG)) return false;
+  return tokenizeArgs(args, flags).some((token) => token.kind === "option" && token.name === JSON_FLAG.name && args[token.index] === "--json");
 }
 
 /** The first usage line without its inline description, printed after a usage error; the root synopsis for null. */
@@ -397,9 +461,12 @@ export function getCommandUsage(name: CommandName): string {
   if (spec.subcommands) {
     lines.push("", "Subcommands:", ...formatRows(spec.subcommands.map((subcommand) => ({ label: subcommand.name, help: subcommand.help })), 25));
   }
-  const flags = spec.flags ?? [];
+  const flags = commandFlags(spec);
   if (flags.length > 0 || usage.length > 1) {
     lines.push("", "Options:", ...formatFlagRows([...flags, { ...HELP_FLAG, short: undefined }], 25));
+  }
+  if (spec.json) {
+    lines.push("", "JSON output (--json):", ...(typeof spec.json === "string" ? [spec.json] : spec.json).map((line) => `  ${line}`));
   }
   if (spec.exitCodes) {
     lines.push("", "Exit codes (see webmux --help for the shared ones):", ...formatExitCodeRows(spec.exitCodes));
@@ -470,7 +537,7 @@ function checkToken(token: RawArgToken, args: string[], known: Map<string, FlagS
 
 /** Parses a command's arguments against its table entry. Returns null for `--help` / `-h` unless an earlier argument is invalid. */
 export function parseCommandArgs(name: CommandName, args: string[]): ParsedCommandArgs | null {
-  const flags = [...getCommandSpec(name).flags ?? [], HELP_FLAG];
+  const flags = [...commandFlags(getCommandSpec(name)), HELP_FLAG];
   const known = new Map(flags.map((flag) => [flag.name, flag]));
   const tokens: ArgToken[] = [];
   for (const rawToken of tokenizeArgs(args, flags)) {

@@ -185,7 +185,7 @@ describe("runCompletionCommand", () => {
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects"'));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--all --archived --search --all-projects --json"'));
     spy.mockRestore();
   });
 });

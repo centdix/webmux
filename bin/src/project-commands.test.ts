@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import type { ProjectInitState } from "@webmux/api-contract";
-import { awaitProjectSetup, parseProjectArgs } from "./project-commands";
+import { awaitProjectSetup, formatProjectTable, parseProjectArgs, runProjectCommand } from "./project-commands";
 import { CommandUsageError } from "./shared";
 
 describe("parseProjectArgs", () => {
@@ -96,5 +96,60 @@ describe("awaitProjectSetup", () => {
         log: () => {},
       }),
     ).rejects.toThrow("timed out");
+  });
+});
+
+describe("formatProjectTable", () => {
+  it("prints a header and tab-separated columns without glyphs", () => {
+    expect(formatProjectTable([
+      { prefix: "web", name: "Web", path: "/code/web", active: true },
+      { prefix: "api", name: "API", path: "/code/api", active: false },
+    ])).toEqual(["prefix\tname\tpath\tactive", "web\tWeb\t/code/web\ttrue", "api\tAPI\t/code/api\tfalse"]);
+  });
+});
+
+describe("runProjectCommand --json", () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const run = async (args: string[], respond: (call: string) => Response) => {
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`),
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runProjectCommand(args, 5111, { json: true, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
+    return { code, stdout, stderr };
+  };
+
+  it("prints the projects as one JSON object", async () => {
+    const projects = [{ prefix: "web", name: "Web", path: "/code/web", active: true }];
+    const { code, stdout, stderr } = await run(["ls"], () => Response.json({ projects }));
+    expect(code).toBe(0);
+    expect(stdout).toHaveLength(1);
+    expect(JSON.parse(stdout[0])).toEqual({ projects });
+    expect(stderr).toEqual([]);
+  });
+
+  it("prints the command help as JSON for --help", async () => {
+    const { code, stdout } = await run(["--help"], () => Response.json({}));
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout[0])).toMatchObject({ name: "project" });
+  });
+
+  it("prints the removed prefix", async () => {
+    const { code, stdout } = await run(["rm", "web"], () => Response.json({ ok: true }));
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout[0])).toEqual({ removed: "web" });
+  });
+
+  it("prints a failure as a JSON error on stdout", async () => {
+    const { code, stdout, stderr } = await run(["rm", "nope"], () => Response.json({ error: "Project not found" }, { status: 404 }));
+    expect(code).toBe(3);
+    expect(JSON.parse(stdout[0])).toEqual({ error: { code: "not_found", message: "Project not found" } });
+    expect(stderr).toEqual([]);
   });
 });

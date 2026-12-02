@@ -39,4 +39,19 @@ describe("reportError", () => {
     expect(reportError(new CommandUsageError("Missing required argument: <branch>"), { command: "close", stderr: (line) => lines.push(line) })).toBe(2);
     expect(lines).toEqual(["error: Missing required argument: <branch>", "usage: webmux close <branch>"]);
   });
+
+  it("prints one JSON object on stdout with json, and nothing on stderr", () => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = reportError(new NotFoundError("Worktree not found: x"), {
+      command: "close",
+      json: true,
+      stdout: (line) => stdout.push(line),
+      stderr: (line) => stderr.push(line),
+    });
+    expect(code).toBe(3);
+    expect(stdout).toHaveLength(1);
+    expect(JSON.parse(stdout[0])).toEqual({ error: { code: "not_found", message: "Worktree not found: x" } });
+    expect(stderr).toEqual([]);
+  });
 });
