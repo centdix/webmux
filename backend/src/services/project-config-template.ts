@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_ADAPTERS, AGENT_KINDS } from "../agents";
 import type { AgentKind } from "../domain/config";
@@ -53,6 +53,33 @@ function buildRunScriptCommand(packageManager: PackageManager, scriptName: "dev"
 /** Agent a new config defaults to: the first installed one in registry order, else Claude. */
 export function detectDefaultAgent(isInstalled: (binary: string) => boolean = which): AgentKind {
   return AGENT_KINDS.find((agent) => isInstalled(AGENT_ADAPTERS[agent].binary)) ?? "claude";
+}
+
+export interface DefaultProjectConfigResult {
+  /** True when this call wrote the file. */
+  created: boolean;
+  /** The project's config file: the one just written, or the existing one. */
+  configPath: string;
+}
+
+/** Write the default `.webmux.yaml` into `root` unless the repo already has a
+ *  config. Never overwrites: the write is an exclusive create, so if another
+ *  writer gets there first its file is kept. */
+export function writeDefaultProjectConfig(
+  root: string,
+  buildContent: () => string = () => buildStarterTemplate(detectProjectConfigContext(root, detectDefaultAgent())),
+): DefaultProjectConfigResult {
+  const configPath = join(root, ".webmux.yaml");
+  const localPath = join(root, ".webmux.local.yaml");
+  if (existsSync(configPath)) return { created: false, configPath };
+  if (existsSync(localPath)) return { created: false, configPath: localPath };
+  try {
+    writeFileSync(configPath, buildContent(), { flag: "wx" });
+  } catch (err: unknown) {
+    if (err instanceof Error && "code" in err && err.code === "EEXIST") return { created: false, configPath };
+    throw err;
+  }
+  return { created: true, configPath };
 }
 
 export function detectProjectConfigContext(gitRoot: string, defaultAgent: AgentKind): ProjectConfigContext {

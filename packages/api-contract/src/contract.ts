@@ -56,7 +56,6 @@ import {
   AllProjectWorktreesResponseSchema,
   AddProjectRequestSchema,
   AddProjectResponseSchema,
-  ProjectInitsResponseSchema,
   ProjectPrefixParamsSchema,
 } from "./schemas";
 
@@ -66,7 +65,6 @@ const c = initContract();
 export const hubApiPaths = {
   fetchProjects: "/api/projects",
   addProject: "/api/projects",
-  projectInits: "/api/projects/init",
   fetchAllProjectWorktrees: "/api/projects/worktrees",
   removeProject: "/api/projects/:prefix",
   streamNotifications: "/api/notifications/stream",
@@ -498,14 +496,6 @@ export const hubContract = c.router({
     responses: {
       200: AllProjectWorktreesResponseSchema,
       400: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  projectInits: {
-    method: "GET",
-    path: hubApiPaths.projectInits,
-    responses: {
-      200: ProjectInitsResponseSchema,
       500: ErrorResponseSchema,
     },
   },
