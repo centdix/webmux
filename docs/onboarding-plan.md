@@ -1,6 +1,6 @@
 # Onboarding: drop `init`, `project add` writes the default config
 
-Plan for simplifying how a repo becomes a webmux project. Remove this file once all four steps have shipped.
+Plan for simplifying how a repo becomes a webmux project. It ships as a stack of 8 small PRs; the last one deletes this file.
 
 ## Why
 
@@ -11,76 +11,121 @@ Plan for simplifying how a repo becomes a webmux project. Remove this file once 
 
 ## Decisions
 
-1. **`project add` writes the default config.** On a repo without `.webmux.yaml`, `project add` (CLI or dashboard) writes the commented starter template and registers the project in the same request. It runs no agent, has no async setup phases and needs no polling. Its output says that a default config was created and that you can commit it.
-2. **No schema doc.** The default config and its inline comments are the reference. Agents start from the default and tailor it. Keep the template up to date with every supported key.
+1. **`project add` writes the default config.** On a repo without `.webmux.yaml`, `project add` (CLI or dashboard) writes the commented starter template and registers the project in the same request. It runs no agent, has no async setup phases and needs no polling. It never overwrites an existing file.
+2. **No schema doc.** The default config and its inline comments are the reference. A test enforces that every key the config parser reads appears in the template.
 3. **`init` is removed outright.** No deprecated stub is kept.
-4. **Dependency checks move to `serve` and `service install`.** Missing git, tmux or python3, or Bun < 1.3.5, is fatal. Missing `gh`, or `gh` not logged in, is a warning.
-5. **The default profile has `yolo: true`.**
+4. **Dependency checks move to `serve` and `service install`.** Missing git, tmux or python3, or Bun < 1.3.5, is fatal. Missing `gh`, or `gh` not logged in, is a warning. Checking at `service install` time is valid because the unit file captures the installing shell's `PATH` (`bin/src/service.ts`).
+5. **The default profile has `yolo: true`.** Every place that says a default config was created also says agents run without permission prompts.
+6. **No "init" left in the code.** Everything that survives gets a name that says what it does (`project-config-template`, `deps`, `ProjectConfigContext`, …). Nothing named `init`/`Init*` stays for project setup.
 
-## Plan
+## What exists today (inventory)
 
-### 1. `project add` writes the default config; delete agent authoring
+| Area | Init-specific code | Fate |
+| --- | --- | --- |
+| CLI | `bin/src/init.ts`, `init` in `commands.ts` / `STANDALONE_COMMANDS` / `webmux.ts` / completions | dep checks → `bin/src/deps.ts`, rest deleted |
+| CLI | `awaitProjectSetup`, `ProjectSetupPoller` in `project-commands.ts` | deleted |
+| Backend | `services/init-authoring.ts` | template + detection → `services/project-config-template.ts`, agent authoring deleted |
+| Backend | `services/project-init-service.ts` (`ProjectInitTracker`, `runProjectInit`) | deleted |
+| Backend | `server.ts`: `projectInitTracker`, `projectInitDeps`, `authoringAgent`, `apiListProjectInits`, async branch of `apiAddProject` | deleted / rewritten |
+| Backend | `buildInitCommand` + `parseInitStreamLine` in `agents/{claude,codex,opencode,pi}.ts`, `Init*` types in `agents/types.ts` | deleted |
+| Backend | stream helpers in `agents/shared.ts` (`closeAssistant`, `streamSnapshot`, `emitStatus`, `emitWarning`, `extractTextBlocks`, `extractCommandText`, `truncateText`, `extractStructuredMessage`) | deleted — only init stream parsing uses them; chat has its own parser in `adapters/claude-cli.ts` |
+| Backend | `"init"` in `RESERVED_PROJECT_PREFIXES` (`domain/policies.ts`) | removed with the route |
+| Contract | `projectInits` path + endpoint, `ProjectInitState` / `ProjectInitPhase`, `initializing` in the add response | removed |
+| Frontend | phase / pending-init UI in `App.svelte`, `AddProjectForm.svelte`, `WorktreeList.svelte`, `project-rail.ts`, `api.ts`, `types.ts`, `utils.ts` (`projectInitPhaseLabel`) | deleted |
+| Tests | `init-authoring.test.ts`, `project-init-service.test.ts`, init cases in `commands`/`webmux`/`project-commands`/`completions` tests | moved or deleted with their code |
+| Docs | README, `site/src/lib/docs.ts`, `DocsPage.svelte`, `docs/cli-followups.md` | updated |
+
+## PR stack
+
+Each PR builds, passes `bun test` + `bun run check`, and leaves the product working. Order matters: `init.ts` still uses agent authoring until PR 4, so the deletions come after it.
+
+### PR 1 — Extract the config template (pure move)
+
+No behavior change. The diff is a move plus renames.
+
+- Create `backend/src/services/project-config-template.ts` with `buildStarterTemplate`, project-name / main-branch / package-manager detection, and their types.
+- Rename on the way: `InitProjectContext` → `ProjectConfigContext`, `detectInitProjectContext` → `detectProjectConfigContext`, `InitPackageManager` → `PackageManager`. `InitAgent` becomes plain `AgentKind`.
+- `init-authoring.ts` keeps only agent authoring and imports from the new file. Update callers (`server.ts`, `bin/src/init.ts`, `project-init-service.ts`).
+- Move the template/detection cases from `init-authoring.test.ts` to `project-config-template.test.ts`.
+
+### PR 2 — Template content + completeness test
+
+- Header: this is webmux's default config, every option is documented inline, trim what you don't need and commit it.
+- `yolo: true` active in the default profile.
+- Add missing keys (for example `workspace.ide`) and drop keys the parser no longer reads.
+- `defaultAgent` is the first installed agent in registry order (fallback `claude`).
+- Test: uncomment the whole template, parse it with `adapters/config.ts`, and assert that it parses and that every key the parser reads appears in it. This is what keeps decision 2 true.
+
+### PR 3 — `bin/src/deps.ts`, called from `serve` and `service install`
+
+Additive.
+
+- Move the dependency, Bun-version and `gh auth` checks out of `init.ts` into `bin/src/deps.ts` (`checkDependencies(): { fatal: string[]; warnings: string[] }`, pure and testable with an injected `which`).
+- Call it from `serve` and `service install`: print warnings, exit non-zero on fatal.
+- `init.ts` calls `deps.ts` too for now, so nothing is duplicated while it lives.
+
+### PR 4 — Remove `webmux init`
+
+Deletion only.
+
+- Delete `bin/src/init.ts`. Remove `init` from `COMMANDS`, `STANDALONE_COMMANDS`, the dispatch in `webmux.ts`, completions and their tests.
+- Remove the `init` vs `project add` item from `docs/cli-followups.md`.
+
+### PR 5 — `project add` writes the default config (all surfaces)
+
+The only behavior PR. After it, `project-init-service.ts` and the agent-authoring half of `init-authoring.ts` are unreferenced.
 
 Backend:
-- `apiAddProject`: when no config exists, write `buildStarterTemplate(...)` to `<root>/.webmux.yaml`, register the project and return. The response is `{ project, createdConfig, configPath }`; `initializing` is removed.
-- Delete `buildInitPromptSpec`, `buildInitAgentCommand`, `runInitAgentCommand` and the init stream parsing, along with `authoringAgent` and `projectInitDeps` in `server.ts`.
-- Delete `services/project-init-service.ts`, its tests and the `projectInits` route.
-- Delete the `buildInitCommand` and `parseInitStreamLine` adapter hooks (claude, codex, opencode, pi) and the `Init*` types in `agents/types.ts`. Before removing anything from `agents/shared.ts`, check whether chat mode uses it.
-- Rename what remains of `services/init-authoring.ts` to `services/project-config-template.ts`. It keeps project-name, main-branch and package-manager detection plus the template.
-- `defaultAgent` in the template is the first installed agent, in registry order.
+- `apiAddProject`: when no config exists, write the template with an exclusive create (`writeFileSync(path, content, { flag: "wx" })`; `EEXIST` means someone else just wrote it, so load that one), register the project and return `{ project, createdConfig, configPath }`.
+- Delete `services/project-init-service.ts` + its test, `projectInitTracker`, `projectInitDeps`, `authoringAgent`, `apiListProjectInits` and the `projectInits` route.
+- Remove `"init"` from `RESERVED_PROJECT_PREFIXES`.
 
-Template:
-- Make `yolo: true` active in the default profile.
-- The header says this is webmux's default config, that every option is documented inline, and that you can trim it and commit it.
-- Check that every supported key is present (for example `workspace.ide`) and drop any keys that are no longer read.
+Contract (`packages/api-contract`):
+- New `addProject` response schema. Remove `projectInits`, `ProjectInitState`, `ProjectInitPhase`.
 
-API contract (`packages/api-contract`):
-- Update the `addProject` response schema.
-- Remove `projectInits` and the `ProjectInitState` / `ProjectInitPhase` types.
-
-CLI (`bin/src/project-commands.ts`):
+CLI (`bin/src/project-commands.ts`, `commands.ts`):
 - Remove `awaitProjectSetup` and its polling.
-- When a config was created, print:
+- When a config was created:
   ```
   Added myrepo (myrepo) — /path/to/myrepo
-  Created a default .webmux.yaml at /path/to/myrepo/.webmux.yaml.
-  Review it (every option is documented inline) and commit it so your team shares the setup.
+  Created a default .webmux.yaml (agents run with yolo: true).
+  Every option is documented inline — review it and commit it.
   ```
-- `--json` includes `createdConfig` and `configPath`.
+- `--json` includes `createdConfig` and `configPath`. Update the `project` help `json` line (it still says "setup progress goes to stderr").
 
 Frontend:
-- Remove the phase and pending-init UI from `AddProjectForm`, `App`, `WorktreeList`, `project-rail`, `api.ts`, `types.ts` and `utils.ts`.
-- After adding a project that had no config, show a toast with the same "created a default config, commit it" message.
+- Remove the phase / pending-init UI from `App.svelte`, `AddProjectForm.svelte`, `WorktreeList.svelte`, `project-rail.ts`, `api.ts`, `types.ts`, `utils.ts`.
+- After adding a project that had no config, show a toast with the same message.
 
-### 2. Remove `init`; check dependencies in `serve` and `service install`
+Tests: backend (config written, existing config untouched, concurrent `EEXIST`), CLI output + `--json`, frontend api/toast.
 
-- Delete `bin/src/init.ts`. Remove `init` from `commands.ts`, `STANDALONE_COMMANDS`, the dispatch in `webmux.ts`, completions and the tests.
-- Add `bin/src/deps.ts` with the checks from decision 4, and call it from `serve` and `service install`.
-- Remove the `init` vs `project add` item from `cli-followups.md`.
+### PR 6 — Delete agent authoring
 
-### 3. Onboarding when `serve` has no projects
+Deletion only.
 
-Server log at startup when no project is loaded. It also shows in `webmux service logs`:
+- Delete `services/init-authoring.ts` and `init-authoring.test.ts`.
+- Remove `buildInitCommand` / `parseInitStreamLine` and their `build*InitCommand` / `parse*StreamLine` implementations from the four adapters, the `Init*` types from `agents/types.ts`, and the stream helpers from `agents/shared.ts` (listed in the inventory).
+- Done when `git grep -niE '\binit[A-Z_]|Init[A-Z][a-z]|projectInit|init-authoring' backend bin frontend packages` returns nothing about project setup.
 
-```
-No projects yet. Add one:
-  webmux project add /path/to/repo
-This writes a default .webmux.yaml (if missing) and starts serving it.
-Or click "Add project" at http://localhost:5111.
+### PR 7 — Onboarding when `serve` has no projects
 
-Want your agent to set it up? Paste this:
-  <prompt>
-```
+- Shared constant in `packages/api-contract/src/onboarding.ts` (next to `oneshot.ts`): the agent prompt.
+- Server log at startup when no project is loaded (also visible in `webmux service logs`):
+  ```
+  No projects yet. Add one:
+    webmux project add /path/to/repo
+  This writes a default .webmux.yaml (if missing) and starts serving it.
+  Or click "Add project" at http://localhost:5111.
 
-If `serve` was launched inside a git repo that has no config, the first suggestion is `webmux project add .`.
+  Want your agent to set it up? Paste this:
+    <prompt>
+  ```
+  If `serve` was launched inside a git repo that has no config, the first suggestion is `webmux project add .`.
+- Agent prompt:
+  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.
+- Dashboard: `EmptyProjects.svelte` shows the same prompt with a copy button next to the add form.
 
-Agent prompt (one shared constant used by the server log and the dashboard):
-
-> Set up webmux for this repo. Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.
-
-Dashboard: `EmptyProjects` shows the same prompt with a copy button next to the add form.
-
-### 4. Docs
+### PR 8 — Docs, and delete this plan
 
 README:
 - Quick Start: install, `webmux serve`, then `webmux project add` (or the dashboard, or the agent prompt), then optionally `webmux service install`.
@@ -94,3 +139,5 @@ Site (`site/src/lib/docs.ts`, `DocsPage.svelte`):
 - Remove the `init` command entry.
 - Fix the prerequisite hints that mention `init`.
 - Add a "Set up with your agent" block.
+
+Delete `docs/onboarding-plan.md`.
