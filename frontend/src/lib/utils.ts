@@ -1,4 +1,5 @@
-import type { AppConfig, IdeKind, PrEntry, ProjectInitPhase, ProjectRepo, WorktreeCreationPhase, WorktreeInfo } from "./types";
+import { DEFAULT_CONFIG_CREATED_NOTICE } from "@webmux/api-contract";
+import type { AppConfig, IdeKind, PrEntry, ProjectRepo, ToastInput, WorktreeCreationPhase, WorktreeInfo } from "./types";
 import { THEME_KEYS, getTheme } from "./themes";
 import type { ThemeKey } from "./themes";
 
@@ -274,20 +275,12 @@ export function worktreeCreationPhaseLabel(phase: WorktreeCreationPhase | null):
   }
 }
 
-export function projectInitPhaseLabel(phase: ProjectInitPhase | null): string {
-  switch (phase) {
-    case "creating_config":
-      return "Creating .webmux.yaml";
-    case "analyzing":
-      return "Analyzing project structure";
-    case "ready":
-      return "Project ready";
-    case "failed":
-      return "Setup failed";
-    default:
-      return "Setting up";
-  }
-}
+/** Toast for a project add that wrote the default `.webmux.yaml`. */
+export const DEFAULT_CONFIG_CREATED_TOAST: ToastInput = {
+  tone: "success",
+  message: DEFAULT_CONFIG_CREATED_NOTICE[0],
+  detail: DEFAULT_CONFIG_CREATED_NOTICE[1],
+};
 
 export function resolveSelectedId(
   selectedId: string | null,

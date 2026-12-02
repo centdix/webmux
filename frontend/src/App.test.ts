@@ -10,6 +10,7 @@ import type {
   LinearIssue,
   LinearIssuesResponse,
   ProjectWorktreeList,
+  ToastInput,
   WorktreeInfo,
 } from "./lib/types";
 
@@ -153,13 +154,14 @@ vi.mock("./lib/api", () => {
     terminalSocketUrl: vi.fn(() => "ws://localhost/ws"),
     uploadFiles: vi.fn(),
     fetchProjects: vi.fn(async () => []),
-    setUpProject: vi.fn(),
+    addProject: vi.fn(),
     removeProject: vi.fn(),
   };
 });
 
 import App from "./App.svelte";
 import {
+  addProject,
   attachWorktreeConversation,
   connectWorktreeConversationStream,
   dismissNotification,
@@ -168,21 +170,20 @@ import {
   projectApi,
   refreshWorktreeAgentTerminal,
   removeProject,
-  setUpProject,
   setWorktreeLabel,
   setWorktreeProfile,
   subscribeNotifications,
   terminalSocketUrl,
 } from "./lib/api";
-import { WEB_CHAT_UI_STORAGE_KEY } from "./lib/utils";
+import { DEFAULT_CONFIG_CREATED_TOAST, WEB_CHAT_UI_STORAGE_KEY } from "./lib/utils";
 import { WorktreeSelection } from "./lib/worktree-selection.svelte";
 
 const PROJECT = "webmux";
 const api = projectApi(PROJECT);
 
-function renderApp(project = PROJECT): { onNoProjects: Mock<() => void> } {
+function renderApp(project = PROJECT, initialToast: ToastInput | null = null): { onNoProjects: Mock<() => void> } {
   const onNoProjects = vi.fn<() => void>();
-  render(App, { props: { selection: new WorktreeSelection(project), onNoProjects } });
+  render(App, { props: { selection: new WorktreeSelection(project), initialToast, onNoProjects } });
   return { onNoProjects };
 }
 
@@ -1539,10 +1540,12 @@ describe("App create selection", () => {
       expect(projectOfLastCall(api.createWorktree)).toBe("images");
     });
 
+    const imagesSummary = { prefix: "images", name: "images", path: "/repos/images", active: false };
+
     it("adds a project from the rail, which then shows on it", async () => {
-      vi.mocked(setUpProject).mockImplementation(async () => {
+      vi.mocked(addProject).mockImplementation(async () => {
         useImagesProject();
-        return { prefix: "images" };
+        return { project: imagesSummary, createdConfig: false, configPath: "/repos/images/.webmux.yaml" };
       });
       renderApp();
       await screen.findByRole("heading", { name: PROJECT });
@@ -1551,9 +1554,33 @@ describe("App create selection", () => {
       await fireEvent.input(screen.getByLabelText("Path to a git repo"), { target: { value: "/repos/images" } });
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
 
-      expect(setUpProject).toHaveBeenCalledWith("/repos/images", expect.any(Function));
+      expect(addProject).toHaveBeenCalledWith("/repos/images");
       await waitFor(() => expect(railProjectNames()).toEqual([PROJECT, "images"]));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByText(DEFAULT_CONFIG_CREATED_TOAST.message)).not.toBeInTheDocument();
+    });
+
+    it("toasts that a default config with yolo was written when the repo had none", async () => {
+      vi.mocked(addProject).mockImplementation(async () => {
+        useImagesProject();
+        return { project: imagesSummary, createdConfig: true, configPath: "/repos/images/.webmux.yaml" };
+      });
+      renderApp();
+      await screen.findByRole("heading", { name: PROJECT });
+
+      await fireEvent.click(screen.getByRole("button", { name: "Add project" }));
+      await fireEvent.input(screen.getByLabelText("Path to a git repo"), { target: { value: "/repos/images" } });
+      await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
+
+      const toast = await screen.findByRole("alert");
+      expect(toast).toHaveTextContent("Created a default .webmux.yaml (agents run with yolo: true).");
+      expect(toast).toHaveTextContent("Every option is documented inline — review it and commit it.");
+    });
+
+    it("shows the toast it was mounted with", async () => {
+      renderApp(PROJECT, DEFAULT_CONFIG_CREATED_TOAST);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(DEFAULT_CONFIG_CREATED_TOAST.message);
     });
 
     it("removes a project after confirming and moves the selection off it", async () => {

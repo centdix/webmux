@@ -7,15 +7,18 @@ import Root from "./Root.svelte";
 
 let requested: string[] = [];
 
-function stubFetch(projects: string[]): void {
+function stubFetch(projects: string[], createdConfig = false): void {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string | URL | Request) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
       requested.push(url);
-      const body = url === "/api/projects"
-        ? { projects: projects.map((prefix) => ({ prefix, name: prefix, path: `/repos/${prefix}`, active: false })) }
-        : {};
+      const summary = (prefix: string) => ({ prefix, name: prefix, path: `/repos/${prefix}`, active: false });
+      const body = url !== "/api/projects"
+        ? {}
+        : init?.method === "POST"
+          ? { project: summary("gamma"), createdConfig, configPath: "/repos/gamma/.webmux.yaml" }
+          : { projects: projects.map(summary) };
       return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     }),
   );
@@ -68,6 +71,28 @@ describe("Root", () => {
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
     expect(window.location.hash).toBe("");
     expect(localStorage.getItem("wt-last-project")).toBeNull();
+  });
+
+  it("opens a project added from the empty state and hands App the default-config toast", async () => {
+    stubFetch([], true);
+    render(Root, { initial: { kind: "none" } });
+
+    await fireEvent.input(await screen.findByLabelText("Path to a git repo"), { target: { value: "/repos/gamma" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByText("current gamma")).toBeInTheDocument();
+    expect(screen.getByText("toast Created a default .webmux.yaml (agents run with yolo: true).")).toBeInTheDocument();
+  });
+
+  it("hands App no toast when the added repo already had a config", async () => {
+    stubFetch([], false);
+    render(Root, { initial: { kind: "none" } });
+
+    await fireEvent.input(await screen.findByLabelText("Path to a git repo"), { target: { value: "/repos/gamma" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByText("current gamma")).toBeInTheDocument();
+    expect(screen.getByText("toast none")).toBeInTheDocument();
   });
 
   it("shows a retryable error, keeping the hash and last project, when projects fail to load", async () => {

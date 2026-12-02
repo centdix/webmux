@@ -164,63 +164,25 @@ function urlOf(input: string | URL | Request): string {
   return input.url;
 }
 
-describe("setUpProject", () => {
-  it("returns the prefix immediately when the repo is already a project", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      jsonResponse({
-        initializing: false,
-        path: "/repo/y",
-        project: { prefix: "y", name: "Y", path: "/repo/y", active: false },
-      }),
-    ));
-
-    const api = await loadApi();
-    const phases: string[] = [];
-    const result = await api.setUpProject("/repo/y", (phase) => phases.push(phase));
-
-    expect(result).toEqual({ prefix: "y" });
-    expect(phases).toEqual([]); // no setup needed → no phases
-  });
-
-  it("polls the setup tracker and resolves with the prefix when ready", async () => {
+describe("addProject", () => {
+  it("posts the path and returns the project with whether a default config was written", async () => {
+    const response = {
+      project: { prefix: "x", name: "X", path: "/repo/x", active: false },
+      createdConfig: true,
+      configPath: "/repo/x/.webmux.yaml",
+    };
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = urlOf(input);
-      const method = init?.method ?? "GET";
-      if (url.endsWith("/api/projects") && method === "POST") {
-        return jsonResponse({ initializing: true, path: "/repo/x", project: null });
-      }
-      if (url.endsWith("/api/projects/init")) {
-        return jsonResponse({
-          inits: [{ path: "/repo/x", phase: "ready", prefix: "x", name: "X", error: null }],
-        });
-      }
-      throw new Error(`unexpected ${method} ${url}`);
+      expect(urlOf(input)).toMatch(/\/api\/projects$/);
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({ path: "/repo/x" });
+      return jsonResponse(response);
     });
     vi.stubGlobal("fetch", fetchMock);
 
     const api = await loadApi();
-    const phases: string[] = [];
-    const result = await api.setUpProject("/repo/x", (phase) => phases.push(phase));
 
-    expect(result).toEqual({ prefix: "x" });
-    expect(phases).toEqual(["ready"]);
-  });
-
-  it("rejects with the server error when setup fails", async () => {
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = urlOf(input);
-      const method = init?.method ?? "GET";
-      if (url.endsWith("/api/projects") && method === "POST") {
-        return jsonResponse({ initializing: true, path: "/repo/z", project: null });
-      }
-      return jsonResponse({
-        inits: [{ path: "/repo/z", phase: "failed", prefix: null, name: null, error: "not a git repo" }],
-      });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const api = await loadApi();
-    await expect(api.setUpProject("/repo/z", () => {})).rejects.toThrow("not a git repo");
+    expect(await api.addProject("/repo/x")).toEqual(response);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

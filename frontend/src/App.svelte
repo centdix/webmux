@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Component } from "svelte";
+  import { onMount, untrack, type Component } from "svelte";
   import WorktreeList from "./lib/WorktreeList.svelte";
   import TopBar from "./lib/TopBar.svelte";
   import Terminal from "./lib/Terminal.svelte";
@@ -22,6 +22,7 @@
   import BaseDialog from "./lib/BaseDialog.svelte";
   import { lazyDefault } from "./lib/lazy";
   import type {
+    AddProjectResponse,
     AvailableBranch,
     AppConfig,
     AppNotification,
@@ -33,6 +34,7 @@
     LinearIssue,
     LinearIssuesResponse,
     ProjectSummary,
+    ToastInput,
     WorktreeInfo,
     WorktreeRef,
   } from "./lib/types";
@@ -56,6 +58,7 @@
     loadFavoriteWorktreeKeys,
     saveFavoriteWorktreeKeys,
     projectRepos,
+    DEFAULT_CONFIG_CREATED_TOAST,
   } from "./lib/utils";
   import { buildProjectListRows, matchesWorktreeSearch, worktreeRowsOf } from "./lib/worktree-list";
   import { buildProjectRail } from "./lib/project-rail";
@@ -78,7 +81,11 @@
   import { ProjectCache } from "./lib/project-cache.svelte";
   import { ProjectPull, ProjectRemoval } from "./lib/project-actions.svelte";
 
-  let { selection, onNoProjects }: { selection: WorktreeSelection; onNoProjects: () => void } = $props();
+  let {
+    selection,
+    initialToast = null,
+    onNoProjects,
+  }: { selection: WorktreeSelection; initialToast?: ToastInput | null; onNoProjects: () => void } = $props();
 
   const DEFAULT_CONFIG: AppConfig = {
     name: "",
@@ -309,6 +316,11 @@
     info: (message, detail) => showToast({ tone: "info", message, ...(detail ? { detail } : {}) }),
     success: (message, detail) => showToast({ tone: "success", message, ...(detail ? { detail } : {}) }),
     error: (message, detail) => showToast({ tone: "error", message, ...(detail ? { detail } : {}) }),
+  });
+
+  // A project added from the empty state mounts App; its notice shows here.
+  untrack(() => {
+    if (initialToast) showToast(initialToast);
   });
 
   // Sidebar resize
@@ -656,8 +668,9 @@
     selectWorktree(notificationWorktree(n));
   }
 
-  function handleProjectAdded(): void {
+  function handleProjectAdded(result: AddProjectResponse): void {
     showAddProjectDialog = false;
+    if (result.createdConfig) showToast(DEFAULT_CONFIG_CREATED_TOAST);
     void store.refresh();
   }
 
