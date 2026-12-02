@@ -163,31 +163,44 @@ export const COMMANDS = [
     name: "oneshot",
     summary: "Run a worktree start-to-finish, streaming logs to stdout",
     usage: [
-      "webmux oneshot [branch] --prompt <text> [--agent <id>] [--base <branch>] [--profile <name>]",
+      "webmux oneshot [<worktree>] --prompt <text|-> [--agent <id>] [--base <branch>] [--profile <name>]",
       "                        [--env KEY=VALUE]... [--keep-open]",
-      "webmux oneshot --resume <worktree> --prompt <text>",
     ],
     description: [
       "Runs an agent worktree start-to-finish, streaming the conversation to stdout.",
+      "If <worktree> (a branch or an id) exists, it is resumed and the prompt is sent",
+      "to its agent; otherwise it is created, with <worktree> as the new branch name.",
+      "A <worktree> that looks like a worktree id but matches none fails with exit 3.",
       "Does not change the focused tmux session. The server-side oneshot watcher",
-      "closes the worktree session once the agent finishes — even if this CLI is",
+      "closes the worktree session once the agent finishes, even if this CLI is",
       "killed mid-run.",
       "Opening the worktree in the browser and interacting with it disarms the watcher.",
+      "One oneshot runs one agent, so --agent takes a single id.",
+      "With --json, stdout is NDJSON, one event per line, human messages go to stderr:",
+      "  {\"type\":\"started\",\"worktree\":<id>,\"branch\":...,\"resumed\":true|false}",
+      "  {\"type\":\"message\",\"role\":...,\"kind\":...,\"text\":...}   each completed message",
+      "  {\"type\":\"pr\",\"number\":...,\"url\":...,\"state\":\"opened\"|\"merged\"}",
+      "  {\"type\":\"outcome\",\"kind\":...,\"prOpened\":...,\"prs\":[...],\"exitCode\":...}   always last",
     ],
     flags: [
-      { name: "resume", value: "<worktree>", help: "Resume an existing local worktree instead of creating one" },
-      { name: "prompt", value: "<text>", help: "Initial agent prompt (required; follow-up nudge when --resume)" },
-      { name: "agent", value: "<id>", help: "Agent id to launch" },
+      { name: "prompt", value: "<text|->", help: "Agent prompt (required; - reads stdin; sent as a follow-up when resuming)" },
+      { name: "agent", value: "<id>", help: "Agent id to launch (a single one)" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
       { name: "keep-open", help: "Don't auto-close the worktree session when the agent finishes" },
+      { name: "json", help: "Print NDJSON events on stdout; the last line is the outcome" },
     ],
     exitCodes: [
-      { code: 0, meaning: "the agent opened a PR, the user took over from the browser, or the session closed" },
-      { code: 1, meaning: "the agent went idle without opening a PR, or the run failed" },
+      { code: 0, meaning: "the agent finished after opening a PR" },
+      { code: 10, meaning: "the agent finished without opening a PR" },
+      { code: 11, meaning: "the user took over from the browser" },
+      { code: 12, meaning: "the session closed or the worktree was removed before the end" },
+      { code: 1, meaning: "the run failed" },
+      { code: 5, meaning: "the webmux server is unreachable" },
       { code: 130, meaning: "interrupted; the worktree keeps running" },
     ],
+    json: "NDJSON events (see above); the last line is always the outcome",
   },
   {
     name: "show",
@@ -429,7 +442,8 @@ export function getCommandSpec(name: CommandName): CommandSpec {
 
 /** The command's own flags, plus `--json` when it has a JSON output. */
 export function commandFlags(spec: CommandSpec): FlagSpec[] {
-  return [...spec.flags ?? [], ...spec.json ? [JSON_FLAG] : []];
+  const flags = spec.flags ?? [];
+  return spec.json && !flags.some((flag) => flag.name === JSON_FLAG.name) ? [...flags, JSON_FLAG] : [...flags];
 }
 
 export function supportsJson(name: CommandName): boolean {
@@ -439,7 +453,7 @@ export function supportsJson(name: CommandName): boolean {
 /** True when `--json` appears among a command's own arguments (not as the value of another flag). */
 export function commandWantsJson(name: CommandName, args: string[]): boolean {
   const flags = commandFlags(getCommandSpec(name));
-  if (!flags.includes(JSON_FLAG)) return false;
+  if (!flags.some((flag) => flag.name === JSON_FLAG.name)) return false;
   return tokenizeArgs(args, flags).some((token) => token.kind === "option" && token.name === JSON_FLAG.name && args[token.index] === "--json");
 }
 

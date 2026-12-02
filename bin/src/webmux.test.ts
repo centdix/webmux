@@ -79,7 +79,7 @@ describe("webmux entrypoint", () => {
     expect(wantsJson(parseRootArgs(["init", "--json"]))).toBe(false);
   });
 
-  it("rejects the global --json before a command without JSON output, except oneshot", () => {
+  it("rejects the global --json before a command without JSON output", () => {
     expect(() => checkJsonSupport("update", true)).toThrow(new CommandUsageError("webmux update has no JSON output"));
     expect(() => checkJsonSupport("oneshot", true)).not.toThrow();
     expect(() => checkJsonSupport("list", true)).not.toThrow();
