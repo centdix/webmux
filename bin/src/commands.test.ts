@@ -54,7 +54,7 @@ describe("getCommandUsage", () => {
 describe("--json", () => {
   it("is accepted only by commands that declare a JSON output", () => {
     expect(parseCommandArgs("show", ["b", "--json"])?.flag("json")).toBe(true);
-    expect(() => parseCommandArgs("init", ["--json"])).toThrow(new CommandUsageError("Unknown option: --json"));
+    expect(() => parseCommandArgs("update", ["--json"])).toThrow(new CommandUsageError("Unknown option: --json"));
     expect(supportsJson("list")).toBe(true);
     expect(supportsJson("serve")).toBe(false);
   });
@@ -62,7 +62,7 @@ describe("--json", () => {
   it("is found among a command's arguments, but not as another flag's value", () => {
     expect(commandWantsJson("list", ["--all", "--json"])).toBe(true);
     expect(commandWantsJson("send", ["b", "--prompt", "--json"])).toBe(false);
-    expect(commandWantsJson("init", ["--json"])).toBe(false);
+    expect(commandWantsJson("update", ["--json"])).toBe(false);
   });
 
   it("shows the flag and the JSON shape in the command help", () => {

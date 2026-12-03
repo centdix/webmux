@@ -306,13 +306,6 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     await exitWith("completion", () => runCompletionCommand(parsed.commandArgs));
   }
 
-  if (parsed.command === "init") {
-    await exitWith("init", async () => {
-      if (parseNoArgs("init", parsed.commandArgs)) await import("./init.ts");
-      return 0;
-    });
-  }
-
   if (parsed.command === "service") {
     const { default: service } = await import("./service.ts");
     process.exit(await service(parsed.commandArgs, json));
