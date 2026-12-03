@@ -1,6 +1,8 @@
 # Refonte du CLI `webmux` : audit et plan
 
 > **Statut :** ce plan a été implémenté dans la pile `cli-refonte/*` (couches 1 à 10). Le reste du document est conservé comme trace ; la source de vérité du CLI final est `bin/src/commands.ts` et `webmux help`.
+>
+> **Mise à jour :** `webmux init` a depuis été supprimé (pile `onboarding/*`), comme l'envisageait la section 6. `webmux project add` écrit la config par défaut, et la vérification des dépendances se fait dans `serve` et `service install`. Les mentions d'`init` ci-dessous décrivent l'état de l'époque.
 
 État de `main` au 2026-11-29 (après #116 et #117). Lecteur principal du CLI : **un agent** qui pilote webmux en shell ; les humains s'en servent surtout pour `open`. Pas de compatibilité arrière à garder.
 

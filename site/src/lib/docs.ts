@@ -42,7 +42,7 @@ export const featureHighlights: DocFeature[] = [
       "GitHub PR state, CI checks, and review comments are surfaced alongside each worktree instead of living in a separate tab.",
   },
   {
-    title: "Service health and port management",
+    title: "Dev server ports",
     description:
       "Dev servers get a port from webmux port get <label> that no other worktree holds, and the dashboard links each one while it listens.",
   },
@@ -59,6 +59,13 @@ export const featureHighlights: DocFeature[] = [
 ];
 
 export const installCommand = "bun install -g webmux";
+
+export const addProjectCommand = "webmux project add /path/to/your/project";
+
+// Copied verbatim from AGENT_SETUP_"Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured." in packages/api-contract/src/onboarding.ts:
+// the site is a separate npm package outside the Bun workspace, so it can't import it.
+export const agentSetupPrompt =
+  "Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.";
 
 export const defaultsAtAGlance: DocFact[] = [
   { label: "Dashboard command", value: "webmux serve" },
@@ -84,18 +91,18 @@ export const landingQuickStartSteps: DocStep[] = [
     outcome: "This places the webmux CLI in your global Bun bin directory.",
   },
   {
-    title: "Initialize your repo",
-    description: "Create a starter .webmux.yaml in the repository you want to manage.",
-    command: "cd /path/to/your/project\nwebmux init",
-    outcome:
-      "webmux init requires a git repository and verifies git, bun, python3, and tmux before setup.",
-  },
-  {
     title: "Start the dashboard",
-    description: "Launch the local dashboard server for the current project.",
+    description: "Launch the dashboard server that serves all your projects.",
     command: "webmux serve",
     outcome:
-      "The dashboard runs on http://localhost:5111 by default. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface instead of the embedded terminal. Add --app for Chromium app mode or use --server to override the port.",
+      "The dashboard runs on http://localhost:5111 by default. serve checks git, bun, python3, and tmux first. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface instead of the embedded terminal. Add --app for Chromium app mode or use --server to override the port.",
+  },
+  {
+    title: "Add your project",
+    description: "Register a git repository with the dashboard, or click \"Add project\" in it.",
+    command: addProjectCommand,
+    outcome:
+      "If the repo has no .webmux.yaml, webmux writes its default config, with every option documented inline and yolo: true in the default profile. Review it and commit it.",
   },
 ];
 
@@ -107,18 +114,18 @@ export const quickStartSteps: DocStep[] = [
     outcome: "Installs the webmux binary into your global Bun bin directory.",
   },
   {
-    title: "Initialize your repo",
-    description: "Create a project config in the repository you want to manage.",
-    command: "cd /path/to/your/project\nwebmux init",
-    outcome:
-      "Checks dependencies, verifies Bun, optionally checks gh auth status, then creates or adapts .webmux.yaml at the git root.",
-  },
-  {
     title: "Start the dashboard",
     description: "Launch the local app and open the UI in your browser.",
     command: "webmux serve",
     outcome:
-      "Starts the dashboard on http://localhost:5111 unless you override it with --server or WEBMUX_PORT. On mobile, open Codex and Claude worktrees automatically use the built-in chat surface.",
+      "Checks git, bun, python3, and tmux, enforces Bun >= 1.3.5, and warns when gh is missing or not logged in or no agent CLI is installed. Then starts the dashboard on http://localhost:5111 unless you override it with --server or WEBMUX_PORT. With no projects yet, it prints how to add one. Run webmux service install instead to keep it running in the background.",
+  },
+  {
+    title: "Add your project",
+    description: "Register the repository you want to manage, from the CLI or with \"Add project\" in the dashboard.",
+    command: addProjectCommand,
+    outcome:
+      "If the repo has no .webmux.yaml, webmux writes its default config at the git root and serves the project. Every option is documented inline and the default profile has yolo: true, so agents run without permission prompts. An existing config is never overwritten.",
   },
   {
     title: "Create your first worktree",
@@ -133,7 +140,7 @@ export const prerequisites: DocTool[] = [
   {
     name: "bun",
     purpose: "CLI runtime, package manager, and backend runtime.",
-    installHint: "webmux init enforces Bun >= 1.3.5.",
+    installHint: "webmux serve and webmux service install enforce Bun >= 1.3.5.",
   },
   {
     name: "git",
@@ -151,7 +158,7 @@ export const prerequisites: DocTool[] = [
     name: "gh",
     purpose: "Optional, but enables GitHub PR, CI, and review-comment context in the UI.",
     optional: true,
-    installHint: "If installed, webmux init also checks gh auth status.",
+    installHint: "webmux serve and webmux service install warn when gh is missing or not logged in.",
   },
   {
     name: "docker",
@@ -164,24 +171,16 @@ export const rootCommands: DocCommand[] = [
   {
     title: "serve",
     usage: "webmux serve [--server <number>] [--app] [--debug]",
-    description: "Start the dashboard server for the current project.",
+    description: "Start the dashboard server for every project you've added.",
     details: [
-      "Requires .webmux.yaml in the current directory.",
+      "Checks git, bun, python3, and tmux and enforces Bun >= 1.3.5 before starting; warns when gh is missing or not logged in, or no agent CLI is installed.",
+      "Also serves the repo it is launched in when that repo has a .webmux.yaml (for that session only).",
+      "With no projects, prints how to add one, including a prompt to paste into your coding agent.",
       "Reads .env.local first, then .env, before launching.",
       "Starts the dashboard on --server (default: $WEBMUX_PORT, else 5111).",
       "On mobile, open Codex and Claude worktrees use the built-in chat view instead of the embedded terminal.",
       "Restores saved sessions in the background when the server starts, so there is no separate restore command.",
       "Use --app to open a Chromium-based app window after the backend starts.",
-    ],
-  },
-  {
-    title: "init",
-    usage: "webmux init",
-    description: "Interactive project setup for .webmux.yaml.",
-    details: [
-      "Must run inside a git repository.",
-      "Checks git, bun, python3, and tmux, enforces Bun >= 1.3.5, then offers Claude, Codex, or manual starter generation.",
-      "If gh is installed, warns when gh auth login is still needed.",
     ],
   },
   {
@@ -191,6 +190,7 @@ export const rootCommands: DocCommand[] = [
     description: "Manage webmux as a user-level service on Linux or macOS.",
     details: [
       "Uses systemctl --user on Linux and launchctl on macOS.",
+      "install runs the same dependency checks as serve and stops on a missing required tool.",
       "install writes a service file that runs webmux serve --server ... from the git root.",
       "--env KEY=VALUE bakes an env var into the unit (repeatable). Reserved keys PORT, WEBMUX_PROJECT_DIR, PATH are rejected.",
       "By default, install auto-picks LINEAR_API_KEY from the installing shell's environment. Pass --no-auto-env to disable.",
@@ -334,7 +334,11 @@ export const worktreeCommands: DocCommand[] = [
     title: "project",
     usage: "webmux project ls\nwebmux project add [<path>]\nwebmux project rm <prefix>",
     description: "List, add, or remove the projects the dashboard serves.",
-    details: ["add persists the project so it is reloaded on the next start."],
+    details: [
+      "add persists the project so it is reloaded on the next start.",
+      "On a repo without .webmux.yaml, add first writes webmux's default config (every option documented inline, yolo: true in the default profile). It never overwrites an existing config.",
+      "With --json, add prints the project plus createdConfig and configPath.",
+    ],
   },
 ];
 
