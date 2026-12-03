@@ -19,7 +19,7 @@ Tout ce qui suit fait partie du plan, sauf `init` (section 6).
 | `serve` | Lance le serveur et le dashboard | `webmux [--port N] [--app] [--debug] serve` | logs `[BE] …` en continu | code de sortie du backend |
 | `init` | Setup interactif d'un projet (`.webmux.yaml`) | `webmux init` | prompts clack | interactif uniquement |
 | `service` | Installe/pilote le service systemd/launchd | `webmux service install\|uninstall\|restart\|status\|logs [--port N] [--yes] [--env K=V] [--no-auto-env]` | sortie clack | **exit 0 même en cas d'erreur** |
-| `update` | `bun install -g webmux@latest` puis rafraîchit les services | `webmux update` | logs | code de `bun install` (un échec de rafraîchissement de service est ignoré) |
+| `update` | `git pull --ff-only`, `bun install` et `bun run build` dans le checkout, puis rafraîchit les services | `webmux update` | logs | code 1 si le checkout est sale ou pas un dépôt git, sinon code de l'étape qui échoue |
 | `add` | Crée un worktree | `webmux add [branch] [--existing] [--base B] [--profile P] [--agent ID]… [--prompt T] [--env K=V]… [-d] [--from-linear ID]` (+ `--branch` caché) | phases, `Created worktree <b>`, puis **bascule le client tmux** sauf avec `-d` | `Error: …`, exit 1 |
 | `oneshot` | Exécute un agent de bout en bout en streamant la conversation | `webmux oneshot [branch] --prompt T […]` / `webmux oneshot --resume <b> --prompt T` | `[hh:mm:ss] [role] …`, `[event] …` | 0 = PR / l'utilisateur a pris la main / worktree supprimé ; 1 = fini sans PR **ou** erreur ; 130 = Ctrl-C |
 | `list` | Liste les worktrees | `webmux list [--all\|--archived] [--search T] [--all-projects]` | tableau aligné avec des espaces | exit 1 si un projet échoue |

@@ -149,13 +149,8 @@ function parseNoArgs(command: CommandName, args: string[]): boolean {
 }
 
 async function runUpdate(): Promise<number> {
-  console.log("Updating webmux to the latest version...");
-  const proc = Bun.spawn(["bun", "install", "--global", "webmux@latest"], {
-    stdin: "inherit",
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  const code = await proc.exited;
+  const { updateFromSource } = await import("./source-update.ts");
+  const code = await updateFromSource(PKG_ROOT);
   if (code !== 0) return code;
   const { listInstalledServices, updateExitCode, updateInstalledService } = await import("./service-restart.ts");
   const services = listInstalledServices();
