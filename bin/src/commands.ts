@@ -132,10 +132,10 @@ export const COMMANDS = [
   },
   {
     name: "update",
-    summary: "Update webmux to the latest version",
+    summary: "Pull and rebuild the webmux checkout",
     usage: ["webmux update"],
-    description: ["Installs webmux@latest with bun, then regenerates and restarts every installed webmux service."],
-    exitCodes: [{ code: 1, meaning: "the install or the refresh of an installed service failed" }],
+    description: ["Pulls the webmux git checkout the CLI runs from (fast-forward only), runs bun install and bun run build, then regenerates and restarts every installed webmux service. Refuses to run when the checkout has uncommitted changes."],
+    exitCodes: [{ code: 1, meaning: "the checkout is not a git repo or has uncommitted changes, the update or rebuild failed, or the refresh of an installed service failed" }],
   },
   {
     name: "add",

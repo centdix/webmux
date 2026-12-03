@@ -91,8 +91,13 @@ sudo apt install tmux           # or: brew install tmux
 sudo apt install python3        # or: brew install python
 curl -fsSL https://bun.sh/install | bash
 
-# 2. Install webmux
-bun install -g webmux
+# 2. Build webmux from source (this fork is not published to npm)
+git clone https://github.com/centdix/webmux.git
+cd webmux
+bun install
+bun run build
+mkdir -p ~/.bun/bin
+ln -sf "$PWD/bin/webmux.js" ~/.bun/bin/webmux   # puts `webmux` on your PATH
 
 # 3. Start the dashboard
 webmux serve                    # dashboard on http://localhost:5111
@@ -103,6 +108,8 @@ webmux project add /path/to/your/project   # writes a default .webmux.yaml if th
 # 5. Optional: run webmux as a background service instead of `webmux serve`
 webmux service install
 ```
+
+To update, run `webmux update`. It pulls the clone (fast-forward only), runs `bun install` and `bun run build`, then restarts any installed webmux service. It refuses to run if the clone has uncommitted changes.
 
 `webmux serve` and `webmux service install` check your toolchain first. They stop if git, bun, python3 or tmux is missing, or if Bun is older than 1.3.5. They warn, and keep going, when `gh` is missing or not logged in (PR and CI status are then unavailable) or when no agent CLI (`claude`, `codex`, `opencode`, `pi`) is installed.
 
