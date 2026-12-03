@@ -2,8 +2,100 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../adapters/config";
-import { buildStarterTemplate, detectProjectConfigContext } from "../services/project-config-template";
+import { parse as parseYaml } from "yaml";
+import { loadConfig, parseProjectConfig } from "../adapters/config";
+import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "../services/project-config-template";
+
+const COMMENTED_KEY = /^(\s*)# (\s*)(# \s*)*((- )?[A-Za-z_][\w]*:( |$)|- )/;
+const BLOCK_SCALAR = /:\s*[>|]-?$/;
+
+/** Strip one comment level from every commented-out YAML line (keys, list items and the
+ *  continuation lines of block scalars), leaving prose comments alone. */
+function uncommentOnce(text: string): string {
+  let blockIndent: number | null = null;
+  return text.split("\n").map((line) => {
+    const commented = line.match(/^(\s*)# (.*)$/);
+    if (blockIndent !== null) {
+      const content = commented ? commented[1] + commented[2] : line;
+      const indent = content.length - content.trimStart().length;
+      if (commented && content.trim() && indent > blockIndent) return content;
+      blockIndent = null;
+    }
+    const key = line.match(COMMENTED_KEY);
+    if (!key) return line;
+    const uncommented = key[1] + line.slice(key[1].length + 2);
+    if (BLOCK_SCALAR.test(uncommented)) blockIndent = uncommented.length - uncommented.trimStart().length;
+    return uncommented;
+  }).join("\n");
+}
+
+function uncommentAll(text: string): string {
+  let current = text;
+  for (;;) {
+    const next = uncommentOnce(current);
+    if (next === current) return current;
+    current = next;
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Sections whose keys are user-chosen names (profile names, env var names). */
+const NAMED_ENTRY_SECTIONS = new Set(["profiles", "startupEnvs"]);
+
+/** `a.b` path for a key; array items collapse to `[]` and named entries to `*`. */
+function childPath(prefix: string, key: string): string {
+  if (NAMED_ENTRY_SECTIONS.has(prefix)) return `${prefix}.*`;
+  return prefix ? `${prefix}.${key}` : key;
+}
+
+/** Every key path in a parsed YAML document. */
+function documentPaths(value: unknown, prefix = ""): Set<string> {
+  const paths = new Set<string>();
+  if (Array.isArray(value)) {
+    for (const item of value) for (const path of documentPaths(item, `${prefix}[]`)) paths.add(path);
+  } else if (isPlainObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      const path = childPath(prefix, key);
+      paths.add(path);
+      for (const nested of documentPaths(child, path)) paths.add(nested);
+    }
+  }
+  return paths;
+}
+
+/** Wrap a parsed document so every key the parser looks up (present or not) is recorded. */
+function recordReads<T>(value: T, reads: Set<string>, prefix = ""): T {
+  if (typeof value !== "object" || value === null) return value;
+  return new Proxy(value, {
+    get(target, key, receiver): unknown {
+      const child: unknown = Reflect.get(target, key, receiver);
+      if (typeof key !== "string") return child;
+      if (Array.isArray(target)) {
+        return /^\d+$/.test(key) ? recordReads(child, reads, `${prefix}[]`) : child;
+      }
+      const path = childPath(prefix, key);
+      reads.add(path);
+      return recordReads(child, reads, path);
+    },
+  });
+}
+
+/** Keys the parser still looks up only to warn that they are gone. */
+const LEGACY_KEYS = new Set(["services"]);
+
+function fullTemplateDocument(): Record<string, unknown> {
+  const parsed: unknown = parseYaml(uncommentAll(buildStarterTemplate({
+    projectName: "example",
+    mainBranch: "main",
+    defaultAgent: "claude",
+    packageManager: "bun",
+  })));
+  if (!isPlainObject(parsed)) throw new Error("uncommented template is not a YAML mapping");
+  return parsed;
+}
 
 describe("detectProjectConfigContext", () => {
   const tempDirs: string[] = [];
@@ -31,6 +123,51 @@ describe("detectProjectConfigContext", () => {
     expect(context.packageManager).toBe("bun");
     expect(context.mainBranch).toBe("main");
     expect(context.defaultAgent).toBe("claude");
+  });
+});
+
+describe("detectDefaultAgent", () => {
+  it("picks the first installed agent in registry order", () => {
+    expect(detectDefaultAgent((binary) => binary === "opencode" || binary === "codex")).toBe("codex");
+    expect(detectDefaultAgent((binary) => binary === "pi")).toBe("pi");
+  });
+
+  it("falls back to claude when no agent is installed", () => {
+    expect(detectDefaultAgent(() => false)).toBe("claude");
+  });
+});
+
+describe("starter template completeness", () => {
+  it("uncomments into a document the config parser accepts in full", () => {
+    const config = parseProjectConfig(fullTemplateDocument());
+
+    expect(config.workspace.ide).toBe("cursor");
+    expect(config.workspace.autoPull).toEqual({ enabled: false, intervalSeconds: 300 });
+    expect(config.profiles.default.yolo).toBe(true);
+    expect(config.profiles.default.envPassthrough).toEqual(["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
+    expect(config.profiles.default.panes.map((pane) => pane.id)).toEqual(["agent", "app", "shell"]);
+    expect(config.profiles.sandbox.runtime).toBe("docker");
+    expect(config.profiles.sandbox.image).toBe("ghcr.io/your-org/your-image:latest");
+    expect(config.profiles.sandbox.mounts).toHaveLength(1);
+    expect(config.integrations.github.linkedRepos).toHaveLength(1);
+    expect(config.integrations.linear.watchTeams).toEqual(["ENG", "OPS"]);
+    expect(config.lifecycleHooks.postCreate).toBe("bun install");
+    expect(config.autoName?.systemPrompt).toBe("Generate a short kebab-case git branch name.");
+    expect(config.oneshot.systemPrompt).toBe("Finish the task without asking questions, then open a pull request.");
+  });
+
+  it("documents every key the config parser reads", () => {
+    const document = fullTemplateDocument();
+    const reads = new Set<string>();
+    parseProjectConfig(recordReads(document, reads));
+
+    const documented = documentPaths(document);
+    const missing = [...reads].filter((path) => !documented.has(path) && !LEGACY_KEYS.has(path));
+
+    // Sanity check that the proxy really saw the parser walk into nested sections.
+    expect(reads).toContain("profiles.*.panes[].workingDir");
+    expect(reads).toContain("integrations.linear.watchTeams");
+    expect(missing).toEqual([]);
   });
 });
 
@@ -89,7 +226,9 @@ describe("buildStarterTemplate", () => {
     expect(template).toContain("# Git branch new worktrees start from.");
     expect(template).toContain("# Panes define the tmux layout created for each worktree session.");
     expect(template).toContain("# systemPrompt: >");
-    expect(template).toContain("# yolo: true");
+    expect(template).toContain("\n    yolo: true\n");
+    expect(template).toContain("# ide: cursor");
+    expect(template).toContain("# oneshot:");
     expect(template).toContain("#   sizePct: 50");
     expect(template).toContain("#   cwd: repo");
     expect(template).toContain("# sandbox:");

@@ -313,7 +313,7 @@ function parseConfigDocument(text: string): Record<string, unknown> {
   return isRecord(parsed) ? parsed : {};
 }
 
-function parseProjectConfig(parsed: Record<string, unknown>): ProjectConfig {
+export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConfig {
   if (parsed.services !== undefined) {
     log.warn("[config] `services` is no longer supported; use `webmux port get`");
   }

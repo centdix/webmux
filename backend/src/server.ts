@@ -68,7 +68,7 @@ import {
   buildInitPromptSpec,
   runInitAgentCommand,
 } from "./services/init-authoring";
-import { buildStarterTemplate, detectProjectConfigContext } from "./services/project-config-template";
+import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "./services/project-config-template";
 import {
   ProjectInitTracker,
   runProjectInit,
@@ -2392,9 +2392,8 @@ function hasProjectConfig(root: string): boolean {
   return existsSync(join(root, ".webmux.yaml")) || existsSync(join(root, ".webmux.local.yaml"));
 }
 
-/** Agent used to author config on setup. Prefer Claude; use Codex only when
- *  it's the one actually installed. With neither present, default the
- *  scaffolded config to Claude (analysis is skipped, but the file persists). */
+/** Agent that adapts the scaffolded config on setup. Prefer Claude; use Codex
+ *  only when it's the one actually installed. */
 function authoringAgent(): AgentKind {
   return which("codex") && !which("claude") ? "codex" : "claude";
 }
@@ -2406,7 +2405,7 @@ const ANALYZE_TIMEOUT_MS = 120_000;
 const projectInitDeps: ProjectInitDeps = {
   analyzerAvailable: () => which("claude") || which("codex"),
   scaffold: async (root) => {
-    const context = detectProjectConfigContext(root, authoringAgent());
+    const context = detectProjectConfigContext(root, detectDefaultAgent());
     await Bun.write(join(root, ".webmux.yaml"), buildStarterTemplate(context));
   },
   analyze: async (root) => {
