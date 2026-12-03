@@ -15,6 +15,7 @@ import type {
 } from "@webmux/api-contract";
 
 export type {
+  AddProjectResponse,
   AgentsUiConversationEvent,
   AgentsUiConversationMessage,
   AgentsUiConversationMessageDeltaEvent,
@@ -56,8 +57,6 @@ export type {
   PrComment,
   PrEntry,
   ProfileConfig,
-  ProjectInitPhase,
-  ProjectInitState,
   ProjectSnapshot,
   ProjectSummary,
   ProjectWorktreeSnapshot,

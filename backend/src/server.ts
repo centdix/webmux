@@ -62,18 +62,7 @@ import {
   type ProjectConfig,
 } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
-import { which } from "./lib/shell";
-import {
-  buildInitAgentCommand,
-  buildInitPromptSpec,
-  runInitAgentCommand,
-} from "./services/init-authoring";
-import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "./services/project-config-template";
-import {
-  ProjectInitTracker,
-  runProjectInit,
-  type ProjectInitDeps,
-} from "./services/project-init-service";
+import { writeDefaultProjectConfig } from "./services/project-config-template";
 import { isRecord, isStringArray } from "./lib/type-guards";
 import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
 import { DashboardActivityTracker, FOCUSED_PR_SYNC_INTERVAL_MS } from "./services/dashboard-activity";
@@ -146,7 +135,6 @@ import {
   WorktreeConversationService,
   resolveCodexAppServerLaunchContext,
 } from "./services/worktree-conversation-service";
-import type { AgentKind } from "./domain/config";
 import { parseRuntimeEvent } from "./domain/events";
 import type {
   AgentsUiConversationEvent,
@@ -2292,9 +2280,6 @@ const dashboardActivity = new DashboardActivityTracker();
 // removed and track whether a project is currently being viewed (`active`).
 const openSockets = new Map<string, Set<ServerWebSocket<WsData>>>();
 const instanceRegistry = createInstanceRegistry();
-// Tracks on-add project setups (scaffold config → analyze with Claude → ready)
-// so the UI + CLI can show progress. Hub-level: one per machine, keyed by repo.
-const projectInitTracker = new ProjectInitTracker();
 // Merged notification stream of every served project (`GET /api/notifications/stream`).
 const notificationHub = new NotificationHub();
 let manager: ProjectManager;
@@ -2387,39 +2372,6 @@ async function apiListAllProjectWorktrees(req: Request): Promise<Response> {
   return jsonResponse({ projects });
 }
 
-/** A repo is a webmux project once it has a config file. */
-function hasProjectConfig(root: string): boolean {
-  return existsSync(join(root, ".webmux.yaml")) || existsSync(join(root, ".webmux.local.yaml"));
-}
-
-/** Agent that adapts the scaffolded config on setup. Prefer Claude; use Codex
- *  only when it's the one actually installed. */
-function authoringAgent(): AgentKind {
-  return which("codex") && !which("claude") ? "codex" : "claude";
-}
-
-const ANALYZE_TIMEOUT_MS = 120_000;
-
-/** I/O for the on-add setup flow. The server is local, so it spawns the agent
- *  with the repo as cwd to scaffold + flesh out `.webmux.yaml`, then registers. */
-const projectInitDeps: ProjectInitDeps = {
-  analyzerAvailable: () => which("claude") || which("codex"),
-  scaffold: async (root) => {
-    const context = detectProjectConfigContext(root, detectDefaultAgent());
-    await Bun.write(join(root, ".webmux.yaml"), buildStarterTemplate(context));
-  },
-  analyze: async (root) => {
-    const agent = authoringAgent();
-    const spec = buildInitAgentCommand(agent, buildInitPromptSpec(detectProjectConfigContext(root, agent)));
-    await runInitAgentCommand(spec, root, { timeoutMs: ANALYZE_TIMEOUT_MS });
-  },
-  register: (root) => {
-    const project = manager.add(root);
-    reloadRoutes();
-    return { prefix: project.prefix, name: project.entry.name };
-  },
-};
-
 async function apiAddProject(req: BunRequest): Promise<Response> {
   const body: unknown = await req.json().catch(() => null);
   if (!isRecord(body) || typeof body.path !== "string" || body.path.trim() === "") {
@@ -2429,46 +2381,14 @@ async function apiAddProject(req: BunRequest): Promise<Response> {
   if (!isGitRepo(inputPath)) return errorResponse(`Not a git repository: ${inputPath}`, 400);
   const root = projectRoot(inputPath);
 
-  // Already served → register now, no setup job.
-  const existing = manager.getByPath(root);
-  if (existing) {
-    return jsonResponse({ initializing: false, path: root, project: toProjectSummary(existing) });
-  }
-
-  // A setup is already in flight for this repo (double-click / second tab):
-  // send the caller to the poller. Checked before `hasProjectConfig` because
-  // setup writes `.webmux.yaml` mid-run — without this guard a second request
-  // would see that half-written config and register from it before analysis
-  // finishes, bypassing the enriched result and the phase UI.
-  if (projectInitTracker.isActive(root)) {
-    return jsonResponse({ initializing: true, path: root, project: null });
-  }
-
-  // Already a webmux project → register immediately.
-  if (hasProjectConfig(root)) {
-    const project = manager.add(root);
+  const { created, configPath } = writeDefaultProjectConfig(root);
+  if (created) log.info(`[projects] wrote default config ${configPath}`);
+  let project = manager.getByPath(root);
+  if (!project) {
+    project = manager.add(root);
     reloadRoutes();
-    return jsonResponse({ initializing: false, path: root, project: toProjectSummary(project) });
   }
-
-  // No config → scaffold + analyze + register asynchronously; the client polls
-  // `projectInits` for progress and the resulting prefix. runProjectInit sets
-  // the first phase synchronously before its first await, so a concurrent
-  // request observes `isActive` above without setting it here too.
-  void runProjectInit(projectInitTracker, root, projectInitDeps);
-  return jsonResponse({ initializing: true, path: root, project: null });
-}
-
-function apiListProjectInits(): Response {
-  return jsonResponse({
-    inits: projectInitTracker.list().map((s) => ({
-      path: s.path,
-      phase: s.phase,
-      prefix: s.prefix,
-      name: s.name,
-      error: s.error,
-    })),
-  });
+  return jsonResponse({ project: toProjectSummary(project), createdConfig: created, configPath });
 }
 
 /** Run each open socket's per-project cleanup (tmux detach, agents unsubscribe)
@@ -2510,9 +2430,6 @@ function buildServeRoutes(): ProjectRoutes {
     [hubApiPaths.fetchProjects]: {
       GET: () => apiListProjects(),
       POST: (req) => catchingRoute("POST /api/projects", () => apiAddProject(req)),
-    },
-    [hubApiPaths.projectInits]: {
-      GET: () => apiListProjectInits(),
     },
     [hubApiPaths.fetchAllProjectWorktrees]: {
       GET: (req) => catchingRoute("GET /api/projects/worktrees", () => apiListAllProjectWorktrees(req)),

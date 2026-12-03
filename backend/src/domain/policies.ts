@@ -31,13 +31,12 @@ export function isValidEnvKey(key: string): boolean {
 
 /** Path segments a derived project prefix must never take. `api`, `ws` and
  *  `assets` are owned at the root (the SPA still lives under `/<prefix>/`);
- *  `init` and `worktrees` are static hub routes under
- *  `/api/projects/`, where every project's routes are mounted. */
+ *  `worktrees` is a static hub route under `/api/projects/`, where every
+ *  project's routes are mounted. */
 export const RESERVED_PROJECT_PREFIXES: ReadonlySet<string> = new Set([
   "api",
   "ws",
   "assets",
-  "init",
   "worktrees",
 ]);
 

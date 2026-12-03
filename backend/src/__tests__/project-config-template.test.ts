@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { loadConfig, parseProjectConfig } from "../adapters/config";
-import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "../services/project-config-template";
+import {
+  buildStarterTemplate,
+  detectDefaultAgent,
+  detectProjectConfigContext,
+  writeDefaultProjectConfig,
+} from "../services/project-config-template";
 
 const COMMENTED_KEY = /^(\s*)# (\s*)(# \s*)*((- )?[A-Za-z_][\w]*:( |$)|- )/;
 const BLOCK_SCALAR = /:\s*[>|]-?$/;
@@ -275,5 +281,71 @@ describe("buildStarterTemplate", () => {
     expect(template).not.toContain("urlTemplate");
     expect(template).not.toContain("${PORT}");
     expect(template).toContain("#   command: PORT=$(webmux port get app) npm run dev");
+  });
+});
+
+describe("writeDefaultProjectConfig", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function tempRepo(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-default-config-"));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  it("writes the template when the repo has no config", async () => {
+    const dir = await tempRepo();
+
+    const result = writeDefaultProjectConfig(dir, () => "name: fresh\n");
+
+    expect(result).toEqual({ created: true, configPath: join(dir, ".webmux.yaml") });
+    expect(await readFile(join(dir, ".webmux.yaml"), "utf8")).toBe("name: fresh\n");
+  });
+
+  it("writes the real starter template by default", async () => {
+    const dir = await tempRepo();
+    Bun.spawnSync(["git", "init", "-b", "main"], { cwd: dir });
+
+    expect(writeDefaultProjectConfig(dir).created).toBe(true);
+    const written = await readFile(join(dir, ".webmux.yaml"), "utf8");
+    expect(written).toContain("This is webmux's default config.");
+    expect(written).toContain("yolo: true");
+  });
+
+  it("leaves an existing .webmux.yaml untouched", async () => {
+    const dir = await tempRepo();
+    await Bun.write(join(dir, ".webmux.yaml"), "name: mine\n");
+
+    const result = writeDefaultProjectConfig(dir, () => "name: template\n");
+
+    expect(result).toEqual({ created: false, configPath: join(dir, ".webmux.yaml") });
+    expect(await readFile(join(dir, ".webmux.yaml"), "utf8")).toBe("name: mine\n");
+  });
+
+  it("treats a .webmux.local.yaml as an existing config", async () => {
+    const dir = await tempRepo();
+    await Bun.write(join(dir, ".webmux.local.yaml"), "name: local\n");
+
+    const result = writeDefaultProjectConfig(dir, () => "name: template\n");
+
+    expect(result).toEqual({ created: false, configPath: join(dir, ".webmux.local.yaml") });
+    expect(await Bun.file(join(dir, ".webmux.yaml")).exists()).toBe(false);
+  });
+
+  it("keeps the other writer's file when it lands between the check and the write", async () => {
+    const dir = await tempRepo();
+    const configPath = join(dir, ".webmux.yaml");
+
+    const result = writeDefaultProjectConfig(dir, () => {
+      writeFileSync(configPath, "name: racer\n");
+      return "name: template\n";
+    });
+
+    expect(result).toEqual({ created: false, configPath });
+    expect(await readFile(configPath, "utf8")).toBe("name: racer\n");
   });
 });

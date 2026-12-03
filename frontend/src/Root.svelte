@@ -5,9 +5,9 @@
   import EmptyProjects from "./lib/EmptyProjects.svelte";
   import { resolveInitialProject } from "./lib/api";
   import { writeLocationHash } from "./lib/project-location";
-  import { applyTheme, loadSavedTheme, saveLastProject } from "./lib/utils";
+  import { applyTheme, DEFAULT_CONFIG_CREATED_TOAST, loadSavedTheme, saveLastProject } from "./lib/utils";
   import { WorktreeSelection } from "./lib/worktree-selection.svelte";
-  import type { InitialProject } from "./lib/types";
+  import type { AddProjectResponse, InitialProject, ToastInput } from "./lib/types";
 
   let { initial }: { initial: InitialProject } = $props();
 
@@ -16,6 +16,8 @@
   let selection = $state<WorktreeSelection | null>(null);
   let loadError = $state<string | null>(null);
   let retrying = $state(false);
+  /** Shown by App once it mounts, for a project added from the empty state. */
+  let addedToast = $state<ToastInput | null>(null);
 
   // The empty and error states render before App, which owns theme changes.
   applyTheme(loadSavedTheme());
@@ -46,6 +48,11 @@
     openProject(result.kind === "project" ? result.prefix : null);
   }
 
+  function handleProjectAdded(result: AddProjectResponse): void {
+    addedToast = result.createdConfig ? DEFAULT_CONFIG_CREATED_TOAST : null;
+    openProject(result.project.prefix);
+  }
+
   async function retry(): Promise<void> {
     retrying = true;
     applyInitial(await resolveInitialProject());
@@ -62,7 +69,7 @@
     </div>
   </div>
 {:else if selection === null}
-  <EmptyProjects onProjectAdded={openProject} />
+  <EmptyProjects onProjectAdded={handleProjectAdded} />
 {:else}
-  <App {selection} onNoProjects={() => openProject(null)} />
+  <App {selection} initialToast={addedToast} onNoProjects={() => openProject(null)} />
 {/if}
