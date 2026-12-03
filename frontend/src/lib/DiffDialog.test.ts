@@ -7,6 +7,7 @@ vi.mock("./api", () => {
 });
 
 import DiffDialog from "./DiffDialog.svelte";
+import DiffDialogHost from "../test-fixtures/DiffDialogHost.svelte";
 import { projectApi } from "./api";
 
 const api = projectApi("myproject");
@@ -111,5 +112,24 @@ describe("DiffDialog", () => {
     await screen.findByRole("button", { name: "Current diff" });
 
     expect(container.querySelector(".d2h-wrapper")).toHaveClass("d2h-dark-color-scheme");
+  });
+
+  it("does not refetch when the parent passes a fresh worktree object with the same id", async () => {
+    vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      uncommitted: "",
+      uncommittedTruncated: false,
+      gitStatus: "M  src/a.ts",
+      unpushedCommits: [],
+    });
+
+    const { rerender } = render(DiffDialogHost, {
+      props: { worktree: { id: "wt-1", branch: "feature/poll" } },
+    });
+    await screen.findByRole("button", { name: "Git status (1)" });
+
+    await rerender({ worktree: { id: "wt-1", branch: "feature/poll" } });
+
+    expect(api.fetchWorktreeDiff).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Loading diff...")).toBeNull();
   });
 });
