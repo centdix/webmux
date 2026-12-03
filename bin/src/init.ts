@@ -5,16 +5,15 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { run, which, getGitRoot } from "./shared.ts";
 import { AGENT_ADAPTERS, AGENT_KINDS } from "../../backend/src/agents/index.ts";
+import type { AgentKind } from "../../backend/src/domain/config.ts";
 import {
   buildInitAgentCommand,
   buildInitPromptSpec,
-  buildStarterTemplate,
-  detectInitProjectContext,
   runInitAgentCommand,
-  type InitAgent,
   type InitAgentStreamEvent,
   type InitAuthoringChoice,
 } from "../../backend/src/services/init-authoring.ts";
+import { buildStarterTemplate, detectProjectConfigContext } from "../../backend/src/services/project-config-template.ts";
 
 // ── Dependency checks ───────────────────────────────────────────────────────
 
@@ -53,16 +52,16 @@ function checkDeps(): Dep[] {
   return missing;
 }
 
-function agentLabel(agent: InitAgent): string {
+function agentLabel(agent: AgentKind): string {
   return AGENT_ADAPTERS[agent].label;
 }
 
-function isAgentInstalled(agent: InitAgent): boolean {
+function isAgentInstalled(agent: AgentKind): boolean {
   return Boolean(which(AGENT_ADAPTERS[agent].binary));
 }
 
 /** Agent the generated config should default to: the first installed one, in registry order. */
-function defaultTemplateAgent(): InitAgent {
+function defaultTemplateAgent(): AgentKind {
   return AGENT_KINDS.find(isAgentInstalled) ?? "claude";
 }
 
@@ -217,8 +216,8 @@ if (existsSync(webmuxYaml)) {
     process.exit(1);
   }
 
-  const selectedAgent: InitAgent = choice === "manual" ? defaultTemplateAgent() : choice;
-  const context = detectInitProjectContext(gitRoot, selectedAgent);
+  const selectedAgent: AgentKind = choice === "manual" ? defaultTemplateAgent() : choice;
+  const context = detectProjectConfigContext(gitRoot, selectedAgent);
 
   if (choice === "manual") {
     await Bun.write(

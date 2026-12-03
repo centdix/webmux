@@ -66,11 +66,9 @@ import { which } from "./lib/shell";
 import {
   buildInitAgentCommand,
   buildInitPromptSpec,
-  buildStarterTemplate,
-  detectInitProjectContext,
   runInitAgentCommand,
-  type InitAgent,
 } from "./services/init-authoring";
+import { buildStarterTemplate, detectProjectConfigContext } from "./services/project-config-template";
 import {
   ProjectInitTracker,
   runProjectInit,
@@ -148,6 +146,7 @@ import {
   WorktreeConversationService,
   resolveCodexAppServerLaunchContext,
 } from "./services/worktree-conversation-service";
+import type { AgentKind } from "./domain/config";
 import { parseRuntimeEvent } from "./domain/events";
 import type {
   AgentsUiConversationEvent,
@@ -2396,7 +2395,7 @@ function hasProjectConfig(root: string): boolean {
 /** Agent used to author config on setup. Prefer Claude; use Codex only when
  *  it's the one actually installed. With neither present, default the
  *  scaffolded config to Claude (analysis is skipped, but the file persists). */
-function authoringAgent(): InitAgent {
+function authoringAgent(): AgentKind {
   return which("codex") && !which("claude") ? "codex" : "claude";
 }
 
@@ -2407,12 +2406,12 @@ const ANALYZE_TIMEOUT_MS = 120_000;
 const projectInitDeps: ProjectInitDeps = {
   analyzerAvailable: () => which("claude") || which("codex"),
   scaffold: async (root) => {
-    const context = detectInitProjectContext(root, authoringAgent());
+    const context = detectProjectConfigContext(root, authoringAgent());
     await Bun.write(join(root, ".webmux.yaml"), buildStarterTemplate(context));
   },
   analyze: async (root) => {
     const agent = authoringAgent();
-    const spec = buildInitAgentCommand(agent, buildInitPromptSpec(detectInitProjectContext(root, agent)));
+    const spec = buildInitAgentCommand(agent, buildInitPromptSpec(detectProjectConfigContext(root, agent)));
     await runInitAgentCommand(spec, root, { timeoutMs: ANALYZE_TIMEOUT_MS });
   },
   register: (root) => {
