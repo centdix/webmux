@@ -119,7 +119,7 @@ With no projects yet, `webmux serve` prints how to add one, and the dashboard op
 - **Dashboard:** "Add project" on the empty dashboard, or the `+` at the bottom of the project rail.
 - **Your agent:** paste this prompt into your coding agent (the dashboard and `webmux serve` show it too, with a copy button in the dashboard):
 
-  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.
+  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve`. Run `webmux project add .`: it writes a default `.webmux.yaml` whose comments document every option. Read those comments and the repo, then tell me what the config lets me set up here, with a concrete suggestion for each. Ask me what I want, wait for my answer, then edit the config accordingly.
 
 When the repo has no `.webmux.yaml`, adding it writes webmux's default config. Every option is documented inline in that file, so it is the configuration reference for you and your agent: review it, trim what you don't need, and commit it. The default profile has `yolo: true`, so agents run without permission prompts; set `yolo: false` to keep them. An existing `.webmux.yaml` is never overwritten.
 
