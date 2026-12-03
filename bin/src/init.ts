@@ -3,7 +3,8 @@
 import * as p from "@clack/prompts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { run, which, getGitRoot } from "./shared.ts";
+import { which, getGitRoot } from "./shared.ts";
+import { checkDependencies, printDependencyReport } from "./deps.ts";
 import { AGENT_ADAPTERS, AGENT_KINDS } from "../../backend/src/agents/index.ts";
 import type { AgentKind } from "../../backend/src/domain/config.ts";
 import {
@@ -14,43 +15,6 @@ import {
   type InitAuthoringChoice,
 } from "../../backend/src/services/init-authoring.ts";
 import { buildStarterTemplate, detectDefaultAgent, detectProjectConfigContext } from "../../backend/src/services/project-config-template.ts";
-
-// ── Dependency checks ───────────────────────────────────────────────────────
-
-interface Dep {
-  tool: string;
-  required: boolean;
-  hint: string;
-}
-
-const deps: Dep[] = [
-  { tool: "git", required: true, hint: "https://git-scm.com/downloads" },
-  { tool: "bun", required: true, hint: "https://bun.sh" },
-  { tool: "python3", required: true, hint: "https://www.python.org/downloads/  or  brew install python  or  sudo apt install python3" },
-  { tool: "tmux", required: true, hint: "brew install tmux / sudo apt install tmux" },
-  { tool: "gh", required: false, hint: "brew install gh  then  gh auth login" },
-  { tool: "claude", required: false, hint: "Install the Claude Code CLI to let Claude scaffold .webmux.yaml" },
-  { tool: "codex", required: false, hint: "Install the Codex CLI to let Codex scaffold .webmux.yaml" },
-  { tool: "opencode", required: false, hint: "Install the opencode CLI to let opencode scaffold .webmux.yaml" },
-  { tool: "pi", required: false, hint: "Install the pi CLI to let pi scaffold .webmux.yaml" },
-  { tool: "docker", required: false, hint: "https://docs.docker.com/get-started/get-docker/" },
-];
-
-function checkDeps(): Dep[] {
-  const missing: Dep[] = [];
-  for (const dep of deps) {
-    const found = which(dep.tool);
-    if (found) {
-      console.log(`  ✓ ${dep.tool}`);
-    } else if (dep.required) {
-      console.log(`  ✗ ${dep.tool} — not found (required)`);
-      missing.push(dep);
-    } else {
-      console.log(`  ○ ${dep.tool} — not found (optional)`);
-    }
-  }
-  return missing;
-}
 
 function agentLabel(agent: AgentKind): string {
   return AGENT_ADAPTERS[agent].label;
@@ -137,42 +101,9 @@ p.log.success(`Git root: ${gitRoot}`);
 // Step 2 — Dependency checks
 p.log.step("Checking dependencies...");
 
-const missing = checkDeps();
-
-if (missing.length > 0) {
-  const lines = missing.map((d) => `  ${d.tool}: ${d.hint}`).join("\n");
-  p.note(lines, "Install these required dependencies, then re-run webmux init");
-  p.outro("Setup incomplete.");
+if (!printDependencyReport(checkDependencies(), { warn: p.log.warning, error: p.log.error })) {
+  p.outro("Setup incomplete. Fix the problems above, then re-run webmux init.");
   process.exit(1);
-}
-
-// Step 2b — Bun version check (>= 1.3.5 required)
-const MIN_BUN_VERSION = "1.3.5";
-const bunVersionResult = run("bun", ["--version"]);
-if (bunVersionResult.success) {
-  const bunVersion = bunVersionResult.stdout.toString().trim();
-  const [major, minor, patch] = bunVersion.split(".").map(Number);
-  const [reqMajor, reqMinor, reqPatch] = MIN_BUN_VERSION.split(".").map(Number);
-  const tooOld =
-    major < reqMajor ||
-    (major === reqMajor && minor < reqMinor) ||
-    (major === reqMajor && minor === reqMinor && patch < reqPatch);
-  if (tooOld) {
-    p.log.error(`Bun ${bunVersion} is too old. webmux requires Bun >= ${MIN_BUN_VERSION}.`);
-    p.log.info("Upgrade with: bun upgrade");
-    p.outro("Setup incomplete.");
-    process.exit(1);
-  }
-}
-
-// Step 3 — gh auth check
-if (which("gh")) {
-  const ghAuth = run("gh", ["auth", "status"]);
-  if (!ghAuth.success) {
-    p.log.warning("gh is installed but not authenticated. Run: gh auth login");
-  } else {
-    p.log.success("gh — authenticated");
-  }
 }
 
 // Step 4 — .webmux.yaml

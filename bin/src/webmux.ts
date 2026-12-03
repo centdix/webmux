@@ -9,6 +9,7 @@ import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
 import { CommandUsageError, ROOT_FLAGS, commandWantsJson, getCommandUsage, isCommandName, isWorktreeCommandName, parseNoArgCommand, supportsJson, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
 import { reportError } from "./errors";
+import { EXIT_CODES } from "./exit-codes";
 import { getRootUsage } from "./help";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -381,6 +382,9 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     const message = extra.startsWith("-") ? `Unknown option: ${extra}` : `Unexpected argument: ${extra}`;
     process.exit(reportError(new CommandUsageError(message), { command: "serve" }));
   }
+
+  const { checkDependencies, printDependencyReport } = await import("./deps.ts");
+  if (!printDependencyReport(checkDependencies())) process.exit(EXIT_CODES.failed);
 
   // No `.webmux.yaml` requirement here: the server serves every known project
   // (from ~/.webmux/projects.json) on one port and auto-adds the cwd repo when
