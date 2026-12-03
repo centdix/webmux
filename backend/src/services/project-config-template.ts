@@ -101,9 +101,6 @@ export function buildStarterTemplate(input: {
   const defaultAgent = input.defaultAgent ?? "claude";
   const packageManager = input.packageManager ?? "npm";
   const devCommand = buildRunScriptCommand(packageManager, "dev");
-  // Branch auto-naming only runs on Claude or Codex, so the commented example keeps a
-  // supported provider even when worktrees default to another agent.
-  const autoNameProvider = defaultAgent === "codex" ? "codex" : "claude";
 
   return `# This is webmux's default config. Every option is documented inline:
 # the active keys are a minimal working setup and the commented examples show
@@ -259,15 +256,17 @@ startupEnvs:
 #   # Runs before the worktree directory is removed.
 #   preRemove: tmux kill-session -t "$WEBMUX_WORKTREE_ID" || true
 
-# auto_name lets webmux generate a branch name when one is not provided.
-# auto_name:
-#   # Provider used for automatic branch naming.
-#   provider: ${autoNameProvider}
-#   # Model used for automatic branch naming.
-#   model: ${autoNameProvider === "codex" ? "gpt-5.1-codex" : "claude-3-5-haiku-latest"}
-#   # Prompt that tells the model how to name branches.
-#   system_prompt: >
-#     Generate a short kebab-case git branch name.
+# auto_name lets webmux generate a branch name from the prompt when one is not
+# provided. If naming fails, the worktree still gets a random branch name.
+# Remove this section to always use random names.
+auto_name:
+  # Provider used for automatic branch naming: claude or codex.
+  provider: claude
+  # Model used for automatic branch naming.
+  # model: claude-haiku-4-5-20251001
+  # Prompt that tells the model how to name branches.
+  # system_prompt: >
+  #   Generate a short kebab-case git branch name.
 
 # oneshot configures worktrees created in oneshot mode, where the agent works
 # unattended until it opens a pull request.

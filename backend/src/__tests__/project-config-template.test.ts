@@ -209,9 +209,9 @@ describe("buildStarterTemplate", () => {
     });
 
     expect(template).toContain("defaultAgent: opencode");
-    // Branch auto-naming has no opencode backend, so the example must not suggest one.
-    expect(template).toContain("#   provider: claude");
-    expect(template).not.toContain("#   provider: opencode");
+    // Branch auto-naming has no opencode backend, so it stays on claude.
+    expect(template).toContain("\n  provider: claude\n");
+    expect(template).not.toContain("provider: opencode");
 
     await Bun.write(join(dir, ".webmux.yaml"), template);
     expect(loadConfig(dir, { resolvedRoot: true }).workspace.defaultAgent).toBe("opencode");
@@ -247,9 +247,8 @@ describe("buildStarterTemplate", () => {
     expect(template).not.toContain("createTicketOption");
     expect(template).toContain("# watchTeams: [ENG, OPS]");
     expect(template).toContain("# lifecycleHooks:");
-    expect(template).toContain("# auto_name:");
+    expect(template).toContain("\nauto_name:\n");
     expect(template).toContain("# startupEnvs become runtime env vars for panes, agents, and hooks.");
-    expect(template).toContain("#   provider: codex");
 
     await Bun.write(join(dir, ".webmux.yaml"), template);
 
@@ -267,6 +266,7 @@ describe("buildStarterTemplate", () => {
     ]);
     expect(config.integrations.github.linkedRepos).toEqual([]);
     expect(config.integrations.linear.enabled).toBe(true);
+    expect(config.autoName).toEqual({ provider: "claude" });
   });
 
   it("does not generate services or pretend startupEnvs expand ports", () => {

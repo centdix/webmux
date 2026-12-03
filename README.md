@@ -119,7 +119,7 @@ With no projects yet, `webmux serve` prints how to add one, and the dashboard op
 - **Dashboard:** "Add project" on the empty dashboard, or the `+` at the bottom of the project rail.
 - **Your agent:** paste this prompt into your coding agent (the dashboard and `webmux serve` show it too, with a copy button in the dashboard):
 
-  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve` (or `webmux service install`). Run `webmux project add .` — it writes a default `.webmux.yaml` whose comments document every option. Then tailor that file to this repo: add command panes for the dev servers (use `PORT=$(webmux port get <label>)` for anything that listens on a port), set `lifecycleHooks.postCreate` to install dependencies, and remove sections that don't apply. Run `webmux help --json` if you need the CLI reference. Summarize what you configured.
+  > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve`. Run `webmux project add .`: it writes a default `.webmux.yaml` whose comments document every option. Read those comments and the repo, then tell me what the config lets me set up here, with a concrete suggestion for each. Ask me what I want, wait for my answer, then edit the config accordingly.
 
 When the repo has no `.webmux.yaml`, adding it writes webmux's default config. Every option is documented inline in that file, so it is the configuration reference for you and your agent: review it, trim what you don't need, and commit it. The default profile has `yolo: true`, so agents run without permission prompts; set `yolo: false` to keep them. An existing `.webmux.yaml` is never overwritten.
 
@@ -216,7 +216,8 @@ startupEnvs:
   NODE_ENV: development
 
 auto_name:
-  model: claude-3-5-haiku-latest
+  provider: claude
+  model: claude-haiku-4-5-20251001
   system_prompt: >
     Generate a concise git branch name from the task description.
     Return only the branch name in lowercase kebab-case.
@@ -260,7 +261,8 @@ For fresh agents using a host profile, webmux automatically includes capture com
 | `integrations.github.linkedRepos[].repo` | string | yes | GitHub repo slug (e.g. `org/repo`) |
 | `integrations.github.linkedRepos[].alias` | string | no | Short label for the UI |
 | `startupEnvs.<KEY>` | string or boolean | no | Extra env vars materialized into worktree runtime env |
-| `auto_name.model` | string | no | Model used to generate the branch name when the branch field is left empty; supports Anthropic (`claude-*`), Gemini (`gemini-*`), and OpenAI (`gpt-*`, `chatgpt-*`, `o*`) models |
+| `auto_name.provider` | string | yes | CLI used to name branches when the branch field is left empty: `claude` or `codex`. Without it, auto-naming is off |
+| `auto_name.model` | string | no | Model passed to the provider CLI (default: `claude-haiku-4-5-20251001` for `claude`, the CLI's default for `codex`) |
 | `auto_name.system_prompt` | string | no | System prompt sent to the auto-name model |
 | `lifecycleHooks.postCreate` | string | no | Shell command run after a managed worktree is created and its runtime env is materialized, but before the tmux session/panes are started |
 | `lifecycleHooks.preRemove` | string | no | Shell command run before a managed worktree is removed |
@@ -318,7 +320,7 @@ webmux artifact rm <id|path>                # unregister it (never deletes the f
 
 Registering a new file sends a dashboard notification. Registering the same path again updates the artifact without notifying.
 
-When `auto_name` is enabled, `webmux` calls the provider API directly with structured output and uses `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` based on the configured model.
+When `auto_name` is enabled, `webmux` runs the provider's CLI (`claude -p` or `codex exec`) with the task prompt, so it uses that CLI's own login. The default `.webmux.yaml` enables it with `claude`. If the CLI is missing, fails, returns an invalid name, or takes longer than 15 seconds, the worktree is still created with a random branch name like `change-1a2b3c4d`.
 
 ## CLI
 
