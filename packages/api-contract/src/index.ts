@@ -2,5 +2,6 @@ export { hubApiPaths, hubContract, PROJECT_API_ROOT, projectApiBasePath, project
 export { createHubApi, createProjectApi, type ApiClientOptions, type HubApi, type ProjectApi } from "./client";
 export { ApiError } from "./errors";
 export { describeOneshotOutcome } from "./oneshot";
+export { AGENT_SETUP_PROMPT } from "./onboarding";
 export { DEFAULT_CONFIG_CREATED_NOTICE } from "./project-config";
 export * from "./schemas";
