@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => ({
@@ -7,7 +7,10 @@ vi.mock("./api", () => ({
   fetchWorktreeArtifactContent: vi.fn(),
 }));
 
+vi.mock("./clipboard", () => ({ copyToClipboard: vi.fn() }));
+
 import ArtifactViewerDialog from "./ArtifactViewerDialog.svelte";
+import { copyToClipboard } from "./clipboard";
 import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
 import type { WorktreeArtifact } from "./types";
 
@@ -149,5 +152,32 @@ describe("ArtifactViewerDialog", () => {
     expect(screen.getByRole("button", { name: "Copy path" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("disables copy content until content is loaded", async () => {
+    vi.mocked(fetchWorktreeArtifactContent).mockRejectedValue(new Error("File is gone"));
+    renderDialog(artifact());
+    await screen.findByText("File is gone");
+    expect(screen.getByTitle("Copy content")).toBeDisabled();
+  });
+
+  it("copies content and path with a temporary confirmation on the clicked button only", async () => {
+    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "# raw", mtimeMs: 100 });
+    renderDialog(artifact());
+    await screen.findByTestId("artifact-markdown");
+    vi.useFakeTimers();
+
+    await fireEvent.click(screen.getByTitle("Copy content"));
+    expect(copyToClipboard).toHaveBeenCalledWith("# raw");
+    expect(screen.getByTitle("Copy content")).toHaveTextContent("Copied");
+    expect(screen.getByTitle("Copy path")).toHaveTextContent("Copy path");
+
+    await fireEvent.click(screen.getByTitle("Copy path"));
+    expect(copyToClipboard).toHaveBeenCalledWith("/tmp/wt/doc.md");
+    expect(screen.getByTitle("Copy path")).toHaveTextContent("Copied");
+    expect(screen.getByTitle("Copy content")).toHaveTextContent("Copy content");
+
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(screen.getByTitle("Copy path")).toHaveTextContent("Copy path");
   });
 });

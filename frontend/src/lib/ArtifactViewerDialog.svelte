@@ -7,6 +7,7 @@
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
+  import { createCopyFeedback } from "./copyFeedback.svelte";
 
   const POLL_INTERVAL_MS = 2_000;
 
@@ -26,15 +27,7 @@
   let loading = $state(true);
   let error = $state("");
 
-  let copied = $state<"path" | "content" | null>(null);
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-
-  async function copy(kind: "path" | "content", text: string): Promise<void> {
-    await navigator.clipboard.writeText(text);
-    copied = kind;
-    clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => (copied = null), 1500);
-  }
+  const feedback = createCopyFeedback<"path" | "content">();
 
   async function loadContent(): Promise<void> {
     try {
@@ -62,10 +55,7 @@
   $effect(() => {
     untrack(() => void loadContent());
     const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(copiedTimer);
-    };
+    return () => clearInterval(timer);
   });
 
   let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
@@ -82,8 +72,8 @@
       {#if ideUrl}
         <IdeButton url={ideUrl} button />
       {/if}
-      <Btn small onclick={() => void copy("path", current.path)} title="Copy path">{copied === "path" ? "Copied!" : "Copy path"}</Btn>
-      <Btn small disabled={content === null} onclick={() => void copy("content", content ?? "")} title="Copy content">{copied === "content" ? "Copied!" : "Copy content"}</Btn>
+      <Btn small class="min-w-24" onclick={() => feedback.copy("path", current.path)} title="Copy path">{feedback.isCopied("path") ? "Copied" : "Copy path"}</Btn>
+      <Btn small class="min-w-28" disabled={content === null} onclick={() => feedback.copy("content", content ?? "")} title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn>
     </div>
   </div>
 
