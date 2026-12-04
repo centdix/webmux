@@ -7,6 +7,7 @@
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
+  import { createCopyFeedback } from "./copyFeedback.svelte";
 
   const POLL_INTERVAL_MS = 2_000;
 
@@ -25,6 +26,8 @@
   let loadedMtime = $state<number | null>(null);
   let loading = $state(true);
   let error = $state("");
+
+  const feedback = createCopyFeedback<"path" | "content">();
 
   async function loadContent(): Promise<void> {
     try {
@@ -69,7 +72,8 @@
       {#if ideUrl}
         <IdeButton url={ideUrl} button />
       {/if}
-      <Btn small onclick={() => void navigator.clipboard.writeText(current.path)} title="Copy path">Copy path</Btn>
+      <Btn small class="min-w-24" onclick={() => feedback.copy("path", current.path)} title="Copy path">{feedback.isCopied("path") ? "Copied" : "Copy path"}</Btn>
+      <Btn small class="min-w-28" disabled={content === null} onclick={() => feedback.copy("content", content ?? "")} title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn>
     </div>
   </div>
 

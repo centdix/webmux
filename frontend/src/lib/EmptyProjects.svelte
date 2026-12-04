@@ -2,20 +2,12 @@
   import { AGENT_SETUP_PROMPT } from "@webmux/api-contract";
   import AddProjectForm from "./AddProjectForm.svelte";
   import Btn from "./Btn.svelte";
-  import { copyToClipboard } from "./clipboard";
+  import { createCopyFeedback } from "./copyFeedback.svelte";
   import type { AddProjectResponse } from "./types";
 
   let { onProjectAdded }: { onProjectAdded: (result: AddProjectResponse) => void } = $props();
 
-  let copied = $state(false);
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function copyPrompt(): void {
-    copyToClipboard(AGENT_SETUP_PROMPT);
-    copied = true;
-    clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => (copied = false), 1500);
-  }
+  const feedback = createCopyFeedback<"prompt">();
 </script>
 
 <div class="min-h-screen flex items-center justify-center bg-surface text-primary p-6">
@@ -31,7 +23,7 @@
     <div class="mt-8">
       <div class="flex items-center justify-between gap-2 mb-2">
         <h2 class="text-sm font-semibold">Want your agent to set it up? Paste this:</h2>
-        <Btn small onclick={copyPrompt} title="Copy prompt">{copied ? "Copied" : "Copy"}</Btn>
+        <Btn small onclick={() => feedback.copy("prompt", AGENT_SETUP_PROMPT)} title="Copy prompt">{feedback.isCopied("prompt") ? "Copied" : "Copy"}</Btn>
       </div>
       <p class="text-xs text-muted whitespace-pre-wrap rounded-md border border-edge p-3 font-mono" data-testid="agent-setup-prompt">{AGENT_SETUP_PROMPT}</p>
     </div>
