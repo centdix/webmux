@@ -26,6 +26,16 @@
   let loading = $state(true);
   let error = $state("");
 
+  let copied = $state<"path" | "content" | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function copy(kind: "path" | "content", text: string): Promise<void> {
+    await navigator.clipboard.writeText(text);
+    copied = kind;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = null), 1500);
+  }
+
   async function loadContent(): Promise<void> {
     try {
       const result = await fetchWorktreeArtifactContent(project, worktreeId, current.id);
@@ -52,7 +62,10 @@
   $effect(() => {
     untrack(() => void loadContent());
     const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(copiedTimer);
+    };
   });
 
   let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
@@ -69,7 +82,8 @@
       {#if ideUrl}
         <IdeButton url={ideUrl} button />
       {/if}
-      <Btn small onclick={() => void navigator.clipboard.writeText(current.path)} title="Copy path">Copy path</Btn>
+      <Btn small onclick={() => void copy("path", current.path)} title="Copy path">{copied === "path" ? "Copied!" : "Copy path"}</Btn>
+      <Btn small disabled={content === null} onclick={() => void copy("content", content ?? "")} title="Copy content">{copied === "content" ? "Copied!" : "Copy content"}</Btn>
     </div>
   </div>
 
