@@ -288,28 +288,57 @@ export async function listRemoteGitBranches(cwd: string): Promise<string[]> {
   );
 }
 
+export interface GitPorcelainV2Status {
+  dirty: boolean;
+  currentCommit: string | null;
+  branch: string | null;
+  /** Commits ahead/behind the upstream; null when no upstream is tracked (or it is gone). */
+  ahead: number | null;
+  behind: number | null;
+}
+
+/** Parses `git status --porcelain=v2 --branch`: `#` lines are headers, any other line is a change. */
+export function parseGitStatusPorcelainV2(output: string): GitPorcelainV2Status {
+  const status: GitPorcelainV2Status = { dirty: false, currentCommit: null, branch: null, ahead: null, behind: null };
+  for (const line of output.split("\n")) {
+    if (line.length === 0) continue;
+    if (!line.startsWith("# ")) {
+      status.dirty = true;
+      continue;
+    }
+    const [key, ...rest] = line.slice(2).split(" ");
+    const value = rest.join(" ");
+    if (key === "branch.oid") {
+      status.currentCommit = value === "(initial)" ? null : value;
+    } else if (key === "branch.head") {
+      status.branch = value === "(detached)" ? null : value;
+    } else if (key === "branch.ab") {
+      const match = /^\+(\d+) -(\d+)$/.exec(value);
+      if (match) {
+        status.ahead = parseInt(match[1], 10);
+        status.behind = parseInt(match[2], 10);
+      }
+    }
+  }
+  return status;
+}
+
 export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
-  const readAhead = async (): Promise<TryGitCommandResult> => {
-    const upstream = await tryRunGit(["rev-list", "--count", "@{upstream}..HEAD"], cwd);
-    if (upstream.ok) return upstream;
-    // Fallback: counts commits not on any origin/* branch. May slightly over-count
-    // on repos with many branches, but is a reasonable default when no upstream is set.
-    return await tryRunGit(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
-  };
-  const [status, commit, ahead] = await Promise.all([
-    tryRunGit(["status", "--porcelain"], cwd),
-    tryRunGit(["rev-parse", "HEAD"], cwd),
-    readAhead(),
-  ]);
+  const status = await tryRunGit(["status", "--porcelain=v2", "--branch"], cwd);
   if (!status.ok) {
-    throw new Error(`git status --porcelain failed: ${status.stderr || "exit 1"}`);
+    throw new Error(`git status --porcelain=v2 --branch failed: ${status.stderr || "exit 1"}`);
+  }
+  const parsed = parseGitStatusPorcelainV2(status.stdout);
+
+  let aheadCount = parsed.ahead ?? 0;
+  if (parsed.ahead === null && parsed.currentCommit !== null) {
+    // No upstream: count commits not on any origin/* branch. May slightly over-count
+    // on repos with many branches, but is a reasonable default when no upstream is set.
+    const fallback = await tryRunGit(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
+    aheadCount = fallback.ok ? parseInt(fallback.stdout, 10) || 0 : 0;
   }
 
-  return {
-    dirty: status.stdout.length > 0,
-    aheadCount: ahead.ok ? parseInt(ahead.stdout, 10) || 0 : 0,
-    currentCommit: commit.ok && commit.stdout.length > 0 ? commit.stdout : null,
-  };
+  return { dirty: parsed.dirty, aheadCount, currentCommit: parsed.currentCommit };
 }
 
 /** Counts the commits on HEAD that removing the worktree would lose: those on

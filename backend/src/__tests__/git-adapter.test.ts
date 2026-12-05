@@ -7,6 +7,7 @@ import {
   filterLiveWorktreeEntries,
   listGitWorktrees,
   listLocalGitBranches,
+  parseGitStatusPorcelainV2,
   parseGitWorktreePorcelain,
   readGitWorktreeStatus,
   removeGitWorktree,
@@ -36,6 +37,67 @@ function read(args: string[], cwd: string): string {
 
   return new TextDecoder().decode(result.stdout).trim();
 }
+
+describe("parseGitStatusPorcelainV2", () => {
+  const oid = "0e0938077303a8994a0905fe6a85fb6d948e1c9d";
+
+  it("parses a clean branch with an upstream", () => {
+    const output = [`# branch.oid ${oid}`, "# branch.head main", "# branch.upstream origin/main", "# branch.ab +0 -0"];
+    expect(parseGitStatusPorcelainV2(output.join("\n"))).toEqual({
+      dirty: false,
+      currentCommit: oid,
+      branch: "main",
+      ahead: 0,
+      behind: 0,
+    });
+  });
+
+  it("marks tracked changes as dirty", () => {
+    const output = [
+      `# branch.oid ${oid}`,
+      "# branch.head main",
+      `1 .M N... 100644 100644 100644 ${oid} ${oid} README.md`,
+    ];
+    expect(parseGitStatusPorcelainV2(output.join("\n")).dirty).toBe(true);
+  });
+
+  it("marks untracked files as dirty, like git status --porcelain", () => {
+    const output = [`# branch.oid ${oid}`, "# branch.head main", "? notes.txt"];
+    expect(parseGitStatusPorcelainV2(output.join("\n")).dirty).toBe(true);
+  });
+
+  it("leaves ahead and behind null without an upstream", () => {
+    const parsed = parseGitStatusPorcelainV2([`# branch.oid ${oid}`, "# branch.head feature"].join("\n"));
+    expect(parsed.ahead).toBeNull();
+    expect(parsed.behind).toBeNull();
+    expect(parsed.branch).toBe("feature");
+  });
+
+  it("leaves ahead and behind null when the upstream is gone", () => {
+    const output = [`# branch.oid ${oid}`, "# branch.head feature", "# branch.upstream origin/feature"];
+    expect(parseGitStatusPorcelainV2(output.join("\n")).ahead).toBeNull();
+  });
+
+  it("returns a null branch on a detached HEAD", () => {
+    const parsed = parseGitStatusPorcelainV2([`# branch.oid ${oid}`, "# branch.head (detached)"].join("\n"));
+    expect(parsed.branch).toBeNull();
+    expect(parsed.currentCommit).toBe(oid);
+  });
+
+  it("returns a null commit before the initial commit", () => {
+    const parsed = parseGitStatusPorcelainV2(["# branch.oid (initial)", "# branch.head main"].join("\n"));
+    expect(parsed.currentCommit).toBeNull();
+    expect(parsed.branch).toBe("main");
+    expect(parsed.dirty).toBe(false);
+  });
+
+  it("parses ahead and behind counts", () => {
+    const output = [`# branch.oid ${oid}`, "# branch.head main", "# branch.upstream origin/main", "# branch.ab +3 -12"];
+    const parsed = parseGitStatusPorcelainV2(output.join("\n"));
+    expect(parsed.ahead).toBe(3);
+    expect(parsed.behind).toBe(12);
+  });
+});
 
 describe("parseGitWorktreePorcelain", () => {
   it("parses branch and detached entries", () => {
@@ -272,6 +334,43 @@ describe("BunGitGateway", () => {
     expect(dirtyStatus.dirty).toBe(true);
     expect(dirtyStatus.aheadCount).toBe(1);
     expect(dirtyStatus.currentCommit).toBe(cleanStatus.currentCommit);
+  });
+
+  it("falls back to commits not on origin when no upstream is set", async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-status-noupstream-"));
+    const remote = join(repoRoot, "remote.git");
+    const clone = join(repoRoot, "clone");
+    run(["git", "init", "--bare", "-b", "main", remote], repoRoot);
+    run(["git", "clone", remote, clone], repoRoot);
+    run(["git", "config", "user.name", "Test User"], clone);
+    run(["git", "config", "user.email", "test@example.com"], clone);
+    await Bun.write(join(clone, "README.md"), "# repo\n");
+    run(["git", "add", "README.md"], clone);
+    run(["git", "commit", "-m", "init"], clone);
+    run(["git", "push", "origin", "main"], clone);
+    run(["git", "checkout", "-b", "local-only"], clone);
+    await Bun.write(join(clone, "README.md"), "# repo\none\n");
+    run(["git", "commit", "-am", "one"], clone);
+    await Bun.write(join(clone, "README.md"), "# repo\ntwo\n");
+    run(["git", "commit", "-am", "two"], clone);
+
+    expect(await readGitWorktreeStatus(clone)).toEqual({
+      dirty: false,
+      aheadCount: 2,
+      currentCommit: read(["git", "rev-parse", "HEAD"], clone),
+    });
+
+    run(["git", "checkout", "--detach"], clone);
+    expect((await readGitWorktreeStatus(clone)).aheadCount).toBe(2);
+  });
+
+  it("reads a repository before its initial commit", async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-status-initial-"));
+    run(["git", "init", "-b", "main"], repoRoot);
+    expect(await readGitWorktreeStatus(repoRoot)).toEqual({ dirty: false, aheadCount: 0, currentCommit: null });
+
+    await Bun.write(join(repoRoot, "untracked.txt"), "new\n");
+    expect((await readGitWorktreeStatus(repoRoot)).dirty).toBe(true);
   });
 
   it("reads short git status output for added and deleted files", async () => {
