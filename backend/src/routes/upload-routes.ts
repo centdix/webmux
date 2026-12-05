@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { projectApiPaths } from "@webmux/api-contract";
 import { worktreeRoute, type ProjectRoutes } from "../api-route";
@@ -13,6 +14,11 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 export function sanitizeFilename(name: string): string {
   const base = name.split("/").pop()?.split("\\").pop() ?? "upload";
   return base.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload";
+}
+
+/** Where an uploaded file lands in `uploadDir`: the sanitized name behind a prefix unique to this upload. */
+export function uploadDestPath(uploadDir: string, name: string): string {
+  return join(uploadDir, `${randomUUID()}_${sanitizeFilename(name)}`);
 }
 
 export function createUploadRoutes(ctx: ProjectContext): ProjectRoutes {
@@ -40,7 +46,7 @@ export function createUploadRoutes(ctx: ProjectContext): ProjectRoutes {
     const results: Array<{ path: string }> = [];
     for (const file of files) {
       // Bun.write creates the missing upload dir.
-      const destPath = join(uploadDir, `${Date.now()}_${sanitizeFilename(file.name)}`);
+      const destPath = uploadDestPath(uploadDir, file.name);
       await Bun.write(destPath, file);
       results.push({ path: destPath });
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { dirname, join } from "node:path";
-import { sanitizeFilename } from "../routes/upload-routes";
+import { dirname } from "node:path";
+import { sanitizeFilename, uploadDestPath } from "../routes/upload-routes";
 
 describe("sanitizeFilename", () => {
   it("keeps only the base name, after either separator", () => {
@@ -17,13 +17,26 @@ describe("sanitizeFilename", () => {
     expect(sanitizeFilename("")).toBe("upload");
     expect(sanitizeFilename("dir/")).toBe("upload");
   });
+});
 
-  it("never yields a path that leaves the upload dir once timestamp-prefixed", () => {
-    // `..` survives sanitizing; the `<timestamp>_` prefix is what keeps it a plain file name.
+describe("uploadDestPath", () => {
+  const uploadDir = "/tmp/webmux-uploads/wt";
+
+  it("never yields a path that leaves the upload dir", () => {
+    // `..` survives sanitizing; the `<prefix>_` is what keeps it a plain file name.
     expect(sanitizeFilename("..")).toBe("..");
-    const uploadDir = "/tmp/webmux-uploads/wt";
     for (const name of ["..", "../x", "a\\b", "", "../..", "/", "x/.."]) {
-      expect(dirname(join(uploadDir, `1_${sanitizeFilename(name)}`))).toBe(uploadDir);
+      expect(dirname(uploadDestPath(uploadDir, name))).toBe(uploadDir);
     }
+  });
+
+  it("keeps the sanitized name at the end of the file name", () => {
+    expect(uploadDestPath(uploadDir, "my shot.png").endsWith("_my_shot.png")).toBe(true);
+  });
+
+  it("gives every upload of the same name its own path", () => {
+    const paths = Array.from({ length: 100 }, () => uploadDestPath(uploadDir, "shot.png"));
+
+    expect(new Set(paths).size).toBe(paths.length);
   });
 });
