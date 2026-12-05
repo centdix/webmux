@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { isAgentKind } from "../agents";
 import { log } from "../lib/log";
+import { stringifyYaml } from "../lib/yaml";
 import type {
   AgentKind,
   AutoNameConfig,
@@ -309,7 +309,7 @@ function readLocalConfigFile(root: string): string {
 }
 
 function parseConfigDocument(text: string): Record<string, unknown> {
-  const parsed = parseYaml(text);
+  const parsed = Bun.YAML.parse(text);
   return isRecord(parsed) ? parsed : {};
 }
 

@@ -3,7 +3,6 @@ import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parse as parseYaml } from "yaml";
 import { loadConfig, parseProjectConfig } from "../adapters/config";
 import {
   buildStarterTemplate,
@@ -93,7 +92,7 @@ function recordReads<T>(value: T, reads: Set<string>, prefix = ""): T {
 const LEGACY_KEYS = new Set(["services"]);
 
 function fullTemplateDocument(): Record<string, unknown> {
-  const parsed: unknown = parseYaml(uncommentAll(buildStarterTemplate({
+  const parsed: unknown = Bun.YAML.parse(uncommentAll(buildStarterTemplate({
     projectName: "example",
     mainBranch: "main",
     defaultAgent: "claude",
