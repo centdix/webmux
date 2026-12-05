@@ -6,6 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { terminalSocketUrl, uploadFiles } from "./api";
   import { copyToClipboard } from "./clipboard";
+  import { loadWebglRenderer } from "./terminal-webgl";
   import "@xterm/xterm/css/xterm.css";
 
   let {
@@ -331,6 +332,7 @@
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(containerEl);
+    loadWebglRenderer(term);
     attachManualTouchScroll();
 
     // Prevent browser context menu so tmux right-click works unobstructed
