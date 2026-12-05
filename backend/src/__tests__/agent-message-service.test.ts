@@ -26,6 +26,7 @@ const BUSY_MESSAGE =
 class FakeClaudeCliGateway implements Pick<ClaudeCliGateway, "sendMessage"> {
   callbacks: ClaudeCliRunCallbacks | null = null;
   params: Parameters<ClaudeCliGateway["sendMessage"]>[0] | null = null;
+  readonly prompts: string[] = [];
   interrupted = false;
   spawnError: string | null = null;
 
@@ -35,6 +36,7 @@ class FakeClaudeCliGateway implements Pick<ClaudeCliGateway, "sendMessage"> {
   ): ClaudeCliRunHandle {
     if (this.spawnError) throw new Error(this.spawnError);
     this.params = params;
+    this.prompts.push(params.prompt);
     this.callbacks = callbacks;
     return {
       completion: new Promise<void>(() => {}),
@@ -337,6 +339,19 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
     expectOk(await h.service.sendMessage(WORKTREE_ID, "third"));
     expect(h.claude.params?.prompt).toBe("third");
     expect(h.lifecycle()).toBe("running");
+  });
+
+  it("starts one session for two concurrent messages on a pending conversation, rejecting the second as busy", async () => {
+    const h = setup({ conversationId: `claude-pending:${WORKTREE_PATH}` });
+
+    const [first, second] = await Promise.all([
+      h.service.sendMessage(WORKTREE_ID, "first"),
+      h.service.sendMessage(WORKTREE_ID, "second"),
+    ]);
+
+    expect(expectOk(first).conversationId).toBe(h.claudeConversations.conversationId);
+    expect(second).toEqual({ ok: false, status: 409, error: BUSY_MESSAGE });
+    expect(h.claude.prompts).toEqual(["first"]);
   });
 
   it("rejects a message while the agent runs in the terminal, without starting a run", async () => {

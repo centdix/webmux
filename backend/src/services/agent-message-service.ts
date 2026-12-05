@@ -51,6 +51,13 @@ export interface AgentMessageServiceDependencies {
   writeMeta?: (gitDir: string, meta: WorktreeMeta) => Promise<void>;
 }
 
+interface ClaudeRunInput {
+  worktree: WorktreeSnapshot;
+  text: string;
+  conversationId: string;
+  launchContext: ClaudeStreamingLaunchContext;
+}
+
 interface AgentTarget {
   worktree: WorktreeSnapshot;
   chatSupport: AgentChatSupport;
@@ -79,6 +86,8 @@ function placeholderTmuxTurnId(): string {
 export class AgentMessageService {
   private readonly readMeta: (gitDir: string) => Promise<WorktreeMeta | null>;
   private readonly writeMeta: (gitDir: string, meta: WorktreeMeta) => Promise<void>;
+  /** Worktrees with an owned Claude run being started; the agent is not "running" until it has. */
+  private readonly startingClaudeRuns = new Set<string>();
 
   constructor(private readonly deps: AgentMessageServiceDependencies) {
     this.readMeta = deps.readMeta ?? readWorktreeMeta;
@@ -220,15 +229,26 @@ export class AgentMessageService {
     return ok(await buildClaudeStreamingLaunchContext({ meta, profile, worktreePath: worktree.path }));
   }
 
-  private async startClaudeRun(input: {
-    worktree: WorktreeSnapshot;
-    text: string;
-    conversationId: string;
-    launchContext: ClaudeStreamingLaunchContext;
-  }): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
-    const { worktree, launchContext } = input;
-    if (isBusyAgentStatus(worktree.status)) return err(409, BUSY_MESSAGE);
+  private async startClaudeRun(
+    input: ClaudeRunInput,
+  ): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
+    const { worktree } = input;
+    // The snapshot status may predate a concurrent send, so re-read the live lifecycle.
+    const status = this.deps.projectRuntime.getWorktree(worktree.id)?.agent.lifecycle ?? worktree.status;
+    if (isBusyAgentStatus(status) || this.startingClaudeRuns.has(worktree.id)) return err(409, BUSY_MESSAGE);
 
+    this.startingClaudeRuns.add(worktree.id);
+    try {
+      return await this.launchClaudeRun(input);
+    } finally {
+      this.startingClaudeRuns.delete(worktree.id);
+    }
+  }
+
+  private async launchClaudeRun(
+    input: ClaudeRunInput,
+  ): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
+    const { worktree, launchContext } = input;
     const isNewSession = isPendingClaudeConversationId(input.conversationId);
     const sessionId = isNewSession ? randomUUID() : input.conversationId;
     if (isNewSession) {
