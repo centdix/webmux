@@ -218,6 +218,22 @@ describe("buildProjectListRows", () => {
     expect(branchesOf(rows.archived)).toEqual([["old", 0], ["old-child", 1]]);
   });
 
+  it("puts worktrees created outside webmux in their own group, unless archived", () => {
+    const rows = buildProjectListRows(
+      [
+        createWorktree("feat/a"),
+        createWorktree("external", { id: "u-0123456789abcdef" }),
+        createWorktree("external-old", { id: "u-fedcba9876543210", archived: true }),
+      ],
+      [],
+      { query: "", favorites: new Set() },
+    );
+
+    expect(branchesOf(rows.active)).toEqual([["feat/a", 0]]);
+    expect(branchesOf(rows.unmanaged)).toEqual([["external", 0]]);
+    expect(branchesOf(rows.archived)).toEqual([["external-old", 0]]);
+  });
+
   it("filters both groups by the search", () => {
     const rows = buildProjectListRows(worktrees, [], { query: "old", favorites: new Set() });
 

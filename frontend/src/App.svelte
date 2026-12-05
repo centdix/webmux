@@ -60,6 +60,7 @@
     projectRepos,
     DEFAULT_CONFIG_CREATED_TOAST,
   } from "./lib/utils";
+  import { isUnmanagedWorktreeId } from "@webmux/api-contract";
   import { buildProjectListRows, matchesWorktreeSearch, worktreeRowsOf } from "./lib/worktree-list";
   import { buildProjectRail } from "./lib/project-rail";
   import { supportsWorktreeChat, supportsWorktreeTabs } from "./lib/agent-capabilities";
@@ -200,6 +201,7 @@
   let searchQuery = $state("");
   let worktreeSearchInput = $state<HTMLInputElement | null>(null);
   let showArchivedWorktrees = $state(false);
+  let showUnmanagedWorktrees = $state(false);
   // Branch lists are per project: keyed `<project>:<local|remote>` / `<project>`.
   let availableBranchCache: Record<string, AvailableBranch[]> = {};
   let availableBranchRequests: Record<string, Promise<AvailableBranch[]>> = {};
@@ -380,7 +382,11 @@
   /** The current project's rows on screen, top to bottom: the order
    *  Cmd+Up/Down and the neighbor picked on remove follow. */
   let visibleWorktrees = $derived(
-    [...worktreeRowsOf(listRows.active), ...(showArchivedWorktrees ? listRows.archived : [])].map((row) => row.worktree),
+    [
+      ...worktreeRowsOf(listRows.active),
+      ...(showUnmanagedWorktrees ? listRows.unmanaged : []),
+      ...(showArchivedWorktrees ? listRows.archived : []),
+    ].map((row) => row.worktree),
   );
   let visibleKeys = $derived(visibleWorktrees.map(worktreeKey));
   let navigableKeys = $derived(visibleKeys.filter((key) => !store.removing.keys.has(key)));
@@ -632,6 +638,8 @@
     if (!worktree) return;
     if (worktree.archived) {
       showArchivedWorktrees = true;
+    } else if (isUnmanagedWorktreeId(worktree.id)) {
+      showUnmanagedWorktrees = true;
     }
     if (trimmedWorktreeSearch && !matchesWorktreeSearch(worktree, trimmedWorktreeSearch)) {
       searchQuery = "";
@@ -915,6 +923,7 @@
         </div>
         <WorktreeList
           rows={listRows}
+          showUnmanaged={showUnmanagedWorktrees}
           showArchived={showArchivedWorktrees}
           query={trimmedWorktreeSearch}
           error={store.errorOf(activeProject)}
@@ -925,6 +934,7 @@
           notified={notifications.unreadWorktrees}
           favorites={favoriteKeys}
           onselect={selectWorktree}
+          ontoggleunmanaged={() => (showUnmanagedWorktrees = !showUnmanagedWorktrees)}
           ontogglearchived={() => (showArchivedWorktrees = !showArchivedWorktrees)}
           onretry={() => void store.refresh()}
           oncreate={() => openCreateDialog(activeProject)}

@@ -1,5 +1,6 @@
 import { basename, resolve } from "node:path";
 import type { GitGateway, GitWorktreeEntry } from "../adapters/git";
+import { UNMANAGED_WORKTREE_ID_PREFIX } from "@webmux/api-contract";
 import { readWorktreeMeta } from "../adapters/fs";
 import {
   buildWorktreeParkingWindowName,
@@ -11,7 +12,7 @@ import {
 /** URL-safe id for a worktree without webmux metadata, derived from its path so it stays the
  *  same across reconciles and when webmux adopts the worktree. */
 export function makeUnmanagedWorktreeId(path: string): string {
-  return `u-${new Bun.CryptoHasher("sha256").update(resolve(path)).digest("hex").slice(0, 16)}`;
+  return `${UNMANAGED_WORKTREE_ID_PREFIX}${new Bun.CryptoHasher("sha256").update(resolve(path)).digest("hex").slice(0, 16)}`;
 }
 
 /** The id of the worktree at `path`: its meta's id, else the unmanaged id derived from the path. */

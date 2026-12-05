@@ -25,6 +25,7 @@
   // Worktree sets hold `worktreeKey`s; every callback gets the row's ref.
   let {
     rows,
+    showUnmanaged,
     showArchived,
     query,
     error,
@@ -35,6 +36,7 @@
     notified,
     favorites,
     onselect,
+    ontoggleunmanaged,
     ontogglearchived,
     onretry,
     oncreate,
@@ -49,6 +51,8 @@
   }: {
     /** The current project's rows, filtered by the search. */
     rows: ProjectListRows;
+    /** The group of worktrees created outside webmux, folded at the bottom, is open. */
+    showUnmanaged: boolean;
     /** The archived group, folded at the bottom, is open. */
     showArchived: boolean;
     /** The trimmed search, for the empty message. */
@@ -62,6 +66,7 @@
     notified: ReadonlySet<string>;
     favorites: ReadonlySet<string>;
     onselect: (ref: WorktreeRef) => void;
+    ontoggleunmanaged: () => void;
     ontogglearchived: () => void;
     onretry: () => void;
     /** New worktree in this project, offered when it has none. */
@@ -78,7 +83,12 @@
 
   let selectedKey = $derived(selected ? worktreeKey(selected) : null);
   /** Worktree rows on screen, top to bottom (creations still naming their branch left out). */
-  let shownRows = $derived([...worktreeRowsOf(rows.active), ...(showArchived ? rows.archived : [])]);
+  let shownRows = $derived([
+    ...worktreeRowsOf(rows.active),
+    ...(showUnmanaged ? rows.unmanaged : []),
+    ...(showArchived ? rows.archived : []),
+  ]);
+  let foldedCount = $derived(rows.unmanaged.length + rows.archived.length);
 
   let menu = $state<{ key: string; x: number; y: number; trigger: HTMLElement } | null>(null);
   let menuWorktree = $derived(menu ? shownRows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined);
@@ -281,11 +291,11 @@
     {#if rows.active.length === 0 && error === null}
       <div class="flex flex-col items-center gap-2 px-3 py-4 text-center text-xs text-muted">
         {#if query}
-          <p>No {rows.archived.length > 0 ? "active " : ""}matches for "{query}".</p>
+          <p>No {foldedCount > 0 ? "active " : ""}matches for "{query}".</p>
         {:else if rows.archived.length > 0}
           <p>No active worktrees.</p>
         {:else}
-          <p>No worktrees yet.</p>
+          <p>{rows.unmanaged.length > 0 ? "No webmux worktrees yet." : "No worktrees yet."}</p>
           <Btn small type="button" variant="accent-outline" onclick={oncreate}>New worktree</Btn>
         {/if}
       </div>
@@ -295,35 +305,8 @@
         {@render worktreeRow(row)}
       {/each}
     </ul>
-    {#if rows.archived.length > 0}
-      <button
-        type="button"
-        class="mt-2 flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-left text-[11px] font-semibold tracking-wide text-muted uppercase hover:bg-hover"
-        aria-expanded={showArchived}
-        onclick={ontogglearchived}
-      >
-        <svg
-          width="10"
-          height="10"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          class="shrink-0 opacity-60 transition-transform {showArchived ? '' : '-rotate-90'}"
-          aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg
-        >
-        Archived ({rows.archived.length})
-      </button>
-      {#if showArchived}
-        <ul class="list-none" aria-label="Archived worktrees">
-          {#each rows.archived as row (listRowKey(row))}
-            {@render worktreeRow(row)}
-          {/each}
-        </ul>
-      {/if}
-    {/if}
+    {@render foldedGroup("Unmanaged", "Unmanaged worktrees", rows.unmanaged, showUnmanaged, ontoggleunmanaged)}
+    {@render foldedGroup("Archived", "Archived worktrees", rows.archived, showArchived, ontogglearchived)}
   </div>
   {#if hasAbove}
     <div bind:this={topBarEl} class="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
@@ -364,6 +347,38 @@
 
 <!-- A creation still naming its branch renders through the same markup, as a
      disabled row, so it keeps its elements once its worktree exists. -->
+{#snippet foldedGroup(title: string, ariaLabel: string, groupRows: ActiveListRow[], open: boolean, ontoggle: () => void)}
+  {#if groupRows.length > 0}
+    <button
+      type="button"
+      class="mt-2 flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-left text-[11px] font-semibold tracking-wide text-muted uppercase hover:bg-hover"
+      aria-expanded={open}
+      onclick={ontoggle}
+    >
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        class="shrink-0 opacity-60 transition-transform {open ? '' : '-rotate-90'}"
+        aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg
+      >
+      {title} ({groupRows.length})
+    </button>
+    {#if open}
+      <ul class="list-none" aria-label={ariaLabel}>
+        {#each groupRows as row (listRowKey(row))}
+          {@render worktreeRow(row)}
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+{/snippet}
+
 {#snippet worktreeRow(row: ActiveListRow)}
   {@const { target, isBusy, attention, dim, pr, name, title } = rowView(row)}
   {@const isActive = target !== null && target.key === selectedKey}
