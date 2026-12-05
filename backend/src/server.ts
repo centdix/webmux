@@ -85,7 +85,7 @@ import {
   defaultSeedFromLinearDeps,
   applyFromLinearSeed,
 } from "./services/linear-seed-service";
-import { buildCreateWorktreeTargets, LifecycleError } from "./services/lifecycle-service";
+import { buildCreateWorktreeTargets, LifecycleError, resolveSelectedAgentIds } from "./services/lifecycle-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "./services/native-terminal-service";
 import {
   createPrSyncState,
@@ -1259,11 +1259,7 @@ async function apiCreateWorktree(req: Request): Promise<Response> {
   const agent = body.agent;
   const agents = body.agents;
   const mode = body.mode;
-  const selectedAgents = agents
-    ? agents
-    : agent
-      ? [agent]
-      : [config.workspace.defaultAgent];
+  const selectedAgents = resolveSelectedAgentIds({ agent, agents }, config.workspace.defaultAgent);
 
   if (baseBranch && !isValidBranchName(baseBranch)) {
     return errorResponse("Invalid base branch name", 400);
