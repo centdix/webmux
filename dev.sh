@@ -41,27 +41,4 @@ fi
 export FRONTEND_PORT="${FRONTEND_PORT:-$((PORT + 1))}"
 echo "Starting isolated webmux dev servers (backend $PORT, frontend $FRONTEND_PORT)"
 
-PIDS=()
-
-cleanup() {
-  if [ "${#PIDS[@]}" -gt 0 ]; then
-    kill "${PIDS[@]}" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT
-
-# Backend (bun --watch)
-cd backend
-bash ../scripts/dev-backend.sh > >(sed 's/^/[BE] /') 2>&1 &
-BE_PID=$!
-PIDS+=("$BE_PID")
-cd ..
-
-# Frontend (vite dev)
-cd frontend
-bun run dev > >(sed 's/^/[FE] /') 2>&1 &
-FE_PID=$!
-PIDS+=("$FE_PID")
-cd ..
-
-wait
+exec bun run --parallel --filter webmux-backend --filter webmux-frontend dev
