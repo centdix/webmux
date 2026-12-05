@@ -2196,7 +2196,14 @@ describe("runWorktreeCommand artifact", () => {
       Response.json({
         artifacts: [
           artifact(),
-          artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false, url: "http://x/old" }),
+          artifact({
+            id: "old",
+            kind: "text",
+            title: "Old",
+            path: "/work/old.txt",
+            exists: false,
+            url: "http://x/old",
+          }),
         ],
       }),
     );
