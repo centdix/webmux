@@ -1,2 +1,6 @@
 [fmt]
 printWidth = 120
+
+# SPIKE: plugins for the Bun dev server (HTML imports in Bun.serve).
+[serve.static]
+plugins = ["./frontend/bun/svelte-plugin.ts", "./frontend/bun/tailwind-plugin.ts"]

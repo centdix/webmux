@@ -163,6 +163,10 @@ portRegistrationService.restartTtls();
 /** Process-wide: the machine-wide custom agents, shared by every served project. */
 const customAgentsStore = loadCustomAgentsStore();
 const STATIC_DIR = Bun.env.WEBMUX_STATIC_DIR || "";
+// SPIKE: serve the frontend from this server with Bun's HMR dev server.
+const DEV_FRONTEND = Bun.env.WEBMUX_BUN_FRONTEND === "1"
+  ? (await import("../../frontend/index.html")).default
+  : null;
 /** Process-wide: Linear issue ID → projectRoot of the project whose
  *  auto-create claimed it, so an issue matching several projects gets one
  *  worktree. */
@@ -2371,7 +2375,8 @@ function buildServeRoutes(): ProjectRoutes {
       },
     },
   };
-  return assembleServeRoutes(hubRoutes, apps.values());
+  const assembled = assembleServeRoutes(hubRoutes, apps.values());
+  return DEV_FRONTEND ? ({ "/": DEV_FRONTEND, ...assembled } as ProjectRoutes) : assembled;
 }
 
 async function globalFetch(req: Request): Promise<Response> {
@@ -2426,6 +2431,7 @@ function startServer(port: number, routes: ProjectRoutes): Server<WsData> {
     routes,
     fetch: globalFetch,
     websocket: globalWebsocket,
+    development: DEV_FRONTEND ? { hmr: true, console: true } : false,
   });
 }
 
