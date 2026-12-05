@@ -1,30 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import {
-  AgentsSendMessageRequestSchema,
-  projectApiPaths,
-  NotificationIdParamsSchema,
-  PullMainRequestSchema,
-  RegisterWorktreeArtifactRequestSchema,
-  RegisterWorktreePortRequestSchema,
-  RunIdParamsSchema,
-  ToggleEnabledRequestSchema,
-  WorktreeArtifactParamsSchema,
-  WorktreePortParamsSchema,
-} from "@webmux/api-contract";
-import { log } from "./lib/log";
+import { AgentsSendMessageRequestSchema, projectApiPaths } from "@webmux/api-contract";
 import * as terminalAdapter from "./adapters/terminal";
 import { interruptPrompt, sendPrompt as sendTerminalPrompt, type TerminalAttachTarget } from "./adapters/terminal";
-import { hasValidControlToken } from "./adapters/control-token";
 import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
-import { persistLocalGitHubConfig, persistLocalLinearConfig } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
-import { catching, mergeRoutes, paramsRoute, route, routeLabel, worktreeRoute, type ProjectRoutes } from "./api-route";
-import { parseJsonBody, parseParams } from "./api-validation";
-import { buildLinearIssuesResponse, fetchAssignedIssues } from "./services/linear-service";
-import { linkOpenedPr, syncPrStatus } from "./services/pr-service";
+import { mergeRoutes, route, worktreeRoute, type ProjectRoutes } from "./api-route";
+import { parseJsonBody } from "./api-validation";
 import { disarmOneshotIfArmed } from "./services/oneshot-watcher-service";
-import { pullMainBranch, forcePullMainBranch } from "./services/auto-pull-service";
 import { createProjectBackgroundService } from "./services/project-background-service";
 import { classifyAgentsTerminalWorktreeError } from "./services/agents-ui-action-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
@@ -33,28 +15,16 @@ import {
   buildClaudeStreamingLaunchContext,
   type ClaudeStreamingLaunchContext,
 } from "./services/claude-streaming-launch-service";
-import { parseRuntimeEvent } from "./domain/events";
-import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
+import type { ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import type { WebmuxRuntime } from "./runtime";
-import {
-  deleteWorktreeArtifact,
-  fetchWorktreeArtifactContent,
-  listWorktreeArtifacts,
-  registerWorktreeArtifact,
-  type WorktreeArtifactApiDeps,
-} from "./services/worktree-artifact-api";
-import {
-  deleteWorktreePort,
-  listWorktreePorts,
-  registerWorktreePort,
-  type WorktreePortApiDeps,
-} from "./services/worktree-port-api";
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
 import { createAgentsSocket, loadAgentsConversation } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import { createProjectRoutes } from "./routes/project-routes";
 import { createWorktreeRoutes } from "./routes/worktree-routes";
 import { createUploadRoutes } from "./routes/upload-routes";
+import { createWorktreeResourceRoutes } from "./routes/worktree-resource-routes";
+import { createIntegrationRoutes } from "./routes/integration-routes";
 import {
   agentsWorktreeNotFoundMessage,
   createProjectContext,
@@ -62,7 +32,6 @@ import {
   openGuardedWorktree,
   readProjectWorktrees,
   findAgentsWorktree,
-  resolveIdleRouteWorktree,
   resolveRouteWorktree,
   resolveTerminalWorktree,
   resolveWorktreeAgentChatSupport,
@@ -91,12 +60,9 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     openWorktree: (worktreeId, branch) => openGuardedWorktree(ctx, worktreeId, branch),
   });
   const {
-    projectDir: PROJECT_DIR,
     config,
     git,
     projectRuntime,
-    runtimeNotifications,
-    reconciliationService,
     worktreeConversationService,
     claudeConversationService,
     claudeConversationStreamService,
@@ -413,224 +379,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     });
   }
 
-  async function apiRuntimeEvent(req: Request): Promise<Response> {
-    if (!(await hasValidControlToken(req))) {
-      return new Response("Unauthorized", { status: 401 });
-    }
-
-    let raw: unknown;
-    try {
-      raw = await req.json();
-    } catch {
-      return errorResponse("Invalid JSON", 400);
-    }
-    const event = parseRuntimeEvent(raw);
-    if (!event) return errorResponse("Invalid runtime event body", 400);
-
-    let worktree: ManagedWorktreeRuntimeState;
-    try {
-      worktree = projectRuntime.applyEvent(event);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("Unknown worktree id")) {
-        await reconciliationService.reconcile(PROJECT_DIR);
-        try {
-          worktree = projectRuntime.applyEvent(event);
-        } catch (retryError) {
-          const retryMessage = retryError instanceof Error ? retryError.message : String(retryError);
-          if (retryMessage.includes("Unknown worktree id")) {
-            return errorResponse(retryMessage, 404);
-          }
-          throw retryError;
-        }
-      } else {
-        throw error;
-      }
-    }
-
-    if (event.type === "pr_opened" && event.url) {
-      const { linkedRepos } = config.integrations.github;
-      if (await linkOpenedPr(await git.resolveWorktreeGitDir(worktree.path), event.url, linkedRepos)) {
-        void syncPrStatus(() => getWorktreeGitDirs(ctx), linkedRepos, PROJECT_DIR, ctx.prSyncState).catch(
-          (err: unknown) => {
-            log.error(`[pr] sync after pr_opened failed: ${err}`);
-          },
-        );
-      }
-    }
-
-    const notification = runtimeNotifications.recordEvent(event, worktree.branch);
-    return jsonResponse({
-      ok: true,
-      ...(notification ? { notification } : {}),
-    });
-  }
-
-  async function apiSetLinearAutoCreate(req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, ToggleEnabledRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-
-    background.setLinearAutoCreateEnabled(body.enabled);
-    log.info(`[config] Linear auto-create worktrees ${body.enabled ? "enabled" : "disabled"}`);
-
-    await persistLocalLinearConfig(PROJECT_DIR, { autoCreateWorktrees: body.enabled });
-
-    return jsonResponse({ ok: true, enabled: body.enabled });
-  }
-
-  async function apiSetAutoRemoveOnMerge(req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, ToggleEnabledRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-
-    background.setAutoRemoveOnMergeEnabled(body.enabled);
-    log.info(`[config] Auto-remove on merge ${body.enabled ? "enabled" : "disabled"}`);
-
-    await persistLocalGitHubConfig(PROJECT_DIR, { autoRemoveOnMerge: body.enabled });
-
-    return jsonResponse({ ok: true, enabled: body.enabled });
-  }
-
-  async function apiPullMain(req: Request): Promise<Response> {
-    const raw: unknown = await req.json().catch(() => ({}));
-    const parsed = PullMainRequestSchema.safeParse(raw);
-    if (!parsed.success) {
-      return errorResponse("Invalid request body", 400);
-    }
-    const force = parsed.data.force === true;
-    const repo = parsed.data.repo ?? "";
-
-    let projectRoot = PROJECT_DIR;
-    if (repo) {
-      const linkedRepo = config.integrations.github.linkedRepos.find((lr) => lr.alias === repo);
-      if (!linkedRepo) return errorResponse(`Unknown linked repo: ${repo}`, 404);
-      if (!linkedRepo.dir) return errorResponse(`Linked repo "${repo}" has no dir configured`, 400);
-      const resolvedDir = resolve(PROJECT_DIR, linkedRepo.dir);
-      const repoRoot = await git.resolveRepoRoot(resolvedDir);
-      if (!repoRoot) return errorResponse(`Linked repo "${repo}" dir is not a git repository: ${resolvedDir}`, 400);
-      projectRoot = repoRoot;
-    }
-
-    // NOTE: linked repos inherit the project's mainBranch setting — if a linked
-    // repo uses a different default branch this will need a per-repo override.
-    const deps = { git, projectRoot, mainBranch: config.workspace.mainBranch };
-    const result = force ? await forcePullMainBranch(deps) : await pullMainBranch(deps);
-
-    log.info(`[pull-main] ${repo || "main"} ${force ? "force " : ""}pull: ${result.status}`);
-    return jsonResponse(result);
-  }
-
-  async function apiGetLinearIssues(): Promise<Response> {
-    const apiKey = Bun.env.LINEAR_API_KEY;
-    const fetchResult = config.integrations.linear.enabled && apiKey?.trim() ? await fetchAssignedIssues() : undefined;
-    const result = buildLinearIssuesResponse({
-      integrationEnabled: config.integrations.linear.enabled,
-      apiKey,
-      fetchResult,
-    });
-    if (!result.ok) return errorResponse(result.error, 502);
-    return jsonResponse(result.data);
-  }
-
-  const worktreePortApiDeps: WorktreePortApiDeps = {
-    projectDir: PROJECT_DIR,
-    portRegistrations: ctx.portRegistrationService,
-  };
-
-  async function apiListWorktreePorts(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    return listWorktreePorts(worktreePortApiDeps, worktreeId);
-  }
-
-  async function apiRegisterWorktreePort(id: string, req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, RegisterWorktreePortRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
-  }
-
-  async function apiDeleteWorktreePort(id: string, label: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
-  }
-
-  const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {
-    resolveGitDir: (worktreePath) => git.resolveWorktreeGitDir(worktreePath),
-    notifications: runtimeNotifications,
-  };
-
-  async function apiListWorktreeArtifacts(id: string): Promise<Response> {
-    return listWorktreeArtifacts(worktreeArtifactApiDeps, await resolveRouteWorktree(ctx, id));
-  }
-
-  async function apiRegisterWorktreeArtifact(id: string, req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, RegisterWorktreeArtifactRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), parsed.data);
-  }
-
-  async function apiDeleteWorktreeArtifact(id: string, artifactId: string): Promise<Response> {
-    return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), artifactId);
-  }
-
-  async function apiFetchWorktreeArtifactContent(id: string, artifactId: string): Promise<Response> {
-    return fetchWorktreeArtifactContent(worktreeArtifactApiDeps, await resolveRouteWorktree(ctx, id), artifactId);
-  }
-
-  const MAX_DIFF_BYTES = 200 * 1024;
-
-  async function apiGetWorktreeDiff(id: string): Promise<Response> {
-    const state = await resolveIdleRouteWorktree(ctx, id);
-    const uncommitted = await git.readDiff(state.path);
-    const gitStatus = await git.readStatus(state.path);
-    const unpushedCommits = await git.listUnpushedCommits(state.path);
-
-    const truncated = uncommitted.length > MAX_DIFF_BYTES;
-    return jsonResponse({
-      uncommitted: truncated ? uncommitted.slice(0, MAX_DIFF_BYTES) : uncommitted,
-      uncommittedTruncated: truncated,
-      gitStatus,
-      unpushedCommits,
-    });
-  }
-
-  async function apiCiLogs(runId: number): Promise<Response> {
-    const proc = Bun.spawn(["gh", "run", "view", String(runId), "--log-failed"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const exitCode = await proc.exited;
-    if (exitCode === 0) {
-      const logs = await new Response(proc.stdout).text();
-      return jsonResponse({ logs });
-    }
-    const stderr = (await new Response(proc.stderr).text()).trim();
-    return errorResponse(`Failed to fetch logs: ${stderr || "unknown error"}`, 502);
-  }
-
-  function parseRunIdParam(
-    params: Record<string, string>,
-  ): { ok: true; data: number } | { ok: false; response: Response } {
-    const parsed = parseParams(params, RunIdParamsSchema);
-    if (!parsed.ok) return parsed;
-    return {
-      ok: true,
-      data: parsed.data.runId,
-    };
-  }
-
-  function parseNotificationIdParam(
-    params: Record<string, string>,
-  ): { ok: true; data: number } | { ok: false; response: Response } {
-    const parsed = parseParams(params, NotificationIdParamsSchema);
-    if (!parsed.ok) return parsed;
-    return {
-      ok: true,
-      data: parsed.data.id,
-    };
-  }
-
   // --- Server ---
 
   const terminalSocket = createTerminalSocket({
@@ -678,84 +426,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
         apiInterruptAgentsWorktree(id),
       ),
     },
-
-    [projectApiPaths.postRuntimeEvent]: {
-      POST: route("POST", projectApiPaths.postRuntimeEvent, (req) => apiRuntimeEvent(req)),
-    },
-
-    [projectApiPaths.worktreePorts]: {
-      GET: worktreeRoute("GET", projectApiPaths.worktreePorts, (id) => apiListWorktreePorts(id)),
-      POST: worktreeRoute("POST", projectApiPaths.worktreePorts, (id, req) => apiRegisterWorktreePort(id, req)),
-    },
-
-    [projectApiPaths.deleteWorktreePort]: {
-      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreePort, WorktreePortParamsSchema, ({ id, label }) =>
-        apiDeleteWorktreePort(id, label),
-      ),
-    },
-
-    [projectApiPaths.worktreeArtifacts]: {
-      GET: worktreeRoute("GET", projectApiPaths.worktreeArtifacts, (id) => apiListWorktreeArtifacts(id)),
-      POST: worktreeRoute("POST", projectApiPaths.worktreeArtifacts, (id, req) => apiRegisterWorktreeArtifact(id, req)),
-    },
-
-    [projectApiPaths.deleteWorktreeArtifact]: {
-      DELETE: paramsRoute(
-        "DELETE",
-        projectApiPaths.deleteWorktreeArtifact,
-        WorktreeArtifactParamsSchema,
-        ({ id, artifactId }) => apiDeleteWorktreeArtifact(id, artifactId),
-      ),
-    },
-
-    [projectApiPaths.fetchWorktreeArtifactContent]: {
-      GET: paramsRoute(
-        "GET",
-        projectApiPaths.fetchWorktreeArtifactContent,
-        WorktreeArtifactParamsSchema,
-        ({ id, artifactId }) => apiFetchWorktreeArtifactContent(id, artifactId),
-      ),
-    },
-
-    [projectApiPaths.fetchWorktreeDiff]: {
-      GET: worktreeRoute("GET", projectApiPaths.fetchWorktreeDiff, (id) => apiGetWorktreeDiff(id)),
-    },
-
-    [projectApiPaths.fetchLinearIssues]: {
-      GET: route("GET", projectApiPaths.fetchLinearIssues, () => apiGetLinearIssues()),
-    },
-
-    [projectApiPaths.setLinearAutoCreate]: {
-      PUT: route("PUT", projectApiPaths.setLinearAutoCreate, (req) => apiSetLinearAutoCreate(req)),
-    },
-
-    [projectApiPaths.setAutoRemoveOnMerge]: {
-      PUT: route("PUT", projectApiPaths.setAutoRemoveOnMerge, (req) => apiSetAutoRemoveOnMerge(req)),
-    },
-
-    [projectApiPaths.pullMain]: {
-      POST: route("POST", projectApiPaths.pullMain, (req) => apiPullMain(req)),
-    },
-
-    [projectApiPaths.fetchCiLogs]: {
-      GET: (req) => {
-        const parsed = parseRunIdParam(req.params);
-        if (!parsed.ok) return parsed.response;
-        return catching(routeLabel("GET", projectApiPaths.fetchCiLogs, { runId: String(parsed.data) }), () =>
-          apiCiLogs(parsed.data),
-        );
-      },
-    },
-
-    [projectApiPaths.dismissNotification]: {
-      POST: (req) => {
-        const parsed = parseNotificationIdParam(req.params);
-        if (!parsed.ok) return parsed.response;
-        const id = parsed.data;
-        if (!runtimeNotifications.dismiss(id)) return errorResponse("Not found", 404);
-        return jsonResponse({ ok: true });
-      },
-    },
   };
 
   return {
@@ -765,6 +435,8 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       createProjectRoutes(ctx, background),
       createWorktreeRoutes(ctx),
       createUploadRoutes(ctx),
+      createWorktreeResourceRoutes(ctx),
+      createIntegrationRoutes(ctx, background),
     ),
     wsHandlers: composeWsHandlers({ terminal: terminalSocket.handlers, agents: agentsSocket.handlers }),
     readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),
