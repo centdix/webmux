@@ -3,6 +3,7 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AutoNameService } from "../services/auto-name-service";
+import { defaultLlmSpawn } from "../services/llm-spawn";
 
 async function getClaudeCliFlags(): Promise<Set<string>> {
   const proc = Bun.spawn(["claude", "--help"], { stdout: "pipe", stderr: "pipe" });
@@ -173,16 +174,15 @@ describe("AutoNameService", () => {
     await Bun.write(claudePath, "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n");
     await chmod(claudePath, 0o755);
 
-    const originalPath = Bun.env.PATH;
     const timeoutMs = 50;
     const deadlineMs = 1_000;
-    Bun.env.PATH = originalPath ? `${tempDir}:${originalPath}` : tempDir;
-    process.env.PATH = Bun.env.PATH;
+    const spawnImpl = (args: string[], options?: { timeoutMs?: number }) =>
+      defaultLlmSpawn([claudePath, ...args.slice(1)], options);
 
     try {
       const startedAt = Date.now();
       const branch = await Promise.race([
-        new AutoNameService({ timeoutMs }).generateBranchName({ provider: "claude" }, "Fix bug"),
+        new AutoNameService({ timeoutMs, spawnImpl }).generateBranchName({ provider: "claude" }, "Fix bug"),
         Bun.sleep(deadlineMs).then(() => {
           throw new Error("timed out waiting for auto-name timeout fallback");
         }),
@@ -191,8 +191,6 @@ describe("AutoNameService", () => {
       expect(Date.now() - startedAt).toBeLessThan(deadlineMs);
       expect(branch).toMatch(/^change-[a-f0-9]{8}$/);
     } finally {
-      Bun.env.PATH = originalPath;
-      process.env.PATH = originalPath;
       await rm(tempDir, { recursive: true, force: true });
     }
   });
@@ -227,7 +225,7 @@ describe("AutoNameService", () => {
     expect(branch).not.toMatch(/-$/);
   });
 
-  it("only uses flags supported by the claude CLI", async () => {
+  it.skipIf(!Bun.which("claude"))("only uses flags supported by the claude CLI", async () => {
     const { calls, spawnImpl } = fakeSpawn("test-branch");
     const service = new AutoNameService({ spawnImpl });
 
