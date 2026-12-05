@@ -9,8 +9,8 @@ import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, Worktre
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
 import { resolveAgentChatSupport, type AgentChatSupportResult } from "./services/agent-chat-service";
-import { agentsWorktreeNotFoundMessage } from "./services/agent-message-service";
 import { getAgentDefinition } from "./services/agent-registry";
+import { agentsWorktreeNotFoundMessage } from "./services/agents-ui-service";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
 import { ClaudeConversationService } from "./services/claude-conversation-service";
 import { ClaudeConversationStreamService } from "./services/claude-conversation-stream-service";

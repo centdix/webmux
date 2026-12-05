@@ -2,7 +2,7 @@ import { AgentsSendMessageRequestSchema, projectApiPaths } from "@webmux/api-con
 import { interruptPrompt, sendPrompt } from "../adapters/terminal";
 import { worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody } from "../api-validation";
-import { errorResponse, jsonResponse } from "../lib/http";
+import { resultResponse } from "../lib/http";
 import {
   findAgentsWorktree,
   loadWorktreeConversation,
@@ -12,12 +12,7 @@ import {
   type ProjectContext,
 } from "../project-context";
 import { AgentMessageService } from "../services/agent-message-service";
-import type { WorktreeConversationResult } from "../services/worktree-conversation-result";
 import { disarmOneshotIfArmed } from "../services/oneshot-watcher-service";
-
-function resultResponse<T>(result: WorktreeConversationResult<T>): Response {
-  return result.ok ? jsonResponse(result.data) : errorResponse(result.error, result.status);
-}
 
 export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
   const agentMessages = new AgentMessageService({
@@ -27,10 +22,14 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     codexConversations: ctx.worktreeConversationService,
     claudeConversations: ctx.claudeConversationService,
     claudeStream: ctx.claudeConversationStreamService,
-    terminal: { sendPrompt, interruptPrompt },
+    terminal: {
+      resolveTarget: async (worktreeId) => (await resolveTerminalWorktree(ctx, worktreeId)).attachTarget,
+      sendPrompt: (worktreeId, target, text, submitDelayMs) =>
+        sendPrompt(worktreeId, target, text, 0, undefined, submitDelayMs),
+      interrupt: (target) => interruptPrompt(target, 0),
+    },
     findWorktree: (worktreeId) => findAgentsWorktree(ctx, worktreeId),
     resolveChatSupport: (worktree, action) => resolveWorktreeAgentChatSupport(ctx, worktree, action),
-    resolveTerminalWorktree: (worktreeId) => resolveTerminalWorktree(ctx, worktreeId),
   });
 
   function conversationRoute(mode: "attach" | "read"): (id: string) => Promise<Response> {

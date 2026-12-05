@@ -27,11 +27,13 @@ class FakeClaudeCliGateway implements Pick<ClaudeCliGateway, "sendMessage"> {
   callbacks: ClaudeCliRunCallbacks | null = null;
   params: Parameters<ClaudeCliGateway["sendMessage"]>[0] | null = null;
   interrupted = false;
+  spawnError: string | null = null;
 
   sendMessage(
     params: Parameters<ClaudeCliGateway["sendMessage"]>[0],
     callbacks: ClaudeCliRunCallbacks,
   ): ClaudeCliRunHandle {
+    if (this.spawnError) throw new Error(this.spawnError);
     this.params = params;
     this.callbacks = callbacks;
     return {
@@ -54,6 +56,8 @@ class FakeClaudeCliGateway implements Pick<ClaudeCliGateway, "sendMessage"> {
 
 /** Holds the worktree's Claude session the way `ClaudeConversationService` persists it in the meta. */
 class FakeClaudeConversations {
+  saveFailure: { status: number; error: string } | null = null;
+
   constructor(
     public conversationId: string,
     public activeTurnId: string | null = null,
@@ -79,6 +83,7 @@ class FakeClaudeConversations {
     worktree: WorktreeSnapshot,
     sessionId: string,
   ): Promise<WorktreeConversationResult<ClaudeWorktreeConversationMeta>> {
+    if (this.saveFailure) return err(this.saveFailure.status, this.saveFailure.error);
     this.conversationId = sessionId;
     return ok(buildClaudeConversationMeta(sessionId, worktree.path, new Date("2026-12-01T00:00:00.000Z")));
   }
@@ -86,7 +91,6 @@ class FakeClaudeConversations {
 
 class FakeCodexConversations {
   readonly sent: string[] = [];
-  activeTurnId: string | null = "codex-turn-1";
   failure: { status: number; error: string } | null = null;
 
   async sendWorktreeConversationMessage(
@@ -95,40 +99,40 @@ class FakeCodexConversations {
   ): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
     if (this.failure) return err(this.failure.status, this.failure.error);
     this.sent.push(text);
-    this.activeTurnId = `codex-turn-${this.sent.length}`;
-    return ok({ conversationId: "thread-1", turnId: this.activeTurnId, running: true, streaming: true });
+    return ok({ conversationId: "thread-1", turnId: "codex-turn-1", running: true, streaming: true });
   }
 
   async interruptWorktreeConversation(
     _worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<AgentsUiInterruptResponse>> {
-    if (!this.activeTurnId) return err(409, "No active Codex turn to interrupt");
-    const turnId = this.activeTurnId;
-    this.activeTurnId = null;
-    return ok({ conversationId: "thread-1", turnId, interrupted: true, streaming: true });
+    return ok({ conversationId: "thread-1", turnId: "codex-turn-1", interrupted: true, streaming: true });
   }
 }
 
 /** The agent pane: what was typed into it and how many times it got C-c. */
 class FakeTerminal implements AgentTerminal {
-  readonly typed: { text: string; submitDelayMs: number | undefined }[] = [];
+  readonly typed: { text: string; submitDelayMs: number }[] = [];
   interrupts = 0;
+  windowOpen = true;
   failure: string | null = null;
+
+  async resolveTarget(_worktreeId: string): Promise<TerminalAttachTarget> {
+    if (!this.windowOpen) throw new Error("No open tmux window found for worktree: feature");
+    return { ownerSessionName: "wm-project", windowName: "wm-feature" };
+  }
 
   async sendPrompt(
     _worktreeId: string,
     _target: TerminalAttachTarget,
     text: string,
-    _paneIndex?: number,
-    _preamble?: string,
-    submitDelayMs?: number,
+    submitDelayMs: number,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     if (this.failure) return { ok: false, error: this.failure };
     this.typed.push({ text, submitDelayMs });
     return { ok: true };
   }
 
-  async interruptPrompt(_target: TerminalAttachTarget): Promise<{ ok: true } | { ok: false; error: string }> {
+  async interrupt(_target: TerminalAttachTarget): Promise<{ ok: true } | { ok: false; error: string }> {
     if (this.failure) return { ok: false, error: this.failure };
     this.interrupts += 1;
     return { ok: true };
@@ -141,7 +145,6 @@ interface HarnessOptions {
   runtime?: RuntimeKind;
   conversationId?: string;
   activeTurnId?: string | null;
-  tmuxWindowOpen?: boolean;
   profile?: string;
 }
 
@@ -247,10 +250,6 @@ function setup(options: HarnessOptions = {}): Harness {
         agent: worktree.agentName ? getAgentDefinition({}, worktree.agentName) : null,
         action,
       }),
-    resolveTerminalWorktree: async (worktreeId) => {
-      if (options.tmuxWindowOpen === false) throw new Error("No open tmux window found for worktree: feature");
-      return { worktreeId, attachTarget: { ownerSessionName: "wm-project", windowName: "wm-feature" } };
-    },
     readMeta: async (gitDir) => metas.get(gitDir) ?? null,
     writeMeta: async (gitDir, meta) => {
       metas.set(gitDir, meta);
@@ -346,7 +345,6 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
 
     expect(await h.service.sendMessage(WORKTREE_ID, "hi")).toEqual({ ok: false, status: 409, error: BUSY_MESSAGE });
     expect(h.claude.params).toBeNull();
-    expect(h.terminal.typed).toEqual([]);
   });
 
   it("marks the agent stopped when the run fails", async () => {
@@ -369,6 +367,32 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
     expect(h.claude.interrupted).toBe(true);
     expect(h.lifecycle()).toBe("stopped");
     expect(h.terminal.interrupts).toBe(0);
+  });
+
+  it("passes a failed session save through without starting a run", async () => {
+    const h = setup({ conversationId: `claude-pending:${WORKTREE_PATH}` });
+    h.claudeConversations.saveFailure = { status: 500, error: "Failed to write worktree metadata" };
+
+    expect(await h.service.sendMessage(WORKTREE_ID, "hi")).toEqual({
+      ok: false,
+      status: 500,
+      error: "Failed to write worktree metadata",
+    });
+    expect(h.claude.params).toBeNull();
+    expect(h.lifecycle()).toBe("closed");
+  });
+
+  it("maps a run that fails to start to 409 and leaves the agent lifecycle alone", async () => {
+    const h = setup();
+    h.claude.spawnError = "spawn claude ENOENT";
+
+    expect(await h.service.sendMessage(WORKTREE_ID, "hi")).toEqual({
+      ok: false,
+      status: 409,
+      error: "spawn claude ENOENT",
+    });
+    expect(h.lifecycle()).toBe("closed");
+    expect(h.terminalStale()).toEqual({ meta: undefined, runtime: false });
   });
 
   it("reports missing worktree metadata and a missing profile", async () => {
@@ -404,6 +428,14 @@ describe("AgentMessageService tmux fallback for Claude", () => {
     expect(h.terminalStale()).toEqual({ meta: undefined, runtime: false });
   });
 
+  it("types into the pane even while the agent is busy, since the terminal queues the message", async () => {
+    const h = setup({ runtime: "docker" });
+    h.projectRuntime.applyEvent({ type: "agent_status_changed", worktreeId: WORKTREE_ID, lifecycle: "running" });
+
+    expectOk(await h.service.sendMessage(WORKTREE_ID, "queued"));
+    expect(h.terminal.typed).toEqual([{ text: "queued", submitDelayMs: 0 }]);
+  });
+
   it("sends C-c to the pane when no owned run is active, reusing the conversation's active turn", async () => {
     const h = setup({ activeTurnId: "turn-from-history" });
 
@@ -415,7 +447,8 @@ describe("AgentMessageService tmux fallback for Claude", () => {
   });
 
   it("maps a closed tmux window to 409 and a failed send-keys to 503", async () => {
-    const closed = setup({ runtime: "docker", tmuxWindowOpen: false });
+    const closed = setup({ runtime: "docker" });
+    closed.terminal.windowOpen = false;
     expect(await closed.service.sendMessage(WORKTREE_ID, "hi")).toEqual({
       ok: false,
       status: 409,
