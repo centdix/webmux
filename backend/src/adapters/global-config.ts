@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { AgentId, CustomAgentConfig, CustomAgents } from "../domain/config";
 import { writeFileAtomic } from "../lib/file-atomic";
 import { isRecord } from "../lib/type-guards";
+import { stringifyYaml } from "../lib/yaml";
 
 function parseCustomAgent(raw: unknown): CustomAgentConfig | null {
   if (!isRecord(raw)) return null;
@@ -38,7 +38,7 @@ function parseCustomAgents(raw: unknown): CustomAgents {
  *  Throws when the file exists but is not a YAML mapping. */
 function readGlobalConfigDocument(path: string): Record<string, unknown> {
   if (!existsSync(path)) return {};
-  const parsed: unknown = parseYaml(readFileSync(path, "utf8"));
+  const parsed: unknown = Bun.YAML.parse(readFileSync(path, "utf8"));
   if (parsed === null || parsed === undefined) return {};
   if (!isRecord(parsed)) throw new Error(`Global config is not a YAML mapping: ${path}`);
   return parsed;
