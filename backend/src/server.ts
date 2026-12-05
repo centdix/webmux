@@ -496,14 +496,15 @@ function parseWsMessage(raw: string | Buffer): WsInboundMessage | null {
 // --- HTTP helpers ---
 
 /** Send a WsOutboundMessage. Hot-path messages (output/scrollback) use a
- *  single-character prefix to avoid JSON encode/decode overhead. */
-function sendWs(ws: { send: (data: string) => void }, msg: WsOutboundMessage): void {
+ *  single-character prefix to avoid JSON encode/decode overhead, and are
+ *  compressed when the client negotiated permessage-deflate. */
+function sendWs(ws: { send: (data: string, compress?: boolean) => void }, msg: WsOutboundMessage): void {
   switch (msg.type) {
     case "output":
-      ws.send("o" + msg.data);
+      ws.send("o" + msg.data, true);
       break;
     case "scrollback":
-      ws.send("s" + msg.data);
+      ws.send("s" + msg.data, true);
       break;
     default:
       ws.send(JSON.stringify(msg));
@@ -2495,6 +2496,7 @@ const globalWebsocket: WebSocketHandler<WsData> = {
   // WebSocket-specific timeout; keepalive pings prevent idle tab disconnects.
   idleTimeout: 255,
   sendPings: true,
+  perMessageDeflate: { compress: "dedicated" },
   open(ws): void {
     trackSocket(ws);
     apps.get(ws.data.prefix)?.wsHandlers.open(ws);
