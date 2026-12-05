@@ -4,6 +4,7 @@
   import { normalizeTextForPrompt } from "./promptUtils";
   import { prLabel, errorMessage } from "./utils";
   import { getToastController } from "./toast-context";
+  import { copyToClipboard } from "./clipboard";
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
   import LinkBtn from "./LinkBtn.svelte";
@@ -106,8 +107,8 @@
     }
   }
 
-  async function handleCopy(filteredLogs: string): Promise<void> {
-    await navigator.clipboard.writeText(filteredLogs);
+  function handleCopy(filteredLogs: string): void {
+    copyToClipboard(filteredLogs);
     toast.success("Copied logs");
   }
 
