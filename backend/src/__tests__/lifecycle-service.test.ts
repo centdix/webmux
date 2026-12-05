@@ -29,6 +29,7 @@ import {
   buildCreateWorktreeTargets,
   LifecycleError,
   LifecycleService,
+  resolveSelectedAgentIds,
   type CreateWorktreeProgress,
   type LifecycleServiceDependencies,
   WorktreeBusyError,
@@ -441,6 +442,19 @@ describe("LifecycleService", () => {
       { branch: "codex-feature/search", agent: "codex" },
       { branch: "gemini-feature/search", agent: "gemini" },
     ]);
+  });
+
+  it("resolves the selected agents the same way the create path does", () => {
+    expect(resolveSelectedAgentIds({ agents: [] }, "claude")).toEqual(["claude"]);
+    expect(resolveSelectedAgentIds({ agents: [], agent: "codex" }, "claude")).toEqual(["codex"]);
+    expect(resolveSelectedAgentIds({}, "claude")).toEqual(["claude"]);
+    expect(resolveSelectedAgentIds({ agents: [" codex ", "codex"] }, "claude")).toEqual(["codex"]);
+    expect(resolveSelectedAgentIds({ agents: ["claude", " codex"] }, "claude")).toEqual(["claude", "codex"]);
+    expect(() => resolveSelectedAgentIds({ agents: [" "] }, "claude")).toThrow("At least one agent must be selected");
+    // A duplicated single agent targets the unprefixed branch, so the busy check must see it too.
+    const agents = resolveSelectedAgentIds({ agents: ["codex", "codex"] }, "claude");
+    expect(buildCreateWorktreeTargets("feature/search", agents.map((agent) => ({ agent }))).map((target) => target.branch))
+      .toEqual(["feature/search"]);
   });
 
   it("creates a managed host worktree with metadata, env files, and tmux layout", async () => {

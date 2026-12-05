@@ -127,6 +127,22 @@ export function buildCreateWorktreeTargets<T extends { agent: AgentId }>(
   }));
 }
 
+/** The agent ids a create request targets: `agents` when non-empty, else `agent`, else the default; trimmed and deduped. */
+export function resolveSelectedAgentIds(
+  input: { agent?: AgentId; agents?: AgentId[] },
+  defaultAgent: AgentId,
+): AgentId[] {
+  const selectedAgents = input.agents && input.agents.length > 0
+    ? input.agents
+    : [input.agent ?? defaultAgent];
+
+  const dedupedAgentIds = [...new Set(selectedAgents.map((agent) => agent.trim()).filter((agent) => agent.length > 0))];
+  if (dedupedAgentIds.length === 0) {
+    throw new LifecycleError("At least one agent must be selected", 400);
+  }
+  return dedupedAgentIds;
+}
+
 /** The project's linked worktrees whose directory still exists (the main checkout and bare entries excluded). */
 async function listLiveProjectWorktrees<T extends { path: string; bare: boolean }>(
   git: { listLiveWorktrees(cwd: string): Promise<T[]> },
@@ -1017,16 +1033,7 @@ export class LifecycleService {
   }
 
   private resolveSelectedAgents(input: CreateLifecycleWorktreesInput): AgentId[] {
-    const selectedAgents = input.agents && input.agents.length > 0
-      ? input.agents
-      : [input.agent ?? this.deps.config.workspace.defaultAgent];
-
-    const dedupedAgentIds = [...new Set(selectedAgents.map((agent) => agent.trim()).filter((agent) => agent.length > 0))];
-    if (dedupedAgentIds.length === 0) {
-      throw new LifecycleError("At least one agent must be selected", 400);
-    }
-
-    return dedupedAgentIds.map((agentId) => this.resolveAgentDefinition(agentId).id);
+    return resolveSelectedAgentIds(input, this.deps.config.workspace.defaultAgent).map((agentId) => this.resolveAgentDefinition(agentId).id);
   }
 
   private async buildStartupEnvValues(
