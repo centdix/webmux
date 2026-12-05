@@ -42,7 +42,7 @@ interface TerminalSession {
   proc: PtyProcess;
   groupedSessionName: string;
   windowName: string;
-  scrollback: string[];
+  scrollback: { text: string; bytes: number }[];
   scrollbackBytes: number;
   onData: ((data: string) => void) | null;
   onExit: ((exitCode: number) => void) | null;
@@ -291,11 +291,10 @@ export async function attach(
           }
         }
         if (!str) continue;
-        session.scrollbackBytes += textEncoder.encode(str).byteLength;
-        session.scrollback.push(str);
+        session.scrollbackBytes += value.byteLength;
+        session.scrollback.push({ text: str, bytes: value.byteLength });
         while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
-          const removed = session.scrollback.shift()!;
-          session.scrollbackBytes -= textEncoder.encode(removed).byteLength;
+          session.scrollbackBytes -= session.scrollback.shift()!.bytes;
         }
         session.onData?.(str);
       }
@@ -391,7 +390,7 @@ export async function resize(attachId: string, cols: number, rows: number): Prom
 }
 
 export function getScrollback(attachId: string): string {
-  return sessions.get(attachId)?.scrollback.join("") ?? "";
+  return sessions.get(attachId)?.scrollback.map((chunk) => chunk.text).join("") ?? "";
 }
 
 export function setCallbacks(
