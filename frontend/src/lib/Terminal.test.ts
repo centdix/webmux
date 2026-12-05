@@ -23,7 +23,8 @@ const { MockFitAddon, MockTerminal } = vi.hoisted(() => {
     parser = { registerOscHandler: vi.fn(() => true) };
     loadAddon = vi.fn();
     onSelectionChange = vi.fn();
-    attachCustomKeyEventHandler = vi.fn();
+    attachCustomKeyEventHandler = vi.fn<(handler: (e: KeyboardEvent) => boolean) => void>();
+    input = vi.fn();
     focus = vi.fn();
     writeln = vi.fn();
     write = vi.fn();
@@ -281,5 +282,56 @@ describe("Terminal uploads", () => {
     });
 
     await vi.waitFor(() => expect(uploadFiles).toHaveBeenCalledWith("myproject", "wt-upload", [expect.any(File)]));
+  });
+});
+
+describe("Terminal input", () => {
+  beforeEach(() => {
+    MockTerminal.instances = [];
+    MockWebSocket.instances = [];
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket;
+    globalThis.ResizeObserver = MockResizeObserver as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("sends a word jump for Alt+Left, as xterm.js 5 did", () => {
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-keys", terminalTheme: getTheme("github-dark").terminal },
+    });
+    const terminal = MockTerminal.instances[0]!;
+    const handler = terminal.attachCustomKeyEventHandler.mock.calls[0]![0];
+
+    const handled = handler(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true }));
+
+    expect(handled).toBe(false);
+    expect(terminal.input).toHaveBeenCalledWith(expect.stringMatching(/^\x1b(b|\[1;5D)$/));
+  });
+
+  it("turns a vertical swipe into a wheel event while the app tracks the mouse", () => {
+    const { container } = render(Terminal, {
+      props: {
+        project: "myproject",
+        worktreeId: "wt-touch",
+        isMobile: true,
+        terminalTheme: getTheme("github-dark").terminal,
+      },
+    });
+    MockTerminal.instances[0]!.modes.mouseTrackingMode = "vt200";
+    const xterm = container.querySelector(".xterm");
+    if (!(xterm instanceof HTMLElement)) throw new Error("expected the xterm element");
+    const wheel = vi.fn<(e: WheelEvent) => void>();
+    xterm.addEventListener("wheel", wheel);
+
+    const touchAt = (pageY: number) => [{ pageX: 10, pageY, clientX: 10, clientY: pageY }];
+    xterm.dispatchEvent(Object.assign(new Event("touchstart"), { touches: touchAt(100) }));
+    const move = Object.assign(new Event("touchmove", { cancelable: true }), { touches: touchAt(60) });
+    xterm.dispatchEvent(move);
+
+    expect(wheel).toHaveBeenCalledTimes(1);
+    expect(wheel.mock.calls[0]![0].deltaY).toBe(40);
+    expect(move.defaultPrevented).toBe(true);
   });
 });
