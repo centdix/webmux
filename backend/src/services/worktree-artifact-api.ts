@@ -1,6 +1,11 @@
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { RegisterWorktreeArtifactRequest, WorktreeArtifact, WorktreeArtifactRecord } from "@webmux/api-contract";
+import {
+  formatArtifactLink,
+  type RegisterWorktreeArtifactRequest,
+  type WorktreeArtifact,
+  type WorktreeArtifactRecord,
+} from "@webmux/api-contract";
 import { MAX_ARTIFACT_CONTENT_BYTES, removeArtifact, upsertArtifact } from "../domain/artifacts";
 import { readWorktreeArtifacts, writeWorktreeArtifacts } from "../adapters/fs";
 import { errorResponse, jsonResponse } from "../lib/http";
@@ -11,6 +16,10 @@ import type { NotificationService } from "./notification-service";
 export interface WorktreeArtifactApiDeps {
   resolveGitDir: (worktreePath: string) => Promise<string>;
   notifications: Pick<NotificationService, "notify">;
+  /** Prefix of the project the worktree belongs to, as the dashboard hash names it. */
+  project: string;
+  /** Origin the dashboard is opened at, for the artifact's viewer link. */
+  dashboardOrigin: () => string;
   now?: () => Date;
 }
 
@@ -32,11 +41,16 @@ async function statFile(path: string): Promise<FileStat> {
   }
 }
 
-async function toView(artifact: WorktreeArtifactRecord): Promise<WorktreeArtifact> {
+async function toView(
+  deps: WorktreeArtifactApiDeps,
+  worktree: ArtifactWorktree,
+  artifact: WorktreeArtifactRecord,
+): Promise<WorktreeArtifact> {
   const stats = await statFile(artifact.path);
   const exists = stats.ok && stats.isFile;
   return {
     ...artifact,
+    url: formatArtifactLink(deps.dashboardOrigin(), deps.project, worktree.branch, artifact.id),
     exists,
     mtimeMs: exists ? stats.mtimeMs : null,
     size: exists ? stats.size : null,
@@ -92,7 +106,7 @@ export async function registerWorktreeArtifact(
       message: `New artifact on ${worktree.branch}: ${artifact.title}`,
     });
   }
-  return jsonResponse(await toView(artifact));
+  return jsonResponse(await toView(deps, worktree, artifact));
 }
 
 export async function listWorktreeArtifacts(
@@ -100,7 +114,7 @@ export async function listWorktreeArtifacts(
   worktree: ArtifactWorktree,
 ): Promise<Response> {
   const artifacts = await readWorktreeArtifacts(await deps.resolveGitDir(worktree.path));
-  return jsonResponse({ artifacts: await Promise.all(artifacts.map(toView)) });
+  return jsonResponse({ artifacts: await Promise.all(artifacts.map((artifact) => toView(deps, worktree, artifact))) });
 }
 
 export async function deleteWorktreeArtifact(

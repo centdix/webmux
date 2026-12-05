@@ -183,8 +183,9 @@ describe("buildPortRegistrationSystemPrompt", () => {
 });
 
 describe("buildArtifactSystemPrompt", () => {
-  it("tells the agent to register documents for the dashboard", () => {
+  it("tells the agent to register documents and put their viewer link in its reply", () => {
     expect(buildArtifactSystemPrompt()).toContain('`webmux artifact add <path> [--title "…"]`');
+    expect(buildArtifactSystemPrompt()).toContain("Put that link in your reply");
   });
 
   it("is part of the webmux CLI prompt, after the port instructions", () => {

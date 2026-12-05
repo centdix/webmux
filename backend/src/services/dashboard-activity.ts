@@ -51,6 +51,7 @@ export function isPrSyncDue(activity: ProjectActivity, lastSyncAt: number | null
 export class DashboardActivityTracker {
   private lastSeenAt: number | null = null;
   private readonly focusedAt = new Map<string, number>();
+  private lastOrigin: string | null = null;
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -63,6 +64,17 @@ export class DashboardActivityTracker {
       if (now - at >= DASHBOARD_ACTIVITY_TIMEOUT_MS) this.focusedAt.delete(prefix);
     }
     if (focus !== undefined) this.focusedAt.set(focus, now);
+  }
+
+  /** The origin a dashboard polled from, so links printed for agents open the
+   *  dashboard as the user reaches it (a tunnel, another host). */
+  recordOrigin(origin: string): void {
+    this.lastOrigin = origin;
+  }
+
+  /** Origin of the last dashboard poll; null before the first one. */
+  origin(): string | null {
+    return this.lastOrigin;
   }
 
   activityOf(prefix: string): ProjectActivity {

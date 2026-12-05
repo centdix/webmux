@@ -228,7 +228,7 @@ lifecycleHooks:
 
 </details>
 
-For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port get <label>` and to register documents it writes with `webmux artifact add <path>`. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
+For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every fresh agent — host or Docker, plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port get <label>` and to register documents it writes with `webmux artifact add <path>`, linking them in its reply. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
 
 <details>
 <summary><strong>.webmux.yaml full schema</strong></summary>
@@ -311,11 +311,13 @@ webmux port rm web               # release it
 Register a file (a plan, report or generated document) to show it in the dashboard's artifacts menu:
 
 ```bash
-webmux artifact add plan.md                 # register a file and print its id
+webmux artifact add plan.md                 # register a file, print its id and viewer link
 webmux artifact add plan.md --title "Plan"  # same, with a custom title
 webmux artifact ls                          # list this worktree's artifacts
 webmux artifact rm <id|path>                # unregister it (never deletes the file)
 ```
+
+`add` prints the artifact id, then a dashboard link that selects the worktree and opens the artifact in the viewer. The link uses the address your browser last reached the dashboard at (a tunnel or another host included), or `http://localhost:<port>` before any dashboard has loaded. Agents are told to put that link in their reply.
 
 Registering a new file sends a dashboard notification. Registering the same path again updates the artifact without notifying.
 

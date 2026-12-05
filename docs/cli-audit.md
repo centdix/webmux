@@ -73,7 +73,7 @@ Options globales : `--port N` (+ variable d'env `PORT`), `--app`, `--debug`, `-V
   - Les messages de progression (phases de `add`, setup de `project add`) vont sur stderr.
   - `oneshot --json` sort du NDJSON (section 4.3).
 - Texte par défaut : colonnes séparées par des tabulations, sans glyphes, sans ANSI hors TTY, mêmes champs que le JSON.
-- Exceptions sans `--json` : `port get` affiche le port seul et `artifact add` l'id seul, pour que `$(…)` marche.
+- Exceptions sans `--json` : `port get` affiche le port seul, pour que `$(…)` marche ; `artifact add` affiche l'id puis, sur une deuxième ligne, le lien du viewer.
 
 ### 3.2 Codes de sortie
 

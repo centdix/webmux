@@ -376,15 +376,18 @@ export const COMMANDS = [
     name: "artifact",
     summary: "Register, list, or unregister a file shown in the dashboard",
     usage: [
-      "webmux artifact add <path> [--title <text|->] [-w <worktree>]   Register a file to show in the dashboard and print its id",
+      "webmux artifact add <path> [--title <text|->] [-w <worktree>]   Register a file to show in the dashboard, print its id and viewer link",
       "webmux artifact ls [-w <worktree>]                              List registered artifacts",
       "webmux artifact rm <id|path> [-w <worktree>]                    Unregister an artifact (never deletes the file)",
     ],
     description: [
       "Registering the same path again updates the existing artifact.",
       "",
+      '"add" prints the artifact id on the first line and, on the second, the dashboard',
+      "link that opens it in the viewer.",
+      "",
       '"ls" prints a header line, then one tab-separated line per artifact with the',
-      "columns id, kind, title, path, exists.",
+      "columns id, kind, title, path, exists, url.",
     ],
     subcommands: artifactSubcommands,
     flags: [

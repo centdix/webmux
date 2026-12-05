@@ -144,6 +144,16 @@ describe("hub project routes", () => {
   });
 });
 
+describe("hub worktree listing", () => {
+  it("records the origin the dashboard polled from", async () => {
+    expect(state.dashboardActivity.origin()).toBeNull();
+
+    await fetch(url("/api/projects/worktrees"), { headers: { Host: "dash.example:8443" } });
+
+    expect(state.dashboardActivity.origin()).toBe("http://dash.example:8443");
+  });
+});
+
 describe("hub custom agent routes", () => {
   it("rejects a blank agent id with a 400", async () => {
     const res = await fetch(url("/api/agents/%20"), { method: "DELETE" });

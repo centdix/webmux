@@ -67,7 +67,7 @@
   import { getTheme } from "./lib/themes";
   import type { ThemeKey } from "./lib/themes";
   import { setToastController } from "./lib/toast-context";
-  import { projectApi, subscribeNotifications } from "./lib/api";
+  import { fetchWorktreeArtifacts, projectApi, subscribeNotifications } from "./lib/api";
   import TabBar from "./lib/TabBar.svelte";
   import { notificationWorktree, parseWorktreeKey, refOf, sameWorktree, worktreeKey } from "./lib/worktree-ref";
   import {
@@ -76,7 +76,12 @@
     WorktreesStore,
   } from "./lib/worktrees-store.svelte";
   import { neighborKey, stepKey, type WorktreeSelection } from "./lib/worktree-selection.svelte";
-  import { readLocationHash, resolveHashTarget } from "./lib/project-location";
+  import {
+    readLocationHash,
+    resolveHashTarget,
+    takeArtifactLinkFromLocation,
+    type ArtifactLink,
+  } from "./lib/project-location";
   import { WorktreeActions } from "./lib/worktree-actions.svelte";
   import { NotificationCenter } from "./lib/notifications.svelte";
   import { ProjectCache } from "./lib/project-cache.svelte";
@@ -180,6 +185,9 @@
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
   let ArtifactViewerComponent = $state<Component<ArtifactViewerDialogProps> | null>(null);
   let viewedArtifact = $state<WorktreeArtifact | null>(null);
+  /** Artifact to open once its worktree is selected: from the link the page
+   *  was opened with, or one clicked in a terminal. */
+  let pendingArtifactLink = $state<ArtifactLink | null>(takeArtifactLinkFromLocation());
   let showAddProjectDialog = $state(false);
   let pendingCreateCount = $state(0);
   let nextAvailableBranchFetchId = 0;
@@ -306,6 +314,33 @@
       });
     }
   }
+
+  async function openArtifactLink(link: ArtifactLink, worktree: WorktreeRef): Promise<void> {
+    const artifacts = await fetchWorktreeArtifacts(worktree.project, worktree.id).catch(() => null);
+    // The viewer shows the selected worktree's artifacts: drop the link if the user moved on.
+    if (!selection.selected || !sameWorktree(selection.selected, worktree)) return;
+    const artifact = artifacts?.find((entry) => entry.id === link.artifactId);
+    if (artifact) await openArtifact(artifact);
+    else showToast({ tone: "error", message: `No artifact "${link.artifactId}" on ${link.branch}.` });
+  }
+
+  function handleArtifactLink(link: ArtifactLink): void {
+    const worktree = store.findByBranch(link.project, link.branch);
+    if (!worktree) {
+      showToast({ tone: "error", message: `No worktree on ${link.branch} in ${link.project}.` });
+      return;
+    }
+    pendingArtifactLink = link;
+    selectWorktree(refOf(worktree));
+  }
+
+  $effect(() => {
+    const link = pendingArtifactLink;
+    const worktree = selectedWorktree;
+    if (!link || worktree?.project !== link.project || worktree.branch !== link.branch) return;
+    pendingArtifactLink = null;
+    void openArtifactLink(link, refOf(worktree));
+  });
 
   function handleSelectToast(id: string): void {
     const toast = notifications.findToast(id);
@@ -1059,6 +1094,7 @@
           onrefreshagentterminal={() => {
             if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
           }}
+          onartifactlink={handleArtifactLink}
           bind:this={terminalRef}
         />
       {/key}

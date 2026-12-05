@@ -517,14 +517,7 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
     ...details.prs.map((pr) => ["prs", pr.number, pr.state, pr.url]),
     ...details.services.map((service) => ["services", service.name, service.port, service.running]),
     ...details.ports.map((entry) => ["ports", entry.label, entry.port, entry.keep, entry.running]),
-    ...details.artifacts.map((artifact) => [
-      "artifacts",
-      artifact.id,
-      artifact.kind,
-      artifact.title,
-      artifact.path,
-      artifact.exists,
-    ]),
+    ...details.artifacts.map((artifact) => ["artifacts", ...artifactRow(artifact)]),
   ];
   return rows.map(formatRow);
 }
@@ -538,13 +531,14 @@ export function formatPortTable(ports: WorktreePortListResponse["ports"]): strin
   );
 }
 
-export const ARTIFACT_COLUMNS = ["id", "kind", "title", "path", "exists"] as const;
+export const ARTIFACT_COLUMNS = ["id", "kind", "title", "path", "exists", "url"] as const;
+
+function artifactRow(artifact: WorktreeArtifact): (string | boolean)[] {
+  return [artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists, artifact.url];
+}
 
 export function formatArtifactTable(artifacts: WorktreeArtifact[]): string[] {
-  return formatTable(
-    ARTIFACT_COLUMNS,
-    artifacts.map((artifact) => [artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists]),
-  );
+  return formatTable(ARTIFACT_COLUMNS, artifacts.map(artifactRow));
 }
 
 /** Every served project with its filtered worktrees. A project whose listing failed carries the error. */
@@ -822,8 +816,12 @@ export async function runWorktreeCommand(
           const { title } = await resolveStdinValues({ title: parsed.title }, readStdin);
           const body = { path: parsed.path, ...(title !== undefined ? { title } : {}) };
           const artifact = await api.registerWorktreeArtifact({ params: { id }, body });
-          // Bare id on stdout so `ID=$(webmux artifact add plan.md)` works.
-          stdout(json ? formatJson(artifact) : artifact.id);
+          // The id, then the link that opens the artifact in the dashboard viewer.
+          if (json) stdout(formatJson(artifact));
+          else {
+            stdout(artifact.id);
+            stdout(artifact.url);
+          }
           return;
         }
         const { artifacts } = await api.fetchWorktreeArtifacts({ params: { id } });

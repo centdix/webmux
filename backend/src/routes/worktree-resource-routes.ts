@@ -26,7 +26,7 @@ import {
 const MAX_DIFF_BYTES = 200 * 1024;
 
 export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes {
-  const { projectDir, git, runtimeNotifications, portRegistrationService } = ctx;
+  const { projectDir, git, runtimeNotifications, portRegistrationService, dashboardActivity, port, prefix } = ctx;
 
   const worktreePortApiDeps: WorktreePortApiDeps = {
     projectDir,
@@ -53,6 +53,9 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
   const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {
     resolveGitDir: (worktreePath) => git.resolveWorktreeGitDir(worktreePath),
     notifications: runtimeNotifications,
+    project: prefix,
+    // Before any dashboard has polled, the server's own address is the best guess.
+    dashboardOrigin: () => dashboardActivity.origin() ?? `http://localhost:${port}`,
   };
 
   async function apiListWorktreeArtifacts(id: string): Promise<Response> {

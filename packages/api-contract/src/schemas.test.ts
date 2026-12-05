@@ -152,6 +152,7 @@ describe("worktree artifact schemas", () => {
       kind: "markdown",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      url: "http://localhost:5111/?artifact=plan#webmux/main",
       exists: false,
       mtimeMs: null,
       size: null,

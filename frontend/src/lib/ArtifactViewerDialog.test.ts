@@ -23,6 +23,7 @@ function artifact(overrides: Partial<WorktreeArtifact> = {}): WorktreeArtifact {
     path: "/tmp/wt/doc.md",
     title: "My doc",
     kind: "markdown",
+    url: "http://localhost:5111/?artifact=a1#proj/main",
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     exists: true,

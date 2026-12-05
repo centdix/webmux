@@ -48,6 +48,7 @@ export interface ProjectContext
     ProjectAppDeps,
     Pick<
       WebmuxRuntime,
+      | "port"
       | "projectDir"
       | "config"
       | "customAgents"
@@ -80,6 +81,7 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
   return {
     ...deps,
     prefix,
+    port: runtime.port,
     projectDir: runtime.projectDir,
     config,
     customAgents: runtime.customAgents,

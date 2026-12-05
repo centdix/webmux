@@ -13,6 +13,7 @@ function artifact(id: string, overrides: Partial<WorktreeArtifact> = {}): Worktr
     path: `/tmp/wt/docs/${id}.md`,
     title: `Title ${id}`,
     kind: "markdown",
+    url: `http://localhost:5111/?artifact=${id}#proj/main`,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     exists: true,

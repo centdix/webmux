@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { formatLocationHash } from "@webmux/api-contract";
 import {
-  formatLocationHash,
+  parseArtifactLink,
   parseLocationHash,
   pickInitialSelection,
   pickInitialProject,
   readLocationHash,
   resolveHashTarget,
+  takeArtifactLinkFromLocation,
   writeLocationHash,
 } from "./project-location";
 
@@ -52,6 +54,37 @@ describe("location hash", () => {
 
     expect(window.location.hash).toBe("");
     expect(readLocationHash()).toBeNull();
+  });
+});
+
+describe("artifact links", () => {
+  const origin = "http://localhost:5111";
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("parses the worktree and artifact of a dashboard link", () => {
+    expect(parseArtifactLink(`${origin}/?artifact=plan-2#webmux/feat/x%20y`, origin)).toEqual({
+      project: "webmux",
+      branch: "feat/x y",
+      artifactId: "plan-2",
+    });
+  });
+
+  it("ignores other origins, links without an artifact and links without a branch", () => {
+    expect(parseArtifactLink("http://other:5111/?artifact=plan#webmux/main", origin)).toBeNull();
+    expect(parseArtifactLink(`${origin}/#webmux/main`, origin)).toBeNull();
+    expect(parseArtifactLink(`${origin}/?artifact=plan#webmux`, origin)).toBeNull();
+    expect(parseArtifactLink("not a url", origin)).toBeNull();
+  });
+
+  it("takes the link from the page URL, keeping the hash and other params", () => {
+    window.history.replaceState(null, "", "/?artifact=plan&x=1#webmux/main");
+
+    expect(takeArtifactLinkFromLocation()).toEqual({ project: "webmux", branch: "main", artifactId: "plan" });
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/?x=1#webmux/main");
+    expect(takeArtifactLinkFromLocation()).toBeNull();
   });
 });
 

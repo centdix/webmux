@@ -77,6 +77,7 @@ async function apiListAllProjectWorktrees(deps: HubRoutesDeps, req: Request): Pr
       },
     ];
   });
+  deps.state.dashboardActivity.recordOrigin(new URL(req.url).origin);
   const projects = await listAllProjectWorktrees(parsed.data.focus, sources, deps.state.dashboardActivity);
   for (const project of projects) {
     if (project.error !== null) {

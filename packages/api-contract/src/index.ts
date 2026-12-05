@@ -7,6 +7,7 @@ export {
   projectContract,
 } from "./contract";
 export { createHubApi, createProjectApi, type ApiClientOptions, type HubApi, type ProjectApi } from "./client";
+export { ARTIFACT_LINK_PARAM, formatArtifactLink, formatLocationHash } from "./dashboard-link";
 export { ApiError } from "./errors";
 export { describeOneshotOutcome } from "./oneshot";
 export { UNMANAGED_WORKTREE_ID_PREFIX, isUnmanagedWorktreeId } from "./worktree-id";
