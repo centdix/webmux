@@ -46,6 +46,7 @@ describe("createProjectApp", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      sessionSnapshots: { register: () => () => {} },
     });
 
     for (const path of Object.values(projectApiPaths)) {

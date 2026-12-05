@@ -17,12 +17,7 @@ import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "./linear-seed-se
 import { buildLinearPickupMarkdown, createIssueComment } from "./linear-service";
 import { startOneshotWatcher } from "./oneshot-watcher-service";
 import { fetchBranchPrStates, startAutoRemoveMonitor, startPrMonitor, syncPrStatus } from "./pr-service";
-import {
-  readOpenSessionsSnapshot,
-  restoreOpenSessions,
-  startSessionSnapshotMonitor,
-  startSessionsWithRestore,
-} from "./session-restore-service";
+import { readOpenSessionsSnapshot, restoreOpenSessions, startSessionsWithRestore } from "./session-restore-service";
 
 /** A project's light-tier background loops and the runtime toggles that gate
  *  them (Linear auto-create, auto-remove on merge). */
@@ -54,6 +49,7 @@ export type ProjectBackgroundDeps = Pick<
   | "prSyncState"
   | "dashboardActivity"
   | "linearClaimedIssues"
+  | "sessionSnapshots"
 > & {
   listWorktreeGitDirs: () => Promise<Map<string, string>>;
   /** Open a worktree, 409 while it is busy. */
@@ -178,7 +174,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
           isStopped,
         }),
       startSnapshotMonitor: (allowEmpty) =>
-        startSessionSnapshotMonitor({ git, tmux, projectRoot: projectDir, allowEmpty }),
+        deps.sessionSnapshots.register({ git, projectRoot: projectDir, allowEmpty }),
       label: projectDir,
     });
   }

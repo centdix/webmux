@@ -21,6 +21,7 @@ import type { PortRegistrationService } from "./services/port-registration-servi
 import { createPrSyncState, type PrSyncState } from "./services/pr-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
 import { buildProjectSnapshot } from "./services/snapshot-service";
+import type { SessionSnapshotLoop } from "./services/session-restore-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
 import { err, ok, type WorktreeConversationResult } from "./services/worktree-conversation-result";
 import {
@@ -30,8 +31,8 @@ import {
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
 
 /** Process-wide services every served project shares: the requested server
- *  port, the port registry, the dashboard activity tracker and the Linear
- *  issue claims. */
+ *  port, the port registry, the dashboard activity tracker, the Linear
+ *  issue claims and the open-sessions saver. */
 export interface ProjectAppDeps {
   /** The port the server was asked for, which can differ from the bound
    *  `WebmuxRuntime.port` (e.g. 0 lets the OS pick). */
@@ -39,6 +40,7 @@ export interface ProjectAppDeps {
   portRegistrationService: PortRegistrationService;
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
+  sessionSnapshots: Pick<SessionSnapshotLoop, "register">;
 }
 
 /** The dependencies of one project, built once by `createProjectContext` and

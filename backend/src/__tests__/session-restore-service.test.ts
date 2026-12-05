@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, spyOn, type Mock } from "b
 import {
   buildOpenSessionsState,
   computeOpenBranches,
+  createSessionSnapshotLoop,
   restoreOpenSessions,
-  saveOpenSessionsSnapshot,
+  sessionWindowSignature,
   startSessionsWithRestore,
   type RestoreSessionsDependencies,
   type RestoreSessionsResult,
@@ -11,7 +12,7 @@ import {
 import { log } from "../lib/log";
 import { buildProjectSessionName, buildWorktreeWindowName } from "../adapters/tmux";
 import { WorktreeBusyError } from "../services/lifecycle-service";
-import { OPEN_SESSIONS_STATE_VERSION, type OpenSessionsState } from "../domain/model";
+import { OPEN_SESSIONS_STATE_VERSION } from "../domain/model";
 import type { GitWorktreeEntry } from "../adapters/git";
 import type { TmuxWindowSummary } from "../adapters/tmux";
 
@@ -82,73 +83,190 @@ describe("buildOpenSessionsState", () => {
   });
 });
 
-describe("saveOpenSessionsSnapshot", () => {
-  function makeDeps(windows: TmuxWindowSummary[]) {
-    const writes: Array<{ gitDir: string; state: OpenSessionsState }> = [];
-    return {
-      writes,
-      deps: {
-        git: {
-          listLiveWorktrees: async () => [worktree(PROJECT_DIR, "main"), worktree("/repo/wt/feature-a", "feature-a")],
-          resolveWorktreeGitDir: async (cwd: string) => `${cwd}/.git`,
-        },
-        tmux: { listWindows: async () => windows },
-        projectRoot: PROJECT_DIR,
-        now: () => new Date("2026-06-27T12:00:00.000Z"),
-        writeState: async (gitDir: string, state: OpenSessionsState) => {
-          writes.push({ gitDir, state });
-        },
+describe("sessionWindowSignature", () => {
+  it("covers only the project session's window names, in any order", () => {
+    const signature = sessionWindowSignature(
+      [window("wm-b"), window("wm-a"), window("wm-c", "some-other-session")],
+      SESSION,
+    );
+
+    expect(signature).toBe(sessionWindowSignature([window("wm-a"), window("wm-b")], SESSION));
+    expect(signature).not.toBe(sessionWindowSignature([window("wm-a")], SESSION));
+    expect(signature).not.toBe(sessionWindowSignature([window("wm-a"), window("wm-b2")], SESSION));
+  });
+});
+
+describe("createSessionSnapshotLoop", () => {
+  const OTHER_DIR = "/other";
+  const OTHER_SESSION = buildProjectSessionName(OTHER_DIR);
+
+  function makeLoop(initialWindows: TmuxWindowSummary[] | Error) {
+    const tmux = {
+      windows: initialWindows,
+      listCalls: 0,
+      listWindows: async (): Promise<TmuxWindowSummary[]> => {
+        tmux.listCalls += 1;
+        if (tmux.windows instanceof Error) throw tmux.windows;
+        return tmux.windows;
       },
     };
+    const writes: Array<{ gitDir: string; branches: string[] }> = [];
+    const loop = createSessionSnapshotLoop({
+      tmux,
+      now: () => new Date("2026-06-27T12:00:00.000Z"),
+      writeState: async (gitDir, state) => {
+        writes.push({ gitDir, branches: state.branches });
+      },
+    });
+    return { tmux, writes, loop };
   }
 
-  it("writes the open branches when at least one session is open", async () => {
-    const { writes, deps } = makeDeps([window(buildWorktreeWindowName("feature-a"))]);
-    const branches = await saveOpenSessionsSnapshot(deps);
-
-    expect(branches).toEqual(["feature-a"]);
-    expect(writes).toEqual([
-      {
-        gitDir: `${PROJECT_DIR}/.git`,
-        state: {
-          schemaVersion: OPEN_SESSIONS_STATE_VERSION,
-          savedAt: "2026-06-27T12:00:00.000Z",
-          branches: ["feature-a"],
-        },
+  function makeGit(projectDir: string, branches: string[]) {
+    const git = {
+      listCalls: 0,
+      worktrees: [
+        worktree(projectDir, "main"),
+        ...branches.map((branch) => worktree(`${projectDir}/wt/${branch}`, branch)),
+      ],
+      listLiveWorktrees: async (): Promise<GitWorktreeEntry[]> => {
+        git.listCalls += 1;
+        return git.worktrees;
       },
+      resolveWorktreeGitDir: async (cwd: string): Promise<string> => `${cwd}/.git`,
+    };
+    return git;
+  }
+
+  it("lists tmux once per tick for every project and writes each project's open branches", async () => {
+    const { tmux, writes, loop } = makeLoop([
+      window(buildWorktreeWindowName("feature-a")),
+      window(buildWorktreeWindowName("feature-b"), OTHER_SESSION),
+    ]);
+    loop.register({ git: makeGit(PROJECT_DIR, ["feature-a"]), projectRoot: PROJECT_DIR, allowEmpty: false });
+    loop.register({ git: makeGit(OTHER_DIR, ["feature-b"]), projectRoot: OTHER_DIR, allowEmpty: false });
+
+    await loop.tick();
+
+    expect(tmux.listCalls).toBe(1);
+    expect(writes).toEqual([
+      { gitDir: `${PROJECT_DIR}/.git`, branches: ["feature-a"] },
+      { gitDir: `${OTHER_DIR}/.git`, branches: ["feature-b"] },
     ]);
   });
 
-  it("does not overwrite the snapshot when nothing is open (reboot safety)", async () => {
-    const { writes, deps } = makeDeps([]);
-    const branches = await saveOpenSessionsSnapshot(deps);
-
-    expect(branches).toBeNull();
-    expect(writes).toEqual([]);
+  it("spawns nothing when no project is registered", async () => {
+    const { tmux, loop } = makeLoop([]);
+    await loop.tick();
+    expect(tmux.listCalls).toBe(0);
   });
 
-  it("writes an empty set when allowed after a successful restore", async () => {
-    const { writes, deps } = makeDeps([]);
-    const branches = await saveOpenSessionsSnapshot({ ...deps, allowEmpty: true });
+  it("skips git and the write while the project's session windows are unchanged", async () => {
+    const { tmux, writes, loop } = makeLoop([window(buildWorktreeWindowName("feature-a"))]);
+    const git = makeGit(PROJECT_DIR, ["feature-a", "feature-b"]);
+    loop.register({ git, projectRoot: PROJECT_DIR, allowEmpty: false });
 
-    expect(branches).toEqual([]);
-    expect(writes.map((write) => write.state.branches)).toEqual([[]]);
+    await loop.tick();
+    tmux.windows = [window(buildWorktreeWindowName("feature-a")), window("wm-x", OTHER_SESSION)];
+    await loop.tick();
+    expect(git.listCalls).toBe(1);
+    expect(writes.length).toBe(1);
+
+    tmux.windows = [window(buildWorktreeWindowName("feature-a")), window(buildWorktreeWindowName("feature-b"))];
+    await loop.tick();
+    expect(git.listCalls).toBe(2);
+    expect(writes.map((write) => write.branches)).toEqual([["feature-a"], ["feature-a", "feature-b"]]);
   });
 
-  it("never writes when tmux can't be listed, even when empty writes are allowed", async () => {
-    const { writes, deps } = makeDeps([]);
-    const branches = await saveOpenSessionsSnapshot({
-      ...deps,
-      allowEmpty: true,
-      tmux: {
-        listWindows: async () => {
-          throw new Error("tmux timed out");
-        },
-      },
-    });
+  it("rewrites the snapshot once reconcile renames the window of a renamed branch", async () => {
+    const { tmux, writes, loop } = makeLoop([window(buildWorktreeWindowName("old-name"))]);
+    const git = makeGit(PROJECT_DIR, ["old-name"]);
+    loop.register({ git, projectRoot: PROJECT_DIR, allowEmpty: false });
+    await loop.tick();
 
-    expect(branches).toBeNull();
+    git.worktrees = [worktree(PROJECT_DIR, "main"), worktree(`${PROJECT_DIR}/wt/old-name`, "new-name")];
+    tmux.windows = [window(buildWorktreeWindowName("new-name"))];
+    await loop.tick();
+
+    expect(writes.map((write) => write.branches)).toEqual([["old-name"], ["new-name"]]);
+  });
+
+  it("keeps the last snapshot without calling git when nothing is open (reboot safety)", async () => {
+    const { tmux, writes, loop } = makeLoop([window(buildWorktreeWindowName("feature-a"))]);
+    const git = makeGit(PROJECT_DIR, ["feature-a"]);
+    loop.register({ git, projectRoot: PROJECT_DIR, allowEmpty: false });
+    await loop.tick();
+
+    tmux.windows = [];
+    await loop.tick();
+
+    expect(writes.map((write) => write.branches)).toEqual([["feature-a"]]);
+    expect(git.listCalls).toBe(1);
+  });
+
+  it("writes an empty set once when allowed after a successful restore", async () => {
+    const { tmux, writes, loop } = makeLoop([window(buildWorktreeWindowName("feature-a"))]);
+    loop.register({ git: makeGit(PROJECT_DIR, ["feature-a"]), projectRoot: PROJECT_DIR, allowEmpty: true });
+    await loop.tick();
+
+    tmux.windows = [];
+    await loop.tick();
+    await loop.tick();
+
+    expect(writes.map((write) => write.branches)).toEqual([["feature-a"], []]);
+  });
+
+  it("never writes when tmux can't be listed, and saves on the next tick that can", async () => {
+    const { tmux, writes, loop } = makeLoop(new Error("tmux timed out"));
+    loop.register({ git: makeGit(PROJECT_DIR, []), projectRoot: PROJECT_DIR, allowEmpty: true });
+
+    await loop.tick();
     expect(writes).toEqual([]);
+
+    tmux.windows = [];
+    await loop.tick();
+    expect(writes.map((write) => write.branches)).toEqual([[]]);
+  });
+
+  it("retries a project whose save failed without blocking the others", async () => {
+    const warn = spyOn(log, "warn").mockImplementation(() => {});
+    const { writes, loop } = makeLoop([
+      window(buildWorktreeWindowName("feature-a")),
+      window(buildWorktreeWindowName("feature-b"), OTHER_SESSION),
+    ]);
+    const broken = makeGit(PROJECT_DIR, ["feature-a"]);
+    const listLiveWorktrees = broken.listLiveWorktrees;
+    let failures = 1;
+    broken.listLiveWorktrees = async (): Promise<GitWorktreeEntry[]> => {
+      if (failures-- > 0) throw new Error("git timed out");
+      return await listLiveWorktrees();
+    };
+    loop.register({ git: broken, projectRoot: PROJECT_DIR, allowEmpty: false });
+    loop.register({ git: makeGit(OTHER_DIR, ["feature-b"]), projectRoot: OTHER_DIR, allowEmpty: false });
+
+    await loop.tick();
+    await loop.tick();
+
+    expect(writes.map((write) => write.gitDir)).toEqual([`${OTHER_DIR}/.git`, `${PROJECT_DIR}/.git`]);
+    expect(warn).toHaveBeenCalledWith("[session-snapshot] project=/repo save failed: git timed out");
+    warn.mockRestore();
+  });
+
+  it("stops saving a project once unregistered, even mid-save", async () => {
+    const { tmux, writes, loop } = makeLoop([window(buildWorktreeWindowName("feature-a"))]);
+    const git = makeGit(PROJECT_DIR, ["feature-a"]);
+    const listLiveWorktrees = git.listLiveWorktrees;
+    let unregister: () => void = () => {};
+    git.listLiveWorktrees = async (): Promise<GitWorktreeEntry[]> => {
+      unregister();
+      return await listLiveWorktrees();
+    };
+    unregister = loop.register({ git, projectRoot: PROJECT_DIR, allowEmpty: true });
+
+    await loop.tick();
+    expect(writes).toEqual([]);
+
+    await loop.tick();
+    expect(tmux.listCalls).toBe(1);
   });
 });
 
