@@ -250,6 +250,14 @@ export async function readProjectSnapshot(
   });
 }
 
+export async function readProjectWorktrees(
+  ctx: ProjectContext,
+  reconcileOptions: ReconcileOptions = {},
+): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
+  const snapshot = await readProjectSnapshot(ctx, reconcileOptions);
+  return { worktrees: snapshot.worktrees, pendingCreations: snapshot.pendingCreations };
+}
+
 export function agentsWorktreeNotFoundMessage(worktreeId: string): string {
   return `Worktree not found: ${worktreeId}`;
 }

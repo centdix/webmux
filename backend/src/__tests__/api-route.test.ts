@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { BunRequest } from "bun";
 import { WorktreeIdParamsSchema, WorktreeTabParamsSchema } from "@webmux/api-contract";
-import { catching, paramsRoute, route, routeLabel, worktreeRoute } from "../api-route";
+import { catching, mergeRoutes, paramsRoute, route, routeLabel, worktreeRoute, type RouteHandler } from "../api-route";
 import { parseParams } from "../api-validation";
 import { LifecycleError } from "../services/lifecycle-service";
 
@@ -151,5 +151,26 @@ describe("paramsRoute", () => {
 
     expect(res.status).toBe(400);
     expect(called).toBe(false);
+  });
+});
+
+describe("mergeRoutes", () => {
+  const handler: RouteHandler = () => new Response("ok");
+  const other: RouteHandler = () => new Response("other");
+
+  it("combines the methods two tables define on the same path", () => {
+    const merged = mergeRoutes({ "/worktrees": { GET: handler }, "/ws": handler }, { "/worktrees": { POST: other } });
+
+    expect(merged).toEqual({ "/worktrees": { GET: handler, POST: other }, "/ws": handler });
+  });
+
+  it("throws on a path and method defined twice", () => {
+    expect(() => mergeRoutes({ "/worktrees": { GET: handler } }, { "/worktrees": { GET: other } })).toThrow(
+      "Duplicate route: GET /worktrees",
+    );
+  });
+
+  it("throws when a bare handler shares its path with another entry", () => {
+    expect(() => mergeRoutes({ "/ws": handler }, { "/ws": { GET: other } })).toThrow("Duplicate route: /ws");
   });
 });

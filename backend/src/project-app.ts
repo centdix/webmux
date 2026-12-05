@@ -1,51 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
-import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   AgentsSendMessageRequestSchema,
   projectApiPaths,
-  AvailableBranchesQuerySchema,
-  CreateWorktreeRequestSchema,
   NotificationIdParamsSchema,
-  OpenWorktreeRequestSchema,
-  PruneWorktreesRequestSchema,
   PullMainRequestSchema,
-  RemoveWorktreeRequestSchema,
   RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
   RunIdParamsSchema,
-  SendWorktreePromptRequestSchema,
-  SetWorktreeArchivedRequestSchema,
-  SetWorktreeLabelRequestSchema,
-  SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
   WorktreeArtifactParamsSchema,
   WorktreePortParamsSchema,
-  WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
 import { log } from "./lib/log";
 import * as terminalAdapter from "./adapters/terminal";
 import { interruptPrompt, sendPrompt as sendTerminalPrompt, type TerminalAttachTarget } from "./adapters/terminal";
 import { hasValidControlToken } from "./adapters/control-token";
-import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
-import {
-  getDefaultProfileName,
-  persistLocalGitHubConfig,
-  persistLocalLinearConfig,
-  type ProjectConfig,
-} from "./adapters/config";
+import { persistLocalGitHubConfig, persistLocalLinearConfig } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
-import { catching, paramsRoute, route, routeLabel, worktreeRoute, type ProjectRoutes } from "./api-route";
-import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
-import { resolveAgentTerminalSubmitDelayMs } from "./services/agent-chat-service";
-import { getAgentDefinition, listAgentSummaries } from "./services/agent-registry";
+import { catching, mergeRoutes, paramsRoute, route, routeLabel, worktreeRoute, type ProjectRoutes } from "./api-route";
+import { parseJsonBody, parseParams } from "./api-validation";
 import { buildLinearIssuesResponse, fetchAssignedIssues } from "./services/linear-service";
-import { buildSeedFromLinear, defaultSeedFromLinearDeps, applyFromLinearSeed } from "./services/linear-seed-service";
-import { buildCreateWorktreeTargets, resolveSelectedAgentIds } from "./services/lifecycle-service";
-import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "./services/native-terminal-service";
 import { linkOpenedPr, syncPrStatus } from "./services/pr-service";
-import { disarmOneshotIfArmed, normalizeOneshotConfig } from "./services/oneshot-watcher-service";
+import { disarmOneshotIfArmed } from "./services/oneshot-watcher-service";
 import { pullMainBranch, forcePullMainBranch } from "./services/auto-pull-service";
 import { createProjectBackgroundService } from "./services/project-background-service";
 import { classifyAgentsTerminalWorktreeError } from "./services/agents-ui-action-service";
@@ -57,7 +35,6 @@ import {
 } from "./services/claude-streaming-launch-service";
 import { parseRuntimeEvent } from "./domain/events";
 import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
-import { isValidBranchName } from "./domain/policies";
 import type { WebmuxRuntime } from "./runtime";
 import {
   deleteWorktreeArtifact,
@@ -75,13 +52,15 @@ import {
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
 import { createAgentsSocket, loadAgentsConversation } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
+import { createProjectRoutes } from "./routes/project-routes";
+import { createWorktreeRoutes } from "./routes/worktree-routes";
+import { createUploadRoutes } from "./routes/upload-routes";
 import {
   agentsWorktreeNotFoundMessage,
   createProjectContext,
-  ensureCreateTargetNotBusy,
   getWorktreeGitDirs,
   openGuardedWorktree,
-  readProjectSnapshot,
+  readProjectWorktrees,
   findAgentsWorktree,
   resolveIdleRouteWorktree,
   resolveRouteWorktree,
@@ -114,63 +93,14 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   const {
     projectDir: PROJECT_DIR,
     config,
-    customAgents,
     git,
     projectRuntime,
-    worktreeCreationTracker,
     runtimeNotifications,
     reconciliationService,
-    lifecycleService,
-    busyGuards,
     worktreeConversationService,
     claudeConversationService,
     claudeConversationStreamService,
   } = ctx;
-
-  function getFrontendConfig(): {
-    name: string;
-    profiles: Array<{ name: string; systemPrompt?: string }>;
-    agents: ReturnType<typeof listAgentSummaries>;
-    defaultProfileName: string;
-    defaultAgentId: ProjectConfig["workspace"]["defaultAgent"];
-    autoName: boolean;
-    startupEnvs: ProjectConfig["startupEnvs"];
-    linkedRepos: Array<{ alias: string; dir?: string }>;
-    linearAutoCreateWorktrees: boolean;
-    autoRemoveOnMerge: boolean;
-    projectDir: string;
-    mainBranch: string;
-    ide: ProjectConfig["workspace"]["ide"];
-  } {
-    const defaultProfileName = getDefaultProfileName(config);
-    const orderedProfileEntries = Object.entries(config.profiles).sort(([left], [right]) => {
-      if (left === defaultProfileName) return -1;
-      if (right === defaultProfileName) return 1;
-      return 0;
-    });
-
-    return {
-      name: config.name,
-      profiles: orderedProfileEntries.map(([name, profile]) => ({
-        name,
-        ...(profile.systemPrompt ? { systemPrompt: profile.systemPrompt } : {}),
-      })),
-      agents: listAgentSummaries(customAgents.list()),
-      defaultProfileName,
-      defaultAgentId: config.workspace.defaultAgent,
-      autoName: config.autoName !== null,
-      startupEnvs: config.startupEnvs,
-      linkedRepos: config.integrations.github.linkedRepos.map((lr) => ({
-        alias: lr.alias,
-        ...(lr.dir ? { dir: resolve(PROJECT_DIR, lr.dir) } : {}),
-      })),
-      linearAutoCreateWorktrees: background.isLinearAutoCreateEnabled(),
-      autoRemoveOnMerge: background.isAutoRemoveOnMergeEnabled(),
-      projectDir: PROJECT_DIR,
-      mainBranch: config.workspace.mainBranch,
-      ide: config.workspace.ide,
-    };
-  }
 
   type ParamsRequest = Request & { params: Record<string, string> };
 
@@ -200,38 +130,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
         response: errorResponse(classified.error, classified.status),
       };
     }
-  }
-
-  async function apiGetNativeTerminalLaunch(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
-    await reconciliationService.reconcile(PROJECT_DIR);
-    const launch = buildNativeTerminalLaunch({
-      branch,
-      state: projectRuntime.getWorktree(worktreeId),
-      tmuxCommand: buildNativeTerminalTmuxCommand(Bun.env),
-      sessionPrefix: `wm-native-${ctx.requestedPort}-`,
-    });
-    if (!launch.ok) {
-      return errorResponse(launch.message, launch.reason === "not_found" ? 404 : 409);
-    }
-    return jsonResponse(launch.data);
-  }
-
-  // --- API handler functions (thin I/O layer, testable by injecting deps) ---
-
-  async function apiGetProject(): Promise<Response> {
-    return jsonResponse(await readProjectSnapshot(ctx));
-  }
-
-  async function apiGetWorktrees(): Promise<Response> {
-    return jsonResponse({ worktrees: (await readWorktrees()).worktrees });
-  }
-
-  function resolveWorktreeTerminalSubmitDelayMs(agentName: WorktreeSnapshot["agentName"]): number {
-    return resolveAgentTerminalSubmitDelayMs({
-      agentId: agentName,
-      agent: agentName ? getAgentDefinition(customAgents.list(), agentName) : null,
-    });
   }
 
   async function setAgentTerminalStale(worktree: WorktreeSnapshot, stale: boolean): Promise<void> {
@@ -515,14 +413,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     });
   }
 
-  async function apiRefreshWorktreeAgentTerminal(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    return busyGuards.withMutatingTab(worktreeId, branch, async () => {
-      await lifecycleService.refreshAgentTerminal(worktreeId);
-      return jsonResponse({ ok: true });
-    });
-  }
-
   async function apiRuntimeEvent(req: Request): Promise<Response> {
     if (!(await hasValidControlToken(req))) {
       return new Response("Unauthorized", { status: 401 });
@@ -574,272 +464,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       ok: true,
       ...(notification ? { notification } : {}),
     });
-  }
-
-  async function apiListBranches(req: Request): Promise<Response> {
-    const parsed = parseQuery(req, AvailableBranchesQuerySchema);
-    if (!parsed.ok) return parsed.response;
-
-    const includeRemote = parsed.data.includeRemote === true;
-    return jsonResponse({
-      branches: await lifecycleService.listAvailableBranches({ includeRemote }),
-    });
-  }
-
-  async function apiListBaseBranches(): Promise<Response> {
-    return jsonResponse({
-      branches: await lifecycleService.listBaseBranches(),
-    });
-  }
-
-  async function apiCreateWorktree(req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, CreateWorktreeRequestSchema);
-    if (!parsed.ok) return parsed.response;
-
-    const body = parsed.data;
-    const envOverrides = body.envOverrides && Object.keys(body.envOverrides).length > 0 ? body.envOverrides : undefined;
-    const branch = body.branch?.trim() ? body.branch.trim() : undefined;
-    const baseBranch = body.baseBranch?.trim() ? body.baseBranch.trim() : undefined;
-    const prompt = body.prompt?.trim() ? body.prompt.trim() : undefined;
-    const profile = body.profile;
-    const agent = body.agent;
-    const agents = body.agents;
-    const mode = body.mode;
-    const selectedAgents = resolveSelectedAgentIds({ agent, agents }, config.workspace.defaultAgent);
-
-    if (baseBranch && !isValidBranchName(baseBranch)) {
-      return errorResponse("Invalid base branch name", 400);
-    }
-
-    if (
-      body.worktreeId &&
-      (projectRuntime.getWorktree(body.worktreeId) || worktreeCreationTracker.has(body.worktreeId))
-    ) {
-      return errorResponse(`Worktree already exists: ${body.worktreeId}`, 409);
-    }
-
-    if (baseBranch && mode === "existing") {
-      return errorResponse("Base branch is only supported for new branches", 400);
-    }
-
-    let resolvedBranch = branch;
-    let resolvedPrompt = prompt;
-    let resolvedMode = mode;
-
-    if (body.fromLinear) {
-      // The issue header becomes the prompt context; a linked PR means the branch already exists,
-      // even when the caller named it.
-      const seedResult = await buildSeedFromLinear({ issueId: body.fromLinear.issueId }, defaultSeedFromLinearDeps);
-      if (!seedResult.ok) {
-        return errorResponse(`Linear seed lookup failed: ${seedResult.error}`, seedResult.status);
-      }
-      ({
-        branch: resolvedBranch,
-        mode: resolvedMode,
-        prompt: resolvedPrompt,
-      } = applyFromLinearSeed({ branch: resolvedBranch, mode: resolvedMode, prompt: resolvedPrompt }, seedResult.data));
-    }
-
-    if (resolvedBranch) {
-      const targetBranches = buildCreateWorktreeTargets(
-        resolvedBranch,
-        selectedAgents.map((agent) => ({ agent })),
-      ).map((target) => target.branch);
-      for (const targetBranch of targetBranches) {
-        ensureCreateTargetNotBusy(ctx, targetBranch);
-      }
-
-      if (baseBranch && targetBranches.some((targetBranch) => targetBranch === baseBranch)) {
-        return errorResponse("Base branch must differ from branch name", 400);
-      }
-    }
-
-    const oneshot = normalizeOneshotConfig(body.oneshot);
-    log.info(
-      `[worktree:add] mode=${mode ?? "new"}${resolvedBranch ? ` branch=${resolvedBranch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
-    );
-    const startedAt = Date.now();
-    const result = await lifecycleService.createWorktrees({
-      mode: resolvedMode,
-      branch: resolvedBranch,
-      baseBranch,
-      prompt: resolvedPrompt,
-      profile,
-      ...(agents && agents.length > 0 ? { agents } : { agent }),
-      envOverrides,
-      ...(body.source ? { source: body.source } : {}),
-      ...(oneshot ? { oneshot } : {}),
-      ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
-    });
-    log.info(
-      `[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`,
-    );
-    return jsonResponse(
-      {
-        worktrees: result.worktrees.map((worktree) => ({
-          ...worktree,
-          tmux: buildWorktreeTmuxTarget(PROJECT_DIR, worktree.branch),
-        })),
-      },
-      201,
-    );
-  }
-
-  async function apiDeleteWorktree(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    const parsed = await parseOptionalJsonBody(req, RemoveWorktreeRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const { force = false, keepBranch = false } = parsed.data;
-    return busyGuards.withRemoving(worktreeId, branch, async () => {
-      log.info(`[worktree:rm] branch=${branch} worktreeId=${worktreeId} force=${force} keepBranch=${keepBranch}`);
-      const startedAt = Date.now();
-      const { branchDeleted } = await lifecycleService.removeWorktree(worktreeId, { force, keepBranch });
-      log.info(`[worktree:rm] done branch=${branch} ms=${Date.now() - startedAt}`);
-      return jsonResponse({ ok: true, branchDeleted });
-    });
-  }
-
-  async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    const parsed = await parseJsonBody(req, OpenWorktreeRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const prompt = parsed.data.prompt?.trim() ? parsed.data.prompt.trim() : undefined;
-    const oneshot = normalizeOneshotConfig(parsed.data.oneshot);
-    log.info(
-      `[worktree:open] branch=${branch}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
-    );
-    // Intentionally NOT disarming here: opening a closed session is "let me peek
-    // at the agent's progress", not "I'm taking over". The actual interaction
-    // (terminal input, chat send, upload, etc.) is what fires disarm.
-    const tmuxTarget = await openGuardedWorktree(ctx, worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
-    // Drop the previous run's outcome before answering, so a resumed run is not
-    // reported as already finished by a snapshot read before the next reconcile.
-    if (oneshot && projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, oneshot, null);
-    return jsonResponse({ ok: true, tmux: tmuxTarget });
-  }
-
-  async function apiPruneWorktrees(req: Request): Promise<Response> {
-    const parsed = await parseJsonBody(req, PruneWorktreesRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const dryRun = parsed.data.dryRun === true;
-    log.info(
-      `[worktree:prune]${dryRun ? " dryRun=true" : ""}${parsed.data.branches ? ` confirmed=${parsed.data.branches.join(",")}` : ""}`,
-    );
-    const startedAt = Date.now();
-    const result = await lifecycleService.pruneWorktrees({
-      dryRun,
-      ...(parsed.data.branches ? { branches: parsed.data.branches } : {}),
-      skip: (worktreeId) => busyGuards.isBusy(worktreeId),
-      guardRemoval: (worktreeId, branch, remove) => busyGuards.withRemoving(worktreeId, branch, remove),
-    });
-    log.info(
-      `[worktree:prune] done branches=${result.removedBranches.join(",")} skipped=${result.skipped.length} failed=${result.failed.length} ms=${Date.now() - startedAt}`,
-    );
-    return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
-  }
-
-  async function apiCloseWorktree(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
-    log.info(`[worktree:close] branch=${branch}`);
-    const startedAt = Date.now();
-    await disarmOneshotIfArmed(ctx, worktreeId, "close-worktree");
-    await lifecycleService.closeWorktree(worktreeId);
-    log.info(`[worktree:close] done branch=${branch} ms=${Date.now() - startedAt}`);
-    return jsonResponse({ ok: true });
-  }
-
-  async function apiSetWorktreeArchived(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
-    const parsed = await parseJsonBody(req, SetWorktreeArchivedRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-
-    log.info(`[worktree:archive] branch=${branch} archived=${body.archived}`);
-    const startedAt = Date.now();
-    await disarmOneshotIfArmed(ctx, worktreeId, "archive-worktree");
-    await lifecycleService.setWorktreeArchived(worktreeId, body.archived);
-    log.info(`[worktree:archive] done branch=${branch} archived=${body.archived} ms=${Date.now() - startedAt}`);
-    return jsonResponse({ ok: true, archived: body.archived });
-  }
-
-  async function apiCreateWorktreeTab(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    return busyGuards.withMutatingTab(worktreeId, branch, async () => {
-      log.info(`[worktree:tab:create] branch=${branch}`);
-      const result = await lifecycleService.createWorktreeTab(worktreeId);
-      return jsonResponse({ tab: result.tab }, 201);
-    });
-  }
-
-  async function apiSelectWorktreeTab(id: string, tabId: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    return busyGuards.withMutatingTab(worktreeId, branch, async () => {
-      log.info(`[worktree:tab:select] branch=${branch} tab=${tabId}`);
-      await lifecycleService.selectWorktreeTab(worktreeId, tabId);
-      return jsonResponse({ ok: true });
-    });
-  }
-
-  async function apiDeleteWorktreeTab(id: string, tabId: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    return busyGuards.withMutatingTab(worktreeId, branch, async () => {
-      log.info(`[worktree:tab:delete] branch=${branch} tab=${tabId}`);
-      await lifecycleService.deleteWorktreeTab(worktreeId, tabId);
-      return jsonResponse({ ok: true });
-    });
-  }
-
-  async function apiSetWorktreeLabel(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
-    const parsed = await parseJsonBody(req, SetWorktreeLabelRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-
-    log.info(`[worktree:label] branch=${branch} label=${body.label ? JSON.stringify(body.label) : "null"}`);
-    const startedAt = Date.now();
-    const result = await lifecycleService.setWorktreeLabel(worktreeId, body.label);
-    log.info(
-      `[worktree:label] done branch=${branch} label=${result.label ? JSON.stringify(result.label) : "null"} ms=${Date.now() - startedAt}`,
-    );
-    return jsonResponse({ ok: true, label: result.label });
-  }
-
-  async function apiSetWorktreeProfile(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
-    const parsed = await parseJsonBody(req, SetWorktreeProfileRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-
-    log.info(`[worktree:profile] branch=${branch} profile=${body.profile}`);
-    const startedAt = Date.now();
-    const result = await lifecycleService.setWorktreeProfile(worktreeId, body.profile);
-    log.info(
-      `[worktree:profile] done branch=${branch} profile=${result.profile} restarted=${result.restarted} ms=${Date.now() - startedAt}`,
-    );
-    return jsonResponse({ ok: true, profile: result.profile, restarted: result.restarted });
-  }
-
-  async function apiSendPrompt(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    const parsed = await parseJsonBody(req, SendWorktreePromptRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    const body = parsed.data;
-    const text = body.text;
-    const preamble = body.preamble;
-    log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
-    await disarmOneshotIfArmed(ctx, worktreeId, "send-prompt");
-    const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
-    const submitDelayMs = resolveWorktreeTerminalSubmitDelayMs(terminalWorktree.agentName);
-    const result = await sendTerminalPrompt(
-      terminalWorktree.worktreeId,
-      terminalWorktree.attachTarget,
-      text,
-      0,
-      preamble,
-      submitDelayMs,
-    );
-    if (!result.ok) return errorResponse(result.error, 503);
-    return jsonResponse({ ok: true });
   }
 
   async function apiSetLinearAutoCreate(req: Request): Promise<Response> {
@@ -985,54 +609,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     return errorResponse(`Failed to fetch logs: ${stderr || "unknown error"}`, 502);
   }
 
-  const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-  const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-
-  function sanitizeFilename(name: string): string {
-    // Strip directory components, replace unsafe chars
-    const base = name.split("/").pop()?.split("\\").pop() ?? "upload";
-    return base.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload";
-  }
-
-  async function apiUploadFiles(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    await disarmOneshotIfArmed(ctx, worktreeId, "upload-files");
-
-    let formData: FormData;
-    try {
-      formData = await req.formData();
-    } catch {
-      return errorResponse("Invalid multipart form data", 400);
-    }
-
-    const entries = formData.getAll("files");
-    if (entries.length === 0) return errorResponse("No files provided", 400);
-
-    const uploadDir = `/tmp/webmux-uploads/${worktreeId}`;
-    mkdirSync(uploadDir, { recursive: true });
-
-    const results: Array<{ path: string }> = [];
-    for (const entry of entries) {
-      if (!(entry instanceof File)) continue;
-      if (!ALLOWED_IMAGE_TYPES.has(entry.type)) {
-        return errorResponse(`Unsupported file type: ${entry.type}`, 400);
-      }
-      if (entry.size > MAX_FILE_SIZE) {
-        return errorResponse(`File too large: ${entry.name} (max 10MB)`, 400);
-      }
-      const safeName = `${Date.now()}_${sanitizeFilename(entry.name)}`;
-      const destPath = join(uploadDir, safeName);
-      if (!resolve(destPath).startsWith(uploadDir + "/")) {
-        return errorResponse("Invalid filename", 400);
-      }
-      await Bun.write(destPath, entry);
-      results.push({ path: destPath });
-    }
-
-    log.info(`[upload] branch=${branch} files=${results.length}`);
-    return jsonResponse({ files: results });
-  }
-
   function parseRunIdParam(
     params: Record<string, string>,
   ): { ok: true; data: number } | { ok: false; response: Response } {
@@ -1079,22 +655,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
     [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
 
-    [projectApiPaths.fetchConfig]: {
-      GET: () => jsonResponse(getFrontendConfig()),
-    },
-
-    [projectApiPaths.fetchAvailableBranches]: {
-      GET: route("GET", projectApiPaths.fetchAvailableBranches, (req) => apiListBranches(req)),
-    },
-
-    [projectApiPaths.fetchBaseBranches]: {
-      GET: route("GET", projectApiPaths.fetchBaseBranches, () => apiListBaseBranches()),
-    },
-
-    [projectApiPaths.fetchProject]: {
-      GET: route("GET", projectApiPaths.fetchProject, () => apiGetProject()),
-    },
-
     [projectApiPaths.attachAgentsWorktreeConversation]: {
       POST: worktreeRoute("POST", projectApiPaths.attachAgentsWorktreeConversation, (id) =>
         apiAttachAgentsWorktree(id),
@@ -1121,73 +681,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
     [projectApiPaths.postRuntimeEvent]: {
       POST: route("POST", projectApiPaths.postRuntimeEvent, (req) => apiRuntimeEvent(req)),
-    },
-
-    [projectApiPaths.fetchWorktrees]: {
-      GET: route("GET", projectApiPaths.fetchWorktrees, () => apiGetWorktrees()),
-      POST: route("POST", projectApiPaths.createWorktree, (req) => apiCreateWorktree(req)),
-    },
-
-    [projectApiPaths.pruneWorktrees]: {
-      POST: route("POST", projectApiPaths.pruneWorktrees, (req) => apiPruneWorktrees(req)),
-    },
-
-    [projectApiPaths.removeWorktree]: {
-      DELETE: worktreeRoute("DELETE", projectApiPaths.removeWorktree, (id, req) => apiDeleteWorktree(id, req)),
-    },
-
-    [projectApiPaths.openWorktree]: {
-      POST: worktreeRoute("POST", projectApiPaths.openWorktree, (id, req) => apiOpenWorktree(id, req)),
-    },
-
-    [projectApiPaths.fetchNativeTerminalLaunch]: {
-      GET: worktreeRoute("GET", projectApiPaths.fetchNativeTerminalLaunch, (id) => apiGetNativeTerminalLaunch(id)),
-    },
-
-    [projectApiPaths.closeWorktree]: {
-      POST: worktreeRoute("POST", projectApiPaths.closeWorktree, (id) => apiCloseWorktree(id)),
-    },
-
-    [projectApiPaths.refreshWorktreeAgentTerminal]: {
-      POST: worktreeRoute("POST", projectApiPaths.refreshWorktreeAgentTerminal, (id) =>
-        apiRefreshWorktreeAgentTerminal(id),
-      ),
-    },
-
-    [projectApiPaths.setWorktreeArchived]: {
-      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeArchived, (id, req) => apiSetWorktreeArchived(id, req)),
-    },
-
-    [projectApiPaths.setWorktreeLabel]: {
-      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeLabel, (id, req) => apiSetWorktreeLabel(id, req)),
-    },
-
-    [projectApiPaths.setWorktreeProfile]: {
-      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeProfile, (id, req) => apiSetWorktreeProfile(id, req)),
-    },
-
-    [projectApiPaths.sendWorktreePrompt]: {
-      POST: worktreeRoute("POST", projectApiPaths.sendWorktreePrompt, (id, req) => apiSendPrompt(id, req)),
-    },
-
-    [projectApiPaths.uploadWorktreeFiles]: {
-      POST: worktreeRoute("POST", projectApiPaths.uploadWorktreeFiles, (id, req) => apiUploadFiles(id, req)),
-    },
-
-    [projectApiPaths.createWorktreeTab]: {
-      POST: worktreeRoute("POST", projectApiPaths.createWorktreeTab, (id) => apiCreateWorktreeTab(id)),
-    },
-
-    [projectApiPaths.selectWorktreeTab]: {
-      POST: paramsRoute("POST", projectApiPaths.selectWorktreeTab, WorktreeTabParamsSchema, ({ id, tabId }) =>
-        apiSelectWorktreeTab(id, tabId),
-      ),
-    },
-
-    [projectApiPaths.deleteWorktreeTab]: {
-      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreeTab, WorktreeTabParamsSchema, ({ id, tabId }) =>
-        apiDeleteWorktreeTab(id, tabId),
-      ),
     },
 
     [projectApiPaths.worktreePorts]: {
@@ -1265,18 +758,16 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     },
   };
 
-  async function readWorktrees(
-    reconcileOptions: ReconcileOptions = {},
-  ): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
-    const snapshot = await readProjectSnapshot(ctx, reconcileOptions);
-    return { worktrees: snapshot.worktrees, pendingCreations: snapshot.pendingCreations };
-  }
-
   return {
     prefix: instancePrefix,
-    routes,
+    routes: mergeRoutes(
+      routes,
+      createProjectRoutes(ctx, background),
+      createWorktreeRoutes(ctx),
+      createUploadRoutes(ctx),
+    ),
     wsHandlers: composeWsHandlers({ terminal: terminalSocket.handlers, agents: agentsSocket.handlers }),
-    readWorktrees,
+    readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),
     startLight: background.start,
     stopLight: background.stop,
   };
