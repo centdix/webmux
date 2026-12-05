@@ -26,23 +26,15 @@ interface TmuxProcess {
   kill: () => void;
 }
 
-interface SpawnSyncResult {
+interface SpawnCommandResult {
   exitCode: number;
-  stdout: Uint8Array;
-  stderr: Uint8Array;
+  stdout: string;
 }
 
 type SpawnPtyProcess = (args: string[], opts: SpawnPtyOptions) => PtyProcess;
 type SpawnTmuxProcess = (args: string[], opts?: { stdin?: Uint8Array }) => TmuxProcess;
 type Sleep = (ms: number) => Promise<void>;
-type SpawnSyncCommand = (
-  args: string[],
-  opts?: {
-    env?: Record<string, string>;
-    stdout?: "pipe" | "ignore";
-    stderr?: "pipe" | "ignore";
-  },
-) => SpawnSyncResult;
+type SpawnCommand = (args: string[]) => Promise<SpawnCommandResult>;
 
 interface TerminalSession {
   proc: PtyProcess;
@@ -67,8 +59,6 @@ export interface TerminalAttachTarget {
   windowName: string;
 }
 
-const textDecoder = new TextDecoder();
-
 const defaultSpawnPtyProcess: SpawnPtyProcess = (args, { env, cols, rows, onData }) => {
   // Inline terminal options (unlike a prebuilt Bun.Terminal) make the PTY the child's
   // controlling tty, so a resize delivers SIGWINCH to the tmux client.
@@ -90,32 +80,29 @@ const defaultSpawnTmuxProcess: SpawnTmuxProcess = (args, opts = {}) =>
   });
 const defaultSleep: Sleep = (ms) => Bun.sleep(ms);
 
-const defaultSpawnSyncCommand: SpawnSyncCommand = (args, opts = {}) => {
-  const result = Bun.spawnSync(args, { ...opts, env: opts.env ?? stripProjectEnv(Bun.env) });
-  return {
-    exitCode: result.exitCode,
-    stdout: result.stdout ?? new Uint8Array(),
-    stderr: result.stderr ?? new Uint8Array(),
-  };
+const defaultSpawnCommand: SpawnCommand = async (args) => {
+  const proc = Bun.spawn(args, { stdin: "ignore", stdout: "pipe", stderr: "ignore", env: stripProjectEnv(Bun.env) });
+  const [exitCode, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+  return { exitCode, stdout };
 };
 
 let spawnPtyProcess: SpawnPtyProcess = defaultSpawnPtyProcess;
 let spawnTmuxProcess: SpawnTmuxProcess = defaultSpawnTmuxProcess;
 let sleep: Sleep = defaultSleep;
-let spawnSyncCommand: SpawnSyncCommand = defaultSpawnSyncCommand;
+let spawnCommand: SpawnCommand = defaultSpawnCommand;
 
 export function setTerminalAdapterDependenciesForTests(
   deps: {
     spawnPtyProcess?: SpawnPtyProcess;
     spawnTmuxProcess?: SpawnTmuxProcess;
     sleep?: Sleep;
-    spawnSyncCommand?: SpawnSyncCommand;
+    spawnCommand?: SpawnCommand;
   } = {},
 ): void {
   spawnPtyProcess = deps.spawnPtyProcess ?? defaultSpawnPtyProcess;
   spawnTmuxProcess = deps.spawnTmuxProcess ?? defaultSpawnTmuxProcess;
   sleep = deps.sleep ?? defaultSleep;
-  spawnSyncCommand = deps.spawnSyncCommand ?? defaultSpawnSyncCommand;
+  spawnCommand = deps.spawnCommand ?? defaultSpawnCommand;
 }
 
 // Scope session names per backend instance using the backend port so multiple
@@ -178,19 +165,15 @@ async function tmuxExec(
 }
 
 /** Kill any orphaned wm-dash-* tmux sessions left from previous server runs. */
-export function cleanupStaleSessions(): void {
+export async function cleanupStaleSessions(): Promise<void> {
   try {
-    const result = spawnSyncCommand(["tmux", "list-sessions", "-F", "#{session_name}"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const result = await spawnCommand(["tmux", "list-sessions", "-F", "#{session_name}"]);
     if (result.exitCode !== 0) return;
-    const lines = textDecoder.decode(result.stdout).trim().split("\n");
-    for (const name of lines) {
-      if (name.startsWith(SESSION_PREFIX)) {
-        spawnSyncCommand(["tmux", "kill-session", "-t", name]);
-      }
-    }
+    const stale = result.stdout
+      .trim()
+      .split("\n")
+      .filter((name) => name.startsWith(SESSION_PREFIX));
+    await Promise.all(stale.map((name) => spawnCommand(["tmux", "kill-session", "-t", name])));
   } catch {
     // No tmux server running
   }
