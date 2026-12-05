@@ -16,17 +16,14 @@
 
 <BaseDialog {onclose} wide>
   <div class="flex items-center gap-2 mb-1">
-    <span
-      class="shrink-0 w-2.5 h-2.5 rounded-full"
-      style="background: {issue.state.color};"
-      title={issue.state.name}
+    <span class="shrink-0 w-2.5 h-2.5 rounded-full" style="background: {issue.state.color};" title={issue.state.name}
     ></span>
     <a
       href={issue.url}
       target="_blank"
       rel="noopener noreferrer"
-      class="font-mono text-xs text-accent no-underline hover:underline"
-    >{issue.identifier}</a>
+      class="font-mono text-xs text-accent no-underline hover:underline">{issue.identifier}</a
+    >
     <span class="text-[11px] text-muted">{issue.state.name}</span>
     <span class="text-[11px] text-muted">· {issue.priorityLabel}</span>
   </div>
@@ -48,10 +45,9 @@
     {/if}
     {#if issue.labels.length > 0}
       {#each issue.labels as label (label.name)}
-        <span
-          class="px-1.5 py-0.5 rounded-full text-[10px]"
-          style="color: {label.color}; background: {label.color}20;"
-        >{label.name}</span>
+        <span class="px-1.5 py-0.5 rounded-full text-[10px]" style="color: {label.color}; background: {label.color}20;"
+          >{label.name}</span
+        >
       {/each}
     {/if}
     {#if issue.dueDate}

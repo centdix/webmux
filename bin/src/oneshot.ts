@@ -1,10 +1,40 @@
-import { AgentsUiConversationEventSchema, createProjectApi, describeOneshotOutcome, projectApiBasePath, projectApiPaths, type ProjectApi, type AgentSummary, type AgentsUiConversationMessage, type AgentsUiConversationEvent, type AgentsUiWorktreeConversationResponse, type CreateWorktreeRequest, type OneshotOutcome, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import {
+  AgentsUiConversationEventSchema,
+  createProjectApi,
+  describeOneshotOutcome,
+  projectApiBasePath,
+  projectApiPaths,
+  type ProjectApi,
+  type AgentSummary,
+  type AgentsUiConversationMessage,
+  type AgentsUiConversationEvent,
+  type AgentsUiWorktreeConversationResponse,
+  type CreateWorktreeRequest,
+  type OneshotOutcome,
+  type ProjectWorktreeSnapshot,
+} from "@webmux/api-contract";
 import { commandWantsJson, getCommandUsage, parseCommandArgs, parseEnvOverrides } from "./commands";
 import { reportError, toCliError } from "./errors";
 import { EXIT_CODES, type ExitCode } from "./exit-codes";
-import { buildMessageEvent, buildOutcomeEvent, endFromOutcome, formatNdjsonLine, type OneshotEnd, type OneshotEvent, type OneshotPr } from "./oneshot-events";
+import {
+  buildMessageEvent,
+  buildOutcomeEvent,
+  endFromOutcome,
+  formatNdjsonLine,
+  type OneshotEnd,
+  type OneshotEvent,
+  type OneshotPr,
+} from "./oneshot-events";
 import { readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
-import { CommandUsageError, findWorktreeOrNull, NotFoundError, resolveServedProjectPrefix, serverOrigin, toServerError, waitForWorktree } from "./shared";
+import {
+  CommandUsageError,
+  findWorktreeOrNull,
+  NotFoundError,
+  resolveServedProjectPrefix,
+  serverOrigin,
+  toServerError,
+  waitForWorktree,
+} from "./shared";
 
 // The server mounts each project under `/api/projects/<prefix>`. `runOneshot`
 // resolves the served project once and stashes it here so every helper (api
@@ -59,7 +89,10 @@ export function parseOneshotArgs(args: string[]): ParsedOneshotCommand | null {
 }
 
 /** Replaces a `-` prompt with stdin, in both the open prompt and the creation body. */
-export async function resolveOneshotPrompt(parsed: ParsedOneshotCommand, readStdin: StdinReader = readProcessStdin): Promise<ParsedOneshotCommand> {
+export async function resolveOneshotPrompt(
+  parsed: ParsedOneshotCommand,
+  readStdin: StdinReader = readProcessStdin,
+): Promise<ParsedOneshotCommand> {
   const { prompt } = await resolveStdinValues({ prompt: parsed.prompt }, readStdin);
   if (!prompt) throw new CommandUsageError("oneshot requires a non-empty --prompt");
   return { ...parsed, prompt, body: { ...parsed.body, prompt } };
@@ -156,7 +189,10 @@ function summarizeToolInput(toolName: string, jsonText: string): string {
 }
 
 function summarizeToolResult(text: string): string {
-  const lines = text.split("\n").map((l) => l.trimEnd()).filter((l) => l.length > 0);
+  const lines = text
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .filter((l) => l.length > 0);
   if (lines.length === 0) return "(empty)";
   const first = truncateInline(lines[0]!, 200);
   return lines.length > 1 ? `${first} (+${lines.length - 1} lines)` : first;
@@ -189,22 +225,18 @@ function messageKind(message: AgentsUiConversationMessage): NonNullable<AgentsUi
   return message.kind ?? "text";
 }
 
-function isSameStreamingMessage(
-  state: ConversationPrintState,
-  message: AgentsUiConversationMessage,
-): boolean {
+function isSameStreamingMessage(state: ConversationPrintState, message: AgentsUiConversationMessage): boolean {
   if (state.streamingItemId === null) return false;
   if (state.streamingItemId === message.id) return true;
   if (message.role !== "assistant" || messageKind(message) !== "text") return false;
   if (state.streamingText.length === 0) return false;
-  return message.turnId === state.streamingTurnId
-    && (state.streamingText.startsWith(message.text) || message.text.startsWith(state.streamingText));
+  return (
+    message.turnId === state.streamingTurnId &&
+    (state.streamingText.startsWith(message.text) || message.text.startsWith(state.streamingText))
+  );
 }
 
-export function printNewMessages(
-  state: ConversationPrintState,
-  messages: AgentsUiConversationMessage[],
-): void {
+export function printNewMessages(state: ConversationPrintState, messages: AgentsUiConversationMessage[]): void {
   for (const message of messages) {
     if (state.printedMessageIds.has(message.id)) continue;
     if (state.emit) {
@@ -316,7 +348,9 @@ function streamConversation(
       if (closed) return;
       consecutiveFailures += 1;
       if (RECONNECT_WARN_AT.includes(consecutiveFailures)) {
-        stderr(`[${timestamp()}] [warn] webmux server unreachable, retrying (${consecutiveFailures}/${MAX_CONSECUTIVE_RECONNECTS})`);
+        stderr(
+          `[${timestamp()}] [warn] webmux server unreachable, retrying (${consecutiveFailures}/${MAX_CONSECUTIVE_RECONNECTS})`,
+        );
       }
       if (consecutiveFailures >= MAX_CONSECUTIVE_RECONNECTS) {
         closed = true;
@@ -356,7 +390,10 @@ interface PollState {
 }
 
 /** The text line printed when a run ends, and the stream it goes to; null for an interrupt, whose lines the signal handler prints. */
-export function reportOneshotEnd(end: OneshotEnd, outcome: OneshotOutcome | null): { stream: "stdout" | "stderr"; line: string } | null {
+export function reportOneshotEnd(
+  end: OneshotEnd,
+  outcome: OneshotOutcome | null,
+): { stream: "stdout" | "stderr"; line: string } | null {
   if (end.kind === "interrupted") return null;
   if (outcome) {
     const description = describeOneshotOutcome(outcome);
@@ -469,10 +506,7 @@ async function agentHasConversationHistory(agentName: string | null, port: numbe
   }
 }
 
-function printConversationHistory(
-  initial: AgentsUiWorktreeConversationResponse,
-  state: ConversationPrintState,
-): void {
+function printConversationHistory(initial: AgentsUiWorktreeConversationResponse, state: ConversationPrintState): void {
   printNewMessages(state, initial.conversation.messages);
 }
 
@@ -522,14 +556,23 @@ export interface OneshotDependencies {
 }
 
 /** A failure before the run starts: text on stderr, or with `--json` one outcome line on stdout. */
-function reportOneshotFailure(error: unknown, json: boolean, stdout: (line: string) => void, stderr: (line: string) => void): ExitCode {
+function reportOneshotFailure(
+  error: unknown,
+  json: boolean,
+  stdout: (line: string) => void,
+  stderr: (line: string) => void,
+): ExitCode {
   if (!json) return reportError(error, { command: "oneshot", stdout, stderr });
   const { code, message } = toCliError(error);
   stdout(formatNdjsonLine(buildOutcomeEvent({ kind: "error", exitCode: code, message }, [])));
   return code;
 }
 
-export async function runOneshot(parsed: ParsedOneshotCommand, port: number, deps: OneshotDependencies = {}): Promise<number> {
+export async function runOneshot(
+  parsed: ParsedOneshotCommand,
+  port: number,
+  deps: OneshotDependencies = {},
+): Promise<number> {
   // Signals are handled from the start: before the run starts an interrupt just
   // exits, after it the run ends through `finish`.
   let onInterrupt: () => void = () => {};
@@ -679,7 +722,8 @@ async function followOneshot(
   const worktree = await waitForWorktree(
     api,
     worktreeId,
-    ({ worktree }) => worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
+    ({ worktree }) =>
+      worktree && worktree.mux && worktree.status !== "creating" && worktree.status !== "closed" ? worktree : null,
     { intervalMs: 500, timeoutMs: 60_000, signal: abort.signal },
   );
   if (!worktree) {
@@ -693,7 +737,9 @@ async function followOneshot(
   const streamsConversation = await agentHasConversationHistory(worktree.agentName, port);
   if (exiting) return await exitPromise;
   if (!streamsConversation) {
-    log(`[${timestamp()}] [event] ${worktree.agentLabel ?? "this agent"} has no readable transcript — reporting run events only`);
+    log(
+      `[${timestamp()}] [event] ${worktree.agentLabel ?? "this agent"} has no readable transcript — reporting run events only`,
+    );
   }
 
   // Print initial history once before opening the WS so the user sees their prompt right away.
@@ -753,7 +799,12 @@ export async function runOneshotCommand(
     parsed = parseOneshotArgs(args);
     if (parsed) parsed = await resolveOneshotPrompt({ ...parsed, json: parsed.json || json }, readStdin);
   } catch (error) {
-    return reportOneshotFailure(error, json || commandWantsJson("oneshot", args), (line) => console.log(line), (line) => console.error(line));
+    return reportOneshotFailure(
+      error,
+      json || commandWantsJson("oneshot", args),
+      (line) => console.log(line),
+      (line) => console.error(line),
+    );
   }
 
   if (!parsed) {

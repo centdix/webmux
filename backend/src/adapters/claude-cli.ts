@@ -176,27 +176,31 @@ function buildStreamMessagesFromAssistantRecord(raw: Record<string, unknown>): C
     if (block.type === "text" && typeof block.text === "string") {
       const text = block.text.trim();
       if (text.length === 0) return [];
-      return [{
-        messageId,
-        role: "assistant",
-        kind: "text",
-        text,
-        createdAt,
-      }];
+      return [
+        {
+          messageId,
+          role: "assistant",
+          kind: "text",
+          text,
+          createdAt,
+        },
+      ];
     }
     if (block.type === "tool_use") {
       const toolName = typeof block.name === "string" ? block.name : "tool";
       const toolCallId = readString(block.id) ?? undefined;
       const text = truncate(compactJson(block.input ?? {}));
-      return [{
-        messageId,
-        role: "assistant",
-        kind: "toolUse",
-        toolName,
-        ...(toolCallId ? { toolCallId } : {}),
-        text,
-        createdAt,
-      }];
+      return [
+        {
+          messageId,
+          role: "assistant",
+          kind: "toolUse",
+          toolName,
+          ...(toolCallId ? { toolCallId } : {}),
+          text,
+          createdAt,
+        },
+      ];
     }
     return [];
   });
@@ -212,14 +216,16 @@ function buildStreamMessagesFromUserRecord(raw: Record<string, unknown>): Claude
     const text = extractToolResultText(block.content);
     if (text.length === 0) return [];
     const toolCallId = readString(block.tool_use_id) ?? undefined;
-    return [{
-      messageId: null,
-      role: "user",
-      kind: "toolResult",
-      ...(toolCallId ? { toolCallId } : {}),
-      text,
-      createdAt: readString(raw.timestamp),
-    }];
+    return [
+      {
+        messageId: null,
+        role: "user",
+        kind: "toolResult",
+        ...(toolCallId ? { toolCallId } : {}),
+        text,
+        createdAt: readString(raw.timestamp),
+      },
+    ];
   });
 }
 
@@ -289,7 +295,7 @@ export function parseClaudeStreamLine(line: string): ParsedClaudeCliStreamLine |
     return {
       ...base,
       completeSessionId: isError ? null : readString(parsed.session_id),
-      error: isError ? readString(parsed.result) ?? "Claude returned an error" : null,
+      error: isError ? (readString(parsed.result) ?? "Claude returned an error") : null,
     };
   }
 
@@ -309,10 +315,12 @@ function isTopLevelClaudeUserPrompt(raw: ClaudeStoredRecord): raw is ClaudeStore
   uuid: string;
 } {
   if (raw.type !== "user" || !isRecord(raw.message)) return false;
-  return raw.message.role === "user"
-    && typeof raw.message.content === "string"
-    && typeof raw.uuid === "string"
-    && raw.message.content.trim().length > 0;
+  return (
+    raw.message.role === "user" &&
+    typeof raw.message.content === "string" &&
+    typeof raw.uuid === "string" &&
+    raw.message.content.trim().length > 0
+  );
 }
 
 function isClaudeUserToolResultRecord(raw: ClaudeStoredRecord): raw is ClaudeStoredRecord & {
@@ -321,9 +329,7 @@ function isClaudeUserToolResultRecord(raw: ClaudeStoredRecord): raw is ClaudeSto
   uuid: string;
 } {
   if (raw.type !== "user" || !isRecord(raw.message)) return false;
-  return raw.message.role === "user"
-    && Array.isArray(raw.message.content)
-    && typeof raw.uuid === "string";
+  return raw.message.role === "user" && Array.isArray(raw.message.content) && typeof raw.uuid === "string";
 }
 
 function isClaudeAssistantRecord(raw: ClaudeStoredRecord): raw is ClaudeStoredRecord & {
@@ -402,13 +408,7 @@ function parseClaudeSessionRecords(text: string): ClaudeStoredRecord[] {
     });
 }
 
-export function buildClaudeSessionFromText(
-  input: {
-    path: string;
-    sessionId: string;
-    text: string;
-  },
-): ClaudeCliSession {
+export function buildClaudeSessionFromText(input: { path: string; sessionId: string; text: string }): ClaudeCliSession {
   const records = parseClaudeSessionRecords(input.text);
   const messages: ClaudeCliConversationMessage[] = [];
   let cwd: string | null = null;
@@ -672,16 +672,18 @@ export class ClaudeCliClient implements ClaudeCliGateway {
   }
 
   private async summarizeSessionFiles(filePaths: string[], cwd: string): Promise<ClaudeCliSessionSummary[]> {
-    const items = await Promise.all(filePaths.map(async (filePath) => {
-      const info = await stat(filePath).catch(() => null);
-      if (!info) return null;
-      return {
-        sessionId: basename(filePath, ".jsonl"),
-        cwd,
-        path: filePath,
-        lastSeenAt: info.mtime.toISOString(),
-      };
-    }));
+    const items = await Promise.all(
+      filePaths.map(async (filePath) => {
+        const info = await stat(filePath).catch(() => null);
+        if (!info) return null;
+        return {
+          sessionId: basename(filePath, ".jsonl"),
+          cwd,
+          path: filePath,
+          lastSeenAt: info.mtime.toISOString(),
+        };
+      }),
+    );
 
     return items
       .filter((item): item is ClaudeCliSessionSummary => item !== null)
@@ -755,9 +757,10 @@ interface ClaudeStreamCursor {
 }
 
 function toStreamMessage(block: ClaudeCliStreamBlock, state: ClaudeStreamCursor): ClaudeCliStreamMessage {
-  const id = block.kind === "toolResult"
-    ? `tool_result:${block.toolCallId ?? `${state.messageId ?? "msg"}:${state.blockIndex}`}`
-    : `${block.messageId ?? state.messageId ?? "msg"}:${state.blockIndex}`;
+  const id =
+    block.kind === "toolResult"
+      ? `tool_result:${block.toolCallId ?? `${state.messageId ?? "msg"}:${state.blockIndex}`}`
+      : `${block.messageId ?? state.messageId ?? "msg"}:${state.blockIndex}`;
   return {
     id,
     role: block.role,

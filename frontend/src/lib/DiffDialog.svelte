@@ -9,13 +9,7 @@
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
 
-  let {
-    project,
-    worktreeId,
-    branch,
-    ideUrl = null,
-    onclose,
-  }: DiffDialogProps = $props();
+  let { project, worktreeId, branch, ideUrl = null, onclose }: DiffDialogProps = $props();
 
   let uncommitted = $state("");
   let uncommittedTruncated = $state(false);
@@ -32,7 +26,8 @@
   $effect(() => {
     loading = true;
     error = "";
-    projectApi(fetchProject).fetchWorktreeDiff({ params: { id: fetchWorktreeId } })
+    projectApi(fetchProject)
+      .fetchWorktreeDiff({ params: { id: fetchWorktreeId } })
       .then((res) => {
         uncommitted = res.uncommitted;
         uncommittedTruncated = res.uncommittedTruncated;
@@ -54,11 +49,7 @@
   };
 
   let renderedUncommitted = $derived(uncommitted ? diff2html(uncommitted, diffOpts) : "");
-  let gitStatusLineCount = $derived(
-    gitStatus
-      ? gitStatus.split("\n").filter((line) => line.length > 0).length
-      : 0,
-  );
+  let gitStatusLineCount = $derived(gitStatus ? gitStatus.split("\n").filter((line) => line.length > 0).length : 0);
   let hasContent = $derived(!!uncommitted || gitStatusLineCount > 0 || unpushedCommits.length > 0);
 
   type DiffTab = "diff" | "status" | "unpushed";
@@ -94,22 +85,22 @@
         class="tab-btn"
         class:active={activeTab === "diff"}
         disabled={!uncommitted}
-        onclick={() => (activeTab = "diff")}
-      >Current diff</button>
+        onclick={() => (activeTab = "diff")}>Current diff</button
+      >
       <button
         type="button"
         class="tab-btn"
         class:active={activeTab === "status"}
         disabled={gitStatusLineCount === 0}
-        onclick={() => (activeTab = "status")}
-      >Git status ({gitStatusLineCount})</button>
+        onclick={() => (activeTab = "status")}>Git status ({gitStatusLineCount})</button
+      >
       <button
         type="button"
         class="tab-btn"
         class:active={activeTab === "unpushed"}
         disabled={unpushedCommits.length === 0}
-        onclick={() => (activeTab = "unpushed")}
-      >Unpushed commits ({unpushedCommits.length})</button>
+        onclick={() => (activeTab = "unpushed")}>Unpushed commits ({unpushedCommits.length})</button
+      >
     </div>
 
     {#if activeTab === "diff" && uncommitted}
@@ -121,13 +112,13 @@
       </div>
     {:else if activeTab === "status" && gitStatusLineCount > 0}
       <div class="overflow-auto max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
-        <div class="px-3 py-2 text-[11px] text-muted border-b border-edge bg-surface font-mono">
-          git status --short
-        </div>
+        <div class="px-3 py-2 text-[11px] text-muted border-b border-edge bg-surface font-mono">git status --short</div>
         <pre class="git-status-output">{gitStatus}</pre>
       </div>
     {:else if activeTab === "unpushed" && unpushedCommits.length > 0}
-      <ul class="commit-list overflow-auto max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge list-none m-0 p-0">
+      <ul
+        class="commit-list overflow-auto max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge list-none m-0 p-0"
+      >
         {#each unpushedCommits as commit (commit.hash)}
           <li class="flex items-baseline gap-2 px-3 py-1.5 border-b border-edge last:border-b-0">
             <code class="text-[11px] text-accent shrink-0">{commit.hash}</code>

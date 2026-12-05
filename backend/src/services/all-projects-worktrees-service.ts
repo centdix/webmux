@@ -42,15 +42,17 @@ export async function collectAllProjectWorktrees<T, P>(
   return projects.flatMap((project, index): ProjectWorktreesResult<T, P>[] => {
     if (!project.isServed()) return [];
     const result = settled[index];
-    return [result.status === "fulfilled"
-      ? { prefix: project.prefix, name: project.name, ...result.value, error: null }
-      : {
-          prefix: project.prefix,
-          name: project.name,
-          worktrees: [],
-          pendingCreations: [],
-          error: result.reason instanceof Error ? result.reason.message : String(result.reason),
-        }];
+    return [
+      result.status === "fulfilled"
+        ? { prefix: project.prefix, name: project.name, ...result.value, error: null }
+        : {
+            prefix: project.prefix,
+            name: project.name,
+            worktrees: [],
+            pendingCreations: [],
+            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          },
+    ];
   });
 }
 

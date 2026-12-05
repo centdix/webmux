@@ -28,7 +28,11 @@ export async function listWorktreePorts(deps: WorktreePortApiDeps, worktreeId: s
   return jsonResponse({ ports: await deps.portRegistrations.listWithStatus(deps.projectDir, worktreeId) });
 }
 
-export async function deleteWorktreePort(deps: WorktreePortApiDeps, worktreeId: string, label: string): Promise<Response> {
+export async function deleteWorktreePort(
+  deps: WorktreePortApiDeps,
+  worktreeId: string,
+  label: string,
+): Promise<Response> {
   if (!deps.portRegistrations.unregister({ projectDir: deps.projectDir, worktreeId, label })) {
     return errorResponse(`No port registered as "${label}" for ${worktreeId}`, 404);
   }

@@ -20,7 +20,12 @@ export function isConnectionError(error: Error): boolean {
     typeof value === "object" && value !== null && "code" in value ? value.code : undefined;
   const code = codeOf(error) ?? codeOf(error.cause);
   if (typeof code === "string") {
-    return code === "ConnectionRefused" || code === "ConnectionClosed" || code === "FailedToOpenSocket" || code.startsWith("ECONN");
+    return (
+      code === "ConnectionRefused" ||
+      code === "ConnectionClosed" ||
+      code === "FailedToOpenSocket" ||
+      code.startsWith("ECONN")
+    );
   }
   return error instanceof TypeError && error.message === "fetch failed";
 }
@@ -51,9 +56,10 @@ function kindOf(error: Error): ErrorKind {
 export function toCliError(error: unknown): CliError {
   if (!(error instanceof Error)) return { code: KIND_EXIT_CODES.failed, kind: "failed", message: String(error) };
   const kind = kindOf(error);
-  const message = kind === "unreachable" && !(error instanceof ServerUnreachableError)
-    ? "Could not connect to the webmux server. Is it running?"
-    : error.message;
+  const message =
+    kind === "unreachable" && !(error instanceof ServerUnreachableError)
+      ? "Could not connect to the webmux server. Is it running?"
+      : error.message;
   return { code: KIND_EXIT_CODES[kind], kind, message };
 }
 

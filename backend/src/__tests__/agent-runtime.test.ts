@@ -42,7 +42,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(await Bun.file(artifacts.agentCtlPath).text()).toContain("codex-user-prompt-submit");
     expect(await Bun.file(artifacts.agentCtlPath).text()).toContain("agent_status_changed");
 
-    const settings = await Bun.file(artifacts.claudeSettingsPath).json() as {
+    const settings = (await Bun.file(artifacts.claudeSettingsPath).json()) as {
       hooks?: {
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string }> }>;
         Notification?: Array<{ matcher?: string; hooks?: Array<{ command?: string }> }>;
@@ -59,7 +59,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(settings.hooks?.PostToolUse?.[0]?.hooks?.[0]?.command).toContain("status-changed --lifecycle running");
     expect(settings.hooks?.PostToolUse?.[1]?.hooks?.[0]?.command).toContain("claude-post-tool-use");
 
-    const codexHooks = await Bun.file(artifacts.codexHooksPath).json() as {
+    const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
         SessionStart?: Array<{ matcher?: string; hooks?: Array<{ command?: string; timeout?: number }> }>;
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
@@ -105,7 +105,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(plugin).toContain("opencode-post-tool-use");
 
     // opencode imports the plugin file directly, so it has to be valid loadable ESM.
-    const loaded = await import(artifacts.opencodePluginPath) as { WebmuxBridge?: unknown };
+    const loaded = (await import(artifacts.opencodePluginPath)) as { WebmuxBridge?: unknown };
     expect(typeof loaded.WebmuxBridge).toBe("function");
   });
 
@@ -124,7 +124,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(extension).toContain("agent-stopped");
     expect(extension).toContain("pi-post-tool-use");
 
-    const loaded = await import(artifacts.piExtensionPath) as { default?: unknown };
+    const loaded = (await import(artifacts.piExtensionPath)) as { default?: unknown };
     expect(typeof loaded.default).toBe("function");
   });
 
@@ -152,13 +152,15 @@ describe("ensureAgentRuntimeArtifacts", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      process.stdin.write(JSON.stringify({
-        tool_name: "bash",
-        tool_input: { command: "gh pr create --fill" },
-        tool_response: {
-          content: [{ type: "text", text: "https://github.com/windmill-labs/webmux/pull/322" }],
-        },
-      }));
+      process.stdin.write(
+        JSON.stringify({
+          tool_name: "bash",
+          tool_input: { command: "gh pr create --fill" },
+          tool_response: {
+            content: [{ type: "text", text: "https://github.com/windmill-labs/webmux/pull/322" }],
+          },
+        }),
+      );
       process.stdin.end();
 
       expect(await process.exited).toBe(0);
@@ -196,13 +198,15 @@ describe("ensureAgentRuntimeArtifacts", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      process.stdin.write(JSON.stringify({
-        tool_name: "bash",
-        tool_input: { command: "gh pr create --fill" },
-        tool_response: {
-          output: "Created pull request: https://github.com/windmill-labs/webmux/pull/321",
-        },
-      }));
+      process.stdin.write(
+        JSON.stringify({
+          tool_name: "bash",
+          tool_input: { command: "gh pr create --fill" },
+          tool_response: {
+            output: "Created pull request: https://github.com/windmill-labs/webmux/pull/321",
+          },
+        }),
+      );
       process.stdin.end();
 
       const [exitCode] = await Promise.all([
@@ -232,36 +236,40 @@ describe("ensureAgentRuntimeArtifacts", () => {
     await mkdir(join(worktreePath, ".codex"), { recursive: true });
     await Bun.write(
       join(worktreePath, ".codex", "hooks.json"),
-      JSON.stringify({
-        hooks: {
-          UserPromptSubmit: [
-            {
-              hooks: [
-                {
-                  type: "command",
-                  command: "echo keep-me",
-                },
-              ],
-            },
-            {
-              hooks: [
-                {
-                  type: "command",
-                  command: "sh -lc 'echo webmux-agentctl wrapper'",
-                },
-              ],
-            },
-            {
-              hooks: [
-                {
-                  type: "command",
-                  command: staleGeneratedCommand,
-                },
-              ],
-            },
-          ],
+      JSON.stringify(
+        {
+          hooks: {
+            UserPromptSubmit: [
+              {
+                hooks: [
+                  {
+                    type: "command",
+                    command: "echo keep-me",
+                  },
+                ],
+              },
+              {
+                hooks: [
+                  {
+                    type: "command",
+                    command: "sh -lc 'echo webmux-agentctl wrapper'",
+                  },
+                ],
+              },
+              {
+                hooks: [
+                  {
+                    type: "command",
+                    command: staleGeneratedCommand,
+                  },
+                ],
+              },
+            ],
+          },
         },
-      }, null, 2) + "\n",
+        null,
+        2,
+      ) + "\n",
     );
 
     const artifacts = await ensureAgentRuntimeArtifacts({
@@ -273,14 +281,14 @@ describe("ensureAgentRuntimeArtifacts", () => {
       worktreePath,
     });
 
-    const codexHooks = await Bun.file(artifacts.codexHooksPath).json() as {
+    const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string }> }>;
       };
     };
-    const commands = codexHooks.hooks?.UserPromptSubmit?.flatMap((group) =>
-      group.hooks?.map((hook) => hook.command ?? "") ?? []
-    ) ?? [];
+    const commands =
+      codexHooks.hooks?.UserPromptSubmit?.flatMap((group) => group.hooks?.map((hook) => hook.command ?? "") ?? []) ??
+      [];
 
     expect(commands.filter((command) => command.includes("keep-me"))).toHaveLength(1);
     expect(commands.filter((command) => command.includes("webmux-agentctl wrapper"))).toHaveLength(1);
@@ -341,15 +349,17 @@ describe("ensureAgentRuntimeArtifacts", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      process.stdin.write(JSON.stringify({
-        tool_name: "Bash",
-        tool_input: {
-          command: "gh pr create --fill",
-        },
-        tool_response: {
-          stdout: "Created pull request: https://github.com/windmill-labs/webmux/pull/123",
-        },
-      }));
+      process.stdin.write(
+        JSON.stringify({
+          tool_name: "Bash",
+          tool_input: {
+            command: "gh pr create --fill",
+          },
+          tool_response: {
+            stdout: "Created pull request: https://github.com/windmill-labs/webmux/pull/123",
+          },
+        }),
+      );
       process.stdin.end();
 
       const [exitCode] = await Promise.all([

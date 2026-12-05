@@ -85,13 +85,7 @@
     fixError = "";
     fixLoading = true;
     const preamble =
-      [
-        "Fix the failing CI check.",
-        `PR: ${label}`,
-        `Check: ${checkName}`,
-        "",
-        "Logs:",
-      ].join("\n") + "\n";
+      ["Fix the failing CI check.", `PR: ${label}`, `Check: ${checkName}`, "", "Logs:"].join("\n") + "\n";
     const sanitizedLogs = normalizeTextForPrompt(filteredLogs);
     try {
       await projectApi(project).sendWorktreePrompt({
@@ -138,26 +132,16 @@
       {@const filtered = expanded ? logsForCheck(check) : ""}
       <li class="rounded-md border border-edge bg-surface p-3">
         <div class="flex items-center gap-2">
-          <span class="text-sm font-bold {statusColor(check.status)}"
-            >{statusIcon(check.status)}</span
-          >
-          <span class="text-[13px] font-medium flex-1 truncate"
-            >{check.name}</span
-          >
-          <span class="text-[11px] {statusColor(check.status)}"
-            >{check.status}</span
-          >
+          <span class="text-sm font-bold {statusColor(check.status)}">{statusIcon(check.status)}</span>
+          <span class="text-[13px] font-medium flex-1 truncate">{check.name}</span>
+          <span class="text-[11px] {statusColor(check.status)}">{check.status}</span>
         </div>
         <div class="flex items-center gap-2 mt-1.5">
           {#if check.status === "failed" && check.runId !== null}
             {#if cached}
-              <LinkBtn onclick={() => toggleCheck(key)}
-                >{expanded ? "Hide logs" : "Show logs"}</LinkBtn
-              >
+              <LinkBtn onclick={() => toggleCheck(key)}>{expanded ? "Hide logs" : "Show logs"}</LinkBtn>
             {:else}
-              <LinkBtn onclick={() => handleViewLogs({ runId: check.runId!, name: check.name })}
-                >View logs</LinkBtn
-              >
+              <LinkBtn onclick={() => handleViewLogs({ runId: check.runId!, name: check.name })}>View logs</LinkBtn>
             {/if}
           {/if}
           {#if check.url}
@@ -165,8 +149,7 @@
               href={check.url}
               target="_blank"
               rel="noopener"
-              class="text-[11px] text-muted hover:text-primary no-underline hover:underline"
-              >GitHub &nearr;</a
+              class="text-[11px] text-muted hover:text-primary no-underline hover:underline">GitHub &nearr;</a
             >
           {/if}
         </div>
@@ -179,11 +162,7 @@
               class="bg-surface border border-edge rounded-md p-3 text-[11px] font-mono overflow-x-auto max-h-[300px] overflow-y-auto whitespace-pre-wrap m-0">{filtered}</pre>
             <div class="flex justify-end items-center gap-2 mt-1.5">
               <LinkBtn onclick={() => handleCopy(filtered)}>Copy logs</LinkBtn>
-              <Btn
-                variant="cta"
-                small
-                disabled={fixLoading}
-                onclick={() => handleFix(check.name, filtered)}
+              <Btn variant="cta" small disabled={fixLoading} onclick={() => handleFix(check.name, filtered)}
                 >{fixLoading ? "Asking agent..." : "Ask agent to fix"}</Btn
               >
             </div>

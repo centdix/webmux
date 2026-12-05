@@ -6,12 +6,24 @@ type TmuxBatchTarget = Pick<TmuxGateway, keyof TmuxBatch>;
 export async function runFakeBatch(gateway: TmuxBatchTarget, build: (tmux: TmuxBatch) => void): Promise<void> {
   const queued: Array<() => Promise<void>> = [];
   build({
-    createWindow: (opts) => { queued.push(() => gateway.createWindow(opts)); },
-    splitWindow: (opts) => { queued.push(() => gateway.splitWindow(opts)); },
-    setWindowOption: (...args) => { queued.push(() => gateway.setWindowOption(...args)); },
-    setPaneOption: (...args) => { queued.push(() => gateway.setPaneOption(...args)); },
-    runCommand: (...args) => { queued.push(() => gateway.runCommand(...args)); },
-    selectPane: (...args) => { queued.push(() => gateway.selectPane(...args)); },
+    createWindow: (opts) => {
+      queued.push(() => gateway.createWindow(opts));
+    },
+    splitWindow: (opts) => {
+      queued.push(() => gateway.splitWindow(opts));
+    },
+    setWindowOption: (...args) => {
+      queued.push(() => gateway.setWindowOption(...args));
+    },
+    setPaneOption: (...args) => {
+      queued.push(() => gateway.setPaneOption(...args));
+    },
+    runCommand: (...args) => {
+      queued.push(() => gateway.runCommand(...args));
+    },
+    selectPane: (...args) => {
+      queued.push(() => gateway.selectPane(...args));
+    },
   });
   for (const run of queued) await run();
 }

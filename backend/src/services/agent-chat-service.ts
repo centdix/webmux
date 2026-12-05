@@ -21,9 +21,7 @@ export function resolveAgentChatSupport(input: {
   agentLabel: string | null;
   agent: AgentDefinition | null;
   action: "chat" | "interrupt";
-}):
-  | { ok: true; data: AgentChatSupport }
-  | { ok: false; error: string; status: number } {
+}): { ok: true; data: AgentChatSupport } | { ok: false; error: string; status: number } {
   if (!input.agentId) {
     return {
       ok: false,

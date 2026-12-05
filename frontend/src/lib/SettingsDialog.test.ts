@@ -78,7 +78,11 @@ function newConfigs(): ProjectCache<AppConfig> {
 }
 
 function renderDialog(
-  overrides: { configs?: ProjectCache<AppConfig>; activeProject?: string; onwebchatuichange?: (enabled: boolean) => void } = {},
+  overrides: {
+    configs?: ProjectCache<AppConfig>;
+    activeProject?: string;
+    onwebchatuichange?: (enabled: boolean) => void;
+  } = {},
 ): ProjectCache<AppConfig> {
   const configs = overrides.configs ?? newConfigs();
   render(SettingsDialog, {
@@ -142,7 +146,10 @@ describe("SettingsDialog", () => {
   it("lists a section per project and expands only the active one", async () => {
     renderDialog({ activeProject: "images" });
 
-    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual(["webmux", "Image Generator"]);
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual([
+      "webmux",
+      "Image Generator",
+    ]);
     expect(within(section("webmux")).getByRole("button", { name: "webmux" })).toHaveAttribute("aria-expanded", "false");
     const imagesHeader = within(section("Image Generator")).getByRole("button", { name: "Image Generator" });
     expect(imagesHeader).toHaveAttribute("aria-expanded", "true");
@@ -181,21 +188,26 @@ describe("SettingsDialog", () => {
 
     const images = section("Image Generator");
     await waitFor(() =>
-      expect(within(images).getByRole("switch", { name: "Auto-create worktrees for Linear tickets in Image Generator" }))
-        .toHaveAttribute("aria-checked", "true"),
+      expect(
+        within(images).getByRole("switch", { name: "Auto-create worktrees for Linear tickets in Image Generator" }),
+      ).toHaveAttribute("aria-checked", "true"),
     );
-    expect(within(images).getByRole("switch", { name: "Auto-remove worktrees on PR merge in Image Generator" }))
-      .toHaveAttribute("aria-checked", "true");
+    expect(
+      within(images).getByRole("switch", { name: "Auto-remove worktrees on PR merge in Image Generator" }),
+    ).toHaveAttribute("aria-checked", "true");
     const webmux = section("webmux");
-    expect(within(webmux).getByRole("switch", { name: "Auto-create worktrees for Linear tickets in webmux" }))
-      .toHaveAttribute("aria-checked", "false");
+    expect(
+      within(webmux).getByRole("switch", { name: "Auto-create worktrees for Linear tickets in webmux" }),
+    ).toHaveAttribute("aria-checked", "false");
   });
 
   it("saves Linear auto-create on the section's project and updates only its cached config", async () => {
     vi.mocked(imagesApi.setLinearAutoCreate).mockResolvedValue({ ok: true, enabled: true });
     const configs = renderDialog({ activeProject: "images" });
     configs.ensure("webmux");
-    const toggle = within(section("Image Generator")).getByRole("switch", { name: "Auto-create worktrees for Linear tickets in Image Generator" });
+    const toggle = within(section("Image Generator")).getByRole("switch", {
+      name: "Auto-create worktrees for Linear tickets in Image Generator",
+    });
     await waitFor(() => expect(toggle).not.toBeDisabled());
 
     await fireEvent.click(toggle);
@@ -211,7 +223,9 @@ describe("SettingsDialog", () => {
     vi.mocked(imagesApi.setAutoRemoveOnMerge).mockResolvedValue({ ok: true, enabled: true });
     const configs = renderDialog({ activeProject: "images" });
     configs.ensure("webmux");
-    const toggle = within(section("Image Generator")).getByRole("switch", { name: "Auto-remove worktrees on PR merge in Image Generator" });
+    const toggle = within(section("Image Generator")).getByRole("switch", {
+      name: "Auto-remove worktrees on PR merge in Image Generator",
+    });
     await waitFor(() => expect(toggle).not.toBeDisabled());
 
     await fireEvent.click(toggle);

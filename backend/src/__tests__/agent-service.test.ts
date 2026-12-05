@@ -63,14 +63,18 @@ describe("buildSandboxInstallCommand", () => {
   it("skips the install when the binary is on PATH, else installs under the tools lock with the tools prefix", () => {
     const cmd = buildSandboxInstallCommand("npm i -g @openai/codex", "codex");
     expect(cmd.startsWith("command -v codex >/dev/null 2>&1 || {")).toBe(true);
-    expect(cmd).toContain("NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun flock /opt/webmux/tools/.lock sh -c");
+    expect(cmd).toContain(
+      "NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun flock /opt/webmux/tools/.lock sh -c",
+    );
     expect(cmd).toContain("npm i -g @openai/codex");
     // Re-checked under the lock so a concurrent installer is not repeated.
     expect(cmd.match(/command -v codex/g)?.length).toBe(3);
   });
 
   it("falls back to an unlocked install when flock is missing", () => {
-    expect(buildSandboxInstallCommand("x", "y")).toContain("else NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun sh -c");
+    expect(buildSandboxInstallCommand("x", "y")).toContain(
+      "else NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun sh -c",
+    );
   });
 
   it("without a binary, always runs the install", () => {
@@ -85,14 +89,20 @@ describe("buildSandboxInstallCommand", () => {
       for (const cmd of [buildSandboxInstallCommand(install, "a"), buildSandboxInstallCommand(install)]) {
         expect(Bun.spawnSync(["sh", "-n", "-c", cmd]).exitCode).toBe(0);
         // The inner locked script must parse too.
-        const inner = Bun.spawnSync(["sh", "-c", `set -- ${cmd.replace(/^.*?flock \/opt\/webmux\/tools\/\.lock sh -c /, "").replace(/; else .*$/, "")}; printf %s "$1"`]);
+        const inner = Bun.spawnSync([
+          "sh",
+          "-c",
+          `set -- ${cmd.replace(/^.*?flock \/opt\/webmux\/tools\/\.lock sh -c /, "").replace(/; else .*$/, "")}; printf %s "$1"`,
+        ]);
         expect(Bun.spawnSync(["sh", "-n", "-c", inner.stdout.toString()]).exitCode).toBe(0);
       }
     }
   });
 
   it("runs the install with npm/bun pointed at the tools volume", () => {
-    expect(buildSandboxInstallCommand("x", "y")).toContain("NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun flock");
+    expect(buildSandboxInstallCommand("x", "y")).toContain(
+      "NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun flock",
+    );
   });
 });
 
@@ -191,7 +201,9 @@ describe("agent-service command builders", () => {
       pinSessionId: "child-xyz",
     });
 
-    expect(command).toContain("claude --dangerously-skip-permissions --resume 'root-abc' --fork-session --session-id 'child-xyz'");
+    expect(command).toContain(
+      "claude --dangerously-skip-permissions --resume 'root-abc' --fork-session --session-id 'child-xyz'",
+    );
   });
 
   it("forks a codex session via the fork subcommand", () => {
@@ -272,8 +284,9 @@ describe("agent-service command builders", () => {
       launchMode: "resume" as const,
     };
 
-    expect(buildAgentPaneCommand({ ...base, resumeConversationId: "ses_123" }))
-      .toContain("opencode --session 'ses_123'");
+    expect(buildAgentPaneCommand({ ...base, resumeConversationId: "ses_123" })).toContain(
+      "opencode --session 'ses_123'",
+    );
     expect(buildAgentPaneCommand(base)).toContain("opencode --continue");
   });
 
@@ -323,10 +336,10 @@ describe("agent-service command builders", () => {
       launchMode: "resume" as const,
     };
 
-    expect(buildAgentPaneCommand({ ...base, resumeConversationId: "abc-123" }))
-      .toContain("pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --session 'abc-123'");
-    expect(buildAgentPaneCommand(base))
-      .toContain("pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --continue");
+    expect(buildAgentPaneCommand({ ...base, resumeConversationId: "abc-123" })).toContain(
+      "pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --session 'abc-123'",
+    );
+    expect(buildAgentPaneCommand(base)).toContain("pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --continue");
   });
 
   it("forks a pi session into a pinned child id", () => {
@@ -366,12 +379,18 @@ describe("agent-service command builders", () => {
       prompt: "ship the fix",
     });
 
-    expect(shell).toContain("docker exec -it -u 1000:1001 -e HOME='/home/webmux' -w '/repos/feature' 'wm-feature-container' /bin/sh -c");
+    expect(shell).toContain(
+      "docker exec -it -u 1000:1001 -e HOME='/home/webmux' -w '/repos/feature' 'wm-feature-container' /bin/sh -c",
+    );
     expect(shell).toContain("/bin/zsh");
-    expect(shell).toContain('export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"');
+    expect(shell).toContain(
+      'export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"',
+    );
     expect(agent).toContain("codex --enable hooks --yolo");
     expect(agent).toContain("ship the fix");
-    expect(agent).toContain('export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"');
+    expect(agent).toContain(
+      'export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"',
+    );
     expect(agent).not.toContain("docker exec");
   });
 
@@ -445,7 +464,9 @@ describe("agent-service command builders", () => {
 
     expect(shell).toContain("/bin/bash");
     expect(shell).not.toContain(" /bin/sh -lc ");
-    expect(shell).toContain('export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"');
+    expect(shell).toContain(
+      'export NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun PATH="/opt/webmux/tools/bin:/opt/webmux/tools/bun/bin:$PATH:/home/webmux/.local/bin:/usr/local/bin:/home/webmux/.bun/bin:/home/webmux/.cargo/bin"',
+    );
   });
 
   it("falls back to /bin/sh when the preferred docker shell is unavailable", () => {
@@ -590,7 +611,9 @@ describe("agent-service command builders", () => {
     expect(command).toContain("export WEBMUX_AGENT_PROMPT='fix the tests'");
     expect(command).toContain("export WEBMUX_AGENT_WORKTREE_PATH='/repo/__worktrees/feature'");
     expect(command).toContain("export WEBMUX_AGENT_PROFILE='sandbox'");
-    expect(command).toContain('gemini --prompt "$WEBMUX_AGENT_PROMPT" --cwd "$WEBMUX_AGENT_WORKTREE_PATH" --profile "$WEBMUX_AGENT_PROFILE"');
+    expect(command).toContain(
+      'gemini --prompt "$WEBMUX_AGENT_PROMPT" --cwd "$WEBMUX_AGENT_WORKTREE_PATH" --profile "$WEBMUX_AGENT_PROFILE"',
+    );
   });
 
   it("uses a custom agent resume command when available", () => {

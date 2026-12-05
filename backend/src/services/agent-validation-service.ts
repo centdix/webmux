@@ -9,7 +9,9 @@ export function validateCustomAgentInput(input: {
   const warnings: string[] = [];
 
   if (!input.startCommand.includes("${PROMPT}") && !input.startCommand.includes("${SYSTEM_PROMPT}")) {
-    warnings.push("Start command does not reference ${PROMPT} or ${SYSTEM_PROMPT}; initial prompts will not be passed automatically");
+    warnings.push(
+      "Start command does not reference ${PROMPT} or ${SYSTEM_PROMPT}; initial prompts will not be passed automatically",
+    );
   }
 
   if (!input.resumeCommand?.trim()) {

@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GitGateway, GitWorktreeEntry, GitWorktreeStatus, TryGitCommandResult, UnpushedCommit } from "../adapters/git";
+import type {
+  GitGateway,
+  GitWorktreeEntry,
+  GitWorktreeStatus,
+  TryGitCommandResult,
+  UnpushedCommit,
+} from "../adapters/git";
 import type { PortProbe } from "../adapters/port-probe";
 import type { TmuxBatch, TmuxGateway, TmuxWindowSummary } from "../adapters/tmux";
 import {
@@ -148,9 +154,7 @@ class FakeTmuxGateway implements TmuxGateway {
   }
 
   async hasWindow(sessionName: string, windowName: string): Promise<boolean> {
-    return this.windows.some(
-      (window) => window.sessionName === sessionName && window.windowName === windowName,
-    );
+    return this.windows.some((window) => window.sessionName === sessionName && window.windowName === windowName);
   }
 
   async killWindow(sessionName: string, windowName: string): Promise<void> {
@@ -171,17 +175,13 @@ class FakeTmuxGateway implements TmuxGateway {
 
   async renameWindow(sessionName: string, windowName: string, newName: string): Promise<void> {
     this.renamed.push({ sessionName, windowName, newName });
-    const window = this.windows.find(
-      (entry) => entry.sessionName === sessionName && entry.windowName === windowName,
-    );
+    const window = this.windows.find((entry) => entry.sessionName === sessionName && entry.windowName === windowName);
     if (window) window.windowName = newName;
   }
 
   async setWindowOption(sessionName: string, windowName: string, option: string, value: string): Promise<void> {
     this.options.push({ sessionName, windowName, option, value });
-    const window = this.windows.find(
-      (entry) => entry.sessionName === sessionName && entry.windowName === windowName,
-    );
+    const window = this.windows.find((entry) => entry.sessionName === sessionName && entry.windowName === windowName);
     if (!window) return;
     if (option === WM_WORKTREE_ID_OPTION) window.worktreeId = value;
     if (option === WM_WINDOW_ROLE_OPTION) window.role = value === "parking" ? "parking" : "main";
@@ -202,7 +202,9 @@ class FakeTmuxGateway implements TmuxGateway {
   }
 }
 
-function fakeWindow(overrides: Partial<TmuxWindowSummary> & Pick<TmuxWindowSummary, "sessionName" | "windowName">): TmuxWindowSummary {
+function fakeWindow(
+  overrides: Partial<TmuxWindowSummary> & Pick<TmuxWindowSummary, "sessionName" | "windowName">,
+): TmuxWindowSummary {
   return {
     paneCount: 1,
     worktreeId: null,
@@ -390,9 +392,7 @@ describe("ReconciliationService", () => {
     await service.reconcile(repoRoot);
 
     expect(listCalls).toEqual([[repoRoot, "wt_ports"]]);
-    expect(runtime.getWorktree("wt_ports")?.services).toEqual([
-      { name: "web", port: 4100, running: true, url: null },
-    ]);
+    expect(runtime.getWorktree("wt_ports")?.services).toEqual([{ name: "web", port: 4100, running: true, url: null }]);
   });
 
   it("keeps the existing window after an in-worktree branch rename and renames it in place", async () => {
@@ -629,7 +629,13 @@ describe("ReconciliationService", () => {
     const runtime = new ProjectRuntime();
     const mainEntry = { path: repoRoot, branch: "main", head: "aaa111", detached: false, bare: false };
     const liveEntry = { path: livePath, branch: "feature/live", head: "bbb222", detached: false, bare: false };
-    const staleEntry = { path: stalePath, branch: "feature/stale-on-disk", head: "ccc333", detached: false, bare: false };
+    const staleEntry = {
+      path: stalePath,
+      branch: "feature/stale-on-disk",
+      head: "ccc333",
+      detached: false,
+      bare: false,
+    };
 
     const git = new FakeGitGateway(
       [mainEntry, liveEntry, staleEntry],
@@ -787,7 +793,13 @@ describe("ReconciliationService", () => {
       new Map(),
     );
     const service = new ReconciliationService(
-      { git, tmux: new FakeTmuxGateway([]), portProbe, runtime: new ProjectRuntime(), portRegistrations: { list: () => [] } },
+      {
+        git,
+        tmux: new FakeTmuxGateway([]),
+        portProbe,
+        runtime: new ProjectRuntime(),
+        portRegistrations: { list: () => [] },
+      },
       { freshnessMs: 500, now: () => nowMs },
     );
 

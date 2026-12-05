@@ -1,8 +1,4 @@
-export type RuntimeEventType =
-  | "agent_stopped"
-  | "agent_status_changed"
-  | "pr_opened"
-  | "runtime_error";
+export type RuntimeEventType = "agent_stopped" | "agent_status_changed" | "pr_opened" | "runtime_error";
 
 interface RuntimeEventBase {
   worktreeId: string;
@@ -28,17 +24,15 @@ export interface RuntimeErrorEvent extends RuntimeEventBase {
   message: string;
 }
 
-export type RuntimeEvent =
-  | AgentStoppedEvent
-  | AgentStatusChangedEvent
-  | PrOpenedEvent
-  | RuntimeErrorEvent;
+export type RuntimeEvent = AgentStoppedEvent | AgentStatusChangedEvent | PrOpenedEvent | RuntimeErrorEvent;
 
 function hasBaseFields(raw: Record<string, unknown>): raw is Record<string, string> & { type: RuntimeEventType } {
-  return typeof raw.worktreeId === "string"
-    && raw.worktreeId.length > 0
-    && typeof raw.type === "string"
-    && ["agent_stopped", "agent_status_changed", "pr_opened", "runtime_error"].includes(raw.type);
+  return (
+    typeof raw.worktreeId === "string" &&
+    raw.worktreeId.length > 0 &&
+    typeof raw.type === "string" &&
+    ["agent_stopped", "agent_status_changed", "pr_opened", "runtime_error"].includes(raw.type)
+  );
 }
 
 export function parseRuntimeEvent(raw: unknown): RuntimeEvent | null {
@@ -57,10 +51,10 @@ export function parseRuntimeEvent(raw: unknown): RuntimeEvent | null {
         type: event.type,
       };
     case "agent_status_changed":
-      return event.lifecycle === "starting"
-          || event.lifecycle === "running"
-          || event.lifecycle === "idle"
-          || event.lifecycle === "stopped"
+      return event.lifecycle === "starting" ||
+        event.lifecycle === "running" ||
+        event.lifecycle === "idle" ||
+        event.lifecycle === "stopped"
         ? {
             worktreeId: event.worktreeId,
             type: event.type,

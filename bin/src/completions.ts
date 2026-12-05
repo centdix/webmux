@@ -1,6 +1,16 @@
 import { basename, dirname, resolve } from "node:path";
 import { parseGitWorktreePorcelain } from "../../backend/src/adapters/git";
-import { BRANCH_COMMANDS, COMMANDS, CommandUsageError, commandFlags, getCommandUsage, parseCommandArgs, type CommandCompletion, type CommandSpec, type FlagSpec } from "./commands";
+import {
+  BRANCH_COMMANDS,
+  COMMANDS,
+  CommandUsageError,
+  commandFlags,
+  getCommandUsage,
+  parseCommandArgs,
+  type CommandCompletion,
+  type CommandSpec,
+  type FlagSpec,
+} from "./commands";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -12,10 +22,7 @@ interface ListBranchesDeps {
 
 // ── Pure logic ─────────────────────────────────────────────────────────────
 
-export function extractBranches(
-  porcelainOutput: string,
-  mainWorktreePath: string | null,
-): string[] {
+export function extractBranches(porcelainOutput: string, mainWorktreePath: string | null): string[] {
   const entries = parseGitWorktreePorcelain(porcelainOutput);
   const resolvedMain = mainWorktreePath ? resolve(mainWorktreePath) : null;
 
@@ -37,9 +44,7 @@ function defaultRunGit(args: string[]): { exitCode: number; stdout: string } {
   };
 }
 
-export function listWorktreeBranches(
-  deps: ListBranchesDeps = { runGit: defaultRunGit },
-): string[] {
+export function listWorktreeBranches(deps: ListBranchesDeps = { runGit: defaultRunGit }): string[] {
   const worktreeResult = deps.runGit(["worktree", "list", "--porcelain"]);
   if (worktreeResult.exitCode !== 0) return [];
 
@@ -99,13 +104,20 @@ export function generateCompletionScript(shell: CompletionShell): string {
 type ChoicesCompletion = Extract<CommandCompletion, { kind: "choices" }>;
 
 /** Commands by completion kind, in table order; branch commands share one case arm, as do command-name ones. */
-function completionCases(): { branch: string[]; commands: string[]; flags: CommandSpec[]; choices: { name: string; completion: ChoicesCompletion }[] } {
+function completionCases(): {
+  branch: string[];
+  commands: string[];
+  flags: CommandSpec[];
+  choices: { name: string; completion: ChoicesCompletion }[];
+} {
   const specs: readonly CommandSpec[] = COMMANDS;
   return {
     branch: [...BRANCH_COMMANDS],
     commands: specs.filter((spec) => spec.completion?.kind === "commands").map((spec) => spec.name),
     flags: specs.filter((spec) => spec.completion?.kind === "flags"),
-    choices: specs.flatMap((spec) => spec.completion?.kind === "choices" ? [{ name: spec.name, completion: spec.completion }] : []),
+    choices: specs.flatMap((spec) =>
+      spec.completion?.kind === "choices" ? [{ name: spec.name, completion: spec.completion }] : [],
+    ),
   };
 }
 
@@ -125,7 +137,9 @@ function zshDescribe(name: string, help: string | readonly string[]): string {
 /** A test that the previous word is not a flag expecting a value. */
 function notAfterValueFlag(spec: CommandSpec, previousWord: string): string | null {
   const valueFlags = visibleFlags(spec).filter((flag) => flag.value);
-  return valueFlags.length > 0 ? valueFlags.map((flag) => `[[ "${previousWord}" != "--${flag.name}" ]]`).join(" && ") : null;
+  return valueFlags.length > 0
+    ? valueFlags.map((flag) => `[[ "${previousWord}" != "--${flag.name}" ]]`).join(" && ")
+    : null;
 }
 
 function zshScript(): string {
@@ -226,7 +240,9 @@ function bashScript(): string {
     lines.push(
       `    ${spec.name})`,
       ...(guard ? [`      if ${guard}; then`] : []),
-      `${indent}COMPREPLY=($(compgen -W "${visibleFlags(spec).map((flag) => `--${flag.name}`).join(" ")}" -- "\${cur}"))`,
+      `${indent}COMPREPLY=($(compgen -W "${visibleFlags(spec)
+        .map((flag) => `--${flag.name}`)
+        .join(" ")}" -- "\${cur}"))`,
       ...(guard ? ["      fi"] : []),
       "      ;;",
     );

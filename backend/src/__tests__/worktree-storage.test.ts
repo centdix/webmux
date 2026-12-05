@@ -238,12 +238,7 @@ describe("renderEnvFile", () => {
       EMPTY: "",
     });
 
-    expect(rendered).toBe([
-      "A_FIRST=simple",
-      "EMPTY=''",
-      "Z_LAST='two words'",
-      "",
-    ].join("\n"));
+    expect(rendered).toBe(["A_FIRST=simple", "EMPTY=''", "Z_LAST='two words'", ""].join("\n"));
   });
 });
 
@@ -331,14 +326,17 @@ describe("worktree env maps", () => {
       NODE_ENV: "production",
       CUSTOM_VAR: "from-dotenv",
     };
-    const env = buildRuntimeEnvMap(makeMeta(), {
-      WEBMUX_WORKTREE_PATH: "/tmp/worktree",
-    }, dotenv);
+    const env = buildRuntimeEnvMap(
+      makeMeta(),
+      {
+        WEBMUX_WORKTREE_PATH: "/tmp/worktree",
+      },
+      dotenv,
+    );
 
     expect(env.CUSTOM_VAR).toBe("from-dotenv");
     expect(env.NODE_ENV).toBe("development");
   });
-
 });
 
 describe("initializeManagedWorktree", () => {
@@ -405,15 +403,22 @@ describe("initializeManagedWorktree", () => {
 
     const paths = getWorktreeStoragePaths(gitDir);
     await mkdir(paths.webmuxDir, { recursive: true });
-    await Bun.write(paths.metaPath, JSON.stringify({
-      ...makeMeta(),
-      conversation: {
-        provider: "codexAppServer",
-        threadId: "thread-legacy",
-        cwd: "/repo/__worktrees/feature-search",
-        lastSeenAt: "2026-04-14T10:00:00.000Z",
-      },
-    }, null, 2));
+    await Bun.write(
+      paths.metaPath,
+      JSON.stringify(
+        {
+          ...makeMeta(),
+          conversation: {
+            provider: "codexAppServer",
+            threadId: "thread-legacy",
+            cwd: "/repo/__worktrees/feature-search",
+            lastSeenAt: "2026-04-14T10:00:00.000Z",
+          },
+        },
+        null,
+        2,
+      ),
+    );
 
     expect(await readWorktreeMeta(gitDir)).toEqual({
       ...makeMeta(),
@@ -444,10 +449,17 @@ describe("initializeManagedWorktree", () => {
 
     const paths = getWorktreeStoragePaths(gitDir);
     await mkdir(paths.webmuxDir, { recursive: true });
-    await Bun.write(paths.metaPath, JSON.stringify({
-      ...makeMeta(),
-      allocatedPorts: { FRONTEND_PORT: 3010, PORT: 5111 },
-    }, null, 2));
+    await Bun.write(
+      paths.metaPath,
+      JSON.stringify(
+        {
+          ...makeMeta(),
+          allocatedPorts: { FRONTEND_PORT: 3010, PORT: 5111 },
+        },
+        null,
+        2,
+      ),
+    );
 
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.worktreeId).toBe("wt_test");
@@ -587,7 +599,9 @@ describe("initializeManagedWorktree", () => {
     expect(calls[0]).toBe("fetchBranch:origin:main");
     expect(calls[1]).toBe(`createWorktree:/repo/project:${worktreePath}:feature/search-panel:new:origin/main:`);
     expect(calls).toContain("ensureServer");
-    expect(calls.some((call) => call.startsWith("createWindow:wm-project-12345678:wm-feature/search-panel"))).toBe(true);
+    expect(calls.some((call) => call.startsWith("createWindow:wm-project-12345678:wm-feature/search-panel"))).toBe(
+      true,
+    );
 
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.branch).toBe("feature/search-panel");
@@ -629,7 +643,9 @@ describe("initializeManagedWorktree", () => {
       );
 
       expect(await Bun.file(join(worktreePath, "LATEST.md")).exists()).toBe(true);
-      expect(Bun.spawnSync(["git", "config", "--get", "branch.feature-fresh.merge"], { cwd: repoRoot }).exitCode).toBe(1);
+      expect(Bun.spawnSync(["git", "config", "--get", "branch.feature-fresh.merge"], { cwd: repoRoot }).exitCode).toBe(
+        1,
+      );
       expect(created.meta.baseBranch).toBe("main");
     } finally {
       await rm(originRoot, { recursive: true, force: true });
@@ -689,7 +705,9 @@ describe("initializeManagedWorktree", () => {
       ),
     ).rejects.toThrow("controlUrl and controlToken must be provided together");
 
-    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(
+      false,
+    );
     expect(run(["git", "branch", "--list", "feature-rollback"], repoRoot)).toBe("");
   });
 
@@ -744,7 +762,9 @@ describe("initializeManagedWorktree", () => {
     ).rejects.toThrow("tmux exploded");
 
     expect(calls).toContain("killWindow:wm-project-12345678:wm-feature-tmux-rollback");
-    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(false);
+    expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.path === worktreePath)).toBe(
+      false,
+    );
     expect(run(["git", "branch", "--list", "feature-tmux-rollback"], repoRoot)).toBe("");
   });
 });

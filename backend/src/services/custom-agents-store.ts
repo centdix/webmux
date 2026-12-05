@@ -4,9 +4,7 @@ import { webmuxGlobalConfigPath } from "../adapters/webmux-paths";
 import type { AgentId, CustomAgentConfig, CustomAgents } from "../domain/config";
 import { isBuiltInAgentId, listAgentDetails, normalizeCustomAgentId } from "./agent-registry";
 
-export type CustomAgentsResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; status: 400 | 404 | 409; error: string };
+export type CustomAgentsResult<T> = { ok: true; data: T } | { ok: false; status: 400 | 404 | 409; error: string };
 
 export interface CustomAgentsStoreDeps {
   path: string;

@@ -86,9 +86,9 @@ function paneCaptureCommand(paneName: string): string {
 export function buildTmuxPaneSystemPrompt(templates: PaneTemplate[]): string {
   const inspectablePanes = templates.filter((template) => template.kind !== "agent");
   const rightmostLookup =
-    "right=$(tmux list-panes -t \"$TMUX_PANE\" -F '#{pane_left} #{pane_id}' | sort -rn | head -1 | cut -d\" \" -f2)";
-  const splitNewColumn = "tmux split-window -d -h -l 35% -c \"$PWD\" -t \"$TMUX_PANE\" -P -F '#{pane_id}'";
-  const splitBelowColumn = "tmux split-window -d -v -l 50% -c \"$PWD\" -t \"$right\" -P -F '#{pane_id}'";
+    'right=$(tmux list-panes -t "$TMUX_PANE" -F \'#{pane_left} #{pane_id}\' | sort -rn | head -1 | cut -d" " -f2)';
+  const splitNewColumn = 'tmux split-window -d -h -l 35% -c "$PWD" -t "$TMUX_PANE" -P -F \'#{pane_id}\'';
+  const splitBelowColumn = 'tmux split-window -d -v -l 50% -c "$PWD" -t "$right" -P -F \'#{pane_id}\'';
   const sendKeysCommand = "tmux send-keys -t %7 -l -- 'your-command'; tmux send-keys -t %7 C-m";
 
   return [
@@ -97,8 +97,8 @@ export function buildTmuxPaneSystemPrompt(templates: PaneTemplate[]): string {
       ? [
           "",
           "These sibling panes are labelled and can be inspected without interrupting them:",
-          ...inspectablePanes.map((template) =>
-            `- \`${template.id}\` (${template.kind}): \`${paneCaptureCommand(template.id)}\``
+          ...inspectablePanes.map(
+            (template) => `- \`${template.id}\` (${template.kind}): \`${paneCaptureCommand(template.id)}\``,
           ),
         ]
       : []),
@@ -160,11 +160,7 @@ export function planSessionLayout(
   };
 }
 
-export async function isWorktreeOpen(
-  tmux: TmuxGateway,
-  projectRoot: string,
-  branch: string,
-): Promise<boolean> {
+export async function isWorktreeOpen(tmux: TmuxGateway, projectRoot: string, branch: string): Promise<boolean> {
   const sessionName = buildProjectSessionName(projectRoot);
   const windowName = buildWorktreeWindowName(branch);
   return await tmux.hasWindow(sessionName, windowName);
@@ -174,17 +170,13 @@ export async function isWorktreeOpen(
  *  would both see it missing and create it twice. */
 const serializeLayout = createKeyedSerializer();
 
-export async function ensureSessionLayout(
-  tmux: TmuxGateway,
-  plan: SessionLayoutPlan,
-): Promise<void> {
-  await serializeLayout(buildExactWindowTarget(plan.sessionName, plan.windowName), () => buildSessionLayout(tmux, plan));
+export async function ensureSessionLayout(tmux: TmuxGateway, plan: SessionLayoutPlan): Promise<void> {
+  await serializeLayout(buildExactWindowTarget(plan.sessionName, plan.windowName), () =>
+    buildSessionLayout(tmux, plan),
+  );
 }
 
-async function buildSessionLayout(
-  tmux: TmuxGateway,
-  plan: SessionLayoutPlan,
-): Promise<void> {
+async function buildSessionLayout(tmux: TmuxGateway, plan: SessionLayoutPlan): Promise<void> {
   const rootPane = plan.panes[0];
   await tmux.ensureServer();
   await tmux.ensureSession(plan.sessionName, rootPane.cwd);
@@ -221,11 +213,7 @@ async function buildSessionLayout(
     // Label every pane before anything can renumber it: indexes are only trustworthy here, while the
     // layout is exactly as planned. From now on panes are addressed through this label.
     for (const pane of plan.panes) {
-      batch.setPaneOption(
-        `${plan.sessionName}:${plan.windowName}.${pane.index}`,
-        WM_PANE_ID_OPTION,
-        pane.id,
-      );
+      batch.setPaneOption(`${plan.sessionName}:${plan.windowName}.${pane.index}`, WM_PANE_ID_OPTION, pane.id);
     }
 
     for (const pane of plan.panes) {

@@ -120,7 +120,7 @@ class FakeCodexAppServer implements CodexAppServerGateway {
             ...turn,
             status: "interrupted",
           }
-        : turn
+        : turn,
     );
   }
 
@@ -589,7 +589,7 @@ describe("buildConversationState", () => {
         kind: "toolUse",
         toolName: "linear.get_issue",
         toolCallId: "mcp-1",
-        text: "{\n  \"issueId\": \"ENG-123\"\n}",
+        text: '{\n  "issueId": "ENG-123"\n}',
         status: "completed",
         createdAt: "1970-01-01T00:03:20.000Z",
         durationMs: 25,
@@ -602,7 +602,7 @@ describe("buildConversationState", () => {
         kind: "toolResult",
         toolName: "linear.get_issue",
         toolCallId: "mcp-1",
-        text: "Issue title\n\n{\n  \"status\": \"Todo\"\n}",
+        text: 'Issue title\n\n{\n  "status": "Todo"\n}',
         status: "completed",
         createdAt: "1970-01-01T00:03:20.000Z",
         durationMs: 25,
@@ -639,7 +639,7 @@ describe("buildConversationState", () => {
         kind: "toolUse",
         toolName: "workspace.lookup",
         toolCallId: "dynamic-1",
-        text: "{\n  \"query\": \"status\"\n}",
+        text: '{\n  "query": "status"\n}',
         status: "completed",
         createdAt: "1970-01-01T00:03:20.000Z",
         durationMs: 10,
@@ -762,11 +762,13 @@ describe("buildConversationState", () => {
 
 describe("resolveCodexAppServerLaunchContext", () => {
   it("allows host yolo Codex worktrees and maps them to app-server launch params", () => {
-    expect(resolveCodexAppServerLaunchContext({
-      worktree: makeWorktree(),
-      meta: makeMeta(),
-      profile: makeProfile(),
-    })).toEqual({
+    expect(
+      resolveCodexAppServerLaunchContext({
+        worktree: makeWorktree(),
+        meta: makeMeta(),
+        profile: makeProfile(),
+      }),
+    ).toEqual({
       ok: true,
       data: {
         approvalPolicy: "never",
@@ -777,24 +779,29 @@ describe("resolveCodexAppServerLaunchContext", () => {
   });
 
   it("rejects Docker and non-yolo worktrees instead of changing execution context", () => {
-    expect(resolveCodexAppServerLaunchContext({
-      worktree: makeWorktree(),
-      meta: { ...makeMeta(), runtime: "docker" },
-      profile: makeProfile({ runtime: "docker", image: "node:22" }),
-    })).toEqual({
+    expect(
+      resolveCodexAppServerLaunchContext({
+        worktree: makeWorktree(),
+        meta: { ...makeMeta(), runtime: "docker" },
+        profile: makeProfile({ runtime: "docker", image: "node:22" }),
+      }),
+    ).toEqual({
       ok: false,
       status: 409,
       error: "Codex web chat is only available for host-runtime worktrees. Use the terminal for Docker worktrees.",
     });
 
-    expect(resolveCodexAppServerLaunchContext({
-      worktree: makeWorktree(),
-      meta: makeMeta(),
-      profile: makeProfile({ yolo: false }),
-    })).toEqual({
+    expect(
+      resolveCodexAppServerLaunchContext({
+        worktree: makeWorktree(),
+        meta: makeMeta(),
+        profile: makeProfile({ yolo: false }),
+      }),
+    ).toEqual({
       ok: false,
       status: 409,
-      error: "Codex web chat requires a yolo profile to preserve the Codex approval policy. Use the terminal for this worktree.",
+      error:
+        "Codex web chat requires a yolo profile to preserve the Codex approval policy. Use the terminal for this worktree.",
     });
   });
 });
@@ -956,14 +963,8 @@ describe("WorktreeConversationService", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.data.conversation.messages.map((message) => message.id)).toEqual([
-      "call-1",
-      "call-1:result",
-    ]);
-    expect(result.data.conversation.messages.map((message) => message.text)).toEqual([
-      "bun test",
-      "pass",
-    ]);
+    expect(result.data.conversation.messages.map((message) => message.id)).toEqual(["call-1", "call-1:result"]);
+    expect(result.data.conversation.messages.map((message) => message.text)).toEqual(["bun test", "pass"]);
   });
 
   it("creates a new thread on attach when none can be resolved", async () => {
@@ -989,10 +990,7 @@ describe("WorktreeConversationService", () => {
     if (!result.ok) return;
 
     expect(result.data.worktree.conversation?.conversationId).toBe("thread-created");
-    expect(appServer.calls).toEqual([
-      "threadList",
-      "threadStart:/tmp/worktrees/codex-feature",
-    ]);
+    expect(appServer.calls).toEqual(["threadList", "threadStart:/tmp/worktrees/codex-feature"]);
     expect(appServer.threadStartParams[0]).toEqual({
       cwd: worktree.path,
       approvalPolicy: "never",
@@ -1235,10 +1233,7 @@ describe("WorktreeConversationService", () => {
 
     expect(result.data.worktree.conversation?.conversationId).toBe("thread-old");
     expect(result.data.conversation.messages.at(-1)?.text).toBe("Old reply");
-    expect(appServer.calls).toEqual([
-      "threadRead:thread-old:false",
-      "threadRead:thread-old:true",
-    ]);
+    expect(appServer.calls).toEqual(["threadRead:thread-old:false", "threadRead:thread-old:true"]);
     expect(metaStore.get(gitDir)?.conversation).toEqual(
       makeCodexConversationMeta("thread-old", worktree.path, "2026-04-14T11:00:00.000Z"),
     );
@@ -1267,10 +1262,7 @@ describe("WorktreeConversationService", () => {
       status: 404,
       error: "No Codex thread could be resolved for this worktree",
     });
-    expect(appServer.calls).toEqual([
-      "threadList",
-    ]);
+    expect(appServer.calls).toEqual(["threadList"]);
     expect(metaStore.get(gitDir)?.conversation).toBeUndefined();
   });
-
 });

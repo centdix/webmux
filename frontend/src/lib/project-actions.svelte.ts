@@ -45,9 +45,8 @@ export class ProjectPull {
         if (this.target === target) this.cancel();
         this.#toast({
           tone: result.status === "updated" ? "success" : "info",
-          message: result.status === "updated"
-            ? `Pulled latest "${label}" from remote`
-            : `"${label}" is already up to date`,
+          message:
+            result.status === "updated" ? `Pulled latest "${label}" from remote` : `"${label}" is already up to date`,
         });
       } else if (this.target !== target) {
         return;

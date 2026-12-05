@@ -74,7 +74,9 @@ describe("buildWorktreeListRows", () => {
   });
 
   it("matches label and profile text when searching worktrees", () => {
-    expect(matchesWorktreeSearch(createWorktree("feature/random-fallback", { label: "Search ranking" }), "ranking")).toBe(true);
+    expect(
+      matchesWorktreeSearch(createWorktree("feature/random-fallback", { label: "Search ranking" }), "ranking"),
+    ).toBe(true);
     expect(matchesWorktreeSearch(createWorktree("feature/active", { profile: "sandbox" }), "sand")).toBe(true);
     expect(matchesWorktreeSearch(createWorktree("feature/other"), "ranking")).toBe(false);
   });
@@ -97,11 +99,7 @@ describe("sortFavoritesFirst", () => {
   it("moves a favorite root together with its sub-worktrees", () => {
     const rows = buildWorktreeListRows(
       sortFavoritesFirst(
-        [
-          createWorktree("other"),
-          createWorktree("fav"),
-          createWorktree("fav-child", { baseBranch: "fav" }),
-        ],
+        [createWorktree("other"), createWorktree("fav"), createWorktree("fav-child", { baseBranch: "fav" })],
         new Set(["webmux:wt-fav"]),
       ),
     );
@@ -153,7 +151,9 @@ describe("countAgentStatusesIn", () => {
       createRow("creating", { agent: "error", creating: true }),
       createRow("live", { agent: "waiting" }),
     ];
-    expect(countAgentStatusesIn(closedRows, new Set(["webmux:wt-closed", "webmux:wt-creating", "webmux:wt-live"]))).toEqual({
+    expect(
+      countAgentStatusesIn(closedRows, new Set(["webmux:wt-closed", "webmux:wt-creating", "webmux:wt-live"])),
+    ).toEqual({
       waiting: 1,
       error: 0,
       "done-unread": 0,
@@ -195,7 +195,15 @@ describe("keysWithAgentStatus", () => {
 });
 
 function createPending(id: string): PendingCreationInfo {
-  return { project: "webmux", id, profile: "default", agentName: "claude", agentLabel: "Claude", phase: "naming_branch", source: "ui" };
+  return {
+    project: "webmux",
+    id,
+    profile: "default",
+    agentName: "claude",
+    agentLabel: "Claude",
+    phase: "naming_branch",
+    source: "ui",
+  };
 }
 
 function branchesOf(rows: ActiveListRow[]): Array<[string, number]> {
@@ -214,8 +222,15 @@ describe("buildProjectListRows", () => {
   it("splits active and archived rows, each nesting its own sub-worktrees", () => {
     const rows = buildProjectListRows(worktrees, [], { query: "", favorites: new Set() });
 
-    expect(branchesOf(rows.active)).toEqual([["main", 0], ["feat/search", 0], ["feat/search-child", 1]]);
-    expect(branchesOf(rows.archived)).toEqual([["old", 0], ["old-child", 1]]);
+    expect(branchesOf(rows.active)).toEqual([
+      ["main", 0],
+      ["feat/search", 0],
+      ["feat/search-child", 1],
+    ]);
+    expect(branchesOf(rows.archived)).toEqual([
+      ["old", 0],
+      ["old-child", 1],
+    ]);
   });
 
   it("puts worktrees created outside webmux in their own group, unless archived", () => {
@@ -238,13 +253,23 @@ describe("buildProjectListRows", () => {
     const rows = buildProjectListRows(worktrees, [], { query: "old", favorites: new Set() });
 
     expect(rows.active).toEqual([]);
-    expect(branchesOf(rows.archived)).toEqual([["old", 0], ["old-child", 1]]);
+    expect(branchesOf(rows.archived)).toEqual([
+      ["old", 0],
+      ["old-child", 1],
+    ]);
   });
 
   it("lists favorites first, keyed by project", () => {
-    const rows = buildProjectListRows(worktrees, [], { query: "", favorites: new Set(["webmux:wt-feat/search", "other:main"]) });
+    const rows = buildProjectListRows(worktrees, [], {
+      query: "",
+      favorites: new Set(["webmux:wt-feat/search", "other:main"]),
+    });
 
-    expect(branchesOf(rows.active)).toEqual([["feat/search", 0], ["feat/search-child", 1], ["main", 0]]);
+    expect(branchesOf(rows.active)).toEqual([
+      ["feat/search", 0],
+      ["feat/search-child", 1],
+      ["main", 0],
+    ]);
   });
 
   it("puts creations still naming their branch at the top of the active rows, whatever the search", () => {
@@ -253,7 +278,10 @@ describe("buildProjectListRows", () => {
       favorites: new Set(),
     });
 
-    expect(branchesOf(rows.active)).toEqual([["(pending wt-a)", 0], ["(pending wt-b)", 0]]);
+    expect(branchesOf(rows.active)).toEqual([
+      ["(pending wt-a)", 0],
+      ["(pending wt-b)", 0],
+    ]);
     expect(rows.archived).toEqual([]);
   });
 
@@ -283,6 +311,8 @@ describe("listRowKey", () => {
 describe("worktreeRowsOf", () => {
   it("leaves out creations still naming their branch", () => {
     const worktreeRow: WorktreeListRow = { kind: "worktree", worktree: createWorktree("main"), depth: 0 };
-    expect(worktreeRowsOf([{ kind: "pending", pending: createPending("wt-a"), depth: 0 }, worktreeRow])).toEqual([worktreeRow]);
+    expect(worktreeRowsOf([{ kind: "pending", pending: createPending("wt-a"), depth: 0 }, worktreeRow])).toEqual([
+      worktreeRow,
+    ]);
   });
 });

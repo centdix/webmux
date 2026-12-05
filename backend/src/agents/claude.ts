@@ -2,18 +2,8 @@ import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { encodeClaudeProjectDir } from "../adapters/claude-cli";
 import { isRecord } from "../lib/type-guards";
-import {
-  home,
-  type HookConfigFile,
-  newestFirst,
-  quoteShell,
-  type StampedSession,
-} from "./shared";
-import type {
-  AgentAdapter,
-  BuiltInLaunchInput,
-  RuntimeArtifactsContext,
-} from "./types";
+import { home, type HookConfigFile, newestFirst, quoteShell, type StampedSession } from "./shared";
+import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildClaudeInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";
@@ -119,10 +109,7 @@ function buildClaudeHookSettings(input: { agentCtlPath: string }): HookConfigFil
   };
 }
 
-async function mergeClaudeSettings(
-  settingsPath: string,
-  hookSettings: HookConfigFile["hooks"],
-): Promise<void> {
+async function mergeClaudeSettings(settingsPath: string, hookSettings: HookConfigFile["hooks"]): Promise<void> {
   let existing: Record<string, unknown> = {};
 
   try {
@@ -138,9 +125,10 @@ async function mergeClaudeSettings(
   }
 
   const existingHooks = existing.hooks;
-  const mergedHooks = existingHooks && typeof existingHooks === "object" && !Array.isArray(existingHooks)
-    ? { ...existingHooks, ...hookSettings }
-    : hookSettings;
+  const mergedHooks =
+    existingHooks && typeof existingHooks === "object" && !Array.isArray(existingHooks)
+      ? { ...existingHooks, ...hookSettings }
+      : hookSettings;
   const merged = { ...existing, hooks: mergedHooks };
   await Bun.write(settingsPath, JSON.stringify(merged, null, 2) + "\n");
 }

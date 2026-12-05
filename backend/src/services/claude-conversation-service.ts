@@ -1,9 +1,5 @@
 import { readWorktreeMeta, writeWorktreeMeta } from "../adapters/fs";
-import type {
-  ClaudeCliConversationMessage,
-  ClaudeCliGateway,
-  ClaudeCliSession,
-} from "../adapters/claude-cli";
+import type { ClaudeCliConversationMessage, ClaudeCliGateway, ClaudeCliSession } from "../adapters/claude-cli";
 import type {
   AgentsUiConversationMessage,
   AgentsUiConversationState,
@@ -38,7 +34,9 @@ function isClaudeWorktree(worktree: WorktreeSnapshot): boolean {
   return worktree.agentName === "claude";
 }
 
-export function isClaudeConversationMeta(meta: WorktreeConversationMeta | null | undefined): meta is ClaudeWorktreeConversationMeta {
+export function isClaudeConversationMeta(
+  meta: WorktreeConversationMeta | null | undefined,
+): meta is ClaudeWorktreeConversationMeta {
   return meta?.provider === "claudeCode";
 }
 
@@ -60,10 +58,11 @@ export function buildClaudeConversationMeta(sessionId: string, cwd: string, now:
   };
 }
 
-function sameConversationMeta(left: WorktreeConversationMeta | null | undefined, right: ClaudeWorktreeConversationMeta): boolean {
-  return left?.provider === right.provider
-    && left.conversationId === right.conversationId
-    && left.cwd === right.cwd;
+function sameConversationMeta(
+  left: WorktreeConversationMeta | null | undefined,
+  right: ClaudeWorktreeConversationMeta,
+): boolean {
+  return left?.provider === right.provider && left.conversationId === right.conversationId && left.cwd === right.cwd;
 }
 
 function normalizeSessionMessages(messages: ClaudeCliConversationMessage[]): AgentsUiConversationMessage[] {
@@ -116,7 +115,7 @@ export class ClaudeConversationService {
     worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
     return await this.withResolvedConversation(worktree, async (resolved) =>
-      ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session))
+      ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session)),
     );
   }
 
@@ -124,7 +123,7 @@ export class ClaudeConversationService {
     worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
     return await this.withResolvedConversation(worktree, async (resolved) =>
-      ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session))
+      ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session)),
     );
   }
 
@@ -177,9 +176,7 @@ export class ClaudeConversationService {
       return err(409, "Worktree metadata is missing");
     }
 
-    const savedConversationMeta = isClaudeConversationMeta(meta.conversation)
-      ? meta.conversation
-      : null;
+    const savedConversationMeta = isClaudeConversationMeta(meta.conversation) ? meta.conversation : null;
     const session = await this.resolveSession(meta, worktree.path);
     const conversationMeta = session
       ? await this.persistConversationMeta(gitDir, meta, worktree.path, session.sessionId)
@@ -192,9 +189,7 @@ export class ClaudeConversationService {
   }
 
   private async resolveSession(meta: WorktreeMeta, cwd: string): Promise<ClaudeCliSession | null> {
-    const savedSessionId = isClaudeConversationMeta(meta.conversation)
-      ? meta.conversation.sessionId
-      : null;
+    const savedSessionId = isClaudeConversationMeta(meta.conversation) ? meta.conversation.sessionId : null;
 
     // Always check the freshest session on disk. The Claude project dir
     // (~/.claude/projects/<encoded-cwd>/) is keyed by cwd and persists across

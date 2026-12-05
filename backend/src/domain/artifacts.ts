@@ -16,7 +16,10 @@ export function artifactKindFromPath(path: string): ArtifactKind {
 
 function artifactSlugBase(path: string): string {
   const name = basename(path, extname(path));
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   return slug || "artifact";
 }
 
@@ -53,7 +56,10 @@ export function upsertArtifact(
 }
 
 /** The list without artifact `id`, or null when no artifact has that id. */
-export function removeArtifact(artifacts: readonly WorktreeArtifactRecord[], id: string): WorktreeArtifactRecord[] | null {
+export function removeArtifact(
+  artifacts: readonly WorktreeArtifactRecord[],
+  id: string,
+): WorktreeArtifactRecord[] | null {
   const remaining = artifacts.filter((artifact) => artifact.id !== id);
   return remaining.length === artifacts.length ? null : remaining;
 }

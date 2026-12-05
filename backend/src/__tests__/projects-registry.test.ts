@@ -69,11 +69,14 @@ describe("projects-registry", () => {
     writeFileSync(file, JSON.stringify({ not: "an array" }));
     expect(registry.list()).toEqual([]);
 
-    writeFileSync(file, JSON.stringify([
-      makeEntry({ path: "/good" }),
-      { path: 123, name: "bad", addedAt: 1 },
-      { path: "/missing-name", addedAt: 1 },
-    ]));
+    writeFileSync(
+      file,
+      JSON.stringify([
+        makeEntry({ path: "/good" }),
+        { path: 123, name: "bad", addedAt: 1 },
+        { path: "/missing-name", addedAt: 1 },
+      ]),
+    );
     expect(registry.list().map((e) => e.path)).toEqual(["/good"]);
   });
 

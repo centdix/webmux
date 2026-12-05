@@ -23,9 +23,7 @@ export interface ClaudeWorktreeConversationMeta extends WorktreeConversationMeta
   sessionId: string;
 }
 
-export type WorktreeConversationMeta =
-  | CodexWorktreeConversationMeta
-  | ClaudeWorktreeConversationMeta;
+export type WorktreeConversationMeta = CodexWorktreeConversationMeta | ClaudeWorktreeConversationMeta;
 
 export type WorktreeTabKind = "root" | "fork";
 

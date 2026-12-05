@@ -22,7 +22,7 @@ export function mergeProjectWorktrees(
           ...project,
           worktrees: previousByPrefix.get(project.prefix)?.worktrees ?? [],
           pendingCreations: previousByPrefix.get(project.prefix)?.pendingCreations ?? [],
-        }
+        },
   );
 }
 
@@ -134,9 +134,9 @@ export class WorktreesStore {
         : {
             ...project,
             worktrees: project.worktrees.map((worktree) =>
-              worktree.id === ref.id ? { ...worktree, ...fields } : worktree
+              worktree.id === ref.id ? { ...worktree, ...fields } : worktree,
             ),
-          }
+          },
     );
   }
 

@@ -46,7 +46,6 @@ describe("projectInitials", () => {
     expect(projectInitials("webmux")).toBe("WE");
     expect(projectInitials("x")).toBe("X");
   });
-
 });
 
 describe("projectRailInitials", () => {
@@ -115,12 +114,22 @@ describe("buildProjectRail", () => {
 
   it("counts a creation still naming its branch as running", () => {
     const [item] = buildProjectRail(
-      [{
-        ...createProject("webmux", []),
-        pendingCreations: [
-          { project: "webmux", id: "wt-new", profile: "default", agentName: "claude", agentLabel: null, phase: "naming_branch", source: "ui" },
-        ],
-      }],
+      [
+        {
+          ...createProject("webmux", []),
+          pendingCreations: [
+            {
+              project: "webmux",
+              id: "wt-new",
+              profile: "default",
+              agentName: "claude",
+              agentLabel: null,
+              phase: "naming_branch",
+              source: "ui",
+            },
+          ],
+        },
+      ],
       new Set(),
     );
 
@@ -129,7 +138,13 @@ describe("buildProjectRail", () => {
 
   it("titles an avatar with the name and its badges", () => {
     const [item] = buildProjectRail(
-      [createProject("webmux", [createWorktree("a", { agent: "waiting" }), createWorktree("b", { agent: "working" })], "boom")],
+      [
+        createProject(
+          "webmux",
+          [createWorktree("a", { agent: "waiting" }), createWorktree("b", { agent: "working" })],
+          "boom",
+        ),
+      ],
       new Set(),
     );
 

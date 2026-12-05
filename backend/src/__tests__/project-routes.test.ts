@@ -43,7 +43,10 @@ describe("assembleServeRoutes", () => {
   const prefixes = ["webmux", "worktrees"];
 
   it("keeps every hub route alongside the mounted project routes", () => {
-    const routes = assembleServeRoutes(hubRoutes, prefixes.map((prefix) => ({ prefix, routes: allProjectRoutes })));
+    const routes = assembleServeRoutes(
+      hubRoutes,
+      prefixes.map((prefix) => ({ prefix, routes: allProjectRoutes })),
+    );
 
     for (const path of Object.values(hubApiPaths)) expect(routes[path]).toBe("hub");
     expect(routes["/api/projects/webmux/worktrees"]).toBe("project");
@@ -77,7 +80,10 @@ describe("hub agent routes", () => {
       },
     };
     const projectRoutes = Object.fromEntries(
-      Object.values(projectApiPaths).map((path): [string, Record<string, Handler>] => [path, { GET: () => new Response("project") }]),
+      Object.values(projectApiPaths).map((path): [string, Record<string, Handler>] => [
+        path,
+        { GET: () => new Response("project") },
+      ]),
     );
     const server = Bun.serve({
       port: 0,
@@ -102,7 +108,14 @@ describe("hub agent routes", () => {
 
 describe("isApiPath", () => {
   it("matches /api, /api/... and legacy /<prefix>/api(/...) paths", () => {
-    for (const path of ["/api", "/api/", "/api/nope", "/api/projects/webmux/x", "/webmux/api", "/webmux/api/worktrees"]) {
+    for (const path of [
+      "/api",
+      "/api/",
+      "/api/nope",
+      "/api/projects/webmux/x",
+      "/webmux/api",
+      "/webmux/api/worktrees",
+    ]) {
       expect(isApiPath(path)).toBe(true);
     }
   });

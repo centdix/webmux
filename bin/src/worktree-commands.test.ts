@@ -43,11 +43,16 @@ function stubProjectApi(
 ): ProjectApiCall[] {
   const calls: ProjectApiCall[] = [];
   stubFetch(async (input, init) => {
-    if (!String(input).startsWith(PROJECT_API_BASE)) throw new Error(`Unexpected request outside ${PROJECT_API_BASE}: ${String(input)}`);
+    if (!String(input).startsWith(PROJECT_API_BASE))
+      throw new Error(`Unexpected request outside ${PROJECT_API_BASE}: ${String(input)}`);
     const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
     if (call === "GET /worktrees") {
       return Response.json({
-        worktrees: worktrees.map((worktree) => ({ ...worktree, tabs: [{ tabId: "root", label: "Main" }], activeTabId: "root" })),
+        worktrees: worktrees.map((worktree) => ({
+          ...worktree,
+          tabs: [{ tabId: "root", label: "Main" }],
+          activeTabId: "root",
+        })),
       });
     }
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -58,7 +63,16 @@ function stubProjectApi(
 }
 
 function snapshot(branch: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return { id: `wt_${branch}`, branch, label: null, archived: false, profile: "default", agentName: "codex", mux: false, ...overrides };
+  return {
+    id: `wt_${branch}`,
+    branch,
+    label: null,
+    archived: false,
+    profile: "default",
+    agentName: "codex",
+    mux: false,
+    ...overrides,
+  };
 }
 
 function typedSnapshot(branch: string, overrides: Partial<ProjectWorktreeSnapshot> = {}): ProjectWorktreeSnapshot {
@@ -99,7 +113,13 @@ function tmuxTargetFor(branch: string): TmuxTarget {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function createdResponse(branches: string[]) {
-  return { worktrees: branches.map((branch, index) => ({ worktreeId: `wt-${index + 1}`, branch, tmux: tmuxTargetFor(branch) })) };
+  return {
+    worktrees: branches.map((branch, index) => ({
+      worktreeId: `wt-${index + 1}`,
+      branch,
+      tmux: tmuxTargetFor(branch),
+    })),
+  };
 }
 
 /** Stub the served project's API for `add`. Each `GET /project` serves the next of `phases` for the worktree id the
@@ -132,7 +152,10 @@ function stubCreateApi(
     worktreeId = body.worktreeId;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stalled = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`stubCreateApi: only ${served}/${phases.length} phases were polled`)), 2000);
+      timer = setTimeout(
+        () => reject(new Error(`stubCreateApi: only ${served}/${phases.length} phases were polled`)),
+        2000,
+      );
     });
     await Promise.race([allServed, stalled]).finally(() => clearTimeout(timer));
     return respond();
@@ -146,11 +169,19 @@ describe("selectWorktrees / listNotices", () => {
   const worktree = (branch: string, archived: boolean): ProjectWorktreeSnapshot => typedSnapshot(branch, { archived });
   const list = (worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand) => {
     const shown = selectWorktrees(worktrees, options);
-    return { branches: shown.map(({ branch }) => branch), notices: listNotices(worktrees.length, shown.length, options) };
+    return {
+      branches: shown.map(({ branch }) => branch),
+      notices: listNotices(worktrees.length, shown.length, options),
+    };
   };
 
   it("lists archived worktrees too, without a notice", () => {
-    expect(list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], { search: "", allProjects: false })).toEqual({
+    expect(
+      list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], {
+        search: "",
+        allProjects: false,
+      }),
+    ).toEqual({
       branches: ["live", "old-a", "old-b"],
       notices: [],
     });
@@ -177,22 +208,36 @@ describe("formatWorktreeDetails", () => {
         path: "/repo/wt",
         dirty: true,
         services: [{ name: "web", port: 3000, running: true }],
-        prs: [{
-          repo: "o/r",
-          number: 12,
-          state: "open",
-          isDraft: false,
-          reviewDecision: "none",
-          url: "https://example.test/pr/12",
-          updatedAt: "",
-          ciStatus: "none",
-          ciChecks: [],
-          comments: [],
-        }],
+        prs: [
+          {
+            repo: "o/r",
+            number: 12,
+            state: "open",
+            isDraft: false,
+            reviewDecision: "none",
+            url: "https://example.test/pr/12",
+            updatedAt: "",
+            ciStatus: "none",
+            ciChecks: [],
+            comments: [],
+          },
+        ],
         oneshotOutcome: { kind: "agentFinished", agentStatus: "idle", prOpened: true },
       }),
       ports: [{ label: "web", port: 3000, keep: false, running: true }],
-      artifacts: [{ id: "a1", kind: "markdown", title: "Plan", path: "/repo/wt/plan.md", createdAt: "", updatedAt: "", exists: true, mtimeMs: null, size: null }],
+      artifacts: [
+        {
+          id: "a1",
+          kind: "markdown",
+          title: "Plan",
+          path: "/repo/wt/plan.md",
+          createdAt: "",
+          updatedAt: "",
+          exists: true,
+          mtimeMs: null,
+          size: null,
+        },
+      ],
     };
 
     expect(formatWorktreeDetails(details)).toEqual([
@@ -219,19 +264,21 @@ describe("formatWorktreeDetails", () => {
 
 describe("parseAddCommandArgs", () => {
   it("parses the CLI add contract into the create request", () => {
-    expect(parseAddCommandArgs([
-      "feature/search",
-      "--base",
-      "release/2026.03",
-      "--profile",
-      "sandbox",
-      "--agent=codex",
-      "--prompt",
-      "Fix the search ranking",
-      "--env",
-      "FOO=bar",
-      "--env=BAR=baz",
-    ])).toEqual({
+    expect(
+      parseAddCommandArgs([
+        "feature/search",
+        "--base",
+        "release/2026.03",
+        "--profile",
+        "sandbox",
+        "--agent=codex",
+        "--prompt",
+        "Fix the search ranking",
+        "--env",
+        "FOO=bar",
+        "--env=BAR=baz",
+      ]),
+    ).toEqual({
       input: {
         branch: "feature/search",
         baseBranch: "release/2026.03",
@@ -268,7 +315,9 @@ describe("parseAddCommandArgs", () => {
   });
 
   it("rejects --focus together with --no-focus and the removed --detach", () => {
-    expect(() => parseAddCommandArgs(["feature/search", "--focus", "--no-focus"])).toThrow("--focus and --no-focus cannot be used together");
+    expect(() => parseAddCommandArgs(["feature/search", "--focus", "--no-focus"])).toThrow(
+      "--focus and --no-focus cannot be used together",
+    );
     expect(() => parseAddCommandArgs(["feature/search", "--detach"])).toThrow("Unknown option: --detach");
     expect(() => parseAddCommandArgs(["-d", "feature/search"])).toThrow("Unknown option: -d");
   });
@@ -296,8 +345,9 @@ describe("parseAddCommandArgs", () => {
   });
 
   it("rejects malformed --from-linear values", () => {
-    expect(() => parseAddCommandArgs(["--from-linear", "eng-1"]))
-      .toThrow("--from-linear expects an issue id like ENG-123");
+    expect(() => parseAddCommandArgs(["--from-linear", "eng-1"])).toThrow(
+      "--from-linear expects an issue id like ENG-123",
+    );
   });
 
   it("takes the branch only as a positional argument", () => {
@@ -312,7 +362,9 @@ describe("parseAddCommandArgs", () => {
 
 describe("parseBranchCommandArgs", () => {
   it("accepts a worktree id as well as a branch", () => {
-    expect(parseBranchCommandArgs(["8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77"], "close")).toBe("8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77");
+    expect(parseBranchCommandArgs(["8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77"], "close")).toBe(
+      "8f14e45f-ceea-467f-a8d1-2b1c5e1f0a77",
+    );
     expect(parseBranchCommandArgs(["u-3fa9c1d2"], "remove")).toBe("u-3fa9c1d2");
   });
 
@@ -364,7 +416,9 @@ describe("parseSendCommandArgs", () => {
   });
 
   it("parses --preamble", () => {
-    expect(parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug", "--preamble", "You are a helpful assistant"])).toEqual({
+    expect(
+      parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug", "--preamble", "You are a helpful assistant"]),
+    ).toEqual({
       branch: "feature/search",
       text: "Fix the bug",
       preamble: "You are a helpful assistant",
@@ -393,8 +447,12 @@ describe("parseSendCommandArgs", () => {
   });
 
   it("rejects a positional prompt and a repeated --prompt", () => {
-    expect(() => parseSendCommandArgs(["feature/search", "Fix the bug", "--prompt", "other"])).toThrow("Unexpected argument: Fix the bug");
-    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "a", "--prompt", "b"])).toThrow("Cannot use --prompt more than once");
+    expect(() => parseSendCommandArgs(["feature/search", "Fix the bug", "--prompt", "other"])).toThrow(
+      "Unexpected argument: Fix the bug",
+    );
+    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "a", "--prompt", "b"])).toThrow(
+      "Cannot use --prompt more than once",
+    );
   });
 });
 
@@ -419,7 +477,9 @@ describe("parseLabelCommandArgs", () => {
 
   it("requires exactly one of --text and --clear", () => {
     expect(() => parseLabelCommandArgs(["feature/search"])).toThrow("Missing required option: --text or --clear");
-    expect(() => parseLabelCommandArgs(["feature/search", "--clear", "--text", "Search"])).toThrow("Cannot use --clear with --text");
+    expect(() => parseLabelCommandArgs(["feature/search", "--clear", "--text", "Search"])).toThrow(
+      "Cannot use --clear with --text",
+    );
     expect(() => parseLabelCommandArgs(["feature/search", "--text", " "])).toThrow("--text cannot be empty");
   });
 
@@ -453,36 +513,49 @@ describe("runWorktreeCommand", () => {
   it("creates the worktree through the API with a client-chosen id and switches to its tmux target", async () => {
     const calls = stubCreateApi([]);
 
-    const { exitCode, stdout, stderr, switchCalls } = await runAdd(
-      ["feature/search", "--base", "release/base", "--agent", "codex", "--env", "FOO=bar", "--focus"],
-    );
+    const { exitCode, stdout, stderr, switchCalls } = await runAdd([
+      "feature/search",
+      "--base",
+      "release/base",
+      "--agent",
+      "codex",
+      "--env",
+      "FOO=bar",
+      "--focus",
+    ]);
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{
-      call: "POST /worktrees",
-      body: {
-        branch: "feature/search",
-        baseBranch: "release/base",
-        agents: ["codex"],
-        envOverrides: { FOO: "bar" },
-        worktreeId: expect.stringMatching(UUID_PATTERN),
+    expect(calls).toEqual([
+      {
+        call: "POST /worktrees",
+        body: {
+          branch: "feature/search",
+          baseBranch: "release/base",
+          agents: ["codex"],
+          envOverrides: { FOO: "bar" },
+          worktreeId: expect.stringMatching(UUID_PATTERN),
+        },
       },
-    }]);
+    ]);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(stderr).toEqual([]);
     expect(switchCalls).toEqual([tmuxTargetFor("feature/search")]);
   });
 
   it("prints each polled creation phase of add once (best-effort progress)", async () => {
-    stubCreateApi(
-      ["naming_branch", "naming_branch", "creating_worktree", "starting_session", "starting_session"],
-      () => Response.json(createdResponse(["fix-login-flow"]), { status: 201 }),
+    stubCreateApi(["naming_branch", "naming_branch", "creating_worktree", "starting_session", "starting_session"], () =>
+      Response.json(createdResponse(["fix-login-flow"]), { status: 201 }),
     );
 
     const { exitCode, stdout } = await runAdd(["--prompt", "Fix the login flow"]);
 
     expect(exitCode).toBe(0);
-    expect(stdout).toEqual(["Naming branch", "Creating worktree", "Starting session", "Created worktree fix-login-flow"]);
+    expect(stdout).toEqual([
+      "Naming branch",
+      "Creating worktree",
+      "Starting session",
+      "Created worktree fix-login-flow",
+    ]);
   });
 
   it("reads the initial prompt from stdin with --prompt -", async () => {
@@ -571,21 +644,22 @@ describe("runWorktreeCommand", () => {
   });
 
   it("sends repeated --agent flags and switches to the primary worktree", async () => {
-    const calls = stubCreateApi(
-      [],
-      () => Response.json(createdResponse(["claude/feature/search", "codex/feature/search"]), { status: 201 }),
+    const calls = stubCreateApi([], () =>
+      Response.json(createdResponse(["claude/feature/search", "codex/feature/search"]), { status: 201 }),
     );
 
-    const { exitCode, stdout, switchCalls } = await runAdd(["feature/search", "--agent=claude", "--agent=codex", "--focus"]);
+    const { exitCode, stdout, switchCalls } = await runAdd([
+      "feature/search",
+      "--agent=claude",
+      "--agent=codex",
+      "--focus",
+    ]);
 
     expect(exitCode).toBe(0);
     expect(calls.map(({ body }) => body)).toEqual([
       { branch: "feature/search", agents: ["claude", "codex"], worktreeId: expect.stringMatching(UUID_PATTERN) },
     ]);
-    expect(stdout).toEqual([
-      "Created worktree claude/feature/search",
-      "Created worktree codex/feature/search",
-    ]);
+    expect(stdout).toEqual(["Created worktree claude/feature/search", "Created worktree codex/feature/search"]);
     expect(switchCalls).toEqual([tmuxTargetFor("claude/feature/search")]);
   });
 
@@ -602,7 +676,9 @@ describe("runWorktreeCommand", () => {
   });
 
   it("prints the server error when add fails", async () => {
-    stubCreateApi(["naming_branch"], () => Response.json({ error: "Linear seed lookup failed: Issue not found" }, { status: 404 }));
+    stubCreateApi(["naming_branch"], () =>
+      Response.json({ error: "Linear seed lookup failed: Issue not found" }, { status: 404 }),
+    );
 
     const { exitCode, stdout, stderr, switchCalls } = await runAdd(["--from-linear", "ENG-12"]);
 
@@ -636,13 +712,28 @@ describe("runWorktreeCommand", () => {
     const calls = stubProjectApi(() => Response.json({ ok: true, tmux: SEARCH_TMUX_TARGET }));
     const switchCalls: TmuxTarget[] = [];
     const stderr: string[] = [];
-    const deps = { resolveServedProject: async () => "myproject", stdout: () => {}, stderr: (message: string) => stderr.push(message), switchToTmuxWindow: (target: TmuxTarget) => switchCalls.push(target) };
+    const deps = {
+      resolveServedProject: async () => "myproject",
+      stdout: () => {},
+      stderr: (message: string) => stderr.push(message),
+      switchToTmuxWindow: (target: TmuxTarget) => switchCalls.push(target),
+    };
 
-    expect(await runWorktreeCommand({ command: "open", args: ["feature/search", "--no-focus"], projectDir: "/repo", port: 5111 }, deps)).toBe(0);
+    expect(
+      await runWorktreeCommand(
+        { command: "open", args: ["feature/search", "--no-focus"], projectDir: "/repo", port: 5111 },
+        deps,
+      ),
+    ).toBe(0);
     expect(calls).toEqual([{ call: "POST /worktrees/wt_search/open", body: {} }]);
     expect(switchCalls).toEqual([]);
 
-    expect(await runWorktreeCommand({ command: "open", args: ["feature/search", "--focus", "--no-focus"], projectDir: "/repo", port: 5111 }, deps)).toBe(2);
+    expect(
+      await runWorktreeCommand(
+        { command: "open", args: ["feature/search", "--focus", "--no-focus"], projectDir: "/repo", port: 5111 },
+        deps,
+      ),
+    ).toBe(2);
     expect(calls).toHaveLength(1);
     expect(stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
   });
@@ -746,7 +837,11 @@ describe("runWorktreeCommand", () => {
 
     const exitCode = await runWorktreeCommand(
       { command: "label", args: ["feature/search", "--text", "-"], projectDir: "/repo", port: 5111 },
-      { resolveServedProject: async () => "myproject", stderr: (message) => stderr.push(message), readStdin: async () => "\n" },
+      {
+        resolveServedProject: async () => "myproject",
+        stderr: (message) => stderr.push(message),
+        readStdin: async () => "\n",
+      },
     );
 
     expect(exitCode).toBe(2);
@@ -815,18 +910,38 @@ describe("runWorktreeCommand", () => {
 
     it("show prints the snapshot with its ports and artifacts", async () => {
       const ports = [{ label: "web", port: 4100, keep: false, running: true }];
-      const artifacts = [{ id: "a1", path: "/p.md", title: "P", kind: "markdown", createdAt: "", updatedAt: "", exists: true, mtimeMs: 1, size: 1 }];
-      const calls = stubProjectApi((call) => call.endsWith("/ports") ? Response.json({ ports }) : Response.json({ artifacts }));
+      const artifacts = [
+        {
+          id: "a1",
+          path: "/p.md",
+          title: "P",
+          kind: "markdown",
+          createdAt: "",
+          updatedAt: "",
+          exists: true,
+          mtimeMs: 1,
+          size: 1,
+        },
+      ];
+      const calls = stubProjectApi((call) =>
+        call.endsWith("/ports") ? Response.json({ ports }) : Response.json({ artifacts }),
+      );
 
       const { exitCode, json } = await runJson("show", ["feature/search"]);
 
       expect(exitCode).toBe(0);
-      expect(calls.map(({ call }) => call).sort()).toEqual(["GET /worktrees/wt_search/artifacts", "GET /worktrees/wt_search/ports"]);
+      expect(calls.map(({ call }) => call).sort()).toEqual([
+        "GET /worktrees/wt_search/artifacts",
+        "GET /worktrees/wt_search/ports",
+      ]);
       expect(json).toMatchObject({ id: "wt_search", branch: "feature/search", ports, artifacts });
     });
 
     it("show prints key/value lines without --json", async () => {
-      stubProjectApi((call) => call.endsWith("/ports") ? Response.json({ ports: [] }) : Response.json({ artifacts: [] }), [snapshot("feature/search", { services: [], prs: [] })]);
+      stubProjectApi(
+        (call) => (call.endsWith("/ports") ? Response.json({ ports: [] }) : Response.json({ artifacts: [] })),
+        [snapshot("feature/search", { services: [], prs: [] })],
+      );
       const stdout: string[] = [];
 
       const exitCode = await runWorktreeCommand(
@@ -874,7 +989,10 @@ describe("runWorktreeCommand", () => {
       expect((await runJson("label", ["feature/search", "--text", "Search"])).json).toEqual({ label: "Search" });
 
       stubProjectApi();
-      expect((await runJson("send", ["feature/search", "--prompt", "hi"])).json).toEqual({ sent: true, worktree: "wt_search" });
+      expect((await runJson("send", ["feature/search", "--prompt", "hi"])).json).toEqual({
+        sent: true,
+        worktree: "wt_search",
+      });
     });
 
     it("add prints the created snapshots and sends progress to stderr", async () => {
@@ -882,13 +1000,26 @@ describe("runWorktreeCommand", () => {
       stubFetch(async (input, init) => {
         const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
         if (call === "GET /project") {
-          return Response.json({ project: { name: "repo", mainBranch: "main" }, worktrees: [], pendingCreations: [], notifications: [] });
+          return Response.json({
+            project: { name: "repo", mainBranch: "main" },
+            worktrees: [],
+            pendingCreations: [],
+            notifications: [],
+          });
         }
         if (call === "GET /worktrees") {
-          return Response.json({ worktrees: [{ id: worktreeId, branch: "feature/search", tabs: [], activeTabId: null }, { id: "other", branch: "x", tabs: [], activeTabId: null }] });
+          return Response.json({
+            worktrees: [
+              { id: worktreeId, branch: "feature/search", tabs: [], activeTabId: null },
+              { id: "other", branch: "x", tabs: [], activeTabId: null },
+            ],
+          });
         }
         worktreeId = JSON.parse(String(init?.body)).worktreeId;
-        return Response.json({ worktrees: [{ worktreeId, branch: "feature/search", tabs: [], tmux: SEARCH_TMUX_TARGET }] }, { status: 201 });
+        return Response.json(
+          { worktrees: [{ worktreeId, branch: "feature/search", tabs: [], tmux: SEARCH_TMUX_TARGET }] },
+          { status: 201 },
+        );
       });
 
       const { exitCode, json, stderr } = await runJson("add", ["feature/search", "--from-linear", "ENG-1"]);
@@ -899,9 +1030,13 @@ describe("runWorktreeCommand", () => {
     });
 
     it("prune prints removed, skipped and failed without prompting under --yes", async () => {
-      stubProjectApi((_call, body) => Response.json((body as { dryRun?: boolean }).dryRun
-        ? { branches: ["a", "b"], skipped: [{ branch: "c", reason: "busy" }], failed: [] }
-        : { branches: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] }));
+      stubProjectApi((_call, body) =>
+        Response.json(
+          (body as { dryRun?: boolean }).dryRun
+            ? { branches: ["a", "b"], skipped: [{ branch: "c", reason: "busy" }], failed: [] }
+            : { branches: ["a"], skipped: [], failed: [{ branch: "b", error: "dirty" }] },
+        ),
+      );
       const prompts: number[] = [];
       const stdout: string[] = [];
 
@@ -920,7 +1055,11 @@ describe("runWorktreeCommand", () => {
       expect(exitCode).toBe(1);
       expect(prompts).toEqual([]);
       expect(stdout).toHaveLength(1);
-      expect(JSON.parse(stdout[0])).toEqual({ removed: ["a"], skipped: [{ branch: "c", reason: "busy" }], failed: [{ branch: "b", error: "dirty" }] });
+      expect(JSON.parse(stdout[0])).toEqual({
+        removed: ["a"],
+        skipped: [{ branch: "c", reason: "busy" }],
+        failed: [{ branch: "b", error: "dirty" }],
+      });
     });
 
     it("prune prints the dry-run skips when nothing is closed", async () => {
@@ -943,7 +1082,9 @@ describe("runWorktreeCommand", () => {
     });
 
     it("prune --dry-run prints what would be removed and deletes nothing", async () => {
-      const calls = stubProjectApi(() => Response.json({ branches: ["a"], skipped: [{ branch: "b", reason: "dirty" }], failed: [] }));
+      const calls = stubProjectApi(() =>
+        Response.json({ branches: ["a"], skipped: [{ branch: "b", reason: "dirty" }], failed: [] }),
+      );
 
       const { exitCode, json } = await runJson("prune", ["--dry-run"]);
 
@@ -954,14 +1095,21 @@ describe("runWorktreeCommand", () => {
   });
 
   describe("prune", () => {
-    const pruneResponse = (overrides: Record<string, unknown> = {}) => ({ branches: [], skipped: [], failed: [], ...overrides });
+    const pruneResponse = (overrides: Record<string, unknown> = {}) => ({
+      branches: [],
+      skipped: [],
+      failed: [],
+      ...overrides,
+    });
 
     const runPrune = async (
       respond: (body: { dryRun?: boolean; branches?: string[] }) => Record<string, unknown>,
       confirm: (count: number) => boolean = () => true,
       { args = [] as string[], interactive = true } = {},
     ) => {
-      const calls = stubProjectApi((_call, body) => Response.json(respond(body as { dryRun?: boolean; branches?: string[] })));
+      const calls = stubProjectApi((_call, body) =>
+        Response.json(respond(body as { dryRun?: boolean; branches?: string[] })),
+      );
       const out = { stdout: [] as string[], stderr: [] as string[], confirmCalls: [] as number[] };
       const exitCode = await runWorktreeCommand(
         { command: "prune", args, projectDir: "/repo", port: 5111 },
@@ -981,7 +1129,8 @@ describe("runWorktreeCommand", () => {
 
     it("previews with a dry run, then prunes exactly the confirmed branches", async () => {
       const { exitCode, calls, confirmCalls, stdout } = await runPrune((body) =>
-        pruneResponse({ branches: body.dryRun ? ["feature/search", "feature/api"] : body.branches }));
+        pruneResponse({ branches: body.dryRun ? ["feature/search", "feature/api"] : body.branches }),
+      );
 
       expect(exitCode).toBe(0);
       expect(confirmCalls).toEqual([2]);
@@ -994,11 +1143,13 @@ describe("runWorktreeCommand", () => {
 
     it("prints dry-run skipped items before asking for confirmation", async () => {
       const order: string[] = [];
-      const calls = stubProjectApi((_call, body) => Response.json(
-        (body as { dryRun?: boolean }).dryRun
-          ? { branches: ["a"], skipped: [{ branch: "dirty-one", reason: "uncommitted changes" }], failed: [] }
-          : { branches: ["a"], skipped: [], failed: [] },
-      ));
+      const calls = stubProjectApi((_call, body) =>
+        Response.json(
+          (body as { dryRun?: boolean }).dryRun
+            ? { branches: ["a"], skipped: [{ branch: "dirty-one", reason: "uncommitted changes" }], failed: [] }
+            : { branches: ["a"], skipped: [], failed: [] },
+        ),
+      );
       const stdout: string[] = [];
       const exitCode = await runWorktreeCommand(
         { command: "prune", args: [], projectDir: "/repo", port: 5111 },
@@ -1020,9 +1171,11 @@ describe("runWorktreeCommand", () => {
     });
 
     it("exits 0 with only Skipped lines when every confirmed branch is skipped", async () => {
-      const { exitCode, stdout, stderr } = await runPrune((body) => body.dryRun
-        ? pruneResponse({ branches: ["a"] })
-        : pruneResponse({ skipped: [{ branch: "a", reason: "became active" }] }));
+      const { exitCode, stdout, stderr } = await runPrune((body) =>
+        body.dryRun
+          ? pruneResponse({ branches: ["a"] })
+          : pruneResponse({ skipped: [{ branch: "a", reason: "became active" }] }),
+      );
 
       expect(exitCode).toBe(0);
       expect(stderr).toEqual([]);
@@ -1039,7 +1192,10 @@ describe("runWorktreeCommand", () => {
     });
 
     it("aborts without pruning when confirmation is declined", async () => {
-      const { exitCode, calls, stdout } = await runPrune(() => pruneResponse({ branches: ["feature/search"] }), () => false);
+      const { exitCode, calls, stdout } = await runPrune(
+        () => pruneResponse({ branches: ["feature/search"] }),
+        () => false,
+      );
 
       expect(exitCode).toBe(0);
       expect(calls).toEqual([{ call: "POST /worktrees/prune", body: { dryRun: true } }]);
@@ -1047,13 +1203,15 @@ describe("runWorktreeCommand", () => {
     });
 
     it("reports skipped and failed worktrees and exits 1 when any failed", async () => {
-      const { exitCode, stdout, stderr } = await runPrune((body) => body.dryRun
-        ? pruneResponse({ branches: ["a", "b", "c"] })
-        : pruneResponse({
-          branches: ["a"],
-          skipped: [{ branch: "b", reason: "busy" }],
-          failed: [{ branch: "c", error: "dirty" }],
-        }));
+      const { exitCode, stdout, stderr } = await runPrune((body) =>
+        body.dryRun
+          ? pruneResponse({ branches: ["a", "b", "c"] })
+          : pruneResponse({
+              branches: ["a"],
+              skipped: [{ branch: "b", reason: "busy" }],
+              failed: [{ branch: "c", error: "dirty" }],
+            }),
+      );
 
       expect(exitCode).toBe(1);
       expect(stdout).toEqual(["Skipped b: busy", "Pruned 1 worktree: a"]);
@@ -1061,8 +1219,11 @@ describe("runWorktreeCommand", () => {
     });
 
     it("prunes without asking under --yes, even without a TTY", async () => {
-      const { exitCode, calls, confirmCalls, stdout } = await runPrune((body) =>
-        pruneResponse({ branches: body.dryRun ? ["a"] : body.branches }), () => true, { args: ["--yes"], interactive: false });
+      const { exitCode, calls, confirmCalls, stdout } = await runPrune(
+        (body) => pruneResponse({ branches: body.dryRun ? ["a"] : body.branches }),
+        () => true,
+        { args: ["--yes"], interactive: false },
+      );
 
       expect(exitCode).toBe(0);
       expect(confirmCalls).toEqual([]);
@@ -1071,7 +1232,11 @@ describe("runWorktreeCommand", () => {
     });
 
     it("fails with a usage error telling to pass --yes when there is no TTY", async () => {
-      const { exitCode, calls, confirmCalls, stderr } = await runPrune(() => pruneResponse({ branches: ["a"] }), () => true, { interactive: false });
+      const { exitCode, calls, confirmCalls, stderr } = await runPrune(
+        () => pruneResponse({ branches: ["a"] }),
+        () => true,
+        { interactive: false },
+      );
 
       expect(exitCode).toBe(2);
       expect(calls).toEqual([]);
@@ -1093,9 +1258,9 @@ describe("runWorktreeCommand", () => {
     });
 
     it("exits 1 when every prune failed", async () => {
-      const { exitCode, stdout, stderr } = await runPrune((body) => body.dryRun
-        ? pruneResponse({ branches: ["a"] })
-        : pruneResponse({ failed: [{ branch: "a", error: "dirty" }] }));
+      const { exitCode, stdout, stderr } = await runPrune((body) =>
+        body.dryRun ? pruneResponse({ branches: ["a"] }) : pruneResponse({ failed: [{ branch: "a", error: "dirty" }] }),
+      );
 
       expect(exitCode).toBe(1);
       expect(stdout).toEqual([]);
@@ -1169,16 +1334,23 @@ describe("runWorktreeCommand", () => {
       const stderr: string[] = [];
       const exitCode = await runWorktreeCommand(
         { command: "list", args, projectDir: "/repo", port: 5111, json },
-        { resolveServedProject: async () => "myproject", stdout: (message) => stdout.push(message), stderr: (message) => stderr.push(message) },
+        {
+          resolveServedProject: async () => "myproject",
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        },
       );
       return { exitCode, stdout, stderr };
     };
 
     it("lists the served snapshots in server order as tab-separated columns under a header", async () => {
-      const { exitCode, stdout, stderr } = await runList([], [
-        snapshot("fix-bug", { status: "closed" }),
-        snapshot("my-feature", { mux: true, agentName: "claude", status: "running", label: "Search" }),
-      ]);
+      const { exitCode, stdout, stderr } = await runList(
+        [],
+        [
+          snapshot("fix-bug", { status: "closed" }),
+          snapshot("my-feature", { mux: true, agentName: "claude", status: "running", label: "Search" }),
+        ],
+      );
 
       expect(exitCode).toBe(0);
       expect(stdout).toEqual([
@@ -1190,7 +1362,10 @@ describe("runWorktreeCommand", () => {
     });
 
     it("lists and searches workspace labels, base branches, profiles and agents", async () => {
-      const worktrees = [snapshot("random-name", { label: "Search ranking", baseBranch: "develop", profile: "fast" }), snapshot("other")];
+      const worktrees = [
+        snapshot("random-name", { label: "Search ranking", baseBranch: "develop", profile: "fast" }),
+        snapshot("other"),
+      ];
 
       for (const search of ["ranking", "develop", "fast"]) {
         const { stdout } = await runList(["--search", search], worktrees);
@@ -1216,7 +1391,11 @@ describe("runWorktreeCommand", () => {
     });
 
     it("prints the filtered snapshots as one JSON object with --json", async () => {
-      const { exitCode, stdout, stderr } = await runList(["--search", "live"], [snapshot("live"), snapshot("other"), snapshot("live-old", { archived: true })], true);
+      const { exitCode, stdout, stderr } = await runList(
+        ["--search", "live"],
+        [snapshot("live"), snapshot("other"), snapshot("live-old", { archived: true })],
+        true,
+      );
 
       expect(exitCode).toBe(0);
       expect(stdout).toHaveLength(1);
@@ -1259,7 +1438,11 @@ describe("runWorktreeCommand", () => {
     // A project's value is its worktrees; a string is the HTTP 500 error message the project's API answers with.
     type Listing = Array<Record<string, unknown>> | string;
     const listings = (): Record<string, Listing> => ({
-      alpha: [snapshot("fix-bug", { mux: true }), snapshot("add-search"), snapshot("fresh", { status: "creating", creation: { phase: "creating_worktree" } })],
+      alpha: [
+        snapshot("fix-bug", { mux: true }),
+        snapshot("add-search"),
+        snapshot("fresh", { status: "creating", creation: { phase: "creating_worktree" } }),
+      ],
       broken: "fatal: not a git repository\nhint: run git init",
       empty: [],
       gamma: [snapshot("live"), snapshot("old-idea", { archived: true })],
@@ -1296,7 +1479,10 @@ describe("runWorktreeCommand", () => {
       const { exitCode, stdout, stderr, requests } = await runListAllProjects(["--all-projects"]);
 
       expect(exitCode).toBe(1);
-      expect(requests.sort()).toEqual([HUB_BASE, ...["alpha", "broken", "empty", "gamma"].map((name) => `${HUB_BASE}/${name}/worktrees`)]);
+      expect(requests.sort()).toEqual([
+        HUB_BASE,
+        ...["alpha", "broken", "empty", "gamma"].map((name) => `${HUB_BASE}/${name}/worktrees`),
+      ]);
       expect(stdout.map((line) => line.split("\t").slice(0, 2).join(" "))).toEqual([
         "project branch",
         "alpha fix-bug",
@@ -1307,7 +1493,9 @@ describe("runWorktreeCommand", () => {
       ]);
       expect(stdout[0]).toBe(HEADER);
       expect(stdout[3]).toContain("\tcreating\t");
-      expect(stderr).toEqual(["error: failed to list worktrees of broken (broken): fatal: not a git repository\nhint: run git init"]);
+      expect(stderr).toEqual([
+        "error: failed to list worktrees of broken (broken): fatal: not a git repository\nhint: run git init",
+      ]);
     });
 
     it("applies --search to every project", async () => {
@@ -1322,12 +1510,23 @@ describe("runWorktreeCommand", () => {
     });
 
     it("prints every project as one JSON object with --json, with an error on the failed one", async () => {
-      const { exitCode, stdout, stderr } = await runListAllProjects(["--all-projects"], registered, listings(), undefined, true);
+      const { exitCode, stdout, stderr } = await runListAllProjects(
+        ["--all-projects"],
+        registered,
+        listings(),
+        undefined,
+        true,
+      );
 
       expect(exitCode).toBe(1);
       expect(stdout).toHaveLength(1);
       const { projects } = JSON.parse(stdout[0]);
-      expect(projects.map((project: { prefix: string; worktrees: { branch: string }[] }) => [project.prefix, project.worktrees.map((worktree) => worktree.branch)])).toEqual([
+      expect(
+        projects.map((project: { prefix: string; worktrees: { branch: string }[] }) => [
+          project.prefix,
+          project.worktrees.map((worktree) => worktree.branch),
+        ]),
+      ).toEqual([
         ["alpha", ["fix-bug", "add-search", "fresh"]],
         ["broken", []],
         ["empty", []],
@@ -1340,7 +1539,9 @@ describe("runWorktreeCommand", () => {
     });
 
     it("exits 0 when every project lists", async () => {
-      const { exitCode } = await runListAllProjects(["--all-projects"], registered.slice(0, 1), { alpha: [snapshot("fix-bug")] });
+      const { exitCode } = await runListAllProjects(["--all-projects"], registered.slice(0, 1), {
+        alpha: [snapshot("fix-bug")],
+      });
 
       expect(exitCode).toBe(0);
     });
@@ -1356,12 +1557,20 @@ describe("runWorktreeCommand", () => {
     });
 
     it("reports an unreachable server as a JSON error on stdout with --json", async () => {
-      const { exitCode, stdout, stderr } = await runListAllProjects(["--all-projects"], registered, listings(), () => {
-        throw new TypeError("fetch failed");
-      }, true);
+      const { exitCode, stdout, stderr } = await runListAllProjects(
+        ["--all-projects"],
+        registered,
+        listings(),
+        () => {
+          throw new TypeError("fetch failed");
+        },
+        true,
+      );
 
       expect(exitCode).toBe(5);
-      expect(JSON.parse(stdout[0])).toEqual({ error: { code: "unreachable", message: "Could not connect to webmux server on port 5111. Is it running?" } });
+      expect(JSON.parse(stdout[0])).toEqual({
+        error: { code: "unreachable", message: "Could not connect to webmux server on port 5111. Is it running?" },
+      });
       expect(stderr).toEqual([]);
     });
 
@@ -1411,18 +1620,26 @@ describe("runWorktreeCommand", () => {
 
       expect(exitCode).toBe(0);
       expect(stdout).toEqual(["Sent prompt to feature/search"]);
-      expect(calls).toEqual([{
-        call: "POST /worktrees/wt_search/send",
-        body: { text: "Fix the bug", preamble: "Be concise" },
-      }]);
+      expect(calls).toEqual([
+        {
+          call: "POST /worktrees/wt_search/send",
+          body: { text: "Fix the bug", preamble: "Be concise" },
+        },
+      ]);
     });
 
     it("reads the prompt and the preamble from stdin, one of them at a time", async () => {
       const calls = stubProjectApi();
-      const run = (args: string[]): Promise<number> => runWorktreeCommand(
-        { command: "send", args: ["feature/search", ...args], projectDir: "/repo", port: 5111 },
-        { resolveServedProject: async () => "myproject", stdout: () => {}, stderr: () => {}, readStdin: async () => "line 1\nline 2\n" },
-      );
+      const run = (args: string[]): Promise<number> =>
+        runWorktreeCommand(
+          { command: "send", args: ["feature/search", ...args], projectDir: "/repo", port: 5111 },
+          {
+            resolveServedProject: async () => "myproject",
+            stdout: () => {},
+            stderr: () => {},
+            readStdin: async () => "line 1\nline 2\n",
+          },
+        );
 
       expect(await run(["--prompt", "-", "--preamble", "Be concise"])).toBe(0);
       expect(await run(["--prompt", "Fix it", "--preamble", "-"])).toBe(0);
@@ -1528,25 +1745,44 @@ describe("parsePortCommandArgs", () => {
 
   it("gets a label for the current worktree, optionally with a fixed port", () => {
     expect(parsePortCommandArgs(["get", "web"], x)).toEqual({ action: "get", target: x, label: "web" });
-    expect(parsePortCommandArgs(["get", "web", "--port", "5173"], x))
-      .toEqual({ action: "get", target: x, label: "web", port: 5173 });
+    expect(parsePortCommandArgs(["get", "web", "--port", "5173"], x)).toEqual({
+      action: "get",
+      target: x,
+      label: "web",
+      port: 5173,
+    });
   });
 
   it("parses --keep, alone or with --port", () => {
-    expect(parsePortCommandArgs(["get", "web", "--keep"], x))
-      .toEqual({ action: "get", target: x, label: "web", keep: true });
-    expect(parsePortCommandArgs(["get", "--keep", "web", "--port", "5173"], x))
-      .toEqual({ action: "get", target: x, label: "web", port: 5173, keep: true });
+    expect(parsePortCommandArgs(["get", "web", "--keep"], x)).toEqual({
+      action: "get",
+      target: x,
+      label: "web",
+      keep: true,
+    });
+    expect(parsePortCommandArgs(["get", "--keep", "web", "--port", "5173"], x)).toEqual({
+      action: "get",
+      target: x,
+      label: "web",
+      port: 5173,
+      keep: true,
+    });
   });
 
   it("parses ls and rm, and lets --worktree override the default", () => {
     expect(parsePortCommandArgs(["ls"], x)).toEqual({ action: "list", target: x });
-    expect(parsePortCommandArgs(["rm", "web", "--worktree", "other"], x))
-      .toEqual({ action: "remove", target: { kind: "branch", name: "other" }, label: "web" });
+    expect(parsePortCommandArgs(["rm", "web", "--worktree", "other"], x)).toEqual({
+      action: "remove",
+      target: { kind: "branch", name: "other" },
+      label: "web",
+    });
   });
 
   it("accepts -w as a short --worktree", () => {
-    expect(parsePortCommandArgs(["ls", "-w", "other"], null)).toEqual({ action: "list", target: { kind: "branch", name: "other" } });
+    expect(parsePortCommandArgs(["ls", "-w", "other"], null)).toEqual({
+      action: "list",
+      target: { kind: "branch", name: "other" },
+    });
   });
 
   it("defaults to an id target, and lets --worktree override it with a branch", () => {
@@ -1572,7 +1808,9 @@ describe("parsePortCommandArgs", () => {
   });
 
   it("accepts --port and --keep only on get", () => {
-    expect(() => parsePortCommandArgs(["rm", "web", "--port", "1"], x)).toThrow('The "rm" subcommand does not take --port');
+    expect(() => parsePortCommandArgs(["rm", "web", "--port", "1"], x)).toThrow(
+      'The "rm" subcommand does not take --port',
+    );
     expect(() => parsePortCommandArgs(["rm", "web", "--keep"], x)).toThrow('The "rm" subcommand does not take --keep');
     expect(() => parsePortCommandArgs(["ls", "--keep"], x)).toThrow('The "ls" subcommand does not take --keep');
   });
@@ -1626,13 +1864,15 @@ describe("runWorktreeCommand port", () => {
   });
 
   it("lists registrations with their status", async () => {
-    stubProjectApi(() => Response.json({
-      ports: [
-        { label: "web", port: 4100, keep: false, running: true },
-        { label: "api", port: 4101, keep: false, running: false },
-        { label: "oauth", port: 4102, keep: true, running: false },
-      ],
-    }));
+    stubProjectApi(() =>
+      Response.json({
+        ports: [
+          { label: "web", port: 4100, keep: false, running: true },
+          { label: "api", port: 4101, keep: false, running: false },
+          { label: "oauth", port: 4102, keep: true, running: false },
+        ],
+      }),
+    );
 
     const stdout: string[] = [];
     const exitCode = await runWorktreeCommand(
@@ -1669,12 +1909,17 @@ describe("runWorktreeCommand port", () => {
     };
 
     it("prints the registered port with its running state", async () => {
-      const { exitCode, calls, stdout } = await runPort(["get", "web"], (call) => call.startsWith("POST ")
-        ? Response.json({ label: "web", port: 4100, keep: false })
-        : Response.json({ ports: [{ label: "web", port: 4100, keep: false, running: true }] }));
+      const { exitCode, calls, stdout } = await runPort(["get", "web"], (call) =>
+        call.startsWith("POST ")
+          ? Response.json({ label: "web", port: 4100, keep: false })
+          : Response.json({ ports: [{ label: "web", port: 4100, keep: false, running: true }] }),
+      );
 
       expect(exitCode).toBe(0);
-      expect(calls.map(({ call }) => call)).toEqual(["POST /worktrees/wt_search/ports", "GET /worktrees/wt_search/ports"]);
+      expect(calls.map(({ call }) => call)).toEqual([
+        "POST /worktrees/wt_search/ports",
+        "GET /worktrees/wt_search/ports",
+      ]);
       expect(stdout).toHaveLength(1);
       expect(JSON.parse(stdout[0])).toEqual({ label: "web", port: 4100, keep: false, running: true });
     });
@@ -1682,7 +1927,9 @@ describe("runWorktreeCommand port", () => {
     it("prints the list and the released label", async () => {
       const ports = [{ label: "web", port: 4100, keep: false, running: true }];
       expect(JSON.parse((await runPort(["ls"], () => Response.json({ ports }))).stdout[0])).toEqual({ ports });
-      expect(JSON.parse((await runPort(["rm", "web"], () => Response.json({ ok: true }))).stdout[0])).toEqual({ released: "web" });
+      expect(JSON.parse((await runPort(["rm", "web"], () => Response.json({ ok: true }))).stdout[0])).toEqual({
+        released: "web",
+      });
     });
   });
   describe("default target", () => {
@@ -1699,12 +1946,21 @@ describe("runWorktreeCommand port", () => {
       repoDir = null;
     });
 
-    async function runPort(args: string[], projectDir: string): Promise<{ exitCode: number; calls: string[]; stdout: string[] }> {
-      const apiCalls = stubProjectApi((call) => {
-        if (call.startsWith("GET ")) return Response.json({ ports: [] });
-        if (call.startsWith("DELETE ")) return Response.json({ ok: true });
-        return Response.json({ label: "web", port: 4100, keep: false });
-      }, [{ id: "wt_feature_other", branch: "feature/other" }, { id: "wt_feature_local", branch: "feature/local" }]);
+    async function runPort(
+      args: string[],
+      projectDir: string,
+    ): Promise<{ exitCode: number; calls: string[]; stdout: string[] }> {
+      const apiCalls = stubProjectApi(
+        (call) => {
+          if (call.startsWith("GET ")) return Response.json({ ports: [] });
+          if (call.startsWith("DELETE ")) return Response.json({ ok: true });
+          return Response.json({ label: "web", port: 4100, keep: false });
+        },
+        [
+          { id: "wt_feature_other", branch: "feature/other" },
+          { id: "wt_feature_local", branch: "feature/local" },
+        ],
+      );
       const stdout: string[] = [];
       const exitCode = await runWorktreeCommand(
         { command: "port", args, projectDir, port: 5111 },
@@ -1761,24 +2017,36 @@ describe("parseArtifactCommandArgs", () => {
   const cwd = "/work/dir";
 
   it("adds a path resolved against cwd, optionally with a title", () => {
-    expect(parseArtifactCommandArgs(["add", "plan.md"], x, cwd))
-      .toEqual({ action: "add", target: x, path: "/work/dir/plan.md" });
-    expect(parseArtifactCommandArgs(["add", "/abs/plan.md", "--title", "Plan sandbox"], x, cwd))
-      .toEqual({ action: "add", target: x, path: "/abs/plan.md", title: "Plan sandbox" });
-    expect(parseArtifactCommandArgs(["add", "--title=T", "docs/a.html"], x, cwd))
-      .toEqual({ action: "add", target: x, path: "/work/dir/docs/a.html", title: "T" });
+    expect(parseArtifactCommandArgs(["add", "plan.md"], x, cwd)).toEqual({
+      action: "add",
+      target: x,
+      path: "/work/dir/plan.md",
+    });
+    expect(parseArtifactCommandArgs(["add", "/abs/plan.md", "--title", "Plan sandbox"], x, cwd)).toEqual({
+      action: "add",
+      target: x,
+      path: "/abs/plan.md",
+      title: "Plan sandbox",
+    });
+    expect(parseArtifactCommandArgs(["add", "--title=T", "docs/a.html"], x, cwd)).toEqual({
+      action: "add",
+      target: x,
+      path: "/work/dir/docs/a.html",
+      title: "T",
+    });
   });
 
   it("parses ls and rm, and adds a file named ls like any other", () => {
     expect(parseArtifactCommandArgs(["ls"], x, cwd)).toEqual({ action: "list", target: x });
     expect(parseArtifactCommandArgs(["rm", "art_1"], x, cwd)).toEqual({ action: "remove", target: x, arg: "art_1" });
-    expect(parseArtifactCommandArgs(["add", "ls"], x, cwd))
-      .toEqual({ action: "add", target: x, path: "/work/dir/ls" });
+    expect(parseArtifactCommandArgs(["add", "ls"], x, cwd)).toEqual({ action: "add", target: x, path: "/work/dir/ls" });
   });
 
   it("targets --worktree over the default, and requires one of them", () => {
-    expect(parseArtifactCommandArgs(["ls", "--worktree", "feature/y"], x, cwd))
-      .toEqual({ action: "list", target: { kind: "branch", name: "feature/y" } });
+    expect(parseArtifactCommandArgs(["ls", "--worktree", "feature/y"], x, cwd)).toEqual({
+      action: "list",
+      target: { kind: "branch", name: "feature/y" },
+    });
     const id = { kind: "id", id: "wt_1" } as const;
     expect(parseArtifactCommandArgs(["ls"], id, cwd)).toEqual({ action: "list", target: id });
     expect(() => parseArtifactCommandArgs(["add", "plan.md"], null, cwd)).toThrow("--worktree");
@@ -1800,8 +2068,12 @@ describe("parseArtifactCommandArgs", () => {
   });
 
   it("accepts --title only on add", () => {
-    expect(() => parseArtifactCommandArgs(["rm", "a", "--title", "T"], x, cwd)).toThrow('The "rm" subcommand does not take --title');
-    expect(() => parseArtifactCommandArgs(["ls", "--title", "T"], x, cwd)).toThrow('The "ls" subcommand does not take --title');
+    expect(() => parseArtifactCommandArgs(["rm", "a", "--title", "T"], x, cwd)).toThrow(
+      'The "rm" subcommand does not take --title',
+    );
+    expect(() => parseArtifactCommandArgs(["ls", "--title", "T"], x, cwd)).toThrow(
+      'The "ls" subcommand does not take --title',
+    );
   });
 
   it("returns null for --help and -h", () => {
@@ -1810,15 +2082,21 @@ describe("parseArtifactCommandArgs", () => {
   });
 
   it("accepts --worktree=<branch>", () => {
-    expect(parseArtifactCommandArgs(["ls", "--worktree=feature/y"], null, cwd))
-      .toEqual({ action: "list", target: { kind: "branch", name: "feature/y" } });
+    expect(parseArtifactCommandArgs(["ls", "--worktree=feature/y"], null, cwd)).toEqual({
+      action: "list",
+      target: { kind: "branch", name: "feature/y" },
+    });
   });
 });
 
 describe("findArtifactByIdOrPath", () => {
   let dir: string;
-  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "webmux-artifact-find-")); });
-  afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "webmux-artifact-find-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
 
   it("matches by id, then by realpath, then by the path as typed when the file is gone", async () => {
     const real = await realpath(dir);
@@ -1842,9 +2120,12 @@ describe("findArtifactByIdOrPath", () => {
       { id: "plan.md", path: "/elsewhere/x.md" },
       { id: "art_1", path: join(real, "plan.md") },
     ];
-    expect(() => findArtifactByIdOrPath(artifacts, "plan.md", real))
-      .toThrow('Ambiguous: "plan.md" is artifact plan.md and the path of artifact art_1; pass the id or ./plan.md');
-    expect(findArtifactByIdOrPath([{ id: "plan.md", path: join(real, "plan.md") }], "plan.md", real)?.id).toBe("plan.md");
+    expect(() => findArtifactByIdOrPath(artifacts, "plan.md", real)).toThrow(
+      'Ambiguous: "plan.md" is artifact plan.md and the path of artifact art_1; pass the id or ./plan.md',
+    );
+    expect(findArtifactByIdOrPath([{ id: "plan.md", path: join(real, "plan.md") }], "plan.md", real)?.id).toBe(
+      "plan.md",
+    );
   });
 
   it("matches a deleted file under a symlinked directory", async () => {
@@ -1864,8 +2145,16 @@ describe("runWorktreeCommand artifact", () => {
   });
 
   const artifact = (over: Record<string, unknown> = {}) => ({
-    id: "plan", path: "/work/plan.md", title: "Plan", kind: "markdown", createdAt: "", updatedAt: "",
-    exists: true, mtimeMs: 1, size: 1, ...over,
+    id: "plan",
+    path: "/work/plan.md",
+    title: "Plan",
+    kind: "markdown",
+    createdAt: "",
+    updatedAt: "",
+    exists: true,
+    mtimeMs: 1,
+    size: 1,
+    ...over,
   });
 
   async function runArtifact(
@@ -1895,13 +2184,20 @@ describe("runWorktreeCommand artifact", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["plan"]);
-    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "Plan" } }]);
+    expect(calls).toEqual([
+      { call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "Plan" } },
+    ]);
   });
 
   it("lists artifacts, flagging missing files", async () => {
-    stubProjectApi(() => Response.json({
-      artifacts: [artifact(), artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false })],
-    }));
+    stubProjectApi(() =>
+      Response.json({
+        artifacts: [
+          artifact(),
+          artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false }),
+        ],
+      }),
+    );
 
     const { exitCode, stdout } = await runArtifact(["ls"]);
 
@@ -1931,22 +2227,30 @@ describe("runWorktreeCommand artifact", () => {
     };
 
     expect(await runJson(["add", "plan.md"], () => Response.json(artifact()))).toEqual(artifact());
-    expect(await runJson(["ls"], () => Response.json({ artifacts: [artifact()] }))).toEqual({ artifacts: [artifact()] });
-    expect(await runJson(["rm", "plan"], (call) => call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] })))
-      .toEqual({ removed: "plan" });
+    expect(await runJson(["ls"], () => Response.json({ artifacts: [artifact()] }))).toEqual({
+      artifacts: [artifact()],
+    });
+    expect(
+      await runJson(["rm", "plan"], (call) =>
+        call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] }),
+      ),
+    ).toEqual({ removed: "plan" });
   });
 
   it("removes by id or by path and reports unknown artifacts", async () => {
     const calls = stubProjectApi((call) =>
-      call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] }));
+      call.startsWith("DELETE ") ? Response.json({ ok: true }) : Response.json({ artifacts: [artifact()] }),
+    );
 
     const byId = await runArtifact(["rm", "plan"]);
     expect(byId.stdout).toEqual(["Removed plan"]);
     const byPath = await runArtifact(["rm", "plan.md"]);
     expect(byPath.stdout).toEqual(["Removed plan"]);
     expect(calls.map(({ call }) => call)).toEqual([
-      "GET /worktrees/wt_search/artifacts", "DELETE /worktrees/wt_search/artifacts/plan",
-      "GET /worktrees/wt_search/artifacts", "DELETE /worktrees/wt_search/artifacts/plan",
+      "GET /worktrees/wt_search/artifacts",
+      "DELETE /worktrees/wt_search/artifacts/plan",
+      "GET /worktrees/wt_search/artifacts",
+      "DELETE /worktrees/wt_search/artifacts/plan",
     ]);
 
     const missing = await runArtifact(["rm", "nope.md"]);
@@ -1983,10 +2287,14 @@ describe("runWorktreeCommand artifact", () => {
   it("reads the title from stdin with --title -", async () => {
     const calls = stubProjectApi(() => Response.json(artifact()));
 
-    const { exitCode } = await runArtifact(["add", "plan.md", "--title", "-"], { readStdin: async () => "From stdin\n" });
+    const { exitCode } = await runArtifact(["add", "plan.md", "--title", "-"], {
+      readStdin: async () => "From stdin\n",
+    });
 
     expect(exitCode).toBe(0);
-    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "From stdin" } }]);
+    expect(calls).toEqual([
+      { call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "From stdin" } },
+    ]);
   });
 
   it("prints usage for --help", async () => {

@@ -166,11 +166,13 @@ describe("buildDockerRunArgs — agent harnesses", () => {
   });
 
   it("forwards the agents' auth env that is set on the host", () => {
-    const flags = envFlags(build(makeOpts(), NO_CREDENTIALS, null, {
-      ANTHROPIC_API_KEY: "sk-ant",
-      OPENAI_API_KEY: "sk-oai",
-      UNRELATED: "x",
-    }));
+    const flags = envFlags(
+      build(makeOpts(), NO_CREDENTIALS, null, {
+        ANTHROPIC_API_KEY: "sk-ant",
+        OPENAI_API_KEY: "sk-oai",
+        UNRELATED: "x",
+      }),
+    );
     expect(flags).toContain("ANTHROPIC_API_KEY=sk-ant");
     expect(flags).toContain("OPENAI_API_KEY=sk-oai");
     expect(flags.some((f) => f.startsWith("CLAUDE_CODE_OAUTH_TOKEN="))).toBe(false);
@@ -180,10 +182,14 @@ describe("buildDockerRunArgs — agent harnesses", () => {
 
 describe("buildDockerRunArgs — envPassthrough", () => {
   it("forwards listed host vars that are set, from the given host env", () => {
-    const flags = envFlags(build(
-      makeOpts({ sandboxConfig: makeDockerProfile({ envPassthrough: ["FOO", "UNSET", "HOME"] }) }),
-      NO_CREDENTIALS, null, { FOO: "bar", HOME: "/host" },
-    ));
+    const flags = envFlags(
+      build(
+        makeOpts({ sandboxConfig: makeDockerProfile({ envPassthrough: ["FOO", "UNSET", "HOME"] }) }),
+        NO_CREDENTIALS,
+        null,
+        { FOO: "bar", HOME: "/host" },
+      ),
+    );
     expect(flags).toContain("FOO=bar");
     expect(flags.some((f) => f.startsWith("UNSET="))).toBe(false);
     expect(flags).not.toContain("HOME=/host");
@@ -239,53 +245,85 @@ describe("buildSandboxEntrypoint", () => {
 
 describe("buildDockerRunArgs — extraMounts", () => {
   it("adds a read-only mount when writable is false", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "/data/shared", guestPath: "/mnt/shared", writable: false },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [{ hostPath: "/data/shared", guestPath: "/mnt/shared", writable: false }],
+        }),
+      }),
+    );
     expect(mounts(args)).toContain("/data/shared:/mnt/shared:ro");
   });
 
   it("adds a writable mount when writable is true", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "/data/shared", guestPath: "/mnt/shared", writable: true },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [{ hostPath: "/data/shared", guestPath: "/mnt/shared", writable: true }],
+        }),
+      }),
+    );
     expect(mounts(args)).toContain("/data/shared:/mnt/shared");
     expect(mounts(args)).not.toContain("/data/shared:/mnt/shared:ro");
   });
 
   it("defaults to read-only when writable is omitted", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "/data/shared", guestPath: "/mnt/shared" },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [{ hostPath: "/data/shared", guestPath: "/mnt/shared" }],
+        }),
+      }),
+    );
     expect(mounts(args)).toContain("/data/shared:/mnt/shared:ro");
   });
 
   it("uses hostPath as guestPath when guestPath is omitted", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "/data/shared" },
-    ] }) }));
+    const args = build(
+      makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [{ hostPath: "/data/shared" }] }) }),
+    );
     expect(mounts(args)).toContain("/data/shared:/data/shared:ro");
   });
 
   it("expands ~ to the home directory", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "~/projects", guestPath: "/root/projects" },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [{ hostPath: "~/projects", guestPath: "/root/projects" }],
+        }),
+      }),
+    );
     expect(mounts(args)).toContain(`${HOME}/projects:/root/projects:ro`);
   });
 
   it("skips mounts with non-absolute paths after ~ expansion", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "relative/path", guestPath: "/mnt/data" },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [{ hostPath: "relative/path", guestPath: "/mnt/data" }],
+        }),
+      }),
+    );
     expect(mounts(args).join("\n")).not.toContain("/mnt/data");
   });
 
   it("includes multiple extra mounts in order", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", mounts: [
-      { hostPath: "/data/a", guestPath: "/mnt/a", writable: true },
-      { hostPath: "/data/b", guestPath: "/mnt/b" },
-    ] }) }));
+    const args = build(
+      makeOpts({
+        sandboxConfig: makeDockerProfile({
+          image: "img",
+          mounts: [
+            { hostPath: "/data/a", guestPath: "/mnt/a", writable: true },
+            { hostPath: "/data/b", guestPath: "/mnt/b" },
+          ],
+        }),
+      }),
+    );
     const m = mounts(args);
     expect(m).toContain("/data/a:/mnt/a");
     expect(m).toContain("/data/b:/mnt/b:ro");
@@ -334,7 +372,12 @@ describe("buildDockerRunArgs — webmux CLI", () => {
 
   it("adds no CLI mounts when there is no bundle to mount", () => {
     const m = mounts(build(makeOpts()));
-    expect(m.some((v) => v.includes("/opt/webmux/webmux.js") || v.includes("/usr/local/bin/webmux") || v.includes(".webmux/instances"))).toBe(false);
+    expect(
+      m.some(
+        (v) =>
+          v.includes("/opt/webmux/webmux.js") || v.includes("/usr/local/bin/webmux") || v.includes(".webmux/instances"),
+      ),
+    ).toBe(false);
   });
 
   it("wrapper runs the mounted bundle with bun and skips host PID checks", () => {
@@ -360,7 +403,7 @@ describe("buildDockerRunArgs — reserved env vars", () => {
     const args = build(makeOpts({ runtimeEnv: { IS_SANDBOX: "0" } }));
     const flags = envFlags(args);
     expect(flags).toContain("IS_SANDBOX=1");
-    expect(flags.filter(f => f.startsWith("IS_SANDBOX="))).toHaveLength(1);
+    expect(flags.filter((f) => f.startsWith("IS_SANDBOX="))).toHaveLength(1);
   });
 
   it("does not inject legacy workmux rpc env vars", () => {
@@ -378,7 +421,10 @@ function gitConfigPairs(args: BuiltArgs): Array<[string, string]> {
   const flags = envFlags(args);
   const get = (k: string): string | undefined => flags.find((f) => f.startsWith(`${k}=`))?.slice(k.length + 1);
   const count = Number(get("GIT_CONFIG_COUNT"));
-  return Array.from({ length: count }, (_, i): [string, string] => [get(`GIT_CONFIG_KEY_${i}`)!, get(`GIT_CONFIG_VALUE_${i}`)!]);
+  return Array.from({ length: count }, (_, i): [string, string] => [
+    get(`GIT_CONFIG_KEY_${i}`)!,
+    get(`GIT_CONFIG_VALUE_${i}`)!,
+  ]);
 }
 
 describe("buildDockerRunArgs — git credentials", () => {
@@ -410,8 +456,10 @@ describe("buildDockerRunArgs — git credentials", () => {
     expect(helpers[0]).toBe("");
     expect(helpers[1]).toContain('echo "password=$GH_TOKEN"');
     expect(helpers[1]).toContain("username=x-access-token");
-    expect(pairs.filter(([k]) => k === "url.https://github.com/.insteadOf").map(([, v]) => v))
-      .toEqual(["git@github.com:", "ssh://git@github.com/"]);
+    expect(pairs.filter(([k]) => k === "url.https://github.com/.insteadOf").map(([, v]) => v)).toEqual([
+      "git@github.com:",
+      "ssh://git@github.com/",
+    ]);
   });
 
   it("the helper itself never embeds the token", () => {
@@ -467,12 +515,14 @@ describe("buildDockerRunArgs — secret env stays out of argv", () => {
     for (const secret of ["ghp_secret", "sk-ant", "aws-secret", "ctl-secret"]) {
       expect(args.some((a) => a.includes(secret))).toBe(false);
     }
-    expect(envFlags(args)).toEqual(expect.arrayContaining([
-      "GH_TOKEN=ghp_secret",
-      "ANTHROPIC_API_KEY=sk-ant",
-      "AWS_SECRET_ACCESS_KEY=aws-secret",
-      "WEBMUX_CONTROL_TOKEN=ctl-secret",
-    ]));
+    expect(envFlags(args)).toEqual(
+      expect.arrayContaining([
+        "GH_TOKEN=ghp_secret",
+        "ANTHROPIC_API_KEY=sk-ant",
+        "AWS_SECRET_ACCESS_KEY=aws-secret",
+        "WEBMUX_CONTROL_TOKEN=ctl-secret",
+      ]),
+    );
     expect(args.env).toEqual({
       GH_TOKEN: "ghp_secret",
       ANTHROPIC_API_KEY: "sk-ant",
@@ -491,11 +541,9 @@ describe("buildDockerRunArgs — secret env stays out of argv", () => {
       null,
       { DOCKER_HOST: "tcp://x", XDG_CONFIG_HOME: "/cfg" },
     );
-    expect(envFlags(args)).toEqual(expect.arrayContaining([
-      "DOCKER_HOST=tcp://x",
-      "XDG_CONFIG_HOME=/cfg",
-      "PATH=/custom/bin",
-    ]));
+    expect(envFlags(args)).toEqual(
+      expect.arrayContaining(["DOCKER_HOST=tcp://x", "XDG_CONFIG_HOME=/cfg", "PATH=/custom/bin"]),
+    );
     expect(args).toContain("DOCKER_HOST=tcp://x");
     expect(args.env).toEqual({});
   });
@@ -512,29 +560,44 @@ describe("buildDockerRunArgs — git hardening", () => {
   it("mounts the private common dir and points the worktree's commondir at it", () => {
     const m = mounts(build(makeOpts()));
     expect(m).toContain("/state/docker/git-shadow/wm-test-123/common:/state/docker/git-shadow/wm-test-123/common");
-    expect(m).toContain("/state/docker/git-shadow/wm-test-123/commondir:/repos/main/.git/worktrees/my-branch/commondir:ro");
+    expect(m).toContain(
+      "/state/docker/git-shadow/wm-test-123/commondir:/repos/main/.git/worktrees/my-branch/commondir:ro",
+    );
   });
 });
 
 describe("sandboxCommonDirLinks", () => {
   it("links every host .git entry except config and hooks, and always packed-refs", () => {
     expect(sandboxCommonDirLinks(["HEAD", "config", "hooks", "objects", "refs", "worktrees"])).toEqual([
-      "HEAD", "objects", "packed-refs", "refs", "worktrees",
+      "HEAD",
+      "objects",
+      "packed-refs",
+      "refs",
+      "worktrees",
     ]);
   });
 });
 
 describe("buildSandboxCommonConfig", () => {
   it("copies the format keys and includes the host config last", () => {
-    expect(buildSandboxCommonConfig("/r/.git/config", [
-      ["core.repositoryformatversion", "1"],
-      ["extensions.objectformat", "sha256"],
-      ["extensions.worktreeconfig", "true"],
-    ])).toBe([
-      "[core]", "\trepositoryformatversion = \"1\"",
-      "[extensions]", "\tobjectformat = \"sha256\"", "\tworktreeconfig = \"true\"",
-      "[include]", "\tpath = \"/r/.git/config\"", "",
-    ].join("\n"));
+    expect(
+      buildSandboxCommonConfig("/r/.git/config", [
+        ["core.repositoryformatversion", "1"],
+        ["extensions.objectformat", "sha256"],
+        ["extensions.worktreeconfig", "true"],
+      ]),
+    ).toBe(
+      [
+        "[core]",
+        '\trepositoryformatversion = "1"',
+        "[extensions]",
+        '\tobjectformat = "sha256"',
+        '\tworktreeconfig = "true"',
+        "[include]",
+        '\tpath = "/r/.git/config"',
+        "",
+      ].join("\n"),
+    );
   });
 
   it("escapes quotes and backslashes in the include path", () => {
@@ -545,15 +608,26 @@ describe("buildSandboxCommonConfig", () => {
 describe("parseGitConfigEntries", () => {
   it("splits key and value at the first space, keeping valueless keys", () => {
     expect(parseGitConfigEntries("core.repositoryformatversion 0\nextensions.x a b\nextensions.flag\n")).toEqual([
-      ["core.repositoryformatversion", "0"], ["extensions.x", "a b"], ["extensions.flag", ""],
+      ["core.repositoryformatversion", "0"],
+      ["extensions.x", "a b"],
+      ["extensions.flag", ""],
     ]);
   });
 });
 
 describe("prepareSandboxCommonDir (real git)", () => {
   async function git(cwd: string, ...args: string[]): Promise<string> {
-    const proc = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: { ...Bun.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
-    const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    const proc = Bun.spawn(["git", ...args], {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...Bun.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+    const [code, out, err] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
     if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${err}`);
     return out.trim();
   }
@@ -601,15 +675,29 @@ describe("buildProtectedGitPaths", () => {
   const admin = "/repos/main/.git/worktrees/my-branch";
 
   it("covers config, hooks, the worktree gitfile and the worktree admin files that exist", () => {
-    const present = new Set(["/repos/main/.git/config", "/repos/main/.git/hooks", "/repos/my-branch/.git", `${admin}/gitdir`]);
+    const present = new Set([
+      "/repos/main/.git/config",
+      "/repos/main/.git/hooks",
+      "/repos/my-branch/.git",
+      `${admin}/gitdir`,
+    ]);
     expect(buildProtectedGitPaths("/repos/main", "/repos/my-branch", admin, (p) => present.has(p))).toEqual([
-      "/repos/main/.git/config", "/repos/main/.git/hooks", "/repos/my-branch/.git", `${admin}/gitdir`,
+      "/repos/main/.git/config",
+      "/repos/main/.git/hooks",
+      "/repos/my-branch/.git",
+      `${admin}/gitdir`,
     ]);
   });
 
   it("includes config.worktree only when it exists, and skips admin files without an admin dir", () => {
-    expect(buildProtectedGitPaths("/r", "/w", `/r/.git/worktrees/w`, () => true)).toContain("/r/.git/worktrees/w/config.worktree");
-    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual(["/r/.git/config", "/r/.git/hooks", "/w/.git"]);
+    expect(buildProtectedGitPaths("/r", "/w", `/r/.git/worktrees/w`, () => true)).toContain(
+      "/r/.git/worktrees/w/config.worktree",
+    );
+    expect(buildProtectedGitPaths("/r", "/w", null, () => true)).toEqual([
+      "/r/.git/config",
+      "/r/.git/hooks",
+      "/w/.git",
+    ]);
   });
 });
 
@@ -635,7 +723,9 @@ describe("pickSshAuthSock", () => {
   });
 
   it("macOS: uses Docker Desktop's forwarded socket when the host has an agent", () => {
-    expect(pickSshAuthSock("darwin", { SSH_AUTH_SOCK: "/private/tmp/launchd/x" }, () => false)).toBe("/run/host-services/ssh-auth.sock");
+    expect(pickSshAuthSock("darwin", { SSH_AUTH_SOCK: "/private/tmp/launchd/x" }, () => false)).toBe(
+      "/run/host-services/ssh-auth.sock",
+    );
   });
 
   it("returns null without SSH_AUTH_SOCK on any platform", () => {
@@ -672,8 +762,13 @@ describe("buildDockerRunArgs — SSH agent forwarding", () => {
   });
 
   it("SSH_AUTH_SOCK from envPassthrough is blocked by reservedKeys", () => {
-    const args = build(makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", envPassthrough: ["SSH_AUTH_SOCK"] }) }), NO_CREDENTIALS, null, { SSH_AUTH_SOCK: "/x" });
-    expect(envFlags(args).filter(f => f.startsWith("SSH_AUTH_SOCK="))).toHaveLength(0);
+    const args = build(
+      makeOpts({ sandboxConfig: makeDockerProfile({ image: "img", envPassthrough: ["SSH_AUTH_SOCK"] }) }),
+      NO_CREDENTIALS,
+      null,
+      { SSH_AUTH_SOCK: "/x" },
+    );
+    expect(envFlags(args).filter((f) => f.startsWith("SSH_AUTH_SOCK="))).toHaveLength(0);
   });
 });
 
@@ -702,11 +797,23 @@ for (const image of ["busybox:latest", "alpine:3.20", "debian:bookworm-slim"]) {
       const gid = 4343;
       try {
         const run = Bun.spawnSync([
-          "docker", "run", "-d", "--name", name, "--user", "0:0",
-          "--entrypoint", "/opt/webmux/entrypoint.sh",
-          "-v", `${entrypointPath}:/opt/webmux/entrypoint.sh:ro`,
-          "-v", "/etc:/home/webmux/.config/hostetc:ro",
-          "-e", `WEBMUX_UID=${uid}`, "-e", `WEBMUX_GID=${gid}`,
+          "docker",
+          "run",
+          "-d",
+          "--name",
+          name,
+          "--user",
+          "0:0",
+          "--entrypoint",
+          "/opt/webmux/entrypoint.sh",
+          "-v",
+          `${entrypointPath}:/opt/webmux/entrypoint.sh:ro`,
+          "-v",
+          "/etc:/home/webmux/.config/hostetc:ro",
+          "-e",
+          `WEBMUX_UID=${uid}`,
+          "-e",
+          `WEBMUX_GID=${gid}`,
           image,
         ]);
         expect(run.exitCode).toBe(0);
@@ -717,11 +824,23 @@ for (const image of ["busybox:latest", "alpine:3.20", "debian:bookworm-slim"]) {
         }
         expect(ready).toBe(true);
         const probe = Bun.spawnSync([
-          "docker", "exec", "-u", `${uid}:${gid}`, "-e", "HOME=/home/webmux", name, "sh", "-c",
+          "docker",
+          "exec",
+          "-u",
+          `${uid}:${gid}`,
+          "-e",
+          "HOME=/home/webmux",
+          name,
+          "sh",
+          "-c",
           "id -u; id -g; touch $HOME/probe && echo writable; stat -c %u $HOME/.config $HOME/.config/hostetc",
         ]);
         expect(probe.stdout.toString().trim().split("\n")).toEqual([
-          String(uid), String(gid), "writable", String(uid), "0",
+          String(uid),
+          String(gid),
+          "writable",
+          String(uid),
+          "0",
         ]);
       } finally {
         Bun.spawnSync(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" });
@@ -740,7 +859,17 @@ describe("default sandbox image", () => {
 
   it("ships what the entrypoint, git creds and agent installs need", () => {
     expect(DEFAULT_SANDBOX_DOCKERFILE.startsWith("FROM debian:bookworm-slim\n")).toBe(true);
-    for (const pkg of ["ca-certificates", "curl", "git", "sudo", "openssh-client", "unzip", "build-essential", "nodejs", " gh"]) {
+    for (const pkg of [
+      "ca-certificates",
+      "curl",
+      "git",
+      "sudo",
+      "openssh-client",
+      "unzip",
+      "build-essential",
+      "nodejs",
+      " gh",
+    ]) {
       expect(DEFAULT_SANDBOX_DOCKERFILE).toContain(pkg);
     }
     expect(DEFAULT_SANDBOX_DOCKERFILE).toContain("setup_24.x");

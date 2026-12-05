@@ -45,16 +45,20 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
 
 describe("buildNativeTerminalTmuxCommand", () => {
   it("uses isolated tmux socket and config when available", () => {
-    expect(buildNativeTerminalTmuxCommand({
-      WEBMUX_ISOLATED_TMUX_SOCKET: "webmux-native-demo",
-      WEBMUX_ISOLATED_TMUX_CONFIG: "/tmp/webmux.conf",
-    })).toBe("tmux -L 'webmux-native-demo' -f '/tmp/webmux.conf'");
+    expect(
+      buildNativeTerminalTmuxCommand({
+        WEBMUX_ISOLATED_TMUX_SOCKET: "webmux-native-demo",
+        WEBMUX_ISOLATED_TMUX_CONFIG: "/tmp/webmux.conf",
+      }),
+    ).toBe("tmux -L 'webmux-native-demo' -f '/tmp/webmux.conf'");
   });
 
   it("uses isolated tmux socket without config when available", () => {
-    expect(buildNativeTerminalTmuxCommand({
-      WEBMUX_ISOLATED_TMUX_SOCKET: "webmux-native-demo",
-    })).toBe("tmux -L 'webmux-native-demo'");
+    expect(
+      buildNativeTerminalTmuxCommand({
+        WEBMUX_ISOLATED_TMUX_SOCKET: "webmux-native-demo",
+      }),
+    ).toBe("tmux -L 'webmux-native-demo'");
   });
 
   it("falls back to plain tmux when no isolated settings are present", () => {
@@ -78,13 +82,13 @@ describe("buildNativeTerminalLaunch", () => {
     expect(launch.data.path).toBe("/repo/__worktrees/feature-search");
     expect(launch.data.shellCommand).toContain("/bin/sh -lc");
     expect(launch.data.shellCommand).toContain("wm-native-5111-wt_feature_search");
-    expect(launch.data.shellCommand).toContain("new-session -d -s \"$g_name\" -t");
+    expect(launch.data.shellCommand).toContain('new-session -d -s "$g_name" -t');
     expect(launch.data.shellCommand).toContain("window_name=");
-    expect(launch.data.shellCommand).toContain("grouped_window_target=\"$g_name:=$window_name\"");
+    expect(launch.data.shellCommand).toContain('grouped_window_target="$g_name:=$window_name"');
     expect(launch.data.shellCommand).toContain("wm-project-12345678");
-    expect(launch.data.shellCommand).toContain("attach-session -t \"$g_name\"");
-    expect(launch.data.shellCommand).toContain("set-option -w -t \"$grouped_window_target\" window-size latest");
-    expect(launch.data.shellCommand).not.toContain("set-option -t \"$owner_session_name\"");
+    expect(launch.data.shellCommand).toContain('attach-session -t "$g_name"');
+    expect(launch.data.shellCommand).toContain('set-option -w -t "$grouped_window_target" window-size latest');
+    expect(launch.data.shellCommand).not.toContain('set-option -t "$owner_session_name"');
   });
 
   it("returns not_found when the worktree does not exist", () => {

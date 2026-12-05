@@ -33,7 +33,10 @@ export function notificationToast(notification: AppNotification): NotificationTo
   };
 }
 
-function withoutNotification(list: AppNotification[], target: Pick<AppNotification, "project" | "id">): AppNotification[] {
+function withoutNotification(
+  list: AppNotification[],
+  target: Pick<AppNotification, "project" | "id">,
+): AppNotification[] {
   const key = notificationKey(target);
   return list.filter((notification) => notificationKey(notification) !== key);
 }

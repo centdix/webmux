@@ -33,13 +33,15 @@ export function isValidPortLabel(label: string): boolean {
 function hasRegistrationFields(value: unknown): value is Omit<PortRegistration, "keep"> & { keep?: unknown } {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.projectDir === "string"
-    && typeof v.worktreeId === "string"
-    && typeof v.label === "string"
-    && typeof v.port === "number"
-    && Number.isInteger(v.port)
-    && typeof v.registeredAt === "number"
-    && typeof v.lastSeenRunningAt === "number";
+  return (
+    typeof v.projectDir === "string" &&
+    typeof v.worktreeId === "string" &&
+    typeof v.label === "string" &&
+    typeof v.port === "number" &&
+    Number.isInteger(v.port) &&
+    typeof v.registeredAt === "number" &&
+    typeof v.lastSeenRunningAt === "number"
+  );
 }
 
 /** Validate a persisted entry. Entries written before `keep` existed load as not kept. */
@@ -49,9 +51,7 @@ export function parsePortRegistration(value: unknown): PortRegistration | null {
 }
 
 export function sameRegistrationKey(entry: PortRegistrationKey, key: PortRegistrationKey): boolean {
-  return entry.projectDir === key.projectDir
-    && entry.worktreeId === key.worktreeId
-    && entry.label === key.label;
+  return entry.projectDir === key.projectDir && entry.worktreeId === key.worktreeId && entry.label === key.label;
 }
 
 /** Lowest port in `[start, end]` that no registration holds and that can be bound. */
@@ -73,7 +73,7 @@ export function bumpRunning(
   runningPorts: ReadonlySet<number>,
   now: number,
 ): PortRegistration[] {
-  return entries.map((entry) => runningPorts.has(entry.port) ? { ...entry, lastSeenRunningAt: now } : entry);
+  return entries.map((entry) => (runningPorts.has(entry.port) ? { ...entry, lastSeenRunningAt: now } : entry));
 }
 
 export function expireRegistrations(

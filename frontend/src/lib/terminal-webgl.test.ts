@@ -43,9 +43,11 @@ describe("loadWebglRenderer", () => {
   });
 
   it("disposes the addon when activation fails so the DOM renderer stays", () => {
-    loadWebglRenderer(fakeTerminal(() => {
-      throw new Error("WebGL2 not supported");
-    }));
+    loadWebglRenderer(
+      fakeTerminal(() => {
+        throw new Error("WebGL2 not supported");
+      }),
+    );
 
     expect(MockWebglAddon.instances[0].dispose).toHaveBeenCalledOnce();
   });

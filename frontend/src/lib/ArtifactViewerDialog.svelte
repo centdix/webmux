@@ -11,14 +11,7 @@
 
   const POLL_INTERVAL_MS = 2_000;
 
-  let {
-    project,
-    worktreeId,
-    artifact,
-    sshHost,
-    ide,
-    onclose,
-  }: ArtifactViewerDialogProps = $props();
+  let { project, worktreeId, artifact, sshHost, ide, onclose }: ArtifactViewerDialogProps = $props();
 
   // svelte-ignore state_referenced_locally
   let current = $state<WorktreeArtifact>(artifact);
@@ -72,8 +65,16 @@
       {#if ideUrl}
         <IdeButton url={ideUrl} button />
       {/if}
-      <Btn small class="min-w-24" onclick={() => feedback.copy("path", current.path)} title="Copy path">{feedback.isCopied("path") ? "Copied" : "Copy path"}</Btn>
-      <Btn small class="min-w-28" disabled={content === null} onclick={() => feedback.copy("content", content ?? "")} title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn>
+      <Btn small class="min-w-24" onclick={() => feedback.copy("path", current.path)} title="Copy path"
+        >{feedback.isCopied("path") ? "Copied" : "Copy path"}</Btn
+      >
+      <Btn
+        small
+        class="min-w-28"
+        disabled={content === null}
+        onclick={() => feedback.copy("content", content ?? "")}
+        title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn
+      >
     </div>
   </div>
 
@@ -144,10 +145,20 @@
     line-height: 1.3;
     margin: 1.4em 0 0.6em;
   }
-  .artifact-prose :global(h1) { font-size: 1.6em; }
-  .artifact-prose :global(h2) { font-size: 1.3em; border-bottom: 1px solid var(--color-edge); padding-bottom: 0.25em; }
-  .artifact-prose :global(h3) { font-size: 1.1em; }
-  .artifact-prose :global(:first-child) { margin-top: 0; }
+  .artifact-prose :global(h1) {
+    font-size: 1.6em;
+  }
+  .artifact-prose :global(h2) {
+    font-size: 1.3em;
+    border-bottom: 1px solid var(--color-edge);
+    padding-bottom: 0.25em;
+  }
+  .artifact-prose :global(h3) {
+    font-size: 1.1em;
+  }
+  .artifact-prose :global(:first-child) {
+    margin-top: 0;
+  }
   .artifact-prose :global(p),
   .artifact-prose :global(ul),
   .artifact-prose :global(ol),
@@ -156,11 +167,22 @@
   .artifact-prose :global(blockquote) {
     margin: 0 0 1em;
   }
-  .artifact-prose :global(ul) { list-style: disc; padding-left: 1.5em; }
-  .artifact-prose :global(ol) { list-style: decimal; padding-left: 1.5em; }
+  .artifact-prose :global(ul) {
+    list-style: disc;
+    padding-left: 1.5em;
+  }
+  .artifact-prose :global(ol) {
+    list-style: decimal;
+    padding-left: 1.5em;
+  }
   .artifact-prose :global(li > ul),
-  .artifact-prose :global(li > ol) { margin: 0.25em 0 0; }
-  .artifact-prose :global(a) { color: var(--color-accent); text-decoration: underline; }
+  .artifact-prose :global(li > ol) {
+    margin: 0.25em 0 0;
+  }
+  .artifact-prose :global(a) {
+    color: var(--color-accent);
+    text-decoration: underline;
+  }
   .artifact-prose :global(code) {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 0.88em;
@@ -176,16 +198,36 @@
     padding: 0.75em 1em;
     overflow-x: auto;
   }
-  .artifact-prose :global(pre code) { background: none; border: none; padding: 0; }
+  .artifact-prose :global(pre code) {
+    background: none;
+    border: none;
+    padding: 0;
+  }
   .artifact-prose :global(blockquote) {
     border-left: 3px solid var(--color-edge);
     padding-left: 1em;
     color: var(--color-muted);
   }
-  .artifact-prose :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .artifact-prose :global(table) {
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+  }
   .artifact-prose :global(th),
-  .artifact-prose :global(td) { border: 1px solid var(--color-edge); padding: 0.35em 0.75em; }
-  .artifact-prose :global(th) { background: var(--color-surface); font-weight: 600; }
-  .artifact-prose :global(hr) { border: none; border-top: 1px solid var(--color-edge); margin: 1.5em 0; }
-  .artifact-prose :global(img) { max-width: 100%; }
+  .artifact-prose :global(td) {
+    border: 1px solid var(--color-edge);
+    padding: 0.35em 0.75em;
+  }
+  .artifact-prose :global(th) {
+    background: var(--color-surface);
+    font-weight: 600;
+  }
+  .artifact-prose :global(hr) {
+    border: none;
+    border-top: 1px solid var(--color-edge);
+    margin: 1.5em 0;
+  }
+  .artifact-prose :global(img) {
+    max-width: 100%;
+  }
 </style>

@@ -29,16 +29,19 @@
 </script>
 
 <BaseDialog onclose={oncancel}>
-  <form onsubmit={(event: SubmitEvent) => { event.preventDefault(); if (canSave) onconfirm(selectedProfile); }}>
+  <form
+    onsubmit={(event: SubmitEvent) => {
+      event.preventDefault();
+      if (canSave) onconfirm(selectedProfile);
+    }}
+  >
     <h2 class="text-base mb-1">Worktree profile</h2>
     <p class="text-[11px] text-muted mb-4">{branch}</p>
     <div class="flex flex-col gap-2 mb-4">
       {#each profiles as profileOption (profileOption.name)}
         <label
           class="flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer text-[13px] transition-colors
-            {selectedProfile === profileOption.name
-            ? 'border-accent bg-accent/10'
-            : 'border-edge hover:bg-hover'}"
+            {selectedProfile === profileOption.name ? 'border-accent bg-accent/10' : 'border-edge hover:bg-hover'}"
         >
           <input
             type="radio"

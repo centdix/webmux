@@ -1,8 +1,5 @@
 import type { AgentStatusChangedEvent, RuntimeEvent, RuntimeErrorEvent } from "../domain/events";
-import type {
-  AgentId,
-  RuntimeKind,
-} from "../domain/config";
+import type { AgentId, RuntimeKind } from "../domain/config";
 import type {
   ManagedWorktreeRuntimeState,
   OneshotMeta,
@@ -132,7 +129,11 @@ export class ProjectRuntime {
   /** Update the per-worktree oneshot meta and run outcome in the runtime state.
    *  Called on disarm (watcher or user interaction) and when a new oneshot run is
    *  armed, so the next snapshot picks up the change without waiting for reconciliation. */
-  setOneshot(worktreeId: string, oneshot: OneshotMeta | null, outcome: OneshotOutcome | null): ManagedWorktreeRuntimeState {
+  setOneshot(
+    worktreeId: string,
+    oneshot: OneshotMeta | null,
+    outcome: OneshotOutcome | null,
+  ): ManagedWorktreeRuntimeState {
     const state = this.requireWorktree(worktreeId);
     state.oneshot = oneshot;
     state.oneshotOutcome = outcome;
@@ -154,17 +155,14 @@ export class ProjectRuntime {
 
   getWorktreeByBranch(branch: string): ManagedWorktreeRuntimeState | null {
     const worktreeId = this.worktreeIdsByBranch.get(branch);
-    return worktreeId ? this.worktrees.get(worktreeId) ?? null : null;
+    return worktreeId ? (this.worktrees.get(worktreeId) ?? null) : null;
   }
 
   listWorktrees(): ManagedWorktreeRuntimeState[] {
     return [...this.worktrees.values()].sort((a, b) => a.branch.localeCompare(b.branch));
   }
 
-  setGitState(
-    worktreeId: string,
-    patch: Partial<ManagedWorktreeRuntimeState["git"]>,
-  ): ManagedWorktreeRuntimeState {
+  setGitState(worktreeId: string, patch: Partial<ManagedWorktreeRuntimeState["git"]>): ManagedWorktreeRuntimeState {
     const state = this.requireWorktree(worktreeId);
     if (patch.branch && patch.branch !== state.branch) {
       this.applyBranchChange(state, patch.branch);
@@ -236,11 +234,7 @@ export class ProjectRuntime {
     state.agent.lastError = null;
   }
 
-  private applyRuntimeError(
-    state: ManagedWorktreeRuntimeState,
-    event: RuntimeErrorEvent,
-    timestamp: string,
-  ): void {
+  private applyRuntimeError(state: ManagedWorktreeRuntimeState, event: RuntimeErrorEvent, timestamp: string): void {
     state.agent.lifecycle = "error";
     state.agent.lastError = event.message;
     state.agent.lastEventAt = timestamp;

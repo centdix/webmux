@@ -148,7 +148,9 @@ async function waitForServer(origin: string, server: Bun.Subprocess): Promise<vo
     if (server.exitCode !== null) throw new Error(`backend exited with code ${server.exitCode}`);
     try {
       if ((await fetch(`${origin}/api/projects`)).ok) return;
-    } catch { /* not listening yet */ }
+    } catch {
+      /* not listening yet */
+    }
     await Bun.sleep(200);
   }
   throw new Error("backend did not start within 30s");
@@ -259,7 +261,10 @@ interface ProxyConn {
 }
 
 /** TCP proxy to `targetPort` that counts bytes each way and delays every chunk by `latencyMs`. */
-function startWireProxy(targetPort: number, latencyMs: number): { port: number; counter: WireCounter; stop: () => void } {
+function startWireProxy(
+  targetPort: number,
+  latencyMs: number,
+): { port: number; counter: WireCounter; stop: () => void } {
   const counter: WireCounter = { serverToClient: 0, clientToServer: 0 };
   const later = (fn: () => void): void => {
     if (latencyMs > 0) setTimeout(fn, latencyMs);
@@ -397,7 +402,9 @@ class TerminalClient {
   }
 
   async close(): Promise<void> {
-    const closed = new Promise<void>((res) => { this.ws.onclose = (): void => res(); });
+    const closed = new Promise<void>((res) => {
+      this.ws.onclose = (): void => res();
+    });
     this.ws.close();
     await closed;
   }
@@ -489,7 +496,12 @@ async function main(): Promise<BenchResult> {
   const origin = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
     ["bash", join(repoRoot, "scripts/run-with-isolated-tmux.sh"), "bun", join(repoRoot, "backend/src/server.ts")],
-    { cwd: projectDir, env: backendEnv(port), stdout: Bun.file(join(tmp, "server.log")), stderr: Bun.file(join(tmp, "server.err.log")) },
+    {
+      cwd: projectDir,
+      env: backendEnv(port),
+      stdout: Bun.file(join(tmp, "server.log")),
+      stderr: Bun.file(join(tmp, "server.err.log")),
+    },
   );
   cleanupTasks.push(async () => {
     server.kill("SIGTERM");
@@ -564,7 +576,8 @@ try {
   console.error(`[bench] ${err instanceof Error ? err.message : String(err)}`);
   for (const log of ["server.log", "server.err.log"]) {
     const path = join(tmp, log);
-    if (existsSync(path)) console.error(`--- ${log} (tail) ---\n${readFileSync(path, "utf8").split("\n").slice(-20).join("\n")}`);
+    if (existsSync(path))
+      console.error(`--- ${log} (tail) ---\n${readFileSync(path, "utf8").split("\n").slice(-20).join("\n")}`);
   }
   process.exitCode = 1;
 } finally {

@@ -20,9 +20,13 @@ export async function buildClaudeStreamingLaunchContext(input: {
 
   const dotenvValues = await loadDotenvLocal(input.worktreePath);
   return {
-    env: buildRuntimeEnvMap(input.meta, {
-      WEBMUX_WORKTREE_PATH: input.worktreePath,
-    }, dotenvValues),
+    env: buildRuntimeEnvMap(
+      input.meta,
+      {
+        WEBMUX_WORKTREE_PATH: input.worktreePath,
+      },
+      dotenvValues,
+    ),
     permissionMode: input.profile.yolo === true ? "bypassPermissions" : null,
     systemPrompt: [input.profile.systemPrompt, buildWebmuxCliSystemPrompt()]
       .filter((part): part is string => part !== undefined && part.length > 0)

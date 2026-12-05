@@ -57,11 +57,7 @@ function resolveWebmuxPath(): string | null {
  *  `webmux project add` would. Used by `service install` (the current repo).
  *  Skipped when there's no path, when it has no webmux config, or when it is
  *  already registered. */
-export function shouldPersistProject(
-  root: string | null,
-  hasWebmuxConfig: boolean,
-  existingPaths: string[],
-): boolean {
+export function shouldPersistProject(root: string | null, hasWebmuxConfig: boolean, existingPaths: string[]): boolean {
   if (!root || !hasWebmuxConfig) return false;
   return !existingPaths.includes(root);
 }
@@ -77,7 +73,9 @@ function hasWebmuxConfig(root: string): boolean {
 function cwdProjectToPersist(): string | null {
   const gitRoot = getGitRoot();
   if (!gitRoot) return null;
-  const existingPaths = createProjectsRegistry().list().map((entry) => entry.path);
+  const existingPaths = createProjectsRegistry()
+    .list()
+    .map((entry) => entry.path);
   return shouldPersistProject(gitRoot, hasWebmuxConfig(gitRoot), existingPaths) ? gitRoot : null;
 }
 
@@ -116,7 +114,8 @@ function generateSystemdUnit(config: ServiceConfig): string {
   // Sort by key so reinstalls / regenerations produce stable output regardless
   // of which order the user passed --env flags or which order Object.keys
   // happens to iterate.
-  const extra = Object.keys(config.envVars).sort()
+  const extra = Object.keys(config.envVars)
+    .sort()
     .map((key) => `Environment=${key}=${config.envVars[key]}`)
     .join("\n");
   return `[Unit]
@@ -136,16 +135,16 @@ WantedBy=default.target
 }
 
 function escapePlistText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function generateLaunchdPlist(config: ServiceConfig): string {
   const logPath = join(homedir(), "Library", "Logs", `webmux-${config.serviceName}.log`);
-  const extra = Object.keys(config.envVars).sort()
-    .map((key) => `    <key>${escapePlistText(key)}</key>\n    <string>${escapePlistText(config.envVars[key])}</string>`)
+  const extra = Object.keys(config.envVars)
+    .sort()
+    .map(
+      (key) => `    <key>${escapePlistText(key)}</key>\n    <string>${escapePlistText(config.envVars[key])}</string>`,
+    )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -210,10 +209,7 @@ export function readPortFromUnit(filePath: string): number | null {
 }
 
 function unescapePlistText(value: string): string {
-  return value
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+  return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
 /** Extract user-set env vars from an existing unit file. Strips out the keys
@@ -259,9 +255,10 @@ export function parseInstalledServiceConfig(
   if (port === null) return null;
 
   const fileBase = basename(filePath);
-  const serviceName = platform === "linux"
-    ? fileBase.replace(/\.service$/, "")
-    : fileBase.replace(/^com\.webmux\./, "").replace(/\.plist$/, "");
+  const serviceName =
+    platform === "linux"
+      ? fileBase.replace(/\.service$/, "")
+      : fileBase.replace(/^com\.webmux\./, "").replace(/\.plist$/, "");
 
   const envVars = readEnvVarsFromUnit(filePath, platform);
 
@@ -283,9 +280,7 @@ function installCommands(config: ServiceConfig): Command[] {
       ["systemctl", ["--user", "enable", "--now", config.serviceName]],
     ];
   }
-  return [
-    ["launchctl", ["load", "-w", launchdPlistPath(config.serviceName)]],
-  ];
+  return [["launchctl", ["load", "-w", launchdPlistPath(config.serviceName)]]];
 }
 
 function uninstallCommands(config: ServiceConfig): Command[] {
@@ -295,9 +290,7 @@ function uninstallCommands(config: ServiceConfig): Command[] {
       ["systemctl", ["--user", "disable", config.serviceName]],
     ];
   }
-  return [
-    ["launchctl", ["unload", "-w", launchdPlistPath(config.serviceName)]],
-  ];
+  return [["launchctl", ["unload", "-w", launchdPlistPath(config.serviceName)]]];
 }
 
 export function restartCommands(config: ServiceConfig): Command[] {
@@ -361,11 +354,7 @@ export function resolveEnvVars(opts: {
   for (const [key, value] of Object.entries(opts.cliEnv)) {
     const prior = envVars[key];
     envVars[key] = value;
-    notes.push(
-      prior === undefined
-        ? `  ${key}  (from --env)`
-        : `  ${key}  (from --env, overrides previous value)`,
-    );
+    notes.push(prior === undefined ? `  ${key}  (from --env)` : `  ${key}  (from --env, overrides previous value)`);
   }
 
   return { envVars, notes };
@@ -567,18 +556,17 @@ async function uninstall(config: ServiceConfig, autoConfirm: boolean): Promise<n
   const commands = uninstallCommands(config);
 
   p.note(
-    [
-      `File to remove: ${filePath}`,
-      "",
-      "Commands to run:",
-      ...commands.map((c) => `  $ ${formatCommand(c)}`),
-    ].join("\n"),
+    [`File to remove: ${filePath}`, "", "Commands to run:", ...commands.map((c) => `  $ ${formatCommand(c)}`)].join(
+      "\n",
+    ),
     "Uninstall service",
   );
 
   const decision = resolveConfirmDecision(autoConfirm, isInteractive());
   if (decision === "abort-noninteractive") {
-    throw new CommandUsageError("Non-interactive environment — not uninstalling. Re-run with --yes to confirm and apply the plan above.");
+    throw new CommandUsageError(
+      "Non-interactive environment — not uninstalling. Re-run with --yes to confirm and apply the plan above.",
+    );
   }
   if (decision === "prompt") {
     const ok = await p.confirm({ message: "Proceed?" });
@@ -627,11 +615,16 @@ export interface ServiceStatusJson {
 function status(config: ServiceConfig, json: boolean): number {
   requireInstalled(config);
 
-  const result = config.platform === "linux"
-    ? run("systemctl", ["--user", "status", config.serviceName])
-    : run("launchctl", ["list", `com.webmux.${config.serviceName}`]);
+  const result =
+    config.platform === "linux"
+      ? run("systemctl", ["--user", "status", config.serviceName])
+      : run("launchctl", ["list", `com.webmux.${config.serviceName}`]);
   if (json) {
-    const statusJson: ServiceStatusJson = { installed: true, running: result.success, port: readPortFromUnit(serviceFilePath(config)) };
+    const statusJson: ServiceStatusJson = {
+      installed: true,
+      running: result.success,
+      port: readPortFromUnit(serviceFilePath(config)),
+    };
     console.log(formatJson(statusJson));
   } else {
     printRunResult(result);
@@ -644,10 +637,10 @@ async function logs(config: ServiceConfig): Promise<number> {
 
   let proc: ReturnType<typeof Bun.spawn>;
   if (config.platform === "linux") {
-    proc = Bun.spawn(
-      ["journalctl", "--user", "-u", config.serviceName, "-f", "--no-pager"],
-      { stdout: "inherit", stderr: "inherit" },
-    );
+    proc = Bun.spawn(["journalctl", "--user", "-u", config.serviceName, "-f", "--no-pager"], {
+      stdout: "inherit",
+      stderr: "inherit",
+    });
   } else {
     const logPath = join(homedir(), "Library", "Logs", `webmux-${config.serviceName}.log`);
     if (!existsSync(logPath)) throw new NotFoundError(`Log file not found: ${logPath}`);
@@ -694,7 +687,8 @@ export function parseServiceArgs(args: string[]): ParsedServiceCommand | null {
 }
 
 async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<number> {
-  if (json && parsed.action !== "status") throw new CommandUsageError(`webmux service ${parsed.action} has no JSON output`);
+  if (json && parsed.action !== "status")
+    throw new CommandUsageError(`webmux service ${parsed.action} has no JSON output`);
   const platform = getPlatform();
   if (!platform) {
     throw new Error(`Unsupported platform: ${process.platform}. Only linux and macOS are supported.`);
@@ -717,9 +711,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
     if (!printDependencyReport(checkDependencies())) return EXIT_CODES.failed;
     const existing = isInstalledAt(platform, serviceName)
       ? readEnvVarsFromUnit(
-          platform === "linux"
-            ? systemdUnitPath(serviceName)
-            : launchdPlistPath(serviceName),
+          platform === "linux" ? systemdUnitPath(serviceName) : launchdPlistPath(serviceName),
           platform,
         )
       : {};
@@ -771,8 +763,6 @@ export default async function service(args: string[], json = false): Promise<num
 }
 
 function isInstalledAt(platform: Platform, serviceName: string): boolean {
-  const path = platform === "linux"
-    ? systemdUnitPath(serviceName)
-    : launchdPlistPath(serviceName);
+  const path = platform === "linux" ? systemdUnitPath(serviceName) : launchdPlistPath(serviceName);
   return existsSync(path);
 }

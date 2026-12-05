@@ -33,12 +33,7 @@ export function isValidEnvKey(key: string): boolean {
  *  `assets` are owned at the root (the SPA still lives under `/<prefix>/`);
  *  `worktrees` is a static hub route under `/api/projects/`, where every
  *  project's routes are mounted. */
-export const RESERVED_PROJECT_PREFIXES: ReadonlySet<string> = new Set([
-  "api",
-  "ws",
-  "assets",
-  "worktrees",
-]);
+export const RESERVED_PROJECT_PREFIXES: ReadonlySet<string> = new Set(["api", "ws", "assets", "worktrees"]);
 
 /** Sanitize a string into a URL-path-friendly prefix: lowercase, hyphenated,
  *  alphanumeric only. Returns empty if nothing usable remains. */

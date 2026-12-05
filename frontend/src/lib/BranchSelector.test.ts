@@ -2,10 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/sv
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BranchSelector from "./BranchSelector.svelte";
 
-const BRANCHES = [
-  { name: "main" },
-  { name: "release/base" },
-];
+const BRANCHES = [{ name: "main" }, { name: "release/base" }];
 
 describe("BranchSelector", () => {
   afterEach(() => {

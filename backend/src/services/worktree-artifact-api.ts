@@ -20,9 +20,7 @@ export interface ArtifactWorktree {
   path: string;
 }
 
-type FileStat =
-  | { ok: true; isFile: boolean; mtimeMs: number; size: number }
-  | { ok: false; code: string };
+type FileStat = { ok: true; isFile: boolean; mtimeMs: number; size: number } | { ok: false; code: string };
 
 async function statFile(path: string): Promise<FileStat> {
   try {
@@ -97,7 +95,10 @@ export async function registerWorktreeArtifact(
   return jsonResponse(await toView(artifact));
 }
 
-export async function listWorktreeArtifacts(deps: WorktreeArtifactApiDeps, worktree: ArtifactWorktree): Promise<Response> {
+export async function listWorktreeArtifacts(
+  deps: WorktreeArtifactApiDeps,
+  worktree: ArtifactWorktree,
+): Promise<Response> {
   const artifacts = await readWorktreeArtifacts(await deps.resolveGitDir(worktree.path));
   return jsonResponse({ artifacts: await Promise.all(artifacts.map(toView)) });
 }
@@ -131,7 +132,9 @@ export async function fetchWorktreeArtifactContent(
 
   const stats = await statFile(artifact.path);
   if (!stats.ok || !stats.isFile) return errorResponse(`Artifact file is missing: ${artifact.path}`, 404);
-  const bytes = await Bun.file(artifact.path).slice(0, MAX_ARTIFACT_CONTENT_BYTES + 1).arrayBuffer();
+  const bytes = await Bun.file(artifact.path)
+    .slice(0, MAX_ARTIFACT_CONTENT_BYTES + 1)
+    .arrayBuffer();
   if (bytes.byteLength > MAX_ARTIFACT_CONTENT_BYTES) {
     return errorResponse(`Artifact is larger than ${MAX_ARTIFACT_CONTENT_BYTES} bytes: ${artifact.path}`, 413);
   }

@@ -39,7 +39,9 @@ function buildDockerRuntimeBootstrap(runtimeEnvPath: string): string {
  */
 export function buildSandboxInstallCommand(install: string, binary?: string): string {
   const isInstalled = binary ? `command -v ${binary} >/dev/null 2>&1` : null;
-  const notice = binary ? `webmux: installing ${binary} in the sandbox...` : "webmux: running the agent's sandbox install...";
+  const notice = binary
+    ? `webmux: installing ${binary} in the sandbox...`
+    : "webmux: running the agent's sandbox install...";
   // The install runs as its own `sh -c` so a trailing `;`, `&` or comment in a
   // user-supplied command cannot break the surrounding script.
   const script = `${isInstalled ? `${isInstalled} || ` : ""}{ echo ${quoteShell(notice)}; sh -c ${quoteShell(install)}; }`;
@@ -89,9 +91,7 @@ function buildCustomAgentExports(input: {
     [CUSTOM_AGENT_TEMPLATE_VARS.PROFILE, input.profileName],
   ];
 
-  return envEntries
-    .map(([key, value]) => `export ${key}=${quoteShell(value)}`)
-    .join("; ");
+  return envEntries.map(([key, value]) => `export ${key}=${quoteShell(value)}`).join("; ");
 }
 
 function buildCustomAgentInvocation(input: {
@@ -104,9 +104,10 @@ function buildCustomAgentInvocation(input: {
   profileName: string;
   launchMode?: AgentLaunchMode;
 }): string {
-  const template = input.launchMode === "resume" && input.agent.implementation.config.resumeCommand
-    ? input.agent.implementation.config.resumeCommand
-    : input.agent.implementation.config.startCommand;
+  const template =
+    input.launchMode === "resume" && input.agent.implementation.config.resumeCommand
+      ? input.agent.implementation.config.resumeCommand
+      : input.agent.implementation.config.startCommand;
   const exports = buildCustomAgentExports(input);
   const renderedCommand = renderCustomCommandTemplate(template);
   return `${exports}; ${renderedCommand}`;
@@ -188,10 +189,7 @@ function buildDockerExecCommand(input: {
   ].join(" ");
 }
 
-export function buildManagedShellCommand(
-  runtimeEnvPath: string,
-  shellPath = Bun.env.SHELL || "/bin/bash",
-): string {
+export function buildManagedShellCommand(runtimeEnvPath: string, shellPath = Bun.env.SHELL || "/bin/bash"): string {
   return `bash -lc ${quoteShell(`${buildRuntimeBootstrap(runtimeEnvPath)}; exec ${quoteShell(shellPath)} -i`)}`;
 }
 

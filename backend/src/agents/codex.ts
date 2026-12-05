@@ -1,18 +1,8 @@
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import {
-  home,
-  type HookConfigFile,
-  newestFirst,
-  quoteShell,
-  type StampedSession,
-} from "./shared";
-import type {
-  AgentAdapter,
-  BuiltInLaunchInput,
-  RuntimeArtifactsContext,
-} from "./types";
+import { home, type HookConfigFile, newestFirst, quoteShell, type StampedSession } from "./shared";
+import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildCodexInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";
@@ -151,18 +141,19 @@ function buildCodexHookSettings(input: { agentCtlPath: string }): HookConfigFile
 function commandStartsWithAgentCtl(command: string, agentCtlPath: string): boolean {
   const trimmedCommand = command.trimStart();
   const quotedAgentCtlPath = quoteShell(agentCtlPath);
-  return trimmedCommand === agentCtlPath
-    || trimmedCommand.startsWith(`${agentCtlPath} `)
-    || trimmedCommand === quotedAgentCtlPath
-    || trimmedCommand.startsWith(`${quotedAgentCtlPath} `);
+  return (
+    trimmedCommand === agentCtlPath ||
+    trimmedCommand.startsWith(`${agentCtlPath} `) ||
+    trimmedCommand === quotedAgentCtlPath ||
+    trimmedCommand.startsWith(`${quotedAgentCtlPath} `)
+  );
 }
 
 function isWebmuxHookGroup(group: unknown, agentCtlPath: string): boolean {
   if (!isRecord(group) || !Array.isArray(group.hooks)) return false;
-  return group.hooks.some((hook) =>
-    isRecord(hook)
-    && typeof hook.command === "string"
-    && commandStartsWithAgentCtl(hook.command, agentCtlPath)
+  return group.hooks.some(
+    (hook) =>
+      isRecord(hook) && typeof hook.command === "string" && commandStartsWithAgentCtl(hook.command, agentCtlPath),
   );
 }
 

@@ -96,7 +96,8 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     docker,
     reconciliation: reconciliationService,
     portRegistrations,
-    hasMergedPr: (worktreeId) => projectRuntime.getWorktree(worktreeId)?.prs.some((pr) => pr.state === "merged") ?? false,
+    hasMergedPr: (worktreeId) =>
+      projectRuntime.getWorktree(worktreeId)?.prs.some((pr) => pr.state === "merged") ?? false,
     hooks,
     autoName,
     onCreateProgress: (progress) => {

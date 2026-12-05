@@ -95,7 +95,9 @@ describe("project-scoped network calls", () => {
 
   it("addresses tab and agents conversation calls by worktree id", async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) =>
-      urlOf(input).endsWith("/tabs") ? new Response(JSON.stringify({ tab: {} }), { status: 201, headers: { "content-type": "application/json" } }) : jsonResponse({ ok: true })
+      urlOf(input).endsWith("/tabs")
+        ? new Response(JSON.stringify({ tab: {} }), { status: 201, headers: { "content-type": "application/json" } })
+        : jsonResponse({ ok: true }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -209,13 +211,24 @@ describe("notifications", () => {
   }
 
   function notification(project: string, id: number): AppNotification {
-    return { id, project, worktreeId: "wt-main", branch: "main", type: "agent_stopped", message: "Agent stopped on main", timestamp: 1 };
+    return {
+      id,
+      project,
+      worktreeId: "wt-main",
+      branch: "main",
+      type: "agent_stopped",
+      message: "Agent stopped on main",
+      timestamp: 1,
+    };
   }
 
   it("subscribeNotifications opens the hub stream", async () => {
     const source = stubEventSource();
     const api = await loadApi();
-    api.subscribeNotifications(() => {}, () => {});
+    api.subscribeNotifications(
+      () => {},
+      () => {},
+    );
 
     expect(source.urls).toEqual(["/api/notifications/stream"]);
   });
@@ -226,7 +239,11 @@ describe("notifications", () => {
     const initial: AppNotification[] = [];
     const live: AppNotification[] = [];
     const dismissed: NotificationDismissal[] = [];
-    api.subscribeNotifications((n) => live.push(n), (d) => dismissed.push(d), (n) => initial.push(n));
+    api.subscribeNotifications(
+      (n) => live.push(n),
+      (d) => dismissed.push(d),
+      (n) => initial.push(n),
+    );
 
     source.emit("initial", notification("other", 1));
     source.emit("initial", notification("myproject", 1));
@@ -234,23 +251,33 @@ describe("notifications", () => {
     source.emit("dismiss", { project: "other", id: 4 });
     source.emit("notification", { malformed: true });
 
-    expect(initial.map((n) => [n.project, n.id])).toEqual([["other", 1], ["myproject", 1]]);
+    expect(initial.map((n) => [n.project, n.id])).toEqual([
+      ["other", 1],
+      ["myproject", 1],
+    ]);
     expect(live.map((n) => [n.project, n.id])).toEqual([["other", 3]]);
     expect(dismissed).toEqual([{ project: "other", id: 4 }]);
   });
 
   it("fetchAllProjectWorktrees tags each worktree with its project and keeps its id", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
-      projects: [
-        { prefix: "alpha", name: "Alpha", worktrees: [snapshot("main")], pendingCreations: [], error: null },
-        { prefix: "beta", name: "Beta", worktrees: [], pendingCreations: [], error: "boom" },
-      ],
-    })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          projects: [
+            { prefix: "alpha", name: "Alpha", worktrees: [snapshot("main")], pendingCreations: [], error: null },
+            { prefix: "beta", name: "Beta", worktrees: [], pendingCreations: [], error: "boom" },
+          ],
+        }),
+      ),
+    );
     const api = await loadApi();
 
     const projects = await api.fetchAllProjectWorktrees();
 
-    expect(projects.map((p) => [p.prefix, p.error, p.worktrees.map((w) => `${w.project}/${w.branch}#${w.id}`)])).toEqual([
+    expect(
+      projects.map((p) => [p.prefix, p.error, p.worktrees.map((w) => `${w.project}/${w.branch}#${w.id}`)]),
+    ).toEqual([
       ["alpha", null, ["alpha/main#wt-main"]],
       ["beta", "boom", []],
     ]);
@@ -265,9 +292,14 @@ describe("notifications", () => {
       phase: "naming_branch",
       source: "ui",
     };
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
-      projects: [{ prefix: "alpha", name: "Alpha", worktrees: [], pendingCreations: [pending], error: null }],
-    })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          projects: [{ prefix: "alpha", name: "Alpha", worktrees: [], pendingCreations: [pending], error: null }],
+        }),
+      ),
+    );
     const api = await loadApi();
 
     const projects = await api.fetchAllProjectWorktrees();
@@ -290,10 +322,13 @@ describe("notifications", () => {
   });
 
   it("dismissNotification posts to the notification's own project", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const api = await loadApi();
@@ -311,7 +346,9 @@ describe("resolveInitialProject", () => {
     const projects = prefixes.map((prefix) => ({ prefix, name: prefix, path: `/repos/${prefix}`, active: false }));
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ projects }), { headers: { "content-type": "application/json" } })),
+      vi.fn(
+        async () => new Response(JSON.stringify({ projects }), { headers: { "content-type": "application/json" } }),
+      ),
     );
   }
 
@@ -342,7 +379,13 @@ describe("resolveInitialProject", () => {
   it("reports an error instead of none when the list fails to load", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ error: "boom" }), { status: 500, headers: { "content-type": "application/json" } })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "boom" }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
     );
 
     expect((await resolve()).kind).toBe("error");
@@ -360,19 +403,29 @@ describe("worktree artifacts", () => {
   });
 
   it("reads raw content and the mtime header", async () => {
-    const fetchMock = vi.fn(async (_input: string | URL | Request) =>
-      new Response("<h1>hi</h1>", { headers: { "X-Artifact-Mtime": "1234.5" } }));
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request) =>
+        new Response("<h1>hi</h1>", { headers: { "X-Artifact-Mtime": "1234.5" } }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const api = await loadApi();
 
-    expect(await api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).toEqual({ content: "<h1>hi</h1>", mtimeMs: 1234.5 });
+    expect(await api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).toEqual({
+      content: "<h1>hi</h1>",
+      mtimeMs: 1234.5,
+    });
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/projects/webmux/worktrees/wt_1/artifacts/plan/content");
   });
 
   it("surfaces the server error when the content cannot be read", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Artifact file is missing: /a.md" }), { status: 404 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Artifact file is missing: /a.md" }), { status: 404 })),
+    );
     const api = await loadApi();
 
-    await expect(api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).rejects.toThrow("Artifact file is missing: /a.md");
+    await expect(api.fetchWorktreeArtifactContent("webmux", "wt_1", "plan")).rejects.toThrow(
+      "Artifact file is missing: /a.md",
+    );
   });
 });

@@ -28,7 +28,10 @@ export function getRootUsage(): string {
     `  ${ROOT_SYNOPSIS}`,
     "",
     "Commands:",
-    ...formatRows(COMMANDS.map((command) => ({ label: `webmux ${command.name}`, help: command.summary })), 20),
+    ...formatRows(
+      COMMANDS.map((command) => ({ label: `webmux ${command.name}`, help: command.summary })),
+      20,
+    ),
     "",
     "Options:",
     ...formatFlagRows(ROOT_FLAGS, 20),
@@ -88,11 +91,11 @@ export function toCommandJson(spec: CommandSpec): HelpCommandJson {
   return {
     name: spec.name,
     summary: spec.summary,
-    usage: [...spec.usage ?? [`webmux ${spec.name}`]],
-    description: [...spec.description ?? []],
+    usage: [...(spec.usage ?? [`webmux ${spec.name}`])],
+    description: [...(spec.description ?? [])],
     flags: visibleFlagsJson(commandFlags(spec)),
-    subcommands: [...spec.subcommands ?? []],
-    exitCodes: [...spec.exitCodes ?? []],
+    subcommands: [...(spec.subcommands ?? [])],
+    exitCodes: [...(spec.exitCodes ?? [])],
     json: spec.json === undefined ? null : typeof spec.json === "string" ? [spec.json] : [...spec.json],
   };
 }
@@ -120,7 +123,10 @@ export interface HelpCommandOptions {
 }
 
 /** `webmux help [<command>] [--json]`. With a command and `--json`, prints only that command's entry. */
-export function runHelpCommand(args: string[], { json = false, stdout = console.log }: HelpCommandOptions = {}): number {
+export function runHelpCommand(
+  args: string[],
+  { json = false, stdout = console.log }: HelpCommandOptions = {},
+): number {
   const parsed = parseCommandArgs("help", args);
   if (!parsed) {
     stdout(getCommandUsage("help"));

@@ -8,9 +8,7 @@ afterEach(() => {
   cleanup();
 });
 
-function createToast(
-  overrides: Partial<ToastItem> = {},
-): ToastItem {
+function createToast(overrides: Partial<ToastItem> = {}): ToastItem {
   return {
     id: "notification:1",
     source: "notification",
@@ -23,9 +21,7 @@ function createToast(
   };
 }
 
-function createNotification(
-  overrides: Partial<AppNotification> = {},
-): AppNotification {
+function createNotification(overrides: Partial<AppNotification> = {}): AppNotification {
   return {
     id: 1,
     project: "webmux",

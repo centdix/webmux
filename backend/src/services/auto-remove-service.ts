@@ -22,8 +22,9 @@ export interface AutoRemoveDependencies {
 
 /** Check all worktrees for merged PRs and remove clean ones. */
 export async function runAutoRemove(deps: AutoRemoveDependencies): Promise<void> {
-  const worktrees = (await deps.git.listLiveWorktrees(deps.projectRoot))
-    .filter((e) => !e.bare && e.branch !== null && e.path !== deps.projectRoot);
+  const worktrees = (await deps.git.listLiveWorktrees(deps.projectRoot)).filter(
+    (e) => !e.bare && e.branch !== null && e.path !== deps.projectRoot,
+  );
   if (worktrees.length === 0) return;
 
   const branchStates = await deps.getBranchPrStates();

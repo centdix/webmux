@@ -1,7 +1,14 @@
 <script lang="ts">
   import type { WorktreeTab } from "./types";
 
-  let { tabs, activeTabId, busy = false, oncreate, onselect, ondelete }: {
+  let {
+    tabs,
+    activeTabId,
+    busy = false,
+    oncreate,
+    onselect,
+    ondelete,
+  }: {
     tabs: WorktreeTab[];
     activeTabId: string | null;
     busy?: boolean;
@@ -13,12 +20,13 @@
 
 <nav class="flex items-stretch bg-topbar border-b border-edge overflow-x-auto tab-bar">
   {#each tabs as tab (tab.tabId)}
-    <div
-      class="flex items-center border-r border-edge {activeTabId === tab.tabId ? 'tab-active' : ''}"
-    >
+    <div class="flex items-center border-r border-edge {activeTabId === tab.tabId ? 'tab-active' : ''}">
       <button
         type="button"
-        class="px-3 py-2 text-sm font-medium whitespace-nowrap cursor-pointer border-none bg-transparent {activeTabId === tab.tabId ? 'text-accent' : 'text-muted hover:text-accent'}"
+        class="px-3 py-2 text-sm font-medium whitespace-nowrap cursor-pointer border-none bg-transparent {activeTabId ===
+        tab.tabId
+          ? 'text-accent'
+          : 'text-muted hover:text-accent'}"
         onclick={() => onselect(tab.tabId)}
       >
         {tab.label}

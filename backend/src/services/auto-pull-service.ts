@@ -65,10 +65,7 @@ export async function forcePullMainBranch(deps: AutoPullDependencies): Promise<A
 
 /** Start periodic auto-pull of the main branch.
  *  Returns a cleanup function that stops the monitor. */
-export function startAutoPullMonitor(
-  deps: AutoPullDependencies,
-  intervalMs: number,
-): () => void {
+export function startAutoPullMonitor(deps: AutoPullDependencies, intervalMs: number): () => void {
   log.info(`[auto-pull] monitor started (interval: ${intervalMs}ms)`);
 
   const run = async (): Promise<void> => {

@@ -42,7 +42,10 @@ describe("resolveRouteWorktree", () => {
   it("returns a known id with its current branch without reconciling", async () => {
     const fixture = makeDeps({ "wt-a": "feature/renamed" });
 
-    expect(await resolveRouteWorktree("wt-a", fixture.deps, IDLE)).toEqual({ worktreeId: "wt-a", branch: "feature/renamed" });
+    expect(await resolveRouteWorktree("wt-a", fixture.deps, IDLE)).toEqual({
+      worktreeId: "wt-a",
+      branch: "feature/renamed",
+    });
     expect(fixture.reconciles).toBe(0);
   });
 
@@ -133,7 +136,9 @@ describe("resolveRouteWorktree", () => {
 describe("resolveRouteWorktree logging", () => {
   async function capture(fn: () => Promise<unknown>): Promise<string[]> {
     const lines: string[] = [];
-    const record = (msg: string): void => { lines.push(msg); };
+    const record = (msg: string): void => {
+      lines.push(msg);
+    };
     const logSpy = spyOn(console, "log").mockImplementation(record);
     const warnSpy = spyOn(console, "warn").mockImplementation(record);
     try {
@@ -147,17 +152,20 @@ describe("resolveRouteWorktree logging", () => {
 
   it("logs why it answers 404 and 409, and nothing on success", async () => {
     const missing = makeDeps({});
-    expect((await capture(() => resolveRouteWorktree("gone", missing.deps, ANY))).join("\n"))
-      .toContain("[route] 404 worktreeId=gone: missing from runtime, still missing after forced reconcile");
+    expect((await capture(() => resolveRouteWorktree("gone", missing.deps, ANY))).join("\n")).toContain(
+      "[route] 404 worktreeId=gone: missing from runtime, still missing after forced reconcile",
+    );
 
     const creating = makeDeps({}, {}, ["wt-new"]);
-    expect((await capture(() => resolveRouteWorktree("wt-new", creating.deps, ANY))).join("\n"))
-      .toContain("[route] 409 worktreeId=wt-new: missing from runtime while being created");
+    expect((await capture(() => resolveRouteWorktree("wt-new", creating.deps, ANY))).join("\n")).toContain(
+      "[route] 409 worktreeId=wt-new: missing from runtime while being created",
+    );
 
     const removing = makeDeps({});
     await removing.guards.withRemoving("wt-a", "feature/a", async () => {
-      expect((await capture(() => resolveRouteWorktree("wt-a", removing.deps, ANY))).join("\n"))
-        .toContain("[route] 409 worktreeId=wt-a: missing from runtime while being removed");
+      expect((await capture(() => resolveRouteWorktree("wt-a", removing.deps, ANY))).join("\n")).toContain(
+        "[route] 409 worktreeId=wt-a: missing from runtime while being removed",
+      );
     });
 
     const known = makeDeps({ "wt-a": "feature/a" });
@@ -180,9 +188,11 @@ describe("WorktreeBusyGuards", () => {
   it("releases the lock when the operation throws", async () => {
     const guards = new WorktreeBusyGuards(() => false);
 
-    await expect(guards.withRemoving("wt-a", "feature/a", async () => {
-      throw new Error("boom");
-    })).rejects.toThrow("boom");
+    await expect(
+      guards.withRemoving("wt-a", "feature/a", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
     expect(guards.isRemoving("wt-a")).toBe(false);
   });
 

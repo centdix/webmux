@@ -13,8 +13,7 @@ export interface RuntimeNotification {
 }
 
 export type NotificationEvent =
-  | { event: "notification"; data: RuntimeNotification }
-  | { event: "dismiss"; data: NotificationDismissal };
+  { event: "notification"; data: RuntimeNotification } | { event: "dismiss"; data: NotificationDismissal };
 
 export type NotificationListener = (event: NotificationEvent) => void;
 
@@ -41,7 +40,10 @@ export class NotificationService {
 
   /** `project` is the prefix stamped on every notification so merged streams
    *  can tell projects apart (ids are only unique per project). */
-  constructor(readonly project: string, private readonly maxItems = 50) {}
+  constructor(
+    readonly project: string,
+    private readonly maxItems = 50,
+  ) {}
 
   list(): RuntimeNotification[] {
     return [...this.notifications];

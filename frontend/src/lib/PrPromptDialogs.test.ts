@@ -48,7 +48,9 @@ describe("PR prompt dialogs send to the worktree by id", () => {
 
   it("CiDetailsDialog asks the agent to fix a check", async () => {
     vi.mocked(api.fetchCiLogs).mockResolvedValue({ logs: "test\tboom" });
-    render(CiDetailsDialog, { props: { project: "myproject", pr, worktreeId: "wt-ci", onclose: vi.fn(), onfixsuccess: vi.fn() } });
+    render(CiDetailsDialog, {
+      props: { project: "myproject", pr, worktreeId: "wt-ci", onclose: vi.fn(), onfixsuccess: vi.fn() },
+    });
 
     await fireEvent.click(screen.getByRole("button", { name: "View logs" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Ask agent to fix" }));
@@ -57,7 +59,9 @@ describe("PR prompt dialogs send to the worktree by id", () => {
   });
 
   it("CommentReviewDialog sends the selected comments", async () => {
-    render(CommentReviewDialog, { props: { project: "myproject", pr, worktreeId: "wt-review", onclose: vi.fn(), onsendsuccess: vi.fn() } });
+    render(CommentReviewDialog, {
+      props: { project: "myproject", pr, worktreeId: "wt-review", onclose: vi.fn(), onsendsuccess: vi.fn() },
+    });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Send 1 to agent" }));
 

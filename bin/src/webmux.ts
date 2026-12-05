@@ -7,7 +7,19 @@ import type { Subprocess } from "bun";
 import pkg from "../../package.json";
 import { webmuxConfigEnvPath } from "../../backend/src/adapters/webmux-paths";
 import { applyEnvText } from "./env-file";
-import { CommandUsageError, ROOT_FLAGS, commandWantsJson, getCommandUsage, isCommandName, isWorktreeCommandName, parseNoArgCommand, supportsJson, tokenizeArgs, type CommandName, type WorktreeCommandName } from "./commands";
+import {
+  CommandUsageError,
+  ROOT_FLAGS,
+  commandWantsJson,
+  getCommandUsage,
+  isCommandName,
+  isWorktreeCommandName,
+  parseNoArgCommand,
+  supportsJson,
+  tokenizeArgs,
+  type CommandName,
+  type WorktreeCommandName,
+} from "./commands";
 import { reportError } from "./errors";
 import { EXIT_CODES } from "./exit-codes";
 import { getRootUsage } from "./help";
@@ -96,12 +108,13 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
 
   if (deprecatedPort) {
     if (command !== "serve") throw new CommandUsageError("Unknown command or option: --port");
-    console.error("warning: --port is deprecated, use --server (reinstall the service with `webmux service install` to update it)");
+    console.error(
+      "warning: --port is deprecated, use --server (reinstall the service with `webmux service install` to update it)",
+    );
   }
 
-  const commandArgs = command === "serve"
-    ? args.filter((_, index) => serveArgIndexes.has(index))
-    : args.slice(commandIndex + 1);
+  const commandArgs =
+    command === "serve" ? args.filter((_, index) => serveArgIndexes.has(index)) : args.slice(commandIndex + 1);
 
   return {
     port,
@@ -166,9 +179,7 @@ async function runUpdate(): Promise<number> {
     if (outcome.regenerated) parts.push("regenerated unit");
     if (outcome.restarted) parts.push("restarted");
     if (!outcome.regenerated && !outcome.restarted && !outcome.error) parts.push("no change");
-    const status = outcome.error
-      ? `failed — ${outcome.error}`
-      : parts.join(", ");
+    const status = outcome.error ? `failed — ${outcome.error}` : parts.join(", ");
     console.log(`  ${svc.name}: ${status}`);
   }
   return updateExitCode(code, outcomes);
@@ -197,14 +208,7 @@ function findBrowserBinary(): string | null {
           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
           "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
         ]
-      : [
-          "google-chrome",
-          "google-chrome-stable",
-          "chromium",
-          "chromium-browser",
-          "microsoft-edge",
-          "brave-browser",
-        ];
+      : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
 
   for (const candidate of candidates) {
     const found = candidate.startsWith("/")
@@ -307,7 +311,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   if (parsed.command === "update") {
-    await exitWith("update", async () => parseNoArgs("update", parsed.commandArgs) ? await runUpdate() : 0);
+    await exitWith("update", async () => (parseNoArgs("update", parsed.commandArgs) ? await runUpdate() : 0));
   }
 
   const projectEnvKeys = new Set<string>();
@@ -397,11 +401,15 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     exiting = true;
     exitCode = nextExitCode;
     for (const child of children) {
-      try { child.kill("SIGTERM"); } catch {}
+      try {
+        child.kill("SIGTERM");
+      } catch {}
     }
     setTimeout(() => {
       for (const child of children) {
-        try { child.kill("SIGKILL"); } catch {}
+        try {
+          child.kill("SIGKILL");
+        } catch {}
       }
       process.exit(exitCode);
     }, 1000).unref();
@@ -414,9 +422,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const staticDir = join(PKG_ROOT, "frontend", "dist");
 
   if (!existsSync(staticDir)) {
-    console.error(
-      `Error: frontend/dist/ not found. Run 'bun run build' first.`,
-    );
+    console.error(`Error: frontend/dist/ not found. Run 'bun run build' first.`);
     process.exit(1);
   }
 

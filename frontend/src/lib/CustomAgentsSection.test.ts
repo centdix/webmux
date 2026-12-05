@@ -17,7 +17,13 @@ import { createAgent, deleteAgent, fetchAgents, updateAgent, validateAgent } fro
 const originalDialogShowModal = HTMLDialogElement.prototype.showModal;
 const originalDialogClose = HTMLDialogElement.prototype.close;
 
-const CAPABILITIES: AgentSummary["capabilities"] = { terminal: true, inAppChat: false, conversationHistory: false, interrupt: false, resume: true };
+const CAPABILITIES: AgentSummary["capabilities"] = {
+  terminal: true,
+  inAppChat: false,
+  conversationHistory: false,
+  interrupt: false,
+  resume: true,
+};
 
 const GEMINI: AgentDetails = {
   id: "gemini",
@@ -76,7 +82,9 @@ describe("CustomAgentsSection", () => {
     vi.clearAllMocks();
   });
 
-  function renderSection(load: (project: string) => Promise<AppConfig> = async () => createConfig([])): ProjectCache<AppConfig> {
+  function renderSection(
+    load: (project: string) => Promise<AppConfig> = async () => createConfig([]),
+  ): ProjectCache<AppConfig> {
     const configs = new ProjectCache<AppConfig>(load, { maxAgeMs: 60_000 });
     render(CustomAgentsSection, { configs });
     return configs;
@@ -102,10 +110,7 @@ describe("CustomAgentsSection", () => {
   });
 
   it("validates, creates and deletes agents globally and reloads every loaded project's config", async () => {
-    vi.mocked(fetchAgents)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([GEMINI])
-      .mockResolvedValueOnce([]);
+    vi.mocked(fetchAgents).mockResolvedValueOnce([]).mockResolvedValueOnce([GEMINI]).mockResolvedValueOnce([]);
     vi.mocked(createAgent).mockResolvedValue({ agent: GEMINI });
     vi.mocked(validateAgent).mockResolvedValue({ normalizedId: "gemini-cli", warnings: [] });
     vi.mocked(deleteAgent).mockResolvedValue();

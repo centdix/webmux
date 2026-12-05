@@ -12,7 +12,10 @@ export function leakedProjectEnvKeys(): Set<string> {
   const raw = Bun.env.WEBMUX_PROJECT_ENV_KEYS;
   if (!raw) return new Set(["PORT"]);
   const keys = new Set<string>(["PORT", "WEBMUX_PROJECT_ENV_KEYS"]);
-  for (const key of raw.split(",").map((entry) => entry.trim()).filter(Boolean)) {
+  for (const key of raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)) {
     keys.add(key);
   }
   return keys;

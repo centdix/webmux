@@ -71,12 +71,14 @@ describe("ProjectRuntime", () => {
     });
     runtime.setGitState("wt_search", { branch: "feature/search-layer-2" });
 
-    runtime.applyEvent(parsedEvent({
-      worktreeId: "wt_search",
-      branch: "feature/search",
-      type: "agent_status_changed",
-      lifecycle: "running",
-    }));
+    runtime.applyEvent(
+      parsedEvent({
+        worktreeId: "wt_search",
+        branch: "feature/search",
+        type: "agent_status_changed",
+        lifecycle: "running",
+      }),
+    );
 
     const state = runtime.getWorktree("wt_search");
     expect(state?.branch).toBe("feature/search-layer-2");
@@ -100,9 +102,7 @@ describe("ProjectRuntime", () => {
       sessionName: "wm-project-12345678",
       paneCount: 2,
     });
-    runtime.setServices("wt_search", [
-      { name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" },
-    ]);
+    runtime.setServices("wt_search", [{ name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" }]);
     runtime.setPrs("wt_search", [
       {
         repo: "org/repo",

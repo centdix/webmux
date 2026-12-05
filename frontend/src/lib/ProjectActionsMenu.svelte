@@ -40,7 +40,12 @@
 </script>
 
 <span class="relative flex shrink-0 items-center">
-  <IconBtn icon="plus" label="New worktree in {name}" title={showShortcuts ? "New worktree (Cmd+K)" : undefined} onclick={oncreate} />
+  <IconBtn
+    icon="plus"
+    label="New worktree in {name}"
+    title={showShortcuts ? "New worktree (Cmd+K)" : undefined}
+    onclick={oncreate}
+  />
   <span class="contents" {@attach open && dismissible(() => (open = false))}>
     <IconBtn icon="more" label="Actions for {name}" title="Project actions" aria-expanded={open} onclick={toggle} />
     {#if open}

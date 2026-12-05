@@ -13,7 +13,11 @@ describe("buildSeedFromLinear", () => {
       fetchIssueWithAttachments: async (id) => ({
         ok: true,
         data: {
-          identifier: id, title: "t", description: "Issue body here", url: `https://linear.app/${id}`, branchName,
+          identifier: id,
+          title: "t",
+          description: "Issue body here",
+          url: `https://linear.app/${id}`,
+          branchName,
           attachments,
         },
       }),
@@ -21,14 +25,20 @@ describe("buildSeedFromLinear", () => {
   }
 
   it("uses the branch of a linked GitHub PR", async () => {
-    const result = await buildSeedFromLinear({ issueId: "ENG-2" }, makeDeps([
-      {
-        url: "https://github.com/org/repo/pull/12",
-        sourceType: "github",
-        metadata: { state: "open", branchName: "feat/foo" },
-        createdAt: "2026-05-10T00:00:00.000Z",
-      },
-    ], ""));
+    const result = await buildSeedFromLinear(
+      { issueId: "ENG-2" },
+      makeDeps(
+        [
+          {
+            url: "https://github.com/org/repo/pull/12",
+            sourceType: "github",
+            metadata: { state: "open", branchName: "feat/foo" },
+            createdAt: "2026-05-10T00:00:00.000Z",
+          },
+        ],
+        "",
+      ),
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.data.source).toBe("github-integration");
@@ -49,14 +59,17 @@ describe("buildSeedFromLinear", () => {
   });
 
   it("ignores attachments that are not GitHub PRs", async () => {
-    const result = await buildSeedFromLinear({ issueId: "ENG-4" }, makeDeps([
-      {
-        url: "https://linear.app/asset/x",
-        sourceType: null,
-        metadata: null,
-        createdAt: "2026-05-11T00:00:00.000Z",
-      },
-    ]));
+    const result = await buildSeedFromLinear(
+      { issueId: "ENG-4" },
+      makeDeps([
+        {
+          url: "https://linear.app/asset/x",
+          sourceType: null,
+          metadata: null,
+          createdAt: "2026-05-11T00:00:00.000Z",
+        },
+      ]),
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.data.source).toBe("none");
@@ -65,9 +78,12 @@ describe("buildSeedFromLinear", () => {
   });
 
   it("propagates a failed issue lookup", async () => {
-    const result = await buildSeedFromLinear({ issueId: "ENG-5" }, {
-      fetchIssueWithAttachments: async () => ({ ok: false, error: "Linear issue not found: ENG-5", status: 404 }),
-    });
+    const result = await buildSeedFromLinear(
+      { issueId: "ENG-5" },
+      {
+        fetchIssueWithAttachments: async () => ({ ok: false, error: "Linear issue not found: ENG-5", status: 404 }),
+      },
+    );
     expect(result).toEqual({ ok: false, error: "Linear issue not found: ENG-5", status: 404 });
   });
 });
@@ -85,7 +101,10 @@ describe("resolveFromLinearTarget", () => {
   });
 
   it("never overrides an explicit mode", () => {
-    expect(resolveFromLinearTarget({ branch: "my-branch", mode: "new" }, linked)).toEqual({ branch: "my-branch", mode: "new" });
+    expect(resolveFromLinearTarget({ branch: "my-branch", mode: "new" }, linked)).toEqual({
+      branch: "my-branch",
+      mode: "new",
+    });
   });
 
   it("leaves mode unset when the seed found nothing linked", () => {
@@ -94,7 +113,10 @@ describe("resolveFromLinearTarget", () => {
   });
 
   it("does not pick existing mode without any branch", () => {
-    expect(resolveFromLinearTarget({}, { branch: null, source: "github-integration" })).toEqual({ branch: undefined, mode: undefined });
+    expect(resolveFromLinearTarget({}, { branch: null, source: "github-integration" })).toEqual({
+      branch: undefined,
+      mode: undefined,
+    });
   });
 });
 

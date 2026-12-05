@@ -13,7 +13,16 @@
   title={prStateLabel(pr)}
   data-pr-state={state}
 >
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
     {#if state === "merged"}
       <circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="8.5" r="1.5" />
       <path d="M4.5 5v6M4.5 5c0 2.5 2 3.5 5.5 3.5" />

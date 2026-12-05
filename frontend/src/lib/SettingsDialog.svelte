@@ -58,14 +58,21 @@
 <BaseDialog {onclose} wide>
   <h2 class="text-base mb-4">Settings</h2>
 
-  <form id={FORM_ID} onsubmit={(event) => { event.preventDefault(); handleSave(); }}>
+  <form
+    id={FORM_ID}
+    onsubmit={(event) => {
+      event.preventDefault();
+      handleSave();
+    }}
+  >
     <div class="mb-5">
       <span class="block text-xs text-muted mb-2">Theme</span>
       <div class="grid grid-cols-2 gap-2">
         {#each THEMES as theme (theme.key)}
           <button
             type="button"
-            class="flex items-center gap-2.5 px-3 py-2 rounded-md border cursor-pointer text-left text-[13px] transition-colors {currentTheme === theme.key
+            class="flex items-center gap-2.5 px-3 py-2 rounded-md border cursor-pointer text-left text-[13px] transition-colors {currentTheme ===
+            theme.key
               ? 'border-accent bg-active text-primary'
               : 'border-edge bg-surface text-muted hover:bg-hover hover:text-primary'}"
             onclick={() => selectTheme(theme.key)}

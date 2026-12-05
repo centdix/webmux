@@ -22,11 +22,7 @@
   {/if}
 </span>
 <span class="flex flex-col gap-0.5 min-w-0">
-  <span
-    class="{large ? 'text-sm' : 'text-xs'} text-primary {wrap
-      ? 'whitespace-normal break-words'
-      : 'truncate'}"
-  >
+  <span class="{large ? 'text-sm' : 'text-xs'} text-primary {wrap ? 'whitespace-normal break-words' : 'truncate'}">
     {notification.message}
   </span>
   {#if showTimestamp}

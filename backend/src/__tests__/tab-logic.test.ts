@@ -23,7 +23,14 @@ function baseMeta(overrides: Partial<WorktreeMeta> = {}): WorktreeMeta {
     runtime: "host",
     startupEnvValues: {},
     tabs: [
-      { tabId: ROOT_TAB_ID, kind: "root", label: "Root", seq: null, sessionId: "root-sess", createdAt: "2026-01-01T00:00:00.000Z" },
+      {
+        tabId: ROOT_TAB_ID,
+        kind: "root",
+        label: "Root",
+        seq: null,
+        sessionId: "root-sess",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
     ],
     activeTabId: ROOT_TAB_ID,
     forkCounter: 0,
@@ -34,7 +41,15 @@ function baseMeta(overrides: Partial<WorktreeMeta> = {}): WorktreeMeta {
 describe("tab-logic", () => {
   it("builds fork tabs with incrementing labels and ids", () => {
     const tab = buildForkTab({ seq: 3, sessionId: "s3", paneId: "%5", createdAt: "t" });
-    expect(tab).toEqual({ tabId: "fork-3", kind: "fork", label: "Fork 3", seq: 3, sessionId: "s3", paneId: "%5", createdAt: "t" });
+    expect(tab).toEqual({
+      tabId: "fork-3",
+      kind: "fork",
+      label: "Fork 3",
+      seq: 3,
+      sessionId: "s3",
+      paneId: "%5",
+      createdAt: "t",
+    });
   });
 
   it("numbers forks monotonically — deleting a fork does not reuse its number", () => {

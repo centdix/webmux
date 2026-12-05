@@ -7,7 +7,11 @@ export interface ApiClientOptions extends Omit<InitClientArgs, "baseUrl"> {
   origin?: string;
 }
 
-function createClient<TContract extends AppRouter>(contract: TContract, baseUrl: string, options: Omit<InitClientArgs, "baseUrl">) {
+function createClient<TContract extends AppRouter>(
+  contract: TContract,
+  baseUrl: string,
+  options: Omit<InitClientArgs, "baseUrl">,
+) {
   return initClient(contract, {
     baseUrl,
     throwOnUnknownStatus: true,
@@ -18,9 +22,8 @@ function createClient<TContract extends AppRouter>(contract: TContract, baseUrl:
 
 type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207 | 208 | 226;
 
-type SuccessBody<TResponse> = Extract<TResponse, { status: SuccessStatus }> extends { body: infer TBody }
-  ? TBody
-  : never;
+type SuccessBody<TResponse> =
+  Extract<TResponse, { status: SuccessStatus }> extends { body: infer TBody } ? TBody : never;
 
 type UnwrappedClient<TClient> = {
   [K in keyof TClient]: TClient[K] extends (...args: infer TArgs) => Promise<infer TResponse>
@@ -36,10 +39,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isRouteResponse(value: unknown): value is RouteResponse {
-  return isRecord(value)
-    && "status" in value
-    && typeof value.status === "number"
-    && "body" in value;
+  return isRecord(value) && "status" in value && typeof value.status === "number" && "body" in value;
 }
 
 function unwrapResponse(response: unknown): unknown {
@@ -76,7 +76,13 @@ function errorMessageFromResponse(body: unknown, status: number): string {
 // must be encoded before they are inserted into `/api/.../:name/...`.
 function withEncodedPathParams(args: unknown[]): unknown[] {
   const [first, ...rest] = args;
-  if (!first || typeof first !== "object" || !("params" in first) || !first.params || typeof first.params !== "object") {
+  if (
+    !first ||
+    typeof first !== "object" ||
+    !("params" in first) ||
+    !first.params ||
+    typeof first.params !== "object"
+  ) {
     return args;
   }
 

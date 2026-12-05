@@ -80,13 +80,9 @@ export interface LinearIssuesResponse {
   issues: LinearIssue[];
 }
 
-export type FetchIssuesResult =
-  | { ok: true; data: LinearIssue[] }
-  | { ok: false; error: string };
+export type FetchIssuesResult = { ok: true; data: LinearIssue[] } | { ok: false; error: string };
 
-export type BuildLinearIssuesResponseResult =
-  | { ok: true; data: LinearIssuesResponse }
-  | { ok: false; error: string };
+export type BuildLinearIssuesResponseResult = { ok: true; data: LinearIssuesResponse } | { ok: false; error: string };
 
 const ASSIGNED_ISSUES_QUERY = `
   query AssignedIssues {
@@ -118,9 +114,7 @@ const ASSIGNED_ISSUES_QUERY = `
 `;
 
 function gqlErrorMessage(raw: GqlResponse<unknown>): string | null {
-  return raw.errors && raw.errors.length > 0
-    ? raw.errors.map((error) => error.message).join("; ")
-    : null;
+  return raw.errors && raw.errors.length > 0 ? raw.errors.map((error) => error.message).join("; ") : null;
 }
 
 export function parseIssuesResponse(raw: GqlResponse<AssignedIssuesQueryData>): FetchIssuesResult {
@@ -193,10 +187,7 @@ export function buildLinearIssuesResponse(input: {
   };
 }
 
-export function branchMatchesIssue(
-  worktreeBranch: string,
-  issueBranchName: string,
-): boolean {
+export function branchMatchesIssue(worktreeBranch: string, issueBranchName: string): boolean {
   if (!worktreeBranch || !issueBranchName) return false;
   if (worktreeBranch === issueBranchName) return true;
 
@@ -372,12 +363,9 @@ export interface LinearIssueWithAttachments {
 }
 
 export type FetchIssueWithAttachmentsResult =
-  | { ok: true; data: LinearIssueWithAttachments }
-  | { ok: false; error: string; status: number };
+  { ok: true; data: LinearIssueWithAttachments } | { ok: false; error: string; status: number };
 
-export type CreateCommentResult =
-  | { ok: true; data: { id: string; url: string } }
-  | { ok: false; error: string };
+export type CreateCommentResult = { ok: true; data: { id: string; url: string } } | { ok: false; error: string };
 
 export interface LinkedGitHubPr {
   branch: string | null;
@@ -407,9 +395,7 @@ const STATE_PRIORITY: Record<LinkedGitHubPr["state"], number> = {
   unknown: 3,
 };
 
-export function findLinkedGitHubPr(
-  issue: { attachments: LinearAttachment[] },
-): LinkedGitHubPr | null {
+export function findLinkedGitHubPr(issue: { attachments: LinearAttachment[] }): LinkedGitHubPr | null {
   const githubAttachments = issue.attachments.filter((a) => {
     if (a.sourceType === "githubPR" || a.sourceType === "github_pull_request") {
       return true;
@@ -446,11 +432,9 @@ export interface LinearPickupMarkdownInput {
  *  `webmux_oneshot`-labeled issue. The prefix (`**Webmux pickup — branch ...**`) is the
  *  contract external automation greps on, so the format is fixed by tests. */
 export function buildLinearPickupMarkdown(input: LinearPickupMarkdownInput): string {
-  return [
-    `**Webmux pickup — branch \`${input.branch}\`**`,
-    "",
-    `- Picked up: ${input.pickedUpAt.toISOString()}`,
-  ].join("\n");
+  return [`**Webmux pickup — branch \`${input.branch}\`**`, "", `- Picked up: ${input.pickedUpAt.toISOString()}`].join(
+    "\n",
+  );
 }
 
 export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Promise<FetchIssueWithAttachmentsResult> {
@@ -486,10 +470,7 @@ export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Pr
   };
 }
 
-export async function createIssueComment(input: {
-  issueId: string;
-  body: string;
-}): Promise<CreateCommentResult> {
+export async function createIssueComment(input: { issueId: string; body: string }): Promise<CreateCommentResult> {
   const response = await postLinearGraphql<CommentCreateMutationData>(COMMENT_CREATE_MUTATION, {
     issueId: input.issueId,
     body: input.body,

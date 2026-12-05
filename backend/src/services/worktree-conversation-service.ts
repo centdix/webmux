@@ -53,11 +53,16 @@ export interface ResolveCodexAppServerLaunchContextInput {
 }
 
 export interface WorktreeConversationServiceDependencies {
-  appServer: Pick<import("../adapters/codex-app-server").CodexAppServerGateway, "threadList" | "threadRead" | "threadResume" | "threadStart" | "turnStart" | "turnInterrupt">;
+  appServer: Pick<
+    import("../adapters/codex-app-server").CodexAppServerGateway,
+    "threadList" | "threadRead" | "threadResume" | "threadStart" | "turnStart" | "turnInterrupt"
+  >;
   git: Pick<GitGateway, "resolveWorktreeGitDir">;
   resolveLaunchContext: (
     input: ResolveCodexAppServerLaunchContextInput,
-  ) => Promise<WorktreeConversationResult<CodexAppServerLaunchContext>> | WorktreeConversationResult<CodexAppServerLaunchContext>;
+  ) =>
+    | Promise<WorktreeConversationResult<CodexAppServerLaunchContext>>
+    | WorktreeConversationResult<CodexAppServerLaunchContext>;
   now?: () => Date;
   readSessionMessages?: (thread: CodexAppServerThread) => Promise<AgentsUiConversationMessage[]>;
   readMeta?: (gitDir: string) => Promise<WorktreeMeta | null>;
@@ -86,11 +91,17 @@ export function resolveCodexAppServerLaunchContext(input: {
   }
 
   if (input.meta.runtime !== "host" || input.profile.runtime !== "host") {
-    return err(409, "Codex web chat is only available for host-runtime worktrees. Use the terminal for Docker worktrees.");
+    return err(
+      409,
+      "Codex web chat is only available for host-runtime worktrees. Use the terminal for Docker worktrees.",
+    );
   }
 
   if (input.profile.yolo !== true) {
-    return err(409, "Codex web chat requires a yolo profile to preserve the Codex approval policy. Use the terminal for this worktree.");
+    return err(
+      409,
+      "Codex web chat requires a yolo profile to preserve the Codex approval policy. Use the terminal for this worktree.",
+    );
   }
 
   return ok({
@@ -104,7 +115,9 @@ function isCodexWorktree(worktree: WorktreeSnapshot): boolean {
   return worktree.agentName === "codex";
 }
 
-function isCodexConversationMeta(meta: WorktreeConversationMeta | null | undefined): meta is CodexWorktreeConversationMeta {
+function isCodexConversationMeta(
+  meta: WorktreeConversationMeta | null | undefined,
+): meta is CodexWorktreeConversationMeta {
   return meta?.provider === "codexAppServer";
 }
 
@@ -165,9 +178,7 @@ function commandExecutionStatus(item: CodexAppServerCommandExecutionItem): Agent
 }
 
 function commandExecutionDisplayText(item: CodexAppServerCommandExecutionItem): string {
-  const commands = item.commandActions
-    .map((action) => action.command ?? "")
-    .filter((command) => command.length > 0);
+  const commands = item.commandActions.map((action) => action.command ?? "").filter((command) => command.length > 0);
   return commands.length > 0 ? commands.join(" && ") : item.command;
 }
 
@@ -186,7 +197,7 @@ function toolStatus(
 }
 
 function jsonDisplayText(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
+  return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 }
 
 function patchChangeLabel(change: CodexAppServerFileUpdateChange): string {
@@ -261,11 +272,13 @@ function webSearchDisplayText(item: CodexAppServerWebSearchItem): string {
 }
 
 function isActiveTurnStatus(status: CodexAppServerTurn["status"]): boolean {
-  return status === "inProgress"
-    || status === "active"
-    || status === "running"
-    || status === "pending"
-    || status === "queued";
+  return (
+    status === "inProgress" ||
+    status === "active" ||
+    status === "running" ||
+    status === "pending" ||
+    status === "queued"
+  );
 }
 
 function findActiveTurn(thread: CodexAppServerThread): CodexAppServerTurn | null {
@@ -458,18 +471,20 @@ function buildWebSearchMessages(input: {
   order: number;
 }): AgentsUiConversationMessage[] {
   const { item, turnId, createdAt, order } = input;
-  return [{
-    id: item.id,
-    turnId,
-    order,
-    role: "assistant",
-    kind: "toolUse",
-    toolName: "web search",
-    toolCallId: item.id,
-    text: webSearchDisplayText(item),
-    status: "completed",
-    createdAt,
-  }];
+  return [
+    {
+      id: item.id,
+      turnId,
+      order,
+      role: "assistant",
+      kind: "toolUse",
+      toolName: "web search",
+      toolCallId: item.id,
+      text: webSearchDisplayText(item),
+      status: "completed",
+      createdAt,
+    },
+  ];
 }
 
 export function buildCodexItemConversationMessages(input: {
@@ -484,16 +499,18 @@ export function buildCodexItemConversationMessages(input: {
   if (isUserMessageItem(item)) {
     const text = extractUserText(item);
     if (text.length === 0 && !includeEmptyText) return [];
-    return [{
-      id: item.id,
-      turnId,
-      order,
-      role: "user",
-      kind: "text",
-      text,
-      status: "completed",
-      createdAt,
-    }];
+    return [
+      {
+        id: item.id,
+        turnId,
+        order,
+        role: "user",
+        kind: "text",
+        text,
+        status: "completed",
+        createdAt,
+      },
+    ];
   }
 
   if (isAgentMessageItem(item)) {
@@ -501,17 +518,19 @@ export function buildCodexItemConversationMessages(input: {
     if (text.length === 0 && !includeEmptyText) return [];
     const phase = item.phase ?? undefined;
     const isThinking = phase === "analysis";
-    return [{
-      id: item.id,
-      turnId,
-      order,
-      role: "assistant",
-      kind: isThinking ? "thinking" : "text",
-      phase,
-      text,
-      status: isActiveTurnStatus(turnStatus) ? "inProgress" : "completed",
-      createdAt,
-    }];
+    return [
+      {
+        id: item.id,
+        turnId,
+        order,
+        role: "assistant",
+        kind: isThinking ? "thinking" : "text",
+        phase,
+        text,
+        status: isActiveTurnStatus(turnStatus) ? "inProgress" : "completed",
+        createdAt,
+      },
+    ];
   }
 
   if (isCommandExecutionItem(item)) return buildCommandExecutionMessages({ item, turnId, createdAt, order });
@@ -533,7 +552,7 @@ function buildConversationMessages(thread: CodexAppServerThread): AgentsUiConver
         item,
         turnId: turn.id,
         turnStatus: turn.status,
-        createdAt: toIsoTimestamp(isUserMessageItem(item) ? turn.startedAt : turn.completedAt ?? turn.startedAt),
+        createdAt: toIsoTimestamp(isUserMessageItem(item) ? turn.startedAt : (turn.completedAt ?? turn.startedAt)),
         order,
       });
       messages.push(...itemMessages);
@@ -563,8 +582,7 @@ export function buildConversationState(
 export function selectDiscoveredThread(threads: CodexAppServerThreadListResponse["data"]): CodexAppServerThread | null {
   if (threads.length === 0) return null;
 
-  return [...threads]
-    .sort((left, right) => right.updatedAt - left.updatedAt)[0] ?? null;
+  return [...threads].sort((left, right) => right.updatedAt - left.updatedAt)[0] ?? null;
 }
 
 function buildConversationMeta(thread: CodexAppServerThread, now: Date): CodexWorktreeConversationMeta {
@@ -577,10 +595,11 @@ function buildConversationMeta(thread: CodexAppServerThread, now: Date): CodexWo
   };
 }
 
-function sameConversationMeta(left: WorktreeConversationMeta | null | undefined, right: WorktreeConversationMeta): boolean {
-  return left?.provider === right.provider
-    && left.conversationId === right.conversationId
-    && left.cwd === right.cwd;
+function sameConversationMeta(
+  left: WorktreeConversationMeta | null | undefined,
+  right: WorktreeConversationMeta,
+): boolean {
+  return left?.provider === right.provider && left.conversationId === right.conversationId && left.cwd === right.cwd;
 }
 
 function toWorktreeConversationResponse(
@@ -710,7 +729,13 @@ export class WorktreeConversationService {
 
     const conversationMeta = buildConversationMeta(thread, now);
     const nextMeta = sameConversationMeta(meta.conversation, conversationMeta)
-      ? { ...meta, conversation: { ...conversationMeta, lastSeenAt: meta.conversation?.lastSeenAt ?? conversationMeta.lastSeenAt } }
+      ? {
+          ...meta,
+          conversation: {
+            ...conversationMeta,
+            lastSeenAt: meta.conversation?.lastSeenAt ?? conversationMeta.lastSeenAt,
+          },
+        }
       : { ...meta, conversation: conversationMeta };
 
     if (!sameConversationMeta(meta.conversation, conversationMeta)) {
@@ -732,19 +757,21 @@ export class WorktreeConversationService {
     allowCreate: boolean,
     launchContext: CodexAppServerLaunchContext,
   ): Promise<CodexAppServerThread | null> {
-    const savedThreadId = isCodexConversationMeta(meta.conversation)
-      ? meta.conversation.threadId
-      : null;
+    const savedThreadId = isCodexConversationMeta(meta.conversation) ? meta.conversation.threadId : null;
     if (savedThreadId) {
       const savedThread = await this.tryLoadThread(savedThreadId, cwd, launchContext);
       if (savedThread) return savedThread;
       log.warn(`[agents] saved codex thread missing, starting fresh conversation cwd=${cwd} threadId=${savedThreadId}`);
     } else {
-      const discoveredThread = selectDiscoveredThread((await this.deps.appServer.threadList({
-        cwd,
-        limit: 20,
-        sortKey: "updated_at",
-      })).data);
+      const discoveredThread = selectDiscoveredThread(
+        (
+          await this.deps.appServer.threadList({
+            cwd,
+            limit: 20,
+            sortKey: "updated_at",
+          })
+        ).data,
+      );
       if (discoveredThread) {
         return await this.ensureThreadLoaded(discoveredThread.id, cwd, launchContext);
       }

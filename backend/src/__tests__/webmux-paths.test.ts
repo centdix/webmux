@@ -41,12 +41,14 @@ describe("webmuxGlobalConfigPath", () => {
 
 describe("resolveRuntimeStateDir", () => {
   it("keeps production state in the existing home directory", () => {
-    expect(resolveRuntimeStateDir({
-      homeDir: "/home/user",
-      tempDir: "/tmp",
-      projectDir: "/repo/alpha",
-      isolatedDev: false,
-    })).toBe("/home/user/.webmux");
+    expect(
+      resolveRuntimeStateDir({
+        homeDir: "/home/user",
+        tempDir: "/tmp",
+        projectDir: "/repo/alpha",
+        isolatedDev: false,
+      }),
+    ).toBe("/home/user/.webmux");
   });
 
   it("gives each development worktree a stable isolated directory", () => {

@@ -104,16 +104,10 @@ export function listAgentDefinitions(customAgents: CustomAgents): AgentDefinitio
     })
     .map(([id, agent]) => buildCustomAgentDefinition(id, agent));
 
-  return [
-    ...BUILTIN_AGENT_DEFINITIONS.map((definition) => cloneDefinition(definition)),
-    ...customDefinitions,
-  ];
+  return [...BUILTIN_AGENT_DEFINITIONS.map((definition) => cloneDefinition(definition)), ...customDefinitions];
 }
 
-export function getAgentDefinition(
-  customAgents: CustomAgents,
-  agentId: AgentId,
-): AgentDefinition | null {
+export function getAgentDefinition(customAgents: CustomAgents, agentId: AgentId): AgentDefinition | null {
   const definition = listAgentDefinitions(customAgents).find((agent) => agent.id === agentId);
   return definition ?? null;
 }
@@ -134,7 +128,7 @@ export function listAgentDetails(customAgents: CustomAgents): AgentDetails[] {
     kind: agent.kind,
     capabilities: cloneCapabilities(agent.capabilities),
     startCommand: agent.kind === "custom" ? agent.implementation.config.startCommand : null,
-    resumeCommand: agent.kind === "custom" ? agent.implementation.config.resumeCommand ?? null : null,
-    sandboxInstall: agent.kind === "custom" ? agent.implementation.config.sandboxInstall ?? null : null,
+    resumeCommand: agent.kind === "custom" ? (agent.implementation.config.resumeCommand ?? null) : null,
+    sandboxInstall: agent.kind === "custom" ? (agent.implementation.config.sandboxInstall ?? null) : null,
   }));
 }

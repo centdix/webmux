@@ -62,43 +62,69 @@ describe("CustomAgentsStore", () => {
   it("persists a trimmed sandboxInstall and exposes it in the details", async () => {
     const { store, writes } = makeStore();
 
-    const result = await store.create({ label: "Gemini", startCommand: "gemini", sandboxInstall: "  npm i -g @google/gemini-cli " });
+    const result = await store.create({
+      label: "Gemini",
+      startCommand: "gemini",
+      sandboxInstall: "  npm i -g @google/gemini-cli ",
+    });
 
     expect(result.ok && result.data.sandboxInstall).toBe("npm i -g @google/gemini-cli");
-    expect(writes).toEqual([{ gemini: { label: "Gemini", startCommand: "gemini", sandboxInstall: "npm i -g @google/gemini-cli" } }]);
+    expect(writes).toEqual([
+      { gemini: { label: "Gemini", startCommand: "gemini", sandboxInstall: "npm i -g @google/gemini-cli" } },
+    ]);
   });
 
   it("rejects creating an agent that collides with a built-in or existing id", async () => {
     const { store, writes } = makeStore({ gemini: { label: "Gemini", startCommand: "gemini" } });
 
-    expect(await store.create({ label: "Claude", startCommand: "x" }))
-      .toEqual({ ok: false, status: 409, error: "Agent already exists: claude" });
-    expect(await store.create({ label: "Gemini", startCommand: "x" }))
-      .toEqual({ ok: false, status: 409, error: "Agent already exists: gemini" });
+    expect(await store.create({ label: "Claude", startCommand: "x" })).toEqual({
+      ok: false,
+      status: 409,
+      error: "Agent already exists: claude",
+    });
+    expect(await store.create({ label: "Gemini", startCommand: "x" })).toEqual({
+      ok: false,
+      status: 409,
+      error: "Agent already exists: gemini",
+    });
     expect(writes).toEqual([]);
   });
 
   it("updates an existing agent in place", async () => {
     const { store, writes } = makeStore({ gemini: { label: "Gemini", startCommand: "gemini" } });
 
-    const result = await store.update("gemini", { label: "Gemini 2", startCommand: "gemini2", resumeCommand: "gemini2 resume" });
+    const result = await store.update("gemini", {
+      label: "Gemini 2",
+      startCommand: "gemini2",
+      resumeCommand: "gemini2 resume",
+    });
 
     expect(result.ok).toBe(true);
-    expect(store.list()).toEqual({ gemini: { label: "Gemini 2", startCommand: "gemini2", resumeCommand: "gemini2 resume" } });
+    expect(store.list()).toEqual({
+      gemini: { label: "Gemini 2", startCommand: "gemini2", resumeCommand: "gemini2 resume" },
+    });
     expect(writes).toHaveLength(1);
   });
 
   it("refuses to update or delete built-in and unknown agents", async () => {
     const { store, writes } = makeStore();
 
-    expect(await store.update("claude", { label: "x", startCommand: "x" }))
-      .toEqual({ ok: false, status: 400, error: "Built-in agent cannot be edited: claude" });
-    expect(await store.update("missing", { label: "x", startCommand: "x" }))
-      .toEqual({ ok: false, status: 404, error: "Unknown agent: missing" });
-    expect(await store.remove("claude"))
-      .toEqual({ ok: false, status: 400, error: "Built-in agent cannot be deleted: claude" });
-    expect(await store.remove("missing"))
-      .toEqual({ ok: false, status: 404, error: "Unknown agent: missing" });
+    expect(await store.update("claude", { label: "x", startCommand: "x" })).toEqual({
+      ok: false,
+      status: 400,
+      error: "Built-in agent cannot be edited: claude",
+    });
+    expect(await store.update("missing", { label: "x", startCommand: "x" })).toEqual({
+      ok: false,
+      status: 404,
+      error: "Unknown agent: missing",
+    });
+    expect(await store.remove("claude")).toEqual({
+      ok: false,
+      status: 400,
+      error: "Built-in agent cannot be deleted: claude",
+    });
+    expect(await store.remove("missing")).toEqual({ ok: false, status: 404, error: "Unknown agent: missing" });
     expect(writes).toEqual([]);
   });
 
@@ -154,8 +180,11 @@ describe("CustomAgentsStore", () => {
     const { store, file } = makeStore();
     file.agents = { manual: { label: "Manual", startCommand: "manual" } };
 
-    expect(await store.create({ label: "Manual", startCommand: "x" }))
-      .toEqual({ ok: false, status: 409, error: "Agent already exists: manual" });
+    expect(await store.create({ label: "Manual", startCommand: "x" })).toEqual({
+      ok: false,
+      status: 409,
+      error: "Agent already exists: manual",
+    });
     expect((await store.create({ label: "Gemini", startCommand: "gemini" })).ok).toBe(true);
     expect(Object.keys(store.list()).sort()).toEqual(["gemini", "manual"]);
   });

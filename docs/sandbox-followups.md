@@ -13,7 +13,7 @@ Known limitations and open work on the Docker sandbox. Remove an item once it is
 
 ## Agent harnesses
 
-- **No host `~/.claude` means no resume.** Agent home dirs are mounted only if they exist on the host, so a Docker-only user without `~/.claude` (or `~/.codex`) gets sessions stored only in the container. Host-side session discovery then finds nothing, and the sessions disappear with the container. Fix: create the worktree agent's home *directories* on the host before launch. Don't create single-file entries like `.claude.json`: docker would create them as root-owned dirs.
+- **No host `~/.claude` means no resume.** Agent home dirs are mounted only if they exist on the host, so a Docker-only user without `~/.claude` (or `~/.codex`) gets sessions stored only in the container. Host-side session discovery then finds nothing, and the sessions disappear with the container. Fix: create the worktree agent's home _directories_ on the host before launch. Don't create single-file entries like `.claude.json`: docker would create them as root-owned dirs.
 - **Stale agents in the tools volume:** the install is skipped once the binary is on the PATH. Self-updates now land in the volume (`NPM_CONFIG_PREFIX` is exported at runtime), but run without the lock. A forced refresh is `docker volume rm webmux-sandbox-tools`. Because tools come first on the PATH, a volume copy wins over a newer binary in the image.
 - **Custom installs with no binary** take the global tools lock on every launch.
 - **Forked tabs in docker worktrees:** `createWorktreeTab` builds the host command (no install step, no tools PATH, no `docker exec`), and forked-tab restore skips docker. Tabs are not supported in docker.

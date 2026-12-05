@@ -71,24 +71,15 @@ describe("compareWorktreeOrder", () => {
   });
 
   it("ranks worktrees being created above open ones, whatever their name", () => {
-    const rows = [
-      worktree("alpha", { open: true }),
-      worktree("zulu", { creating: true, open: true }),
-    ];
+    const rows = [worktree("alpha", { open: true }), worktree("zulu", { creating: true, open: true })];
 
     expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["zulu", "alpha"]);
   });
 
   it("ranks open worktrees above every closed one", () => {
-    const rows = [
-      worktree("closed-open-pr", { prStates: ["open"] }),
-      worktree("open-no-pr", { open: true }),
-    ];
+    const rows = [worktree("closed-open-pr", { prStates: ["open"] }), worktree("open-no-pr", { open: true })];
 
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual([
-      "open-no-pr",
-      "closed-open-pr",
-    ]);
+    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["open-no-pr", "closed-open-pr"]);
   });
 
   it("ranks closed worktrees by pr state, then no pr at all", () => {
@@ -113,10 +104,7 @@ describe("compareWorktreeOrder", () => {
       worktree("one-open", { prStates: ["merged", "open"] }),
     ];
 
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual([
-      "one-open",
-      "all-merged",
-    ]);
+    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["one-open", "all-merged"]);
   });
 
   it("falls back to branch name within the same rank", () => {

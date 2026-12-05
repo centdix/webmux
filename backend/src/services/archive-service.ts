@@ -1,8 +1,5 @@
 import { resolve } from "node:path";
-import {
-  WORKTREE_ARCHIVE_STATE_VERSION,
-  type WorktreeArchiveState,
-} from "../domain/model";
+import { WORKTREE_ARCHIVE_STATE_VERSION, type WorktreeArchiveState } from "../domain/model";
 
 function createArchiveState(entries: WorktreeArchiveState["entries"]): WorktreeArchiveState {
   return {
@@ -43,7 +40,5 @@ export function pruneArchivedWorktreeState(input: {
   paths: string[];
 }): WorktreeArchiveState {
   const validPaths = new Set(input.paths.map((path) => normalizeArchivePath(path)));
-  return createArchiveState(
-    input.state.entries.filter((entry) => validPaths.has(normalizeArchivePath(entry.path))),
-  );
+  return createArchiveState(input.state.entries.filter((entry) => validPaths.has(normalizeArchivePath(entry.path))));
 }

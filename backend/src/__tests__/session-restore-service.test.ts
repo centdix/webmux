@@ -89,10 +89,7 @@ describe("saveOpenSessionsSnapshot", () => {
       writes,
       deps: {
         git: {
-          listLiveWorktrees: async () => [
-            worktree(PROJECT_DIR, "main"),
-            worktree("/repo/wt/feature-a", "feature-a"),
-          ],
+          listLiveWorktrees: async () => [worktree(PROJECT_DIR, "main"), worktree("/repo/wt/feature-a", "feature-a")],
           resolveWorktreeGitDir: async (cwd: string) => `${cwd}/.git`,
         },
         tmux: { listWindows: async () => windows },
@@ -143,7 +140,11 @@ describe("saveOpenSessionsSnapshot", () => {
     const branches = await saveOpenSessionsSnapshot({
       ...deps,
       allowEmpty: true,
-      tmux: { listWindows: async () => { throw new Error("tmux timed out"); } },
+      tmux: {
+        listWindows: async () => {
+          throw new Error("tmux timed out");
+        },
+      },
     });
 
     expect(branches).toBeNull();
@@ -162,7 +163,13 @@ describe("restoreOpenSessions", () => {
   function makeDeps(overrides: Partial<RestoreSessionsDependencies> = {}) {
     const opened: string[] = [];
     const deps: RestoreSessionsDependencies = {
-      readSavedBranches: async () => ["feature-open", "feature-gone", "feature-broken", "feature-busy", "feature-closed"],
+      readSavedBranches: async () => [
+        "feature-open",
+        "feature-gone",
+        "feature-broken",
+        "feature-busy",
+        "feature-closed",
+      ],
       tmux: { listWindows: async () => [window(buildWorktreeWindowName("feature-open"))] },
       sessionName: SESSION,
       reconcile: async () => {},
@@ -210,7 +217,11 @@ describe("restoreOpenSessions", () => {
   it("aborts without opening anything when tmux windows can't be listed", async () => {
     let reconciled = false;
     const { opened, deps } = makeDeps({
-      tmux: { listWindows: async () => { throw new Error("list tmux windows failed: timeout"); } },
+      tmux: {
+        listWindows: async () => {
+          throw new Error("list tmux windows failed: timeout");
+        },
+      },
       reconcile: async () => {
         reconciled = true;
       },
@@ -241,7 +252,11 @@ describe("restoreOpenSessions", () => {
   it("opens every saved session when no tmux server is running", async () => {
     const { opened, deps } = makeDeps({
       readSavedBranches: async () => ["feature-open", "feature-closed"],
-      tmux: { listWindows: async () => { throw new Error("list tmux windows failed: no server running on /tmp/tmux-1000/default"); } },
+      tmux: {
+        listWindows: async () => {
+          throw new Error("list tmux windows failed: no server running on /tmp/tmux-1000/default");
+        },
+      },
     });
 
     await restoreOpenSessions(deps);
@@ -284,7 +299,11 @@ describe("startSessionsWithRestore", () => {
     error.mockRestore();
   });
 
-  function deferred(): { promise: Promise<RestoreSessionsResult>; resolve: (value: RestoreSessionsResult) => void; reject: (reason: Error) => void } {
+  function deferred(): {
+    promise: Promise<RestoreSessionsResult>;
+    resolve: (value: RestoreSessionsResult) => void;
+    reject: (reason: Error) => void;
+  } {
     let resolve: (value: RestoreSessionsResult) => void = () => {};
     let reject: (reason: Error) => void = () => {};
     const promise = new Promise<RestoreSessionsResult>((res, rej) => {

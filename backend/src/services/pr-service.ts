@@ -9,22 +9,9 @@ const GH_TIMEOUT_MS = 15_000;
 
 // ── Internal GH API shapes ────────────────────────────────────────────────────
 
-type GhCheckStatus =
-  | "QUEUED"
-  | "IN_PROGRESS"
-  | "COMPLETED"
-  | "WAITING"
-  | "REQUESTED"
-  | "PENDING";
+type GhCheckStatus = "QUEUED" | "IN_PROGRESS" | "COMPLETED" | "WAITING" | "REQUESTED" | "PENDING";
 
-type GhCheckConclusion =
-  | "SUCCESS"
-  | "FAILURE"
-  | "NEUTRAL"
-  | "CANCELLED"
-  | "SKIPPED"
-  | "TIMED_OUT"
-  | "ACTION_REQUIRED";
+type GhCheckConclusion = "SUCCESS" | "FAILURE" | "NEUTRAL" | "CANCELLED" | "SKIPPED" | "TIMED_OUT" | "ACTION_REQUIRED";
 
 interface GhComment {
   author: { login: string };
@@ -76,17 +63,13 @@ interface GhPrEntry {
   comments: GhComment[];
 }
 
-type FetchPrsResult =
-  | { ok: true; data: Map<string, PrEntry> }
-  | { ok: false; error: string; rateLimited: boolean };
+type FetchPrsResult = { ok: true; data: Map<string, PrEntry> } | { ok: false; error: string; rateLimited: boolean };
 
 /** The fields a single-PR refresh can re-read: everything else is list-only. */
 type PrStatus = Pick<PrEntry, "state" | "isDraft">;
 
 /** Outcome of one `gh` invocation. */
-export type GhRunResult =
-  | { timedOut: true }
-  | { timedOut: false; exitCode: number; stdout: string; stderr: string };
+export type GhRunResult = { timedOut: true } | { timedOut: false; exitCode: number; stdout: string; stderr: string };
 
 /** Runs `gh` with the given args (without the leading "gh"). */
 export type GhRunner = (args: string[], cwd: string | undefined) => Promise<GhRunResult>;
@@ -186,9 +169,7 @@ export function dedupeLatestChecks(checks: GhCheckEntry[]): GhCheckEntry[] {
 }
 
 /** Summarize CI check status from a statusCheckRollup array. */
-export function summarizeChecks(
-  checks: GhCheckEntry[] | null,
-): PrEntry["ciStatus"] {
+export function summarizeChecks(checks: GhCheckEntry[] | null): PrEntry["ciStatus"] {
   if (!checks || checks.length === 0) return "none";
   // Drop CANCELLED runs: a codex CI review cancelled when `/review` re-triggers
   // it (concurrency cancel-in-progress) reports CANCELLED, which must not mask
@@ -197,9 +178,7 @@ export function summarizeChecks(
   const relevant = dedupeLatestChecks(checks).filter((c) => !isCancelled(c));
   if (relevant.length === 0) return "none";
   const allDone = relevant.every((c) =>
-    c.__typename === "StatusContext"
-      ? c.state !== "PENDING" && c.state !== "EXPECTED"
-      : c.status === "COMPLETED",
+    c.__typename === "StatusContext" ? c.state !== "PENDING" && c.state !== "EXPECTED" : c.status === "COMPLETED",
   );
   if (!allDone) return "pending";
   const allPass = relevant.every((c) => {
@@ -250,9 +229,7 @@ export function mapChecks(checks: GhCheckEntry[] | null): CiCheck[] {
 /** Parse raw `gh api` review comments JSON into typed array. Keeps most recent 50. */
 export function parseReviewComments(json: string): PrComment[] {
   const raw = JSON.parse(json) as GhReviewComment[];
-  const sorted = raw.sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-  );
+  const sorted = raw.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   return sorted.slice(0, PR_FETCH_LIMIT).map((c) => ({
     type: "inline" as const,
     author: c.user?.login ?? "unknown",
@@ -273,10 +250,7 @@ function parseReviewDecision(raw: string | null | undefined): PrEntry["reviewDec
 }
 
 /** Parse raw `gh pr list --json` output into a branch → PrEntry map. Throws on invalid JSON. */
-export function parsePrResponse(
-  json: string,
-  repoLabel?: string,
-): Map<string, PrEntry> {
+export function parsePrResponse(json: string, repoLabel?: string): Map<string, PrEntry> {
   const prs = new Map<string, PrEntry>();
   const entries = JSON.parse(json) as GhPrEntry[];
   for (const entry of entries) {
@@ -381,11 +355,7 @@ async function spawnGh(args: string[], cwd: string | undefined): Promise<GhRunRe
     return "timeout" as const;
   });
 
-  const completed = Promise.all([
-    proc.exited,
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
+  const completed = Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
 
   const raceResult = await Promise.race([completed, timeout]);
   if (raceResult === "timeout") return { timedOut: true };
@@ -480,16 +450,11 @@ interface RepoTarget {
 }
 
 function repoTargets(linkedRepos: LinkedRepoConfig[]): RepoTarget[] {
-  return [
-    { label: "", slug: undefined },
-    ...linkedRepos.map(({ repo, alias }) => ({ label: alias, slug: repo })),
-  ];
+  return [{ label: "", slug: undefined }, ...linkedRepos.map(({ repo, alias }) => ({ label: alias, slug: repo }))];
 }
 
 function sortByCreatedAt(comments: PrComment[]): PrComment[] {
-  return comments.sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  );
+  return comments.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 }
 
 type ReviewCommentsResult =
@@ -506,15 +471,9 @@ async function fetchReviewComments(
   cwd: string | undefined,
   runGh: GhRunner,
 ): Promise<ReviewCommentsResult> {
-  const repoFlag = repoSlug
-    ? repoSlug
-    : "{owner}/{repo}";
+  const repoFlag = repoSlug ? repoSlug : "{owner}/{repo}";
   const apiPath = `repos/${repoFlag}/pulls/${prNumber}/comments?per_page=100`;
-  const args = [
-    "api",
-    apiPath,
-    "--include",
-  ];
+  const args = ["api", apiPath, "--include"];
 
   if (etag) {
     args.push("--header", `If-None-Match: ${etag}`);
@@ -558,7 +517,7 @@ async function fetchReviewComments(
   if (result.exitCode !== 0) return failedCall();
 
   // Parse ETag from response headers
-  const etagMatch = headerBlock.match(/^etag:\s*(.+)$/mi);
+  const etagMatch = headerBlock.match(/^etag:\s*(.+)$/im);
 
   try {
     return {
@@ -571,9 +530,7 @@ async function fetchReviewComments(
   }
 }
 
-type PrStatusesResult =
-  | { ok: true; data: Map<number, PrStatus> }
-  | { ok: false; rateLimited: boolean };
+type PrStatusesResult = { ok: true; data: Map<number, PrStatus> } | { ok: false; rateLimited: boolean };
 
 /** Read the current state of several PRs of one repo with a single GraphQL call. */
 async function fetchPrStatuses(
@@ -581,13 +538,21 @@ async function fetchPrStatuses(
   numbers: number[],
   runGh: GhRunner,
 ): Promise<PrStatusesResult> {
-  const result = await runGh([
-    "api", "graphql",
-    "--hostname", ref.host,
-    "-f", `query=${buildPrStatusBatchQuery(numbers)}`,
-    "-f", `owner=${ref.owner}`,
-    "-f", `name=${ref.name}`,
-  ], undefined);
+  const result = await runGh(
+    [
+      "api",
+      "graphql",
+      "--hostname",
+      ref.host,
+      "-f",
+      `query=${buildPrStatusBatchQuery(numbers)}`,
+      "-f",
+      `owner=${ref.owner}`,
+      "-f",
+      `name=${ref.name}`,
+    ],
+    undefined,
+  );
   if (result.timedOut) return { ok: false, rateLimited: false };
 
   // gh exits non-zero when one alias fails to resolve but still prints the rest.
@@ -604,14 +569,8 @@ async function fetchPrStatuses(
  *  Refreshes `isDraft` too: an entry can be absent from the open-PR list while still
  *  open (a failed repo fetch, or PR_FETCH_LIMIT truncation), and a draft marked ready
  *  in that window would otherwise keep rendering as a draft. */
-async function refreshStalePrData(
-  gitDirs: string[],
-  state: PrSyncState,
-  deps: PrSyncDeps,
-): Promise<void> {
-  const stored = await Promise.all(
-    gitDirs.map(async (gitDir) => ({ gitDir, entries: await readWorktreePrs(gitDir) })),
-  );
+async function refreshStalePrData(gitDirs: string[], state: PrSyncState, deps: PrSyncDeps): Promise<void> {
+  const stored = await Promise.all(gitDirs.map(async (gitDir) => ({ gitDir, entries: await readWorktreePrs(gitDir) })));
   const stale = stored.filter(({ entries }) => entries.some((e) => e.state === "open"));
   if (stale.length === 0) return;
 
@@ -659,11 +618,7 @@ async function refreshStalePrData(
 /** Record a PR the agent just opened (known only by its URL) on the worktree, so the
  *  badge shows before the next sync. Needs no `gh` call; the sync fills in the rest.
  *  Returns false when the URL is not a PR URL or the PR is already recorded. */
-export async function linkOpenedPr(
-  gitDir: string,
-  url: string,
-  linkedRepos: LinkedRepoConfig[],
-): Promise<boolean> {
+export async function linkOpenedPr(gitDir: string, url: string, linkedRepos: LinkedRepoConfig[]): Promise<boolean> {
   const ref = parsePrUrl(url);
   if (!ref) return false;
   const existing = await readWorktreePrs(gitDir);
@@ -754,9 +709,7 @@ export async function syncPrStatus(
         restBackoffRepos.add(entry.repo);
         entry.comments = sortByCreatedAt([...entry.comments, ...(cached?.comments ?? [])]);
       } else {
-        const repoSlug = entry.repo
-          ? linkedRepos.find((lr) => lr.alias === entry.repo)?.repo
-          : undefined;
+        const repoSlug = entry.repo ? linkedRepos.find((lr) => lr.alias === entry.repo)?.repo : undefined;
         reviewTuples.push({ entry, key, cached, repoSlug });
       }
     }
@@ -775,7 +728,11 @@ export async function syncPrStatus(
       async (t): Promise<ReviewCommentsResult | { kind: "skipped" }> => {
         if (rateLimitedRepos.has(t.entry.repo)) return { kind: "skipped" };
         const result = await fetchReviewComments(
-          t.entry.number, t.repoSlug, t.cached?.etag ?? null, projectDir, deps.runGh,
+          t.entry.number,
+          t.repoSlug,
+          t.cached?.etag ?? null,
+          projectDir,
+          deps.runGh,
         );
         if (result.kind === "failed" && result.rateLimited) rateLimitedRepos.add(t.entry.repo);
         if (result.kind !== "failed") succeededRepos.add(t.entry.repo);
@@ -785,7 +742,7 @@ export async function syncPrStatus(
     for (let i = 0; i < reviewTuples.length; i++) {
       const { entry, key, cached } = reviewTuples[i];
       const result = reviewResults[i];
-      const comments = result.kind === "fetched" ? result.comments : cached?.comments ?? [];
+      const comments = result.kind === "fetched" ? result.comments : (cached?.comments ?? []);
       // A rate-limited or skipped PR leaves the cache untouched, so it is retried
       // once the backoff ends.
       const retryLater = result.kind === "skipped" || (result.kind === "failed" && result.rateLimited);
@@ -794,7 +751,7 @@ export async function syncPrStatus(
           repo: entry.repo,
           updatedAt: entry.updatedAt,
           comments,
-          etag: result.kind === "fetched" ? result.etag : cached?.etag ?? null,
+          etag: result.kind === "fetched" ? result.etag : (cached?.etag ?? null),
         });
       }
       entry.comments = sortByCreatedAt([...entry.comments, ...comments]);
@@ -815,9 +772,7 @@ export async function syncPrStatus(
   }
 
   if (seen.size > 0) {
-    log.debug(
-      `[pr] synced ${seen.size} worktree(s) with PR data from ${listedRepos.size} repo(s)`,
-    );
+    log.debug(`[pr] synced ${seen.size} worktree(s) with PR data from ${listedRepos.size} repo(s)`);
   }
 
   // For worktrees not matched by the open-PR sync, refresh any stale "open"
@@ -853,11 +808,9 @@ export function startPrMonitor(
       log.debug("[pr] skipping PR sync: no active clients");
       return;
     }
-    await syncPrStatus(getWorktreeGitDirs, linkedRepos, projectDir, state).catch(
-      (err: unknown) => {
-        log.error(`[pr] sync error: ${err}`);
-      },
-    );
+    await syncPrStatus(getWorktreeGitDirs, linkedRepos, projectDir, state).catch((err: unknown) => {
+      log.error(`[pr] sync error: ${err}`);
+    });
   };
 
   return startSerializedInterval(run, intervalMs);
@@ -906,8 +859,7 @@ export async function fetchBranchPrStates(
 }
 
 type RepoBranchStatesResult =
-  | { ok: true; data: Array<{ branch: string; state: PrEntry["state"] }> }
-  | { ok: false; rateLimited: boolean };
+  { ok: true; data: Array<{ branch: string; state: PrEntry["state"] }> } | { ok: false; rateLimited: boolean };
 
 /** Returns a failure (not []) so the caller can distinguish a failed query from a
  *  repo that genuinely has no matching PRs. */
@@ -954,10 +906,7 @@ async function fetchRepoBranchStates(
 
 /** Periodically sweep merged worktrees. Runs independently of dashboard activity:
  *  PRs merge while nobody is watching the dashboard, and cleanup must happen anyway. */
-export function startAutoRemoveMonitor(
-  run: () => Promise<void>,
-  intervalMs: number = 60_000,
-): () => void {
+export function startAutoRemoveMonitor(run: () => Promise<void>, intervalMs: number = 60_000): () => void {
   return startSerializedInterval(
     () =>
       run().catch((err: unknown) => {

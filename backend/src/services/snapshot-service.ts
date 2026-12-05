@@ -155,14 +155,7 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
   const worktrees = runtimeWorktrees.map((state) => {
     const creating = creatingById.get(state.worktreeId) ?? creatingByPath.get(state.path) ?? null;
     if (creating) mergedCreatingIds.add(creating.worktreeId);
-    return mapWorktreeSnapshot(
-      state,
-      now,
-      creating,
-      isArchived,
-      input.findLinearIssue,
-      input.findAgentLabel,
-    );
+    return mapWorktreeSnapshot(state, now, creating, isArchived, input.findLinearIssue, input.findAgentLabel);
   });
 
   for (const creating of creatingWorktrees) {
@@ -190,12 +183,14 @@ function mapPendingCreationSnapshot(
   };
 }
 
-export function buildProjectSnapshot(input: BuildWorktreeSnapshotsInput & {
-  projectName: string;
-  mainBranch: string;
-  notifications: RuntimeNotification[];
-  pendingCreations?: PendingWorktreeCreationState[];
-}): ProjectSnapshot {
+export function buildProjectSnapshot(
+  input: BuildWorktreeSnapshotsInput & {
+    projectName: string;
+    mainBranch: string;
+    notifications: RuntimeNotification[];
+    pendingCreations?: PendingWorktreeCreationState[];
+  },
+): ProjectSnapshot {
   return {
     project: {
       name: input.projectName,
@@ -203,7 +198,7 @@ export function buildProjectSnapshot(input: BuildWorktreeSnapshotsInput & {
     },
     worktrees: buildWorktreeSnapshots(input),
     pendingCreations: (input.pendingCreations ?? []).map((pending) =>
-      mapPendingCreationSnapshot(pending, input.findAgentLabel)
+      mapPendingCreationSnapshot(pending, input.findAgentLabel),
     ),
     notifications: input.notifications.map((notification) => ({ ...notification })),
   };

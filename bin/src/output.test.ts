@@ -14,7 +14,15 @@ describe("formatCell", () => {
 
 describe("formatTable", () => {
   it("prints a header then tab-separated rows", () => {
-    expect(formatTable(["label", "port"], [["web", 3000], ["api", null]])).toEqual(["label\tport", "web\t3000", "api\t-"]);
+    expect(
+      formatTable(
+        ["label", "port"],
+        [
+          ["web", 3000],
+          ["api", null],
+        ],
+      ),
+    ).toEqual(["label\tport", "web\t3000", "api\t-"]);
   });
 
   it("prints only the header when there are no rows", () => {

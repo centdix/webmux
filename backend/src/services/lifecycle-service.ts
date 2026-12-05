@@ -28,7 +28,14 @@ import {
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
-import { ROOT_TAB_ID, type OneshotMeta, type OneshotOutcome, type WorktreeMeta, type WorktreeSource, type WorktreeTab } from "../domain/model";
+import {
+  ROOT_TAB_ID,
+  type OneshotMeta,
+  type OneshotOutcome,
+  type WorktreeMeta,
+  type WorktreeSource,
+  type WorktreeTab,
+} from "../domain/model";
 import {
   activeTabId as readActiveTabId,
   appendTab,
@@ -91,7 +98,6 @@ function normalizeWorktreeLabel(label: string | null): string | null {
   return trimmed;
 }
 
-
 function resolveCodexResumeConversationId(
   meta: WorktreeMeta,
   agent: AgentDefinition,
@@ -132,9 +138,7 @@ export function resolveSelectedAgentIds(
   input: { agent?: AgentId; agents?: AgentId[] },
   defaultAgent: AgentId,
 ): AgentId[] {
-  const selectedAgents = input.agents && input.agents.length > 0
-    ? input.agents
-    : [input.agent ?? defaultAgent];
+  const selectedAgents = input.agents && input.agents.length > 0 ? input.agents : [input.agent ?? defaultAgent];
 
   const dedupedAgentIds = [...new Set(selectedAgents.map((agent) => agent.trim()).filter((agent) => agent.length > 0))];
   if (dedupedAgentIds.length === 0) {
@@ -287,11 +291,8 @@ export class LifecycleService {
     }));
     const reported = new Set<string>();
     try {
-      const branch = await this.resolveBranch(
-        input.branch,
-        input.prompt,
-        mode,
-        () => this.reportNamingBranch(reported, pendingTargets, input),
+      const branch = await this.resolveBranch(input.branch, input.prompt, mode, () =>
+        this.reportNamingBranch(reported, pendingTargets, input),
       );
       const targets = buildCreateWorktreeTargets(branch, pendingTargets).map((target) => ({
         ...input,
@@ -336,11 +337,8 @@ export class LifecycleService {
     const agent = this.resolveAgentDefinition(input.agent);
     const reported = new Set<string>();
     try {
-      const branch = await this.resolveBranch(
-        input.branch,
-        input.prompt,
-        mode,
-        () => this.reportNamingBranch(reported, [{ worktreeId, agent: agent.id }], input),
+      const branch = await this.resolveBranch(input.branch, input.prompt, mode, () =>
+        this.reportNamingBranch(reported, [{ worktreeId, agent: agent.id }], input),
       );
       const created = await this.createResolvedWorktree({
         ...input,
@@ -551,8 +549,9 @@ export class LifecycleService {
         worktreeId: meta.worktreeId,
       });
       await this.deps.tmux.runCommand(paneId, agentCommand);
-      const sessionId = pinSessionId
-        ?? await captureNewSessionId(this.deps.sessionDiscovery, ctx.agentKind, ctx.worktreePath, before);
+      const sessionId =
+        pinSessionId ??
+        (await captureNewSessionId(this.deps.sessionDiscovery, ctx.agentKind, ctx.worktreePath, before));
 
       const tab = buildForkTab({ seq, sessionId, paneId, createdAt: new Date().toISOString() });
       let nextMeta = appendTab(meta, tab); // makes the fork active
@@ -640,8 +639,9 @@ export class LifecycleService {
     if (!window) {
       throw new LifecycleError(`Worktree ${branch} is not open`, 409);
     }
-    const parkingWindow = findWindow(windows, sessionName, worktreeId, branch, "parking")?.windowName
-      ?? buildWorktreeParkingWindowName(branch);
+    const parkingWindow =
+      findWindow(windows, sessionName, worktreeId, branch, "parking")?.windowName ??
+      buildWorktreeParkingWindowName(branch);
 
     const { profileName, profile } = this.resolveProfile(resolved.meta.profile);
     if (profile.runtime === "docker") {
@@ -708,8 +708,9 @@ export class LifecycleService {
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
     const windows = await this.listTmuxWindows();
     const windowName = buildWorktreeWindowName(input.branch);
-    const parkingWindow = findWindow(windows, sessionName, meta.worktreeId, input.branch, "parking")?.windowName
-      ?? buildWorktreeParkingWindowName(input.branch);
+    const parkingWindow =
+      findWindow(windows, sessionName, meta.worktreeId, input.branch, "parking")?.windowName ??
+      buildWorktreeParkingWindowName(input.branch);
     // A parking window may still exist (e.g. the agent terminal was refreshed without a
     // full close/reopen): tear it down so we rebuild parked panes from a clean slate
     // instead of duplicating them. killWindow tolerates an absent window.
@@ -790,10 +791,16 @@ export class LifecycleService {
       if (!options.force) {
         const blocker = await this.findRemovalBlocker(resolved);
         if (blocker === "dirty") {
-          throw new LifecycleError(`Worktree ${resolved.branch} has uncommitted changes; use --force to remove it anyway`, 409);
+          throw new LifecycleError(
+            `Worktree ${resolved.branch} has uncommitted changes; use --force to remove it anyway`,
+            409,
+          );
         }
         if (blocker === "unpushed") {
-          throw new LifecycleError(`Worktree ${resolved.branch} has unpushed commits; use --force to remove it anyway`, 409);
+          throw new LifecycleError(
+            `Worktree ${resolved.branch} has unpushed commits; use --force to remove it anyway`,
+            409,
+          );
         }
       }
       return await this.removeResolvedWorktree(resolved, { keepBranch: options.keepBranch === true });
@@ -809,8 +816,8 @@ export class LifecycleService {
         !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch);
       const confirmed = options.branches ? new Set(options.branches) : null;
       const windows = await this.listTmuxWindowsOrThrow();
-      const closed = (await this.resolveAllWorktrees()).filter((resolved) =>
-        isClosed(windows, resolved) && (!confirmed || confirmed.has(resolved.branch))
+      const closed = (await this.resolveAllWorktrees()).filter(
+        (resolved) => isClosed(windows, resolved) && (!confirmed || confirmed.has(resolved.branch)),
       );
 
       const result: PruneWorktreesResult = { removedBranches: [], skipped: [], failed: [] };
@@ -887,7 +894,10 @@ export class LifecycleService {
   /** Switch a worktree to another profile. When the worktree is open its tmux
    *  window is rebuilt from the new profile's pane templates (resuming the agent
    *  conversation); when it is closed the new profile applies on the next open. */
-  async setWorktreeProfile(worktreeId: string, profileName: string): Promise<{
+  async setWorktreeProfile(
+    worktreeId: string,
+    profileName: string,
+  ): Promise<{
     profile: string;
     restarted: boolean;
   }> {
@@ -956,9 +966,10 @@ export class LifecycleService {
     onNaming: () => Promise<void>,
   ): Promise<string> {
     const explicitBranch = rawBranch?.trim();
-    const branch = mode === "existing"
-      ? explicitBranch
-      : explicitBranch || await this.generateAutoName(prompt, onNaming) || generateFallbackBranchName();
+    const branch =
+      mode === "existing"
+        ? explicitBranch
+        : explicitBranch || (await this.generateAutoName(prompt, onNaming)) || generateFallbackBranchName();
     if (!branch) {
       throw new LifecycleError("Existing branch is required", 400);
     }
@@ -976,7 +987,9 @@ export class LifecycleService {
     try {
       return await this.deps.autoName.generateBranchName(this.deps.config.autoName, prompt);
     } catch (error) {
-      log.warn(`[auto-name] failed, using fallback branch name: ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(
+        `[auto-name] failed, using fallback branch name: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return null;
     }
   }
@@ -1033,7 +1046,9 @@ export class LifecycleService {
   }
 
   private resolveSelectedAgents(input: CreateLifecycleWorktreesInput): AgentId[] {
-    return resolveSelectedAgentIds(input, this.deps.config.workspace.defaultAgent).map((agentId) => this.resolveAgentDefinition(agentId).id);
+    return resolveSelectedAgentIds(input, this.deps.config.workspace.defaultAgent).map(
+      (agentId) => this.resolveAgentDefinition(agentId).id,
+    );
   }
 
   private async buildStartupEnvValues(
@@ -1088,20 +1103,22 @@ export class LifecycleService {
 
   private async resolveAllWorktrees(): Promise<ResolvedLifecycleWorktree[]> {
     const entries = (await this.listProjectWorktrees()).sort((left, right) =>
-      (left.branch ?? left.path).localeCompare(right.branch ?? right.path)
+      (left.branch ?? left.path).localeCompare(right.branch ?? right.path),
     );
 
-    return await Promise.all(entries.map(async (entry) => {
-      const gitDir = await this.deps.git.resolveWorktreeGitDir(entry.path);
-      const meta = await readWorktreeMeta(gitDir);
-      return {
-        entry,
-        branch: labelWorktreeBranch(entry, meta?.branch ?? null),
-        worktreeId: resolveWorktreeId(meta, entry.path),
-        gitDir,
-        meta,
-      };
-    }));
+    return await Promise.all(
+      entries.map(async (entry) => {
+        const gitDir = await this.deps.git.resolveWorktreeGitDir(entry.path);
+        const meta = await readWorktreeMeta(gitDir);
+        return {
+          entry,
+          branch: labelWorktreeBranch(entry, meta?.branch ?? null),
+          worktreeId: resolveWorktreeId(meta, entry.path),
+          gitDir,
+          meta,
+        };
+      }),
+    );
   }
 
   private async initializeUnmanagedWorktree(
@@ -1124,9 +1141,7 @@ export class LifecycleService {
     });
   }
 
-  private async refreshManagedArtifacts(
-    resolved: ResolvedLifecycleWorktree,
-  ): Promise<InitializeManagedWorktreeResult> {
+  private async refreshManagedArtifacts(resolved: ResolvedLifecycleWorktree): Promise<InitializeManagedWorktreeResult> {
     if (!resolved.meta) {
       throw new Error("Missing managed metadata");
     }
@@ -1144,9 +1159,13 @@ export class LifecycleService {
     worktreePath: string;
   }): Promise<InitializeManagedWorktreeResult> {
     const dotenvValues = await loadDotenvLocal(input.worktreePath);
-    const runtimeEnv = buildRuntimeEnvMap(input.meta, {
-      WEBMUX_WORKTREE_PATH: input.worktreePath,
-    }, dotenvValues);
+    const runtimeEnv = buildRuntimeEnvMap(
+      input.meta,
+      {
+        WEBMUX_WORKTREE_PATH: input.worktreePath,
+      },
+      dotenvValues,
+    );
     await writeRuntimeEnv(input.gitDir, runtimeEnv);
 
     const controlEnv = buildControlEnvMap({
@@ -1241,7 +1260,29 @@ export class LifecycleService {
         sandboxConfig: input.profile,
         runtimeEnv: input.initialized.runtimeEnv,
       });
-      await ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
+      await ensureSessionLayout(
+        this.deps.tmux,
+        this.buildSessionLayout({
+          branch: input.branch,
+          profileName: input.profileName,
+          profile: input.profile,
+          agent: input.agent,
+          initialized: input.initialized,
+          worktreePath: input.worktreePath,
+          creationPrompt: input.creationPrompt,
+          followUpPrompt: input.followUpPrompt,
+          launchMode: input.launchMode,
+          source: input.source,
+          resumeConversationId: input.resumeConversationId,
+          containerName,
+        }),
+      );
+      return;
+    }
+
+    await ensureSessionLayout(
+      this.deps.tmux,
+      this.buildSessionLayout({
         branch: input.branch,
         profileName: input.profileName,
         profile: input.profile,
@@ -1253,24 +1294,8 @@ export class LifecycleService {
         launchMode: input.launchMode,
         source: input.source,
         resumeConversationId: input.resumeConversationId,
-        containerName,
-      }));
-      return;
-    }
-
-    await ensureSessionLayout(this.deps.tmux, this.buildSessionLayout({
-      branch: input.branch,
-      profileName: input.profileName,
-      profile: input.profile,
-      agent: input.agent,
-      initialized: input.initialized,
-      worktreePath: input.worktreePath,
-      creationPrompt: input.creationPrompt,
-      followUpPrompt: input.followUpPrompt,
-      launchMode: input.launchMode,
-      source: input.source,
-      resumeConversationId: input.resumeConversationId,
-    }));
+      }),
+    );
   }
 
   private buildSessionLayout(input: {
@@ -1287,21 +1312,21 @@ export class LifecycleService {
     resumeConversationId?: string;
     containerName?: string;
   }) {
-    const baseSystemPrompt = input.launchMode === "fresh" && input.profile.systemPrompt
-      ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
-      : undefined;
-    const oneshotPrompt = input.launchMode === "fresh" && input.source === "oneshot"
-      ? this.deps.config.oneshot.systemPrompt
-      : undefined;
-    const tmuxPanePrompt = input.launchMode === "fresh" && input.profile.runtime === "host"
-      ? buildTmuxPaneSystemPrompt(input.profile.panes)
-      : undefined;
+    const baseSystemPrompt =
+      input.launchMode === "fresh" && input.profile.systemPrompt
+        ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
+        : undefined;
+    const oneshotPrompt =
+      input.launchMode === "fresh" && input.source === "oneshot" ? this.deps.config.oneshot.systemPrompt : undefined;
+    const tmuxPanePrompt =
+      input.launchMode === "fresh" && input.profile.runtime === "host"
+        ? buildTmuxPaneSystemPrompt(input.profile.panes)
+        : undefined;
     const webmuxCliPrompt = input.launchMode === "fresh" ? buildWebmuxCliSystemPrompt() : undefined;
-    const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, webmuxCliPrompt, oneshotPrompt]
-      .filter((part): part is string => part !== undefined && part.length > 0);
-    const systemPrompt = systemPromptParts.length > 0
-      ? systemPromptParts.join("\n\n")
-      : undefined;
+    const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, webmuxCliPrompt, oneshotPrompt].filter(
+      (part): part is string => part !== undefined && part.length > 0,
+    );
+    const systemPrompt = systemPromptParts.length > 0 ? systemPromptParts.join("\n\n") : undefined;
     // Pick the prompt source for the launch mode. Any value supplied for the
     // wrong field is silently ignored — this is the defense PR #116 added.
     const prompt = input.launchMode === "resume" ? input.followUpPrompt : input.creationPrompt;
@@ -1352,7 +1377,7 @@ export class LifecycleService {
                 resumeConversationId: input.resumeConversationId,
               }),
               shell: buildManagedShellCommand(input.initialized.paths.runtimeEnvPath),
-        },
+            },
       },
     );
   }
@@ -1418,8 +1443,9 @@ export class LifecycleService {
     const status = await this.deps.git.readWorktreeStatus(resolved.entry.path);
     if (status.dirty) return "dirty";
     if (this.deps.hasMergedPr(resolved.worktreeId)) return null;
-    const baseBranches = [...new Set([resolved.meta?.baseBranch, this.deps.config.workspace.mainBranch])]
-      .filter((branch): branch is string => Boolean(branch));
+    const baseBranches = [...new Set([resolved.meta?.baseBranch, this.deps.config.workspace.mainBranch])].filter(
+      (branch): branch is string => Boolean(branch),
+    );
     const unsaved = await this.deps.git.countUnsavedCommits(resolved.entry.path, baseBranches);
     return unsaved > 0 ? "unpushed" : null;
   }
@@ -1454,10 +1480,7 @@ export class LifecycleService {
       this.deps.git,
     );
     await this.updateWorktreeArchivedState(resolved.entry.path, false);
-    this.deps.portRegistrations.releaseWorktree(
-      resolve(this.deps.projectRoot),
-      resolved.worktreeId,
-    );
+    this.deps.portRegistrations.releaseWorktree(resolve(this.deps.projectRoot), resolved.worktreeId);
 
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
     return { branchDeleted };
@@ -1479,9 +1502,13 @@ export class LifecycleService {
       name: input.name,
       command: input.command,
       cwd: input.worktreePath,
-      env: buildRuntimeEnvMap(input.meta, {
-        WEBMUX_WORKTREE_PATH: input.worktreePath,
-      }, dotenvValues),
+      env: buildRuntimeEnvMap(
+        input.meta,
+        {
+          WEBMUX_WORKTREE_PATH: input.worktreePath,
+        },
+        dotenvValues,
+      ),
     });
   }
 
@@ -1519,10 +1546,11 @@ export class LifecycleService {
     }
   }
 
-  private createProgressBase(input: ResolvedCreateLifecycleWorktreeInput): Omit<ResolvedWorktreeCreationProgress, "phase"> {
-    const baseBranch = input.mode === "new"
-      ? (input.baseBranch?.trim() || this.deps.config.workspace.mainBranch)
-      : undefined;
+  private createProgressBase(
+    input: ResolvedCreateLifecycleWorktreeInput,
+  ): Omit<ResolvedWorktreeCreationProgress, "phase"> {
+    const baseBranch =
+      input.mode === "new" ? input.baseBranch?.trim() || this.deps.config.workspace.mainBranch : undefined;
     return {
       worktreeId: input.worktreeId,
       branch: input.branch,

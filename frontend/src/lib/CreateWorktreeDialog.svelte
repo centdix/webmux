@@ -89,9 +89,7 @@
     if (!savedEnvs) return { ...startupEnvs };
     try {
       const parsed = JSON.parse(savedEnvs) as Record<string, string | boolean>;
-      const filtered = Object.fromEntries(
-        Object.entries(parsed).filter(([key]) => key in startupEnvs),
-      );
+      const filtered = Object.fromEntries(Object.entries(parsed).filter(([key]) => key in startupEnvs));
       return { ...startupEnvs, ...filtered };
     } catch {
       return { ...startupEnvs };
@@ -120,27 +118,23 @@
   let multiAgentMode = $state(savedMultiAgentMode);
   let selectedAgentIds = $state<AgentId[]>(savedAgentIds);
   let profile = $state(savedProfile ?? "");
-  const hasSavedDefaults = savedProfile != null
-    || localStorage.getItem(AGENT_STORAGE_KEY) != null
-    || localStorage.getItem(MULTI_AGENT_STORAGE_KEY) != null
-    || savedEnvs != null;
+  const hasSavedDefaults =
+    savedProfile != null ||
+    localStorage.getItem(AGENT_STORAGE_KEY) != null ||
+    localStorage.getItem(MULTI_AGENT_STORAGE_KEY) != null ||
+    savedEnvs != null;
   let saveDefault = $state(hasSavedDefaults);
   // svelte-ignore state_referenced_locally
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
 
-  let selectedAgents = $derived(
-    availableAgentOptions.filter((agent) => selectedAgentIds.includes(agent.id)),
-  );
+  let selectedAgents = $derived(availableAgentOptions.filter((agent) => selectedAgentIds.includes(agent.id)));
   let creatingMultipleAgents = $derived(multiAgentMode && selectedAgentIds.length > 1);
   let branchPreview = $derived(
     mode === "new" && creatingMultipleAgents && newBranchName.trim().length > 0
       ? selectedAgentIds.map((agentId) => `${agentId}-${newBranchName.trim()}`)
       : [],
   );
-  let canSubmit = $derived(
-    selectedAgentIds.length > 0
-      && (mode === "new" || selectedExistingBranch.length > 0),
-  );
+  let canSubmit = $derived(selectedAgentIds.length > 0 && (mode === "new" || selectedExistingBranch.length > 0));
 
   $effect(() => {
     if (!profiles.some((p) => p.name === profile)) {
@@ -151,9 +145,14 @@
   $effect(() => {
     const validAgentIds = new Set(availableAgentOptions.map((agent) => agent.id));
     const filteredIds = selectedAgentIds.filter((agentId) => validAgentIds.has(agentId));
-    const nextSelectedAgentIds = filteredIds.length > 0
-      ? filteredIds
-      : (validAgentIds.has(fallbackAgentId) ? [fallbackAgentId] : availableAgentOptions[0] ? [availableAgentOptions[0].id] : []);
+    const nextSelectedAgentIds =
+      filteredIds.length > 0
+        ? filteredIds
+        : validAgentIds.has(fallbackAgentId)
+          ? [fallbackAgentId]
+          : availableAgentOptions[0]
+            ? [availableAgentOptions[0].id]
+            : [];
     const normalizedAgentIds = multiAgentMode ? nextSelectedAgentIds : nextSelectedAgentIds.slice(0, 1);
 
     if (!sameAgentIds(selectedAgentIds, normalizedAgentIds)) {
@@ -233,8 +232,8 @@
       const trimmedPrompt = prompt.trim();
       const branchName = mode === "existing" ? selectedExistingBranch : newBranchName.trim();
       // Untouched Linear defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
-      const serverResolvesTarget = linearIssue !== null && mode === "new" && !branchName
-        && !selectedBaseBranch && !creatingMultipleAgents;
+      const serverResolvesTarget =
+        linearIssue !== null && mode === "new" && !branchName && !selectedBaseBranch && !creatingMultipleAgents;
       oncreate({
         ...(serverResolvesTarget ? {} : { mode }),
         ...(branchName ? { branch: branchName } : {}),
@@ -265,8 +264,7 @@
             e.preventDefault();
             e.currentTarget.form?.requestSubmit();
           }
-        }}
-      ></textarea>
+        }}></textarea>
     </div>
     <div class="mb-4">
       {#if mode === "new"}
@@ -277,8 +275,8 @@
           id="wt-name"
           type="text"
           class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-          placeholder={linearIssue?.branchName
-            || (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
+          placeholder={linearIssue?.branchName ||
+            (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
           bind:value={newBranchName}
         />
         {#if linearIssue && !creatingMultipleAgents}
@@ -321,16 +319,10 @@
           oninlinetoggle={() => (includeRemoteBranches = !includeRemoteBranches)}
           onselect={selectExistingBranch}
         />
-        <button
-          type="button"
-          class="mt-2 text-[11px] text-accent hover:underline"
-          onclick={switchToNewBranchMode}
-        >
+        <button type="button" class="mt-2 text-[11px] text-accent hover:underline" onclick={switchToNewBranchMode}>
           Create new branch instead
         </button>
-        <p class="mt-2 text-[11px] text-muted">
-          Removing this worktree will also delete the branch.
-        </p>
+        <p class="mt-2 text-[11px] text-muted">Removing this worktree will also delete the branch.</p>
       {/if}
     </div>
     {#if mode === "new"}
@@ -363,7 +355,9 @@
     <StartupEnvFields {startupEnvs} bind:envValues />
     <div class="mb-4">
       <div class="mb-2 flex items-center justify-between gap-2">
-        <span class="text-xs text-muted">{multiAgentMode ? `Agents (${selectedAgentIds.length} selected)` : "Agent"}</span>
+        <span class="text-xs text-muted"
+          >{multiAgentMode ? `Agents (${selectedAgentIds.length} selected)` : "Agent"}</span
+        >
         <label class="flex items-center gap-2 text-[11px] text-muted cursor-pointer">
           <span>Multiple selection</span>
           <Toggle
@@ -378,9 +372,7 @@
         <p class="mb-2 text-[11px] text-muted">Creates one worktree per agent.</p>
       {/if}
       {#if availableAgentOptions.length === 0}
-        <p class="rounded-lg border border-edge bg-surface px-3 py-2 text-[12px] text-muted">
-          No agents available.
-        </p>
+        <p class="rounded-lg border border-edge bg-surface px-3 py-2 text-[12px] text-muted">No agents available.</p>
       {:else}
         <div class="grid gap-2 sm:grid-cols-2">
           {#each availableAgentOptions as agentOption}
@@ -408,9 +400,7 @@
         {#each profiles as p}
           <label
             class="flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer text-[13px] transition-colors
-              {profile === p.name
-              ? 'border-accent bg-accent/10'
-              : 'border-edge hover:bg-hover'}"
+              {profile === p.name ? 'border-accent bg-accent/10' : 'border-edge hover:bg-hover'}"
           >
             <input
               type="radio"
@@ -425,24 +415,13 @@
         {/each}
       </div>
     {/if}
-    <label
-      class="flex items-center gap-2 mb-4 text-[13px] text-muted cursor-pointer"
-    >
-      <input
-        type="checkbox"
-        bind:checked={saveDefault}
-        class="accent-[var(--accent)]"
-      />
+    <label class="flex items-center gap-2 mb-4 text-[13px] text-muted cursor-pointer">
+      <input type="checkbox" bind:checked={saveDefault} class="accent-[var(--accent)]" />
       Save as default
     </label>
     <div class="flex justify-end gap-2">
       <Btn type="button" onclick={oncancel}>Cancel</Btn>
-      <Btn
-        type="submit"
-        variant="cta"
-        disabled={!canSubmit}
-        >Create</Btn
-      >
+      <Btn type="submit" variant="cta" disabled={!canSubmit}>Create</Btn>
     </div>
   </form>
 </BaseDialog>

@@ -18,20 +18,23 @@ const BLOCK_SCALAR = /:\s*[>|]-?$/;
  *  continuation lines of block scalars), leaving prose comments alone. */
 function uncommentOnce(text: string): string {
   let blockIndent: number | null = null;
-  return text.split("\n").map((line) => {
-    const commented = line.match(/^(\s*)# (.*)$/);
-    if (blockIndent !== null) {
-      const content = commented ? commented[1] + commented[2] : line;
-      const indent = content.length - content.trimStart().length;
-      if (commented && content.trim() && indent > blockIndent) return content;
-      blockIndent = null;
-    }
-    const key = line.match(COMMENTED_KEY);
-    if (!key) return line;
-    const uncommented = key[1] + line.slice(key[1].length + 2);
-    if (BLOCK_SCALAR.test(uncommented)) blockIndent = uncommented.length - uncommented.trimStart().length;
-    return uncommented;
-  }).join("\n");
+  return text
+    .split("\n")
+    .map((line) => {
+      const commented = line.match(/^(\s*)# (.*)$/);
+      if (blockIndent !== null) {
+        const content = commented ? commented[1] + commented[2] : line;
+        const indent = content.length - content.trimStart().length;
+        if (commented && content.trim() && indent > blockIndent) return content;
+        blockIndent = null;
+      }
+      const key = line.match(COMMENTED_KEY);
+      if (!key) return line;
+      const uncommented = key[1] + line.slice(key[1].length + 2);
+      if (BLOCK_SCALAR.test(uncommented)) blockIndent = uncommented.length - uncommented.trimStart().length;
+      return uncommented;
+    })
+    .join("\n");
 }
 
 function uncommentAll(text: string): string {
@@ -92,12 +95,16 @@ function recordReads<T>(value: T, reads: Set<string>, prefix = ""): T {
 const LEGACY_KEYS = new Set(["services"]);
 
 function fullTemplateDocument(): Record<string, unknown> {
-  const parsed: unknown = Bun.YAML.parse(uncommentAll(buildStarterTemplate({
-    projectName: "example",
-    mainBranch: "main",
-    defaultAgent: "claude",
-    packageManager: "bun",
-  })));
+  const parsed: unknown = Bun.YAML.parse(
+    uncommentAll(
+      buildStarterTemplate({
+        projectName: "example",
+        mainBranch: "main",
+        defaultAgent: "claude",
+        packageManager: "bun",
+      }),
+    ),
+  );
   if (!isPlainObject(parsed)) throw new Error("uncommented template is not a YAML mapping");
   return parsed;
 }

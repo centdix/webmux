@@ -214,7 +214,9 @@ describe("terminal adapter", () => {
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachArgs);
 
-    expect(containsSubsequence(attachArgs, [";", "set-option", "-t", groupedSessionName, "status", "off", ";"])).toBe(true);
+    expect(containsSubsequence(attachArgs, [";", "set-option", "-t", groupedSessionName, "status", "off", ";"])).toBe(
+      true,
+    );
     expect(containsSubsequence(attachArgs, ["set-option", "-t", "owner", "status"])).toBe(false);
   });
 
@@ -231,8 +233,12 @@ describe("terminal adapter", () => {
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachArgs);
 
-    expect(containsSubsequence(attachArgs, [";", "select-window", "-t", `${groupedSessionName}:=wm-b5ui`, ";"])).toBe(true);
-    expect(containsSubsequence(attachArgs, [";", "select-pane", "-t", `${groupedSessionName}:=wm-b5ui.0`, ";"])).toBe(true);
+    expect(containsSubsequence(attachArgs, [";", "select-window", "-t", `${groupedSessionName}:=wm-b5ui`, ";"])).toBe(
+      true,
+    );
+    expect(containsSubsequence(attachArgs, [";", "select-pane", "-t", `${groupedSessionName}:=wm-b5ui.0`, ";"])).toBe(
+      true,
+    );
   });
 
   it("makes the attached window follow the client size even if a past resize-window left it manual", async () => {
@@ -249,8 +255,18 @@ describe("terminal adapter", () => {
 
     expect(
       containsSubsequence(attachArgs, [
-        ";", "select-window", "-t", windowTarget,
-        ";", "set-option", "-w", "-t", windowTarget, "window-size", "latest", ";",
+        ";",
+        "select-window",
+        "-t",
+        windowTarget,
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        windowTarget,
+        "window-size",
+        "latest",
+        ";",
       ]),
     ).toBe(true);
   });
@@ -269,7 +285,14 @@ describe("terminal adapter", () => {
 
     expect(
       containsSubsequence(attachArgs, [
-        ";", "if-shell", "-F", "-t", windowTarget, "#{window_zoomed_flag}", "resize-pane -Z", ";",
+        ";",
+        "if-shell",
+        "-F",
+        "-t",
+        windowTarget,
+        "#{window_zoomed_flag}",
+        "resize-pane -Z",
+        ";",
       ]),
     ).toBe(true);
   });
@@ -294,13 +317,7 @@ describe("terminal adapter", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(tmuxCalls).toContainEqual([
-      "tmux",
-      "send-keys",
-      "-t",
-      "owner:=wm-feature/search.0",
-      "C-c",
-    ]);
+    expect(tmuxCalls).toContainEqual(["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "C-c"]);
   });
 
   it("waits before submitting a pasted prompt when a submit delay is provided", async () => {
@@ -337,8 +354,17 @@ describe("terminal adapter", () => {
     expect(slept).toEqual([200]);
     expect(tmuxCalls).toEqual([
       ["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "-l", "--", "Preamble:\n"],
-      ["tmux", "load-buffer", "-b", expect.stringMatching(/^wm-prompt-/), "-",],
-      ["tmux", "paste-buffer", "-rp", "-b", expect.stringMatching(/^wm-prompt-/), "-t", "owner:=wm-feature/search.0", "-d"],
+      ["tmux", "load-buffer", "-b", expect.stringMatching(/^wm-prompt-/), "-"],
+      [
+        "tmux",
+        "paste-buffer",
+        "-rp",
+        "-b",
+        expect.stringMatching(/^wm-prompt-/),
+        "-t",
+        "owner:=wm-feature/search.0",
+        "-d",
+      ],
       ["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "Enter"],
     ]);
   });
@@ -368,7 +394,11 @@ describe("terminal adapter", () => {
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const received: string[] = [];
-    setCallbacks("attach-a", (data) => received.push(data), () => {});
+    setCallbacks(
+      "attach-a",
+      (data) => received.push(data),
+      () => {},
+    );
 
     const bytes = encode("é─🚀");
     pty.emitBytes(bytes.subarray(0, 1));

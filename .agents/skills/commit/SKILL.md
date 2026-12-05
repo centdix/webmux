@@ -21,6 +21,7 @@ Create a focused, single-line commit following conventional commit conventions.
 ```
 
 ### Types
+
 - `feat`: New feature or capability
 - `fix`: Bug fix
 - `refactor`: Code change that neither fixes a bug nor adds a feature
@@ -31,12 +32,14 @@ Create a focused, single-line commit following conventional commit conventions.
 - `perf`: Performance improvement
 
 ### Rules
+
 - Message MUST be a single line (no multi-line messages)
 - Description should be lowercase, imperative mood ("add" not "added")
 - No period at the end
 - Keep under 72 characters total
 
 ### Examples
+
 ```
 feat: add token usage tracking for AI providers
 fix: resolve null pointer in job executor

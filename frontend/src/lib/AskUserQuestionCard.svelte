@@ -83,9 +83,7 @@
 </script>
 
 <div class="self-start w-full max-w-[94%] min-w-0 rounded-md border border-accent/40 bg-topbar/40 text-xs text-primary">
-  <div class="border-b border-edge/60 px-3 py-2 text-[10px] uppercase tracking-[0.12em] text-muted">
-    Question
-  </div>
+  <div class="border-b border-edge/60 px-3 py-2 text-[10px] uppercase tracking-[0.12em] text-muted">Question</div>
 
   <div class="flex flex-col gap-4 px-3 py-3">
     {#each input.questions as question, qIndex (`${question.header}:${qIndex}`)}
@@ -106,7 +104,9 @@
             >
               <span class="block break-words font-medium">{option.label}</span>
               {#if option.description}
-                <span class={`mt-0.5 block break-words text-[10px] ${isSelected(qIndex, option.label) ? "text-white/80" : "text-muted"}`}>
+                <span
+                  class={`mt-0.5 block break-words text-[10px] ${isSelected(qIndex, option.label) ? "text-white/80" : "text-muted"}`}
+                >
                   {option.description}
                 </span>
               {/if}

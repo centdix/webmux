@@ -29,11 +29,7 @@
     onConversationMessageSent?: () => void;
   }
 
-  const {
-    project,
-    worktree,
-    onConversationMessageSent = () => {},
-  }: Props = $props();
+  const { project, worktree, onConversationMessageSent = () => {} }: Props = $props();
 
   let conversation = $state<AgentsUiConversationState | null>(null);
   let conversationError = $state<string | null>(null);
@@ -112,7 +108,7 @@
   }
 
   function syncConversationStream(force = false): void {
-    const conversationId = supportsStreaming(conversation) ? conversation?.conversationId ?? null : null;
+    const conversationId = supportsStreaming(conversation) ? (conversation?.conversationId ?? null) : null;
 
     // Keep one stream open across turns (close only on conversation change) so the
     // server-side message ordering isn't reseeded per turn, which interleaves turns.
@@ -180,10 +176,7 @@
     nextRefreshPollingToken += 1;
   }
 
-  function updateRefreshPollingState(
-    token: number,
-    nextConversation: AgentsUiConversationState,
-  ): void {
+  function updateRefreshPollingState(token: number, nextConversation: AgentsUiConversationState): void {
     const currentState = refreshPollingState;
     if (!currentState || currentState.token !== token) return;
 
@@ -193,9 +186,7 @@
 
     const nextSignature = buildConversationProgressSignature(nextConversation);
     const sawProgress = currentState.sawProgress || nextSignature !== currentState.baselineSignature;
-    const unchangedTicks = nextSignature === currentState.lastSignature
-      ? currentState.unchangedTicks + 1
-      : 0;
+    const unchangedTicks = nextSignature === currentState.lastSignature ? currentState.unchangedTicks + 1 : 0;
 
     if (sawProgress && unchangedTicks >= REFRESH_POLL_SETTLE_TICKS) {
       refreshPollingState = null;
@@ -295,8 +286,7 @@
     // to and the snapshot reports running:false. While the worktree agent is busy, poll
     // history so the terminal claude's flushed messages appear live; stop once it idles.
     const agentBusy = worktree.agent === "working";
-    const isTerminalOwnedClaudeTurn =
-      conversation?.provider === "claudeCode" && conversation.running !== true;
+    const isTerminalOwnedClaudeTurn = conversation?.provider === "claudeCode" && conversation.running !== true;
 
     if (agentBusy && isTerminalOwnedClaudeTurn) {
       if (refreshPollingState === null) {

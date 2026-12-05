@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentSummary, AgentsUiConversationMessage, ProjectWorktreeSnapshot } from "@webmux/api-contract";
-import { agentStreamsConversation, parseOneshotArgs, printNewMessages, reportOneshotEnd, resolveOneshotPrompt, runOneshot, runOneshotCommand, type ConversationPrintState } from "./oneshot";
+import {
+  agentStreamsConversation,
+  parseOneshotArgs,
+  printNewMessages,
+  reportOneshotEnd,
+  resolveOneshotPrompt,
+  runOneshot,
+  runOneshotCommand,
+  type ConversationPrintState,
+} from "./oneshot";
 
 describe("parseOneshotArgs", () => {
   it("requires --prompt for new oneshots", () => {
@@ -20,7 +29,9 @@ describe("parseOneshotArgs", () => {
   });
 
   it("parses a worktree to resume with a follow-up prompt, and a missing positional", () => {
-    expect(parseOneshotArgs(["feature/search", "--prompt", "you're stuck, continue"])?.prompt).toBe("you're stuck, continue");
+    expect(parseOneshotArgs(["feature/search", "--prompt", "you're stuck, continue"])?.prompt).toBe(
+      "you're stuck, continue",
+    );
     expect(parseOneshotArgs(["--prompt", "Fix bug"])?.branch).toBeNull();
   });
 
@@ -49,11 +60,16 @@ describe("parseOneshotArgs", () => {
   it("parses agent, base, profile, env overrides", () => {
     const parsed = parseOneshotArgs([
       "feature/search",
-      "--prompt", "Fix bug",
-      "--agent", "codex",
-      "--base", "main",
-      "--profile", "sandbox",
-      "--env", "FOO=bar",
+      "--prompt",
+      "Fix bug",
+      "--agent",
+      "codex",
+      "--base",
+      "main",
+      "--profile",
+      "sandbox",
+      "--env",
+      "FOO=bar",
       "--env=BAZ=qux",
     ]);
     expect(parsed?.body.agent).toBe("codex");
@@ -68,7 +84,9 @@ describe("parseOneshotArgs", () => {
 
   it("rejects the removed --linear and --branch options", () => {
     expect(() => parseOneshotArgs(["--prompt", "Fix", "--linear", "ENG-42"])).toThrow("Unknown option: --linear");
-    expect(() => parseOneshotArgs(["--prompt", "Fix", "--branch", "feat/override"])).toThrow("Unknown option: --branch");
+    expect(() => parseOneshotArgs(["--prompt", "Fix", "--branch", "feat/override"])).toThrow(
+      "Unknown option: --branch",
+    );
   });
 });
 
@@ -116,18 +134,21 @@ describe("runOneshot on an existing worktree", () => {
 
   /** Fake server: opening a worktree fails so the run stops right after the open call. */
   function stubServer(calls: string[]): void {
-    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
-      return Response.json({ error: "stop here" }, { status: 409 });
-    }, { preconnect: originalFetch.preconnect });
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+        return Response.json({ error: "stop here" }, { status: 409 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
   }
 
   /** One served project `myproject` where `feature/search` names worktree `wt_1`, since renamed to `feature/renamed`. */
   const deps = {
     resolveServedProject: async (): Promise<string> => "myproject",
     findWorktree: async (ref: string): Promise<ProjectWorktreeSnapshot | null> =>
-      ref === "feature/search" ? { id: "wt_1", branch: "feature/renamed" } as ProjectWorktreeSnapshot : null,
+      ref === "feature/search" ? ({ id: "wt_1", branch: "feature/renamed" } as ProjectWorktreeSnapshot) : null,
   };
 
   function captureStderr(): string[] {
@@ -180,25 +201,49 @@ describe("runOneshot on an existing worktree", () => {
 
   /** Fake server: opening works and `wt_1` (renamed to `feature/renamed`) reads with `fields`
    *  (a function gets the 1-based index of each worktree listing). */
-  function stubRunningServer(calls: string[], fields: Record<string, unknown> | ((read: number) => Record<string, unknown>)): void {
+  function stubRunningServer(
+    calls: string[],
+    fields: Record<string, unknown> | ((read: number) => Record<string, unknown>),
+  ): void {
     let reads = 0;
-    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const method = init?.method ?? "GET";
-      calls.push(`${method} ${url.pathname}`);
-      if (method === "POST" && url.pathname.endsWith("/open")) return Response.json({ ok: true });
-      if (url.pathname.endsWith("/worktrees") || url.pathname.endsWith("/project")) {
-        reads += 1;
-        return Response.json({
-          pendingCreations: [],
-          worktrees: [
-            { id: "wt_other", branch: "feature/search", mux: true, status: "running", prs: [], oneshot: null, oneshotOutcome: null, agentName: null },
-            { id: "wt_1", branch: "feature/renamed", mux: true, status: "running", prs: [], oneshot: null, agentName: null, ...(typeof fields === "function" ? fields(reads) : fields) },
-          ],
-        });
-      }
-      return Response.json({ error: "unavailable" }, { status: 503 });
-    }, { preconnect: originalFetch.preconnect });
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        calls.push(`${method} ${url.pathname}`);
+        if (method === "POST" && url.pathname.endsWith("/open")) return Response.json({ ok: true });
+        if (url.pathname.endsWith("/worktrees") || url.pathname.endsWith("/project")) {
+          reads += 1;
+          return Response.json({
+            pendingCreations: [],
+            worktrees: [
+              {
+                id: "wt_other",
+                branch: "feature/search",
+                mux: true,
+                status: "running",
+                prs: [],
+                oneshot: null,
+                oneshotOutcome: null,
+                agentName: null,
+              },
+              {
+                id: "wt_1",
+                branch: "feature/renamed",
+                mux: true,
+                status: "running",
+                prs: [],
+                oneshot: null,
+                agentName: null,
+                ...(typeof fields === "function" ? fields(reads) : fields),
+              },
+            ],
+          });
+        }
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
   }
 
   function captureOutput(): { stdout: string[]; stderr: string[] } {
@@ -273,7 +318,11 @@ describe("runOneshot on an existing worktree", () => {
   }, 20_000);
 
   function ndjson(output: { stdout: string[] }): Record<string, unknown>[] {
-    return output.stdout.join("").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+    return output.stdout
+      .join("")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
   }
 
   it("prints NDJSON with --json: started, pr, then the outcome last", async () => {
@@ -288,7 +337,11 @@ describe("runOneshot on an existing worktree", () => {
       { type: "started", worktree: "wt_1", branch: "feature/renamed", resumed: true },
       { type: "pr", number: 7, url: "https://github.com/o/r/pull/7", state: "opened" },
       {
-        type: "outcome", kind: "agentFinished", prOpened: true, exitCode: 0, agentStatus: "idle",
+        type: "outcome",
+        kind: "agentFinished",
+        prOpened: true,
+        exitCode: 0,
+        agentStatus: "idle",
         prs: [{ number: 7, url: "https://github.com/o/r/pull/7", state: "open" }],
       },
     ]);
@@ -300,7 +353,13 @@ describe("runOneshot on an existing worktree", () => {
     const output = captureOutput();
 
     expect(await runResume(["--json"])).toBe(11);
-    expect(ndjson(output).at(-1)).toEqual({ type: "outcome", kind: "userTookOver", prOpened: false, prs: [], exitCode: 11 });
+    expect(ndjson(output).at(-1)).toEqual({
+      type: "outcome",
+      kind: "userTookOver",
+      prOpened: false,
+      prs: [],
+      exitCode: 11,
+    });
   });
 
   it("ends --json with a disarmed outcome and exit 1 when the watcher disarms without an outcome", async () => {
@@ -308,7 +367,12 @@ describe("runOneshot on an existing worktree", () => {
     const output = captureOutput();
 
     expect(await runResume(["--json"])).toBe(1);
-    expect(ndjson(output).at(-1)).toMatchObject({ type: "outcome", kind: "disarmed", exitCode: 1, message: "oneshot watcher disarmed without an outcome" });
+    expect(ndjson(output).at(-1)).toMatchObject({
+      type: "outcome",
+      kind: "disarmed",
+      exitCode: 1,
+      message: "oneshot watcher disarmed without an outcome",
+    });
   }, 20_000);
 
   it("reports a failure before the run starts as one NDJSON outcome line", async () => {
@@ -317,7 +381,9 @@ describe("runOneshot on an existing worktree", () => {
 
     expect(await runResume(["--json"])).toBe(4);
     expect(output.stdout.join("").trimEnd().split("\n")).toHaveLength(1);
-    expect(ndjson(output)).toEqual([{ type: "outcome", kind: "error", prOpened: false, prs: [], exitCode: 4, message: expect.any(String) }]);
+    expect(ndjson(output)).toEqual([
+      { type: "outcome", kind: "error", prOpened: false, prs: [], exitCode: 4, message: expect.any(String) },
+    ]);
   });
 
   /** Sends SIGINT once `ready` holds, polling every 50ms. */
@@ -373,13 +439,31 @@ describe("runOneshot on an existing worktree", () => {
       console.log = originalLog;
     }
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0]!)).toEqual({ type: "outcome", kind: "error", prOpened: false, prs: [], exitCode: 2, message: "oneshot requires --prompt" });
+    expect(JSON.parse(lines[0]!)).toEqual({
+      type: "outcome",
+      kind: "error",
+      prOpened: false,
+      prs: [],
+      exitCode: 2,
+      message: "oneshot requires --prompt",
+    });
   });
 });
 
 describe("printNewMessages in json mode", () => {
-  const message = (id: string, status: AgentsUiConversationMessage["status"], text: string): AgentsUiConversationMessage => ({
-    id, turnId: "t1", order: 0, role: "assistant", text, status, createdAt: null, kind: "text",
+  const message = (
+    id: string,
+    status: AgentsUiConversationMessage["status"],
+    text: string,
+  ): AgentsUiConversationMessage => ({
+    id,
+    turnId: "t1",
+    order: 0,
+    role: "assistant",
+    text,
+    status,
+    createdAt: null,
+    kind: "text",
   });
 
   it("emits each completed message once and waits for in-progress ones to complete", () => {

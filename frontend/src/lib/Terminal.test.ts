@@ -149,7 +149,9 @@ describe("Terminal reconnect", () => {
   });
 
   it("reconnects immediately after a visible-tab socket close", () => {
-    render(Terminal, { props: { project: "myproject", worktreeId: "wt-reconnect", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-reconnect", terminalTheme: getTheme("github-dark").terminal },
+    });
 
     expect(MockWebSocket.instances).toHaveLength(1);
     const firstSocket = MockWebSocket.instances[0]!;
@@ -174,7 +176,9 @@ describe("Terminal reconnect", () => {
   });
 
   it("only retries once automatically for a visible-tab close", () => {
-    render(Terminal, { props: { project: "myproject", worktreeId: "wt-retry-once", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-retry-once", terminalTheme: getTheme("github-dark").terminal },
+    });
 
     const firstSocket = MockWebSocket.instances[0]!;
     firstSocket.emitOpen();
@@ -191,7 +195,9 @@ describe("Terminal reconnect", () => {
   });
 
   it("waits for the tab to become visible before reconnecting hidden closes", () => {
-    render(Terminal, { props: { project: "myproject", worktreeId: "wt-visible", terminalTheme: getTheme("github-dark").terminal } });
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-visible", terminalTheme: getTheme("github-dark").terminal },
+    });
 
     const firstSocket = MockWebSocket.instances[0]!;
     firstSocket.emitOpen();
@@ -261,14 +267,16 @@ describe("Terminal uploads", () => {
   });
 
   it("uploads a dropped image to the worktree by its id", async () => {
-    const { container } = render(Terminal, { props: { project: "myproject", worktreeId: "wt-upload", terminalTheme: getTheme("github-dark").terminal } });
+    const { container } = render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-upload", terminalTheme: getTheme("github-dark").terminal },
+    });
     const dropZone = container.querySelector("div");
     if (!dropZone) throw new Error("expected the terminal container");
 
     await fireEvent.drop(dropZone, {
       dataTransfer: {
         files: [],
-        getData: (type: string) => type === "text/uri-list" ? "data:image/png;base64,iVBORw0KGgo=" : "",
+        getData: (type: string) => (type === "text/uri-list" ? "data:image/png;base64,iVBORw0KGgo=" : ""),
       },
     });
 

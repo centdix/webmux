@@ -61,10 +61,12 @@ export function buildProjectRail(projects: ProjectWorktreeList[], notified: Read
       initials: initials[index],
       tint: projectTint(index),
       needsYou: active.filter((worktree) => overflowStatusOf(worktree, notified) !== null).length,
-      running: project.pendingCreations.length > 0 || active.some((worktree) => {
-        const attention = attentionOf(worktree, notified);
-        return attention === "working" || attention === "creating";
-      }),
+      running:
+        project.pendingCreations.length > 0 ||
+        active.some((worktree) => {
+          const attention = attentionOf(worktree, notified);
+          return attention === "working" || attention === "creating";
+        }),
       error: project.error,
     };
   });
@@ -76,5 +78,7 @@ export function projectRailTitle(item: ProjectRailItem): string {
     item.needsYou > 0 ? `${item.needsYou} need${item.needsYou === 1 ? "s" : ""} you` : null,
     item.running ? "agents running" : null,
     item.error !== null ? "failed to load" : null,
-  ].filter((part) => part !== null).join(" · ");
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
 }

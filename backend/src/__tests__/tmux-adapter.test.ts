@@ -64,11 +64,7 @@ function parseLayoutResult(output: string): LayoutResult {
     throw new Error("layout result must be an object");
   }
 
-  const {
-    globalPaneBaseIndex,
-    relatedPaneIndexes,
-    unrelatedPaneIndexes,
-  } = value as {
+  const { globalPaneBaseIndex, relatedPaneIndexes, unrelatedPaneIndexes } = value as {
     globalPaneBaseIndex?: unknown;
     relatedPaneIndexes?: unknown;
     unrelatedPaneIndexes?: unknown;
@@ -97,10 +93,7 @@ function parseManagedSessionResult(output: string): ManagedSessionResult {
     throw new Error("managed session result must be an object");
   }
 
-  const {
-    sessions,
-    destroyUnattached,
-  } = value as {
+  const { sessions, destroyUnattached } = value as {
     sessions?: unknown;
     destroyUnattached?: unknown;
   };
@@ -368,7 +361,7 @@ describe("ensureSessionLayout", () => {
         "    const stderr = new TextDecoder().decode(result.stderr).trim();",
         '    throw new Error(`${args.join(" ")} failed: ${stderr || `exit ${result.exitCode}`}`);',
         "  }",
-        '  return new TextDecoder().decode(result.stdout).trim();',
+        "  return new TextDecoder().decode(result.stdout).trim();",
         "}",
         "",
         "const projectRoot = process.argv[2];",
@@ -408,10 +401,12 @@ describe("ensureSessionLayout", () => {
     );
 
     try {
-      const result = parseLayoutResult(readWithIsolatedTmux(
-        ["bun", runnerPath, projectRoot, worktreePath],
-        buildEnv({ WEBMUX_ISOLATED_TMUX_CONFIG: configPath }),
-      ));
+      const result = parseLayoutResult(
+        readWithIsolatedTmux(
+          ["bun", runnerPath, projectRoot, worktreePath],
+          buildEnv({ WEBMUX_ISOLATED_TMUX_CONFIG: configPath }),
+        ),
+      );
       expect(result.globalPaneBaseIndex).toBe("1");
       expect(result.relatedPaneIndexes).toEqual(["0", "1"]);
       expect(result.unrelatedPaneIndexes).toEqual(["1"]);
@@ -466,25 +461,22 @@ describe("isolated tmux wrapper", () => {
       ].join("\n"),
     );
 
-    const proc = Bun.spawn(
-      ["bash", isolatedTmuxScriptPath, "bash", childPath],
-      {
-        env: buildEnv({
-          TMPDIR: testRoot,
-          WEBMUX_ISOLATED_TMUX_SOCKET_NAME: socketName,
-        }),
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
+    const proc = Bun.spawn(["bash", isolatedTmuxScriptPath, "bash", childPath], {
+      env: buildEnv({
+        TMPDIR: testRoot,
+        WEBMUX_ISOLATED_TMUX_SOCKET_NAME: socketName,
+      }),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
 
     try {
       let started = false;
       for (let attempt = 0; attempt < 100; attempt++) {
-        const result = Bun.spawnSync(
-          ["tmux", "-L", socketName, "has-session", "-t", "signal-cleanup"],
-          { stdout: "ignore", stderr: "ignore" },
-        );
+        const result = Bun.spawnSync(["tmux", "-L", socketName, "has-session", "-t", "signal-cleanup"], {
+          stdout: "ignore",
+          stderr: "ignore",
+        });
         if (result.exitCode === 0) {
           started = true;
           break;
@@ -498,24 +490,20 @@ describe("isolated tmux wrapper", () => {
       proc.kill("SIGTERM");
       await proc.exited;
 
-      const hasSession = Bun.spawnSync(
-        ["tmux", "-L", socketName, "has-session", "-t", "signal-cleanup"],
-        { stdout: "ignore", stderr: "ignore" },
-      );
+      const hasSession = Bun.spawnSync(["tmux", "-L", socketName, "has-session", "-t", "signal-cleanup"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
       expect(hasSession.exitCode).not.toBe(0);
 
-      const leftovers = (await readdir(testRoot))
-        .filter((name) => name.startsWith("webmux-isolated-tmux."));
+      const leftovers = (await readdir(testRoot)).filter((name) => name.startsWith("webmux-isolated-tmux."));
       expect(leftovers).toEqual([]);
     } finally {
       if (proc.exitCode === null) {
         proc.kill("SIGKILL");
         await proc.exited;
       }
-      Bun.spawnSync(
-        ["tmux", "-L", socketName, "kill-server"],
-        { stdout: "ignore", stderr: "ignore" },
-      );
+      Bun.spawnSync(["tmux", "-L", socketName, "kill-server"], { stdout: "ignore", stderr: "ignore" });
       await rm(testRoot, { recursive: true, force: true });
     }
   });
@@ -541,7 +529,7 @@ describe("BunTmuxGateway", () => {
         "    const stderr = new TextDecoder().decode(result.stderr).trim();",
         '    throw new Error(`${args.join(" ")} failed: ${stderr || `exit ${result.exitCode}`}`);',
         "  }",
-        '  return new TextDecoder().decode(result.stdout).trim();',
+        "  return new TextDecoder().decode(result.stdout).trim();",
         "}",
         "",
         "const projectRoot = process.argv[2];",
@@ -558,10 +546,9 @@ describe("BunTmuxGateway", () => {
     );
 
     try {
-      const result = parseManagedSessionResult(readWithIsolatedTmux(
-        ["bun", runnerPath, projectRoot],
-        buildEnv({ WEBMUX_ISOLATED_TMUX_CONFIG: configPath }),
-      ));
+      const result = parseManagedSessionResult(
+        readWithIsolatedTmux(["bun", runnerPath, projectRoot], buildEnv({ WEBMUX_ISOLATED_TMUX_CONFIG: configPath })),
+      );
       expect(result.sessions).toEqual(["wm-managed"]);
       expect(result.destroyUnattached).toBe("off");
     } finally {
@@ -586,7 +573,7 @@ describe("BunTmuxGateway", () => {
         "    const stderr = new TextDecoder().decode(result.stderr).trim();",
         '    throw new Error(`${args.join(" ")} failed: ${stderr || `exit ${result.exitCode}`}`);',
         "  }",
-        '  return new TextDecoder().decode(result.stdout).trim();',
+        "  return new TextDecoder().decode(result.stdout).trim();",
         "}",
         "",
         "const projectRoot = process.argv[2];",
@@ -605,14 +592,16 @@ describe("BunTmuxGateway", () => {
     );
 
     try {
-      const result = parseGlobalEnvResult(readWithIsolatedTmux(
-        ["bun", runnerPath, projectRoot],
-        buildEnv({
-          WEBMUX_PROJECT_ENV_KEYS: "LEAKED_PROJECT_SECRET",
-          LEAKED_PROJECT_SECRET: "service-role-key",
-          KEPT_SHELL_VAR: "ok",
-        }),
-      ));
+      const result = parseGlobalEnvResult(
+        readWithIsolatedTmux(
+          ["bun", runnerPath, projectRoot],
+          buildEnv({
+            WEBMUX_PROJECT_ENV_KEYS: "LEAKED_PROJECT_SECRET",
+            LEAKED_PROJECT_SECRET: "service-role-key",
+            KEPT_SHELL_VAR: "ok",
+          }),
+        ),
+      );
       // The project .env key is stripped from the env used to spawn tmux, so the
       // server is born without it in the global environment...
       expect(result.hasLeaked).toBe(false);

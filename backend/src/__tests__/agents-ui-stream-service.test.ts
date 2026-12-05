@@ -10,24 +10,31 @@ import type { AgentsUiConversationEvent } from "../domain/agents-ui";
 
 describe("agents-ui-stream-service", () => {
   it("reads the thread id from thread-scoped notifications", () => {
-    expect(readAgentsNotificationThreadId({
-      method: "thread/status/changed",
-      params: {
-        threadId: "thread-1",
-      },
-    })).toBe("thread-1");
+    expect(
+      readAgentsNotificationThreadId({
+        method: "thread/status/changed",
+        params: {
+          threadId: "thread-1",
+        },
+      }),
+    ).toBe("thread-1");
   });
 
   it("builds message delta events from agent message notifications", () => {
-    expect(buildAgentsUiMessageDeltaEvent({
-      method: "item/agentMessage/delta",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        itemId: "item-1",
-        delta: "hello",
-      },
-    }, 7)).toEqual({
+    expect(
+      buildAgentsUiMessageDeltaEvent(
+        {
+          method: "item/agentMessage/delta",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            itemId: "item-1",
+            delta: "hello",
+          },
+        },
+        7,
+      ),
+    ).toEqual({
       type: "messageDelta",
       conversationId: "thread-1",
       turnId: "turn-1",
@@ -38,21 +45,26 @@ describe("agents-ui-stream-service", () => {
   });
 
   it("builds commentary upsert events as text messages", () => {
-    expect(buildAgentsUiMessageUpsertEvents({
-      method: "item/started",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        startedAtMs: 1779965441194,
-        item: {
-          type: "agentMessage",
-          id: "commentary-1",
-          text: "",
-          phase: "commentary",
-          memoryCitation: null,
+    expect(
+      buildAgentsUiMessageUpsertEvents(
+        {
+          method: "item/started",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            startedAtMs: 1779965441194,
+            item: {
+              type: "agentMessage",
+              id: "commentary-1",
+              text: "",
+              phase: "commentary",
+              memoryCitation: null,
+            },
+          },
         },
-      },
-    }, 3)).toEqual([
+        3,
+      ),
+    ).toEqual([
       {
         type: "messageUpsert",
         conversationId: "thread-1",
@@ -72,25 +84,30 @@ describe("agents-ui-stream-service", () => {
   });
 
   it("builds upsert events from command execution notifications", () => {
-    expect(buildAgentsUiMessageUpsertEvents({
-      method: "item/completed",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        completedAtMs: 1779965441194,
-        item: {
-          type: "commandExecution",
-          id: "call-1",
-          command: "/bin/zsh -lc ls",
-          cwd: "/tmp/worktree",
-          status: "completed",
-          commandActions: [{ type: "listFiles", command: "ls", path: null }],
-          aggregatedOutput: "README.md\n",
-          exitCode: 0,
-          durationMs: 4,
+    expect(
+      buildAgentsUiMessageUpsertEvents(
+        {
+          method: "item/completed",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            completedAtMs: 1779965441194,
+            item: {
+              type: "commandExecution",
+              id: "call-1",
+              command: "/bin/zsh -lc ls",
+              cwd: "/tmp/worktree",
+              status: "completed",
+              commandActions: [{ type: "listFiles", command: "ls", path: null }],
+              aggregatedOutput: "README.md\n",
+              exitCode: 0,
+              durationMs: 4,
+            },
+          },
         },
-      },
-    }, 4)).toEqual([
+        4,
+      ),
+    ).toEqual([
       {
         type: "messageUpsert",
         conversationId: "thread-1",
@@ -135,30 +152,35 @@ describe("agents-ui-stream-service", () => {
   });
 
   it("builds upsert events from mcp tool call notifications", () => {
-    expect(buildAgentsUiMessageUpsertEvents({
-      method: "item/completed",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        completedAtMs: 1779965441194,
-        item: {
-          type: "mcpToolCall",
-          id: "mcp-1",
-          server: "linear",
-          tool: "get_issue",
-          status: "completed",
-          arguments: { issueId: "ENG-123" },
-          pluginId: null,
-          result: {
-            content: [{ type: "text", text: "Issue title" }],
-            structuredContent: null,
-            _meta: null,
+    expect(
+      buildAgentsUiMessageUpsertEvents(
+        {
+          method: "item/completed",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            completedAtMs: 1779965441194,
+            item: {
+              type: "mcpToolCall",
+              id: "mcp-1",
+              server: "linear",
+              tool: "get_issue",
+              status: "completed",
+              arguments: { issueId: "ENG-123" },
+              pluginId: null,
+              result: {
+                content: [{ type: "text", text: "Issue title" }],
+                structuredContent: null,
+                _meta: null,
+              },
+              error: null,
+              durationMs: 25,
+            },
           },
-          error: null,
-          durationMs: 25,
         },
-      },
-    }, 4)).toEqual([
+        4,
+      ),
+    ).toEqual([
       {
         type: "messageUpsert",
         conversationId: "thread-1",
@@ -170,7 +192,7 @@ describe("agents-ui-stream-service", () => {
           kind: "toolUse",
           toolName: "linear.get_issue",
           toolCallId: "mcp-1",
-          text: "{\n  \"issueId\": \"ENG-123\"\n}",
+          text: '{\n  "issueId": "ENG-123"\n}',
           status: "completed",
           createdAt: "2026-05-28T10:50:41.194Z",
           durationMs: 25,
@@ -197,26 +219,30 @@ describe("agents-ui-stream-service", () => {
   });
 
   it("builds conversation status events from turn lifecycle notifications", () => {
-    expect(buildAgentsUiConversationStatusEvent({
-      method: "turn/started",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-      },
-    })).toEqual({
+    expect(
+      buildAgentsUiConversationStatusEvent({
+        method: "turn/started",
+        params: {
+          threadId: "thread-1",
+          turnId: "turn-1",
+        },
+      }),
+    ).toEqual({
       type: "conversationStatus",
       conversationId: "thread-1",
       running: true,
       activeTurnId: "turn-1",
     });
 
-    expect(buildAgentsUiConversationStatusEvent({
-      method: "turn/completed",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-      },
-    })).toEqual({
+    expect(
+      buildAgentsUiConversationStatusEvent({
+        method: "turn/completed",
+        params: {
+          threadId: "thread-1",
+          turnId: "turn-1",
+        },
+      }),
+    ).toEqual({
       type: "conversationStatus",
       conversationId: "thread-1",
       running: false,
@@ -225,30 +251,34 @@ describe("agents-ui-stream-service", () => {
   });
 
   it("builds terminal conversation status events from thread status notifications", () => {
-    expect(buildAgentsUiConversationStatusEvent({
-      method: "thread/status/changed",
-      params: {
-        threadId: "thread-1",
-        status: {
-          type: "systemError",
+    expect(
+      buildAgentsUiConversationStatusEvent({
+        method: "thread/status/changed",
+        params: {
+          threadId: "thread-1",
+          status: {
+            type: "systemError",
+          },
         },
-      },
-    })).toEqual({
+      }),
+    ).toEqual({
       type: "conversationStatus",
       conversationId: "thread-1",
       running: false,
       activeTurnId: null,
     });
 
-    expect(buildAgentsUiConversationStatusEvent({
-      method: "thread/status/changed",
-      params: {
-        threadId: "thread-1",
-        status: {
-          type: "active",
+    expect(
+      buildAgentsUiConversationStatusEvent({
+        method: "thread/status/changed",
+        params: {
+          threadId: "thread-1",
+          status: {
+            type: "active",
+          },
         },
-      },
-    })).toBeNull();
+      }),
+    ).toBeNull();
   });
 
   it("streams live events without emitting snapshots", () => {
@@ -298,7 +328,7 @@ describe("agents-ui-stream-service", () => {
     });
 
     expect(events.map((event) => event.type)).toEqual(["messageUpsert", "messageUpsert", "messageDelta"]);
-    expect(events.map((event) => event.type === "error" ? null : event.revision)).toEqual([1, 2, 3]);
+    expect(events.map((event) => (event.type === "error" ? null : event.revision))).toEqual([1, 2, 3]);
     expect(events[0]).toMatchObject({ type: "messageUpsert", message: { id: "user-1", order: 2 } });
     expect(events[1]).toMatchObject({ type: "messageUpsert", message: { id: "assistant-1", order: 3 } });
     expect(events[2]).toMatchObject({ type: "messageDelta", itemId: "assistant-1", order: 3 });

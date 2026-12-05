@@ -22,13 +22,20 @@ export function creatingLabel(phase: WorktreeCreationPhase | null): string {
 
 export function attentionLabel(attention: Attention, worktree: WorktreeInfo): string {
   switch (attention) {
-    case "waiting": return "Waiting for input";
-    case "error": return "Agent error";
-    case "unread": return "Finished, unread";
-    case "working": return "Working";
-    case "creating": return creatingLabel(worktree.creationPhase);
-    case "closed": return "Closed";
-    case "idle": return "Idle";
+    case "waiting":
+      return "Waiting for input";
+    case "error":
+      return "Agent error";
+    case "unread":
+      return "Finished, unread";
+    case "working":
+      return "Working";
+    case "creating":
+      return creatingLabel(worktree.creationPhase);
+    case "closed":
+      return "Closed";
+    case "idle":
+      return "Idle";
   }
 }
 

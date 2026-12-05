@@ -6,12 +6,7 @@
   import AgentEditorDialog from "./AgentEditorDialog.svelte";
   import { createAgent, deleteAgent, fetchAgents, updateAgent, validateAgent } from "./api";
   import type { ProjectCache } from "./project-cache.svelte";
-  import type {
-    AgentDetails,
-    AppConfig,
-    UpsertCustomAgentRequest,
-    ValidateCustomAgentResponse,
-  } from "./types";
+  import type { AgentDetails, AppConfig, UpsertCustomAgentRequest, ValidateCustomAgentResponse } from "./types";
 
   interface AgentEditorState {
     mode: "create" | "edit";
@@ -143,7 +138,9 @@
       <div>
         <p class="text-[13px] text-primary">Custom agents</p>
         <p class="mt-0.5 text-[11px] text-muted">
-          Terminal agents webmux can launch in every project. Saved to <code class="text-accent/80">~/.config/webmux/config.yaml</code>.
+          Terminal agents webmux can launch in every project. Saved to <code class="text-accent/80"
+            >~/.config/webmux/config.yaml</code
+          >.
         </p>
       </div>
       <Btn type="button" variant="cta" onclick={openCreateAgentEditor}>Add agent</Btn>
@@ -179,7 +176,11 @@
                 <button type="button" class="text-accent hover:underline" onclick={() => openEditAgentEditor(agent)}>
                   Edit
                 </button>
-                <button type="button" class="text-accent hover:underline" onclick={() => openDuplicateAgentEditor(agent)}>
+                <button
+                  type="button"
+                  class="text-accent hover:underline"
+                  onclick={() => openDuplicateAgentEditor(agent)}
+                >
                   Duplicate
                 </button>
                 <button

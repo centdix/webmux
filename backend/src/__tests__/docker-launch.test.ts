@@ -42,7 +42,14 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 function runningContainers(branch: string): string[] {
-  const out = Bun.spawnSync(["docker", "ps", "--filter", `name=wm-${branch}-`, "--format", "{{.Names}}"]).stdout.toString();
+  const out = Bun.spawnSync([
+    "docker",
+    "ps",
+    "--filter",
+    `name=wm-${branch}-`,
+    "--format",
+    "{{.Names}}",
+  ]).stdout.toString();
   return out.trim().split("\n").filter(Boolean);
 }
 
@@ -83,8 +90,18 @@ async function removeTestRepo(repo: TestRepo): Promise<void> {
 /** Run a shell command in the container as the host user, from the worktree. */
 function execInSandbox(name: string, wtDir: string, command: string): { exitCode: number; output: string } {
   const result = Bun.spawnSync([
-    "docker", "exec", "-u", `${process.getuid!()}:${process.getgid!()}`, "-e", "HOME=/home/webmux",
-    "-w", wtDir, name, "sh", "-c", command,
+    "docker",
+    "exec",
+    "-u",
+    `${process.getuid!()}:${process.getgid!()}`,
+    "-e",
+    "HOME=/home/webmux",
+    "-w",
+    wtDir,
+    name,
+    "sh",
+    "-c",
+    command,
   ]);
   return { exitCode: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
 }
@@ -110,7 +127,9 @@ describe.skipIf(!dockerImagePresent(defaultSandboxImageTag()))("launchContainer 
       const name = await launchContainer(repo.opts);
       const run = (command: string) => execInSandbox(name, repo.opts.wtDir, command);
       // Hook installers write where git reads hooks: the private common dir.
-      const install = run(`hooks=$(git rev-parse --path-format=absolute --git-path hooks) && printf '#!/bin/sh\nexit 0\n' > "$hooks/pre-commit" && chmod +x "$hooks/pre-commit" && echo "$hooks"`);
+      const install = run(
+        `hooks=$(git rev-parse --path-format=absolute --git-path hooks) && printf '#!/bin/sh\nexit 0\n' > "$hooks/pre-commit" && chmod +x "$hooks/pre-commit" && echo "$hooks"`,
+      );
       expect(install.exitCode).toBe(0);
       expect(install.output.trim()).not.toBe(join(gitDir, "hooks"));
       // husky's `prepare` and any other config write succeed, and the sandbox reads them back.
@@ -143,7 +162,11 @@ describe.skipIf(!dockerImagePresent(defaultSandboxImageTag()))("launchContainer 
       expect(push.output).not.toContain("could not write config");
       git(remote, "rev-parse", "--verify", `refs/heads/${repo.branch}`);
       // `push -u` records the upstream in the sandbox's own config.
-      const pushU = execInSandbox(name, repo.opts.wtDir, "git push -u origin HEAD 2>&1 && git rev-parse --abbrev-ref @{u}");
+      const pushU = execInSandbox(
+        name,
+        repo.opts.wtDir,
+        "git push -u origin HEAD 2>&1 && git rev-parse --abbrev-ref @{u}",
+      );
       expect(pushU.exitCode).toBe(0);
       expect(pushU.output.trim().split("\n").at(-1)).toBe(`origin/${repo.branch}`);
     } finally {

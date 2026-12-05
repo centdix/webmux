@@ -35,8 +35,8 @@
         rel="noopener"
         class="shrink-0 text-[11px] px-1.5 py-0.5 rounded border font-mono no-underline hover:opacity-80 {svc.running
           ? 'text-success border-success/40'
-          : 'text-muted border-edge pointer-events-none'}"
-      >{svc.name} :{svc.port}</a>
+          : 'text-muted border-edge pointer-events-none'}">{svc.name} :{svc.port}</a
+      >
     {/if}
   {/each}
   {#if ideUrl}

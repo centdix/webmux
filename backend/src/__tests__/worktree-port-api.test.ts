@@ -58,6 +58,6 @@ describe("worktree port API by id", () => {
     expect((await registerWorktreePort(deps, ref, { label: "Bad Label" })).status).toBe(400);
     const removed = await deleteWorktreePort(deps, ref, "web");
     expect(removed.status).toBe(404);
-    expect(await body(removed)).toEqual({ error: "No port registered as \"web\" for wt_search" });
+    expect(await body(removed)).toEqual({ error: 'No port registered as "web" for wt_search' });
   });
 });

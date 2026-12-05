@@ -1,23 +1,14 @@
-import {
-  readWorktreeArchiveState,
-  writeWorktreeArchiveState,
-} from "../adapters/fs";
+import { readWorktreeArchiveState, writeWorktreeArchiveState } from "../adapters/fs";
 import type { WorktreeArchiveState } from "../domain/model";
-import {
-  pruneArchivedWorktreeState,
-  setArchivedWorktreeState,
-} from "./archive-service";
+import { pruneArchivedWorktreeState, setArchivedWorktreeState } from "./archive-service";
 
-function archiveStatesEqual(
-  left: WorktreeArchiveState,
-  right: WorktreeArchiveState,
-): boolean {
+function archiveStatesEqual(left: WorktreeArchiveState, right: WorktreeArchiveState): boolean {
   if (left.schemaVersion !== right.schemaVersion) return false;
   if (left.entries.length !== right.entries.length) return false;
 
-  return left.entries.every((entry, index) =>
-    entry.path === right.entries[index]?.path
-      && entry.archivedAt === right.entries[index]?.archivedAt
+  return left.entries.every(
+    (entry, index) =>
+      entry.path === right.entries[index]?.path && entry.archivedAt === right.entries[index]?.archivedAt,
   );
 }
 
@@ -33,10 +24,7 @@ export class ArchiveStateService {
   private readonly gitDir: Promise<string>;
 
   /** gitDir may still be resolving: the runtime is built synchronously, git resolves async. */
-  constructor(
-    gitDir: string | Promise<string>,
-    deps: ArchiveStateServiceDependencies = {},
-  ) {
+  constructor(gitDir: string | Promise<string>, deps: ArchiveStateServiceDependencies = {}) {
     this.gitDir = Promise.resolve(gitDir);
     // A failed resolve surfaces on the first read or write, not as an unhandled rejection here.
     this.gitDir.catch(() => {});
@@ -54,7 +42,7 @@ export class ArchiveStateService {
         state,
         path,
         archived,
-      })
+      }),
     );
   }
 
@@ -63,7 +51,7 @@ export class ArchiveStateService {
       pruneArchivedWorktreeState({
         state,
         paths,
-      })
+      }),
     );
   }
 

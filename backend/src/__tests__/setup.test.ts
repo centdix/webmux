@@ -116,14 +116,7 @@ describe("loadConfig", () => {
 
     await Bun.write(
       join(dir, ".webmux.yaml"),
-      [
-        "name: Legacy",
-        "services:",
-        "  - name: API",
-        "    portEnv: API_PORT",
-        "    portStart: 4100",
-        "",
-      ].join("\n"),
+      ["name: Legacy", "services:", "  - name: API", "    portEnv: API_PORT", "    portStart: 4100", ""].join("\n"),
     );
 
     const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -211,15 +204,7 @@ describe("loadConfig", () => {
     tempDirs.push(dir);
     Bun.spawnSync(["git", "init"], { cwd: dir });
 
-    await Bun.write(
-      join(dir, ".webmux.yaml"),
-      [
-        "integrations:",
-        "  linear:",
-        "    enabled: true",
-        "",
-      ].join("\n"),
-    );
+    await Bun.write(join(dir, ".webmux.yaml"), ["integrations:", "  linear:", "    enabled: true", ""].join("\n"));
 
     const config = loadConfig(dir);
 
@@ -292,16 +277,8 @@ describe("loadConfig", () => {
     expect(config.profiles.shared.envPassthrough).toEqual(["AWS_ACCESS_KEY_ID"]);
     expect(config.profiles.local.panes).toEqual([{ id: "local-agent", kind: "agent", focus: true }]);
     expect(config.lifecycleHooks).toEqual({
-      postCreate: [
-        "set -e",
-        "scripts/project-post-create.sh",
-        "scripts/local-post-create.sh",
-      ].join("\n"),
-      preRemove: [
-        "set -e",
-        "scripts/project-pre-remove.sh",
-        "scripts/local-pre-remove.sh",
-      ].join("\n"),
+      postCreate: ["set -e", "scripts/project-post-create.sh", "scripts/local-post-create.sh"].join("\n"),
+      preRemove: ["set -e", "scripts/project-pre-remove.sh", "scripts/local-pre-remove.sh"].join("\n"),
     });
   });
 
@@ -347,7 +324,7 @@ describe("loadConfig", () => {
       "agents:",
       "  gemini:",
       "    label: Gemini CLI",
-      "    startCommand: gemini --prompt \"${PROMPT}\"",
+      '    startCommand: gemini --prompt "${PROMPT}"',
       "",
     ].join("\n");
     await Bun.write(join(dir, ".webmux.yaml"), agentsYaml);
@@ -361,22 +338,11 @@ describe("loadConfig", () => {
     tempDirs.push(dir);
     Bun.spawnSync(["git", "init"], { cwd: dir });
 
-    await Bun.write(
-      join(dir, ".webmux.yaml"),
-      [
-        "workspace:",
-        "  worktreeRoot: ../worktrees",
-        "",
-      ].join("\n"),
-    );
+    await Bun.write(join(dir, ".webmux.yaml"), ["workspace:", "  worktreeRoot: ../worktrees", ""].join("\n"));
 
     await Bun.write(
       join(dir, ".webmux.local.yaml"),
-      [
-        "workspace:",
-        "  worktreeRoot: /tmp/my-worktrees",
-        "",
-      ].join("\n"),
+      ["workspace:", "  worktreeRoot: /tmp/my-worktrees", ""].join("\n"),
     );
 
     const config = loadConfig(dir);
@@ -390,23 +356,11 @@ describe("loadConfig", () => {
     tempDirs.push(dir);
     Bun.spawnSync(["git", "init"], { cwd: dir });
 
-    await Bun.write(
-      join(dir, ".webmux.yaml"),
-      [
-        "auto_name:",
-        "  provider: claude",
-        "",
-      ].join("\n"),
-    );
+    await Bun.write(join(dir, ".webmux.yaml"), ["auto_name:", "  provider: claude", ""].join("\n"));
 
     await Bun.write(
       join(dir, ".webmux.local.yaml"),
-      [
-        "auto_name:",
-        "  provider: codex",
-        "  model: gpt-5",
-        "",
-      ].join("\n"),
+      ["auto_name:", "  provider: codex", "  model: gpt-5", ""].join("\n"),
     );
 
     expect(loadConfig(dir).autoName).toEqual({ provider: "codex", model: "gpt-5" });
@@ -441,23 +395,20 @@ describe("loadConfig", () => {
 
     await Bun.write(
       join(dir, ".webmux.local.yaml"),
-      [
-        "lifecycleHooks:",
-        "  postCreate: |",
-        "    printf 'local-ran\\n' >> trace.log",
-        "",
-      ].join("\n"),
+      ["lifecycleHooks:", "  postCreate: |", "    printf 'local-ran\\n' >> trace.log", ""].join("\n"),
     );
 
     const config = loadConfig(dir);
     const command = config.lifecycleHooks.postCreate;
 
     expect(Object.keys(config.profiles)).toEqual(["default"]);
-    expect(command).toBe([
-      "set -e",
-      "printf 'project-start\\n' >> trace.log\nfalse\nprintf 'project-after-fail\\n' >> trace.log",
-      "printf 'local-ran\\n' >> trace.log",
-    ].join("\n"));
+    expect(command).toBe(
+      [
+        "set -e",
+        "printf 'project-start\\n' >> trace.log\nfalse\nprintf 'project-after-fail\\n' >> trace.log",
+        "printf 'local-ran\\n' >> trace.log",
+      ].join("\n"),
+    );
 
     const result = Bun.spawnSync(["bash", "-c", command ?? ""], {
       cwd: dir,

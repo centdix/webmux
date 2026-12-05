@@ -46,7 +46,6 @@ function renderDialog(a: WorktreeArtifact, extra: Record<string, unknown> = {}):
   });
 }
 
-
 describe("ArtifactViewerDialog", () => {
   beforeEach(() => {
     vi.mocked(fetchWorktreeArtifacts).mockReset().mockResolvedValue([]);

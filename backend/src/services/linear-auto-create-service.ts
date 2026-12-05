@@ -151,8 +151,7 @@ export async function runLinearAutoCreateOnce(
     result.data
       .filter(
         (issue) =>
-          issue.state.name === "Todo" &&
-          (hasLabel(issue, AUTO_CREATE_LABEL) || hasLabel(issue, AUTO_ONESHOT_LABEL)),
+          issue.state.name === "Todo" && (hasLabel(issue, AUTO_CREATE_LABEL) || hasLabel(issue, AUTO_ONESHOT_LABEL)),
       )
       .map((issue) => issue.id),
   );
@@ -179,7 +178,9 @@ export async function runLinearAutoCreateOnce(
   const createIssues = filterAutoCreateIssues(result.data, existingBranches, deps.watchTeamKeys, skippedIssueIds);
 
   if (oneshotIssues.length === 0 && createIssues.length === 0) {
-    log.debug(`[linear-auto-create] no new labeled issues (${result.data.length} assigned, ${existingBranches.length} worktrees)`);
+    log.debug(
+      `[linear-auto-create] no new labeled issues (${result.data.length} assigned, ${existingBranches.length} worktrees)`,
+    );
     return;
   }
 

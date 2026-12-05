@@ -11,14 +11,16 @@ function stubFetch(projects: string[], createdConfig = false): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
       requested.push(url);
       const summary = (prefix: string) => ({ prefix, name: prefix, path: `/repos/${prefix}`, active: false });
-      const body = url !== "/api/projects"
-        ? {}
-        : init?.method === "POST"
-          ? { project: summary("gamma"), createdConfig, configPath: "/repos/gamma/.webmux.yaml" }
-          : { projects: projects.map(summary) };
+      const body =
+        url !== "/api/projects"
+          ? {}
+          : init?.method === "POST"
+            ? { project: summary("gamma"), createdConfig, configPath: "/repos/gamma/.webmux.yaml" }
+            : { projects: projects.map(summary) };
       return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     }),
   );

@@ -4,7 +4,7 @@ import { applyEnvText } from "./env-file";
 describe("applyEnvText", () => {
   it("loads missing keys and reports them", () => {
     const env: Record<string, string | undefined> = {};
-    expect(applyEnvText("A=1\nB=\"two\"\n", env)).toEqual(["A", "B"]);
+    expect(applyEnvText('A=1\nB="two"\n', env)).toEqual(["A", "B"]);
     expect(env).toEqual({ A: "1", B: "two" });
   });
 

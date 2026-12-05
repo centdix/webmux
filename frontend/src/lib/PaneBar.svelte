@@ -1,5 +1,9 @@
 <script lang="ts">
-  let { activePane, panes, onselect }: {
+  let {
+    activePane,
+    panes,
+    onselect,
+  }: {
     activePane: number;
     panes: { index: number; label: string }[];
     onselect: (pane: number) => void;
@@ -10,7 +14,9 @@
   {#each panes as p (p.index)}
     <button
       type="button"
-      class="flex-1 py-3 text-sm font-medium cursor-pointer border-none bg-transparent {activePane === p.index ? 'text-accent pane-active' : 'text-muted'}"
+      class="flex-1 py-3 text-sm font-medium cursor-pointer border-none bg-transparent {activePane === p.index
+        ? 'text-accent pane-active'
+        : 'text-muted'}"
       onclick={() => onselect(p.index)}
     >
       {p.label}

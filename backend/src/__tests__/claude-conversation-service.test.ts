@@ -1,9 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type {
-  ClaudeCliGateway,
-  ClaudeCliSession,
-  ClaudeCliSessionSummary,
-} from "../adapters/claude-cli";
+import type { ClaudeCliGateway, ClaudeCliSession, ClaudeCliSessionSummary } from "../adapters/claude-cli";
 import type { WorktreeMeta, WorktreeSnapshot } from "../domain/model";
 import { ClaudeConversationService } from "../services/claude-conversation-service";
 
@@ -117,12 +113,14 @@ describe("ClaudeConversationService", () => {
     });
 
     const claude = new FakeClaudeCliGateway();
-    claude.listedSessions = [{
-      sessionId: session.sessionId,
-      cwd: worktree.path,
-      path: session.path,
-      lastSeenAt: "2026-04-14T10:05:00.000Z",
-    }];
+    claude.listedSessions = [
+      {
+        sessionId: session.sessionId,
+        cwd: worktree.path,
+        path: session.path,
+        lastSeenAt: "2026-04-14T10:05:00.000Z",
+      },
+    ];
     claude.sessions.set(session.sessionId, structuredClone(session));
 
     const service = new ClaudeConversationService({

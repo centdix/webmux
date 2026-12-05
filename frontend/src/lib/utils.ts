@@ -1,5 +1,13 @@
 import { DEFAULT_CONFIG_CREATED_NOTICE } from "@webmux/api-contract";
-import type { AppConfig, IdeKind, PrEntry, ProjectRepo, ToastInput, WorktreeCreationPhase, WorktreeInfo } from "./types";
+import type {
+  AppConfig,
+  IdeKind,
+  PrEntry,
+  ProjectRepo,
+  ToastInput,
+  WorktreeCreationPhase,
+  WorktreeInfo,
+} from "./types";
 import { THEME_KEYS, getTheme } from "./themes";
 import type { ThemeKey } from "./themes";
 
@@ -84,11 +92,7 @@ export function ideLabel(ide: IdeKind): string {
   return IDES[ide].label;
 }
 
-export function makeIdeUrl(
-  dir: string | null | undefined,
-  sshHost: string | null,
-  ide: IdeKind,
-): string | null {
+export function makeIdeUrl(dir: string | null | undefined, sshHost: string | null, ide: IdeKind): string | null {
   if (!dir) return null;
   const scheme = IDES[ide].scheme;
   if (sshHost) return `${scheme}://vscode-remote/ssh-remote+${sshHost}${dir}`;
@@ -102,7 +106,9 @@ export function projectRepos(config: AppConfig | undefined, sshHost: string): Pr
   return [
     { repo: null, label: config.mainBranch || "main", ideUrl: makeIdeUrl(config.projectDir, sshHost, config.ide) },
     ...config.linkedRepos.flatMap((linked) =>
-      linked.dir ? [{ repo: linked.alias, label: linked.alias, ideUrl: makeIdeUrl(linked.dir, sshHost, config.ide) }] : []
+      linked.dir
+        ? [{ repo: linked.alias, label: linked.alias, ideUrl: makeIdeUrl(linked.dir, sshHost, config.ide) }]
+        : [],
     ),
   ];
 }

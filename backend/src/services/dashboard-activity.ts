@@ -30,9 +30,12 @@ export function projectActivity(state: DashboardActivityState, prefix: string, n
 /** PR display-sync interval for an activity level; null means don't sync. */
 export function prSyncIntervalMs(activity: ProjectActivity): number | null {
   switch (activity) {
-    case "focused": return FOCUSED_PR_SYNC_INTERVAL_MS;
-    case "visible": return VISIBLE_PR_SYNC_INTERVAL_MS;
-    case "idle": return null;
+    case "focused":
+      return FOCUSED_PR_SYNC_INTERVAL_MS;
+    case "visible":
+      return VISIBLE_PR_SYNC_INTERVAL_MS;
+    case "idle":
+      return null;
   }
 }
 

@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
-import {
-  buildLinearIssuesResponse,
-  fetchAssignedIssues,
-  resetLinearCaches,
-} from "../services/linear-service";
+import { buildLinearIssuesResponse, fetchAssignedIssues, resetLinearCaches } from "../services/linear-service";
 
 const originalFetch = globalThis.fetch;
 const originalLinearApiKey = Bun.env.LINEAR_API_KEY;
@@ -234,11 +230,7 @@ describe("fetchAssignedIssues caching", () => {
   });
 });
 
-import {
-  buildLinearPickupMarkdown,
-  findLinkedGitHubPr,
-  type LinearAttachment,
-} from "../services/linear-service";
+import { buildLinearPickupMarkdown, findLinkedGitHubPr, type LinearAttachment } from "../services/linear-service";
 
 function attachment(partial: Partial<LinearAttachment> & { url: string; createdAt: string }): LinearAttachment {
   return {
@@ -257,15 +249,21 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          url: "https://github.com/org/repo/pull/1", createdAt: "2026-05-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/1",
+          createdAt: "2026-05-01",
+          sourceType: "github",
           metadata: { state: "closed", branchName: "feat/old" },
         }),
         attachment({
-          url: "https://github.com/org/repo/pull/2", createdAt: "2026-04-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/2",
+          createdAt: "2026-04-01",
+          sourceType: "github",
           metadata: { state: "open", branchName: "feat/foo" },
         }),
         attachment({
-          url: "https://github.com/org/repo/pull/3", createdAt: "2026-06-01", sourceType: "github",
+          url: "https://github.com/org/repo/pull/3",
+          createdAt: "2026-06-01",
+          sourceType: "github",
           metadata: { state: "merged", branchName: "feat/done" },
         }),
       ],
@@ -278,7 +276,8 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          url: "https://github.com/org/repo/pull/42", createdAt: "2026-05-01",
+          url: "https://github.com/org/repo/pull/42",
+          createdAt: "2026-05-01",
         }),
       ],
     });
@@ -292,7 +291,9 @@ describe("findLinkedGitHubPr", () => {
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
-          url: "https://github.com/org/repo/issues/10105", createdAt: "2026-05-01", sourceType: "github",
+          url: "https://github.com/org/repo/issues/10105",
+          createdAt: "2026-05-01",
+          sourceType: "github",
         }),
       ],
     });
@@ -308,10 +309,6 @@ describe("buildLinearPickupMarkdown", () => {
       branch: "eng-200-oneshot",
       pickedUpAt: new Date("2026-05-20T12:34:56.789Z"),
     });
-    expect(md).toBe(
-      "**Webmux pickup — branch `eng-200-oneshot`**\n" +
-      "\n" +
-      "- Picked up: 2026-05-20T12:34:56.789Z",
-    );
+    expect(md).toBe("**Webmux pickup — branch `eng-200-oneshot`**\n" + "\n" + "- Picked up: 2026-05-20T12:34:56.789Z");
   });
 });

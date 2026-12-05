@@ -45,17 +45,20 @@ export async function defaultLlmSpawn(args: string[], options: SpawnOptions = {}
       reject(new LlmSpawnTimeoutError(timeoutMs));
     }, timeoutMs);
 
-    void resultPromise.then((result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutId);
-      resolve(result);
-    }, (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutId);
-      reject(error);
-    });
+    void resultPromise.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        resolve(result);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        reject(error);
+      },
+    );
   });
 }
 
@@ -70,20 +73,19 @@ export function buildLlmArgs(config: AutoNameConfig, systemPrompt: string, userP
     return [
       "claude",
       "-p",
-      "--system-prompt", systemPrompt,
-      "--output-format", "text",
+      "--system-prompt",
+      systemPrompt,
+      "--output-format",
+      "text",
       "--no-session-persistence",
-      "--model", config.model || DEFAULT_CLAUDE_MODEL,
-      "--effort", "low",
+      "--model",
+      config.model || DEFAULT_CLAUDE_MODEL,
+      "--effort",
+      "low",
       userPrompt,
     ];
   }
-  const args = [
-    "codex",
-    "-c", `developer_instructions="${escapeTomlString(systemPrompt)}"`,
-    "exec",
-    "--ephemeral",
-  ];
+  const args = ["codex", "-c", `developer_instructions="${escapeTomlString(systemPrompt)}"`, "exec", "--ephemeral"];
   if (config.model) {
     args.push("-m", config.model);
   }

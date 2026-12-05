@@ -25,10 +25,7 @@ export function selectInstancePort(defaultPort: number, instances: InstanceEntry
 }
 
 /** I/O wrapper: read the live registry, then delegate to the pure `selectInstancePort`. */
-export function resolveLiveServerPort(opts: {
-  defaultPort: number;
-  registryDir?: string;
-}): ResolvedPort {
+export function resolveLiveServerPort(opts: { defaultPort: number; registryDir?: string }): ResolvedPort {
   const instances = createInstanceRegistry(opts.registryDir, {
     checkPids: Bun.env.WEBMUX_SKIP_INSTANCE_PID_CHECK !== "1",
   }).listLive();

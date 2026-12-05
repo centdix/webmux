@@ -78,21 +78,22 @@ function createConversationResponse(
       agentTerminalStale: false,
       profile: null,
       mux: true,
-      conversation: provider === "claudeCode"
-        ? {
-            provider: "claudeCode",
-            conversationId: "session-1",
-            cwd: "/repo/__worktrees/feature/mobile-chat",
-            lastSeenAt: "2026-04-15T12:00:00.000Z",
-            sessionId: "session-1",
-          }
-        : {
-            provider: "codexAppServer",
-            conversationId: "thread-1",
-            cwd: "/repo/__worktrees/feature/mobile-chat",
-            lastSeenAt: "2026-04-15T12:00:00.000Z",
-            threadId: "thread-1",
-          },
+      conversation:
+        provider === "claudeCode"
+          ? {
+              provider: "claudeCode",
+              conversationId: "session-1",
+              cwd: "/repo/__worktrees/feature/mobile-chat",
+              lastSeenAt: "2026-04-15T12:00:00.000Z",
+              sessionId: "session-1",
+            }
+          : {
+              provider: "codexAppServer",
+              conversationId: "thread-1",
+              cwd: "/repo/__worktrees/feature/mobile-chat",
+              lastSeenAt: "2026-04-15T12:00:00.000Z",
+              threadId: "thread-1",
+            },
     },
     conversation: {
       provider,
@@ -147,11 +148,7 @@ describe("MobileChatSurface", () => {
       expect(sendWorktreeConversationMessage).toHaveBeenCalledWith("myproject", "wt-mobile-chat", { text: "Ship it" });
     });
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
     await screen.findByText("Ship it");
 
@@ -221,30 +218,32 @@ describe("MobileChatSurface", () => {
       running: true,
       streaming: false,
     } satisfies AgentsUiSendMessageResponse);
-    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(createConversationResponse("claudeCode", {
-      messages: [
-        {
-          id: "user-1",
-          turnId: "turn-1",
-          order: 0,
-          role: "user",
-          kind: "text",
-          text: "Ship it",
-          status: "completed",
-          createdAt: "2026-05-28T10:00:00.000Z",
-        },
-        {
-          id: "assistant-1",
-          turnId: "turn-1",
-          order: 1,
-          role: "assistant",
-          kind: "text",
-          text: "Done from terminal",
-          status: "completed",
-          createdAt: "2026-05-28T10:00:01.000Z",
-        },
-      ],
-    }));
+    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(
+      createConversationResponse("claudeCode", {
+        messages: [
+          {
+            id: "user-1",
+            turnId: "turn-1",
+            order: 0,
+            role: "user",
+            kind: "text",
+            text: "Ship it",
+            status: "completed",
+            createdAt: "2026-05-28T10:00:00.000Z",
+          },
+          {
+            id: "assistant-1",
+            turnId: "turn-1",
+            order: 1,
+            role: "assistant",
+            kind: "text",
+            text: "Done from terminal",
+            status: "completed",
+            createdAt: "2026-05-28T10:00:01.000Z",
+          },
+        ],
+      }),
+    );
 
     render(MobileChatSurface, {
       props: {
@@ -297,11 +296,7 @@ describe("MobileChatSurface", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
 
     await screen.findByText("Ship it");
@@ -325,10 +320,12 @@ describe("MobileChatSurface", () => {
   });
 
   it("opens a Codex stream immediately when the snapshot is already running", async () => {
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse("codexAppServer", {
-      running: true,
-      activeTurnId: "turn-1",
-    }));
+    vi.mocked(attachWorktreeConversation).mockResolvedValue(
+      createConversationResponse("codexAppServer", {
+        running: true,
+        activeTurnId: "turn-1",
+      }),
+    );
 
     render(MobileChatSurface, {
       props: {
@@ -338,11 +335,7 @@ describe("MobileChatSurface", () => {
     });
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
   });
 
@@ -370,11 +363,7 @@ describe("MobileChatSurface", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
 
     const callbacks = vi.mocked(connectWorktreeConversationStream).mock.calls[0]?.[2];
@@ -400,10 +389,12 @@ describe("MobileChatSurface", () => {
   });
 
   it("applies Claude stream deltas", async () => {
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse("claudeCode", {
-      running: true,
-      activeTurnId: "claude-turn:turn-1",
-    }));
+    vi.mocked(attachWorktreeConversation).mockResolvedValue(
+      createConversationResponse("claudeCode", {
+        running: true,
+        activeTurnId: "claude-turn:turn-1",
+      }),
+    );
 
     render(MobileChatSurface, {
       props: {
@@ -413,11 +404,7 @@ describe("MobileChatSurface", () => {
     });
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
 
     const callbacks = vi.mocked(connectWorktreeConversationStream).mock.calls[0]?.[2];
@@ -435,10 +422,12 @@ describe("MobileChatSurface", () => {
   });
 
   it("ignores stale Codex stream revisions", async () => {
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse("codexAppServer", {
-      running: true,
-      activeTurnId: "turn-1",
-    }));
+    vi.mocked(attachWorktreeConversation).mockResolvedValue(
+      createConversationResponse("codexAppServer", {
+        running: true,
+        activeTurnId: "turn-1",
+      }),
+    );
 
     render(MobileChatSurface, {
       props: {
@@ -448,11 +437,7 @@ describe("MobileChatSurface", () => {
     });
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
 
     const callbacks = vi.mocked(connectWorktreeConversationStream).mock.calls[0]?.[2];
@@ -485,10 +470,12 @@ describe("MobileChatSurface", () => {
   });
 
   it("renders Codex stream events in their explicit order", async () => {
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse("codexAppServer", {
-      running: true,
-      activeTurnId: "turn-1",
-    }));
+    vi.mocked(attachWorktreeConversation).mockResolvedValue(
+      createConversationResponse("codexAppServer", {
+        running: true,
+        activeTurnId: "turn-1",
+      }),
+    );
 
     render(MobileChatSurface, {
       props: {
@@ -498,11 +485,7 @@ describe("MobileChatSurface", () => {
     });
 
     await waitFor(() => {
-      expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
-        "myproject",
-        "wt-mobile-chat",
-        expect.any(Object),
-      );
+      expect(connectWorktreeConversationStream).toHaveBeenCalledWith("myproject", "wt-mobile-chat", expect.any(Object));
     });
 
     const callbacks = vi.mocked(connectWorktreeConversationStream).mock.calls[0]?.[2];
@@ -620,5 +603,4 @@ describe("MobileChatSurface", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(vi.mocked(fetchWorktreeConversationHistory).mock.calls.length).toBe(callsWhileBusy);
   });
-
 });
