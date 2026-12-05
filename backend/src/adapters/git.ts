@@ -485,3 +485,20 @@ export class BunGitGateway implements GitGateway {
     return await serializeCheckoutMutation(resolve(repoRoot), () => tryRunGit(["reset", "--hard", ref], repoRoot));
   }
 }
+
+/** Strict check: is `dir` itself inside a git work tree? Unlike
+ *  git.resolveRepoRoot it never scans child directories, so a non-repo path is
+ *  rejected rather than silently resolving to an unrelated nested repo. */
+export async function isGitRepo(dir: string): Promise<boolean> {
+  try {
+    const proc = Bun.spawn(["git", "rev-parse", "--is-inside-work-tree"], {
+      cwd: dir,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    return (await proc.exited) === 0;
+  } catch {
+    return false;
+  }
+}

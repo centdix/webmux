@@ -40,9 +40,9 @@ Any new tmux code that checks whether something exists and then creates it must 
 
 ## Still sync: open work
 
-| What                                                       | Where                                                     | Why it matters                                                                                  |
-| ---------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `git rev-parse` in `gitRoot` / `projectRoot` / `isGitRepo` | `backend/src/adapters/config.ts`, `backend/src/server.ts` | Runs once per project load or add. Rare and fast, so it is worth changing only for consistency. |
+| What                                                       | Where                                                           | Why it matters                                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `git rev-parse` in `gitRoot` / `projectRoot` / `isGitRepo` | `backend/src/adapters/config.ts`, `backend/src/adapters/git.ts` | Runs once per project load or add. Rare and fast, so it is worth changing only for consistency. |
 
 ## Sync on purpose
 
