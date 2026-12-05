@@ -5,6 +5,10 @@ function cloneConversationMeta(meta: WorktreeConversationMeta | null): WorktreeC
   return meta ? { ...meta } : null;
 }
 
+export function agentsWorktreeNotFoundMessage(worktreeId: string): string {
+  return `Worktree not found: ${worktreeId}`;
+}
+
 export function buildAgentsUiWorktreeSummary(
   worktree: WorktreeSnapshot,
   conversation: WorktreeConversationMeta | null,

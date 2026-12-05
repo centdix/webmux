@@ -10,6 +10,7 @@ import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
 import { resolveAgentChatSupport, type AgentChatSupportResult } from "./services/agent-chat-service";
 import { getAgentDefinition } from "./services/agent-registry";
+import { agentsWorktreeNotFoundMessage } from "./services/agents-ui-service";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
 import { ClaudeConversationService } from "./services/claude-conversation-service";
 import { ClaudeConversationStreamService } from "./services/claude-conversation-stream-service";
@@ -253,10 +254,6 @@ export async function readProjectWorktrees(
 ): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
   const snapshot = await readProjectSnapshot(ctx, reconcileOptions);
   return { worktrees: snapshot.worktrees, pendingCreations: snapshot.pendingCreations };
-}
-
-export function agentsWorktreeNotFoundMessage(worktreeId: string): string {
-  return `Worktree not found: ${worktreeId}`;
 }
 
 /** The worktree's snapshot, or null (logged) when the project has no worktree with this id. */

@@ -10,13 +10,12 @@ import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
 import { paramsRoute, route, type ProjectRoutes } from "./api-route";
 import { parseJsonBody, parseQuery } from "./api-validation";
-import { errorResponse, jsonResponse } from "./lib/http";
+import { errorResponse, jsonResponse, resultResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { isRecord } from "./lib/type-guards";
 import { closeProjectSockets, type ServerState } from "./server-state";
 import { validateCustomAgentInput } from "./services/agent-validation-service";
 import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-projects-worktrees-service";
-import type { CustomAgentsResult } from "./services/custom-agents-store";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
 import type { ManagedProject, ProjectManager, RuntimeLike } from "./services/project-manager";
 
@@ -29,10 +28,6 @@ export interface HubRoutesDeps {
   reloadRoutes: () => void;
 }
 
-function customAgentsResponse<T>(result: CustomAgentsResult<T>, toBody: (data: T) => unknown): Response {
-  return result.ok ? jsonResponse(toBody(result.data)) : errorResponse(result.error, result.status);
-}
-
 async function apiValidateAgent(req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, UpsertCustomAgentRequestSchema);
   if (!parsed.ok) return parsed.response;
@@ -42,17 +37,17 @@ async function apiValidateAgent(req: Request): Promise<Response> {
 async function apiCreateAgent(deps: HubRoutesDeps, req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, UpsertCustomAgentRequestSchema);
   if (!parsed.ok) return parsed.response;
-  return customAgentsResponse(await deps.state.customAgentsStore.create(parsed.data), (agent) => ({ agent }));
+  return resultResponse(await deps.state.customAgentsStore.create(parsed.data), (agent) => ({ agent }));
 }
 
 async function apiUpdateAgent(deps: HubRoutesDeps, agentId: string, req: Request): Promise<Response> {
   const parsed = await parseJsonBody(req, UpsertCustomAgentRequestSchema);
   if (!parsed.ok) return parsed.response;
-  return customAgentsResponse(await deps.state.customAgentsStore.update(agentId, parsed.data), (agent) => ({ agent }));
+  return resultResponse(await deps.state.customAgentsStore.update(agentId, parsed.data), (agent) => ({ agent }));
 }
 
 async function apiDeleteAgent(deps: HubRoutesDeps, agentId: string): Promise<Response> {
-  return customAgentsResponse(await deps.state.customAgentsStore.remove(agentId), () => ({ ok: true }));
+  return resultResponse(await deps.state.customAgentsStore.remove(agentId), () => ({ ok: true }));
 }
 
 function toProjectSummary(p: ManagedProject<RuntimeLike>): ProjectSummary {
