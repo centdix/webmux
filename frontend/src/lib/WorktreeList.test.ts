@@ -52,8 +52,12 @@ function createRow(worktree: WorktreeInfo, depth = 0): WorktreeListRow {
   return { kind: "worktree", worktree, depth };
 }
 
-function rowsOf(active: WorktreeInfo[], archived: WorktreeInfo[] = []): ProjectListRows {
-  return { active: active.map((worktree) => createRow(worktree)), archived: archived.map((worktree) => createRow(worktree)) };
+function rowsOf(active: WorktreeInfo[], archived: WorktreeInfo[] = [], unmanaged: WorktreeInfo[] = []): ProjectListRows {
+  return {
+    active: active.map((worktree) => createRow(worktree)),
+    unmanaged: unmanaged.map((worktree) => createRow(worktree)),
+    archived: archived.map((worktree) => createRow(worktree)),
+  };
 }
 
 function createPr(overrides: Partial<PrEntry> = {}): PrEntry {
@@ -77,6 +81,7 @@ type ListProps = ComponentProps<typeof WorktreeList>;
 function listProps(overrides: Partial<ListProps> = {}): ListProps {
   return {
     rows: rowsOf([]),
+    showUnmanaged: false,
     showArchived: false,
     query: "",
     error: null,
@@ -87,6 +92,7 @@ function listProps(overrides: Partial<ListProps> = {}): ListProps {
     notified: new Set<string>(),
     favorites: new Set<string>(),
     onselect: vi.fn(),
+    ontoggleunmanaged: vi.fn(),
     ontogglearchived: vi.fn(),
     onretry: vi.fn(),
     oncreate: vi.fn(),
@@ -194,7 +200,7 @@ describe("WorktreeList", () => {
 
   it("shows a creation still naming its branch as a row that cannot be selected and has no actions", async () => {
     const onselect = vi.fn();
-    renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], archived: [] }, onselect });
+    renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] }, onselect });
 
     const button = screen.getByRole("button", { name: "Naming branch…" });
     expect(button).toBeDisabled();
@@ -211,7 +217,7 @@ describe("WorktreeList", () => {
   });
 
   it("keeps a pending row's elements when its worktree arrives under the same id", async () => {
-    const { rerender } = renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], archived: [] } });
+    const { rerender } = renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] } });
     const pendingButton = screen.getByRole("button", { name: "Naming branch…" });
     const pendingItem = pendingButton.closest("li");
 
@@ -398,7 +404,7 @@ describe("WorktreeList", () => {
 
   it("nests sub-worktrees under their parent", () => {
     render(WorktreeList, {
-      props: listProps({ rows: { active: [createRow(createWorktree("main")), createRow(createWorktree("feature/child"), 1)], archived: [] } }),
+      props: listProps({ rows: { active: [createRow(createWorktree("main")), createRow(createWorktree("feature/child"), 1)], unmanaged: [], archived: [] } }),
     });
 
     expect(row("feature/child").style.paddingLeft).toBe("20px");
@@ -420,6 +426,37 @@ describe("WorktreeList", () => {
 
     await rerender({ showArchived: true });
     expect(within(screen.getByRole("list", { name: "Archived worktrees" })).getByText("feature/old")).toBeInTheDocument();
+  });
+
+  it("folds worktrees created outside webmux above the archived ones and unfolds them on demand", async () => {
+    const ontoggleunmanaged = vi.fn();
+    const { rerender } = renderList({
+      rows: rowsOf(
+        [createWorktree("feature/active")],
+        [{ ...createWorktree("feature/old"), archived: true }],
+        [{ ...createWorktree("external"), id: "u-0123456789abcdef" }],
+      ),
+      ontoggleunmanaged,
+    });
+
+    const toggle = screen.getByRole("button", { name: /Unmanaged \(1\)/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle.compareDocumentPosition(screen.getByRole("button", { name: /Archived \(1\)/ }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(screen.queryByText("external")).not.toBeInTheDocument();
+    await fireEvent.click(toggle);
+    expect(ontoggleunmanaged).toHaveBeenCalledTimes(1);
+
+    await rerender({ showUnmanaged: true });
+    expect(within(screen.getByRole("list", { name: "Unmanaged worktrees" })).getByText("external")).toBeInTheDocument();
+  });
+
+  it("still offers a new worktree when the project only has worktrees created outside webmux", () => {
+    renderList({ rows: rowsOf([], [], [{ ...createWorktree("main"), id: "u-0123456789abcdef" }]) });
+
+    expect(screen.getByText("No webmux worktrees yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New worktree" })).toBeInTheDocument();
   });
 
   it("shows the project's load error with a Retry", async () => {

@@ -198,6 +198,8 @@ export type ActiveListRow = WorktreeListRow | PendingListRow;
  *  rows, after the favorites. */
 export interface ProjectListRows {
   active: ActiveListRow[];
+  /** Worktrees created outside webmux, archived ones left out. */
+  unmanaged: WorktreeListRow[];
   archived: WorktreeListRow[];
 }
 
