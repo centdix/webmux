@@ -4,14 +4,20 @@ import { buildExactWindowTarget } from "./tmux";
 
 interface PtyProcess {
   pid: number;
-  stdin: {
-    write: (data: Uint8Array) => void;
-    flush: () => void;
+  terminal: {
+    write: (data: string) => number;
+    resize: (cols: number, rows: number) => void;
+    close: () => void;
   };
-  stdout: ReadableStream<Uint8Array>;
-  stderr: ReadableStream<Uint8Array>;
   exited: Promise<number>;
   kill: () => void;
+}
+
+interface SpawnPtyOptions {
+  env: Record<string, string>;
+  cols: number;
+  rows: number;
+  onData: (data: Uint8Array) => void;
 }
 
 interface TmuxProcess {
@@ -26,7 +32,7 @@ interface SpawnSyncResult {
   stderr: Uint8Array;
 }
 
-type SpawnPtyProcess = (args: string[], env: Record<string, string>) => PtyProcess;
+type SpawnPtyProcess = (args: string[], opts: SpawnPtyOptions) => PtyProcess;
 type SpawnTmuxProcess = (args: string[], opts?: { stdin?: Uint8Array }) => TmuxProcess;
 type Sleep = (ms: number) => Promise<void>;
 type SpawnSyncCommand = (
@@ -47,17 +53,12 @@ interface TerminalSession {
   onData: ((data: string) => void) | null;
   onExit: ((exitCode: number) => void) | null;
   cancelled: boolean;
-  /** False until tmux attach-session first draws; resizes before that would race the setup. */
-  drawn: boolean;
-  pendingSize: { cols: number; rows: number } | null;
 }
 
-interface AttachCmdOptions {
+interface AttachArgsOptions {
   gName: string;
   windowName: string;
   ownerSessionName: string;
-  cols: number;
-  rows: number;
   initialPane?: number;
 }
 
@@ -67,15 +68,15 @@ export interface TerminalAttachTarget {
 }
 
 const textDecoder = new TextDecoder();
-const textEncoder = new TextEncoder();
 
-const defaultSpawnPtyProcess: SpawnPtyProcess = (args, env) =>
-  Bun.spawn(args, {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-    env,
-  });
+const defaultSpawnPtyProcess: SpawnPtyProcess = (args, { env, cols, rows, onData }) => {
+  // Inline terminal options (unlike a prebuilt Bun.Terminal) make the PTY the child's
+  // controlling tty, so a resize delivers SIGWINCH to the tmux client.
+  const proc = Bun.spawn(args, { env, terminal: { cols, rows, data: (_terminal, data) => onData(data) } });
+  const { terminal } = proc;
+  if (!terminal) throw new Error("Bun.spawn did not attach a terminal");
+  return { pid: proc.pid, terminal, exited: proc.exited, kill: () => proc.kill() };
+};
 
 const defaultSpawnTmuxProcess: SpawnTmuxProcess = (args, opts = {}) =>
   Bun.spawn(args, {
@@ -115,32 +116,6 @@ export function setTerminalAdapterDependenciesForTests(deps: {
   spawnSyncCommand = deps.spawnSyncCommand ?? defaultSpawnSyncCommand;
 }
 
-/** Resolve which PTY wrapper to use for spawning terminal sessions.
- *  Returns the command builder, or null if no suitable wrapper is found. */
-function detectPtyWrapper(): "script" | "python3" | null {
-  if (process.platform === "darwin") return "python3";
-  // Linux: prefer `script` (lighter), fall back to python3
-  const scriptResult = spawnSyncCommand(["which", "script"], { stdout: "ignore", stderr: "ignore" });
-  if (scriptResult.exitCode === 0) return "script";
-  const py3Result = spawnSyncCommand(["which", "python3"], { stdout: "ignore", stderr: "ignore" });
-  if (py3Result.exitCode === 0) return "python3";
-  return null;
-}
-
-const ptyWrapper = detectPtyWrapper();
-
-function buildPtyArgs(cmd: string): string[] {
-  if (ptyWrapper === "python3") {
-    return ["python3", "-c", "import pty,sys;pty.spawn(sys.argv[1:])", "bash", "-c", cmd];
-  }
-  if (ptyWrapper === "script") {
-    return ["script", "-q", "-c", cmd, "/dev/null"];
-  }
-  throw new Error(
-    "No PTY wrapper found. Install util-linux (provides 'script') or python3, then restart the server."
-  );
-}
-
 // Scope session names per backend instance using the backend port so multiple
 // backends sharing the same tmux server don't collide or kill each other's sessions.
 const DASH_PORT = Bun.env.PORT || "5111";
@@ -154,31 +129,30 @@ function groupedName(): string {
   return `${SESSION_PREFIX}${++sessionCounter}`;
 }
 
-function buildAttachCmd(opts: AttachCmdOptions): string {
+function buildAttachArgs(opts: AttachArgsOptions): string[] {
   const windowTarget = buildExactWindowTarget(opts.gName, opts.windowName);
   const paneTarget = `${windowTarget}.${opts.initialPane ?? 0}`;
-  // One tmux client runs the whole setup: each extra tmux process costs a fork+connect,
-  // which adds up to seconds on a loaded machine. tmux stops a `;` sequence at the
-  // first failing command and exits non-zero, so `&&` still guards the attach.
-  const setup = [
-    `new-session -d -s "${opts.gName}" -t "${opts.ownerSessionName}"`,
-    `set-option -t "${opts.ownerSessionName}" window-size latest`,
-    `set-option -t "${opts.gName}" mouse on`,
-    `set-option -t "${opts.gName}" set-clipboard on`,
+  // One tmux client runs the whole setup and the attach: each extra tmux process costs a
+  // fork+connect, which adds up to seconds on a loaded machine. tmux stops a `;` sequence
+  // at the first failing command and exits non-zero, so a failed setup never attaches.
+  const commands = [
+    ["new-session", "-d", "-s", opts.gName, "-t", opts.ownerSessionName],
+    ["set-option", "-t", opts.gName, "mouse", "on"],
+    ["set-option", "-t", opts.gName, "set-clipboard", "on"],
     // The dashboard shows windows in its own UI; the tmux status bar only takes a row
-    `set-option -t "${opts.gName}" status off`,
-    `select-window -t "${windowTarget}"`,
-    // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions)
-    `if-shell -F -t "${windowTarget}" "#{window_zoomed_flag}" "resize-pane -Z -t '${windowTarget}'"`,
-    `select-pane -t "${paneTarget}"`,
+    ["set-option", "-t", opts.gName, "status", "off"],
+    ["select-window", "-t", windowTarget],
+    // A past `resize-window` leaves the window `manual`, which would ignore PTY resizes
+    ["set-option", "-w", "-t", windowTarget, "window-size", "latest"],
+    // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions).
+    // No -t: the window is current, and quoting its name into the command string breaks on `'`.
+    ["if-shell", "-F", "-t", windowTarget, "#{window_zoomed_flag}", "resize-pane -Z"],
+    ["select-pane", "-t", paneTarget],
     // On mobile, zoom the selected pane to fill the window
-    ...(opts.initialPane !== undefined ? [`resize-pane -Z -t "${paneTarget}"`] : []),
-  ].join(" \\; ");
-  return [
-    `tmux ${setup}`,
-    `stty rows ${opts.rows} cols ${opts.cols}`,
-    `exec tmux attach-session -t "${opts.gName}"`,
-  ].join(" && ");
+    ...(opts.initialPane !== undefined ? [["resize-pane", "-Z", "-t", paneTarget]] : []),
+    ["attach-session", "-t", opts.gName],
+  ];
+  return ["tmux", ...commands.flatMap((command, i) => (i === 0 ? command : [";", ...command]))];
 }
 
 async function tmuxExec(
@@ -245,16 +219,31 @@ export async function attach(
     `[term] attach(${attachId}) ownerSession=${target.ownerSessionName} gName=${gName} window=${target.windowName}`,
   );
 
-  const cmd = buildAttachCmd({
-    gName,
-    ownerSessionName: target.ownerSessionName,
-    windowName: target.windowName,
-    cols,
-    rows,
-    initialPane,
-  });
-
-  const proc = spawnPtyProcess(buildPtyArgs(cmd), { ...stripProjectEnv(Bun.env), TERM: "xterm-256color" });
+  const decoder = new TextDecoder();
+  const proc = spawnPtyProcess(
+    buildAttachArgs({
+      gName,
+      ownerSessionName: target.ownerSessionName,
+      windowName: target.windowName,
+      initialPane,
+    }),
+    {
+      env: { ...stripProjectEnv(Bun.env), TERM: "xterm-256color" },
+      cols,
+      rows,
+      onData: (data) => {
+        if (session.cancelled) return;
+        const str = decoder.decode(data, { stream: true });
+        if (!str) return;
+        session.scrollbackBytes += data.byteLength;
+        session.scrollback.push({ text: str, bytes: data.byteLength });
+        while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
+          session.scrollbackBytes -= session.scrollback.shift()!.bytes;
+        }
+        session.onData?.(str);
+      },
+    },
+  );
 
   const session: TerminalSession = {
     proc,
@@ -265,63 +254,14 @@ export async function attach(
     onData: null,
     onExit: null,
     cancelled: false,
-    drawn: false,
-    pendingSize: null,
   };
 
   sessions.set(attachId, session);
   log.debug(`[term] attach(${attachId}) spawned pid=${proc.pid}`);
 
-  // Read stdout → push to scrollback + callback
-  (async () => {
-    const reader = proc.stdout.getReader();
-    const decoder = new TextDecoder();
-    try {
-      while (true) {
-        if (session.cancelled) break;
-        const { done, value } = await reader.read();
-        if (done) break;
-        const str = decoder.decode(value, { stream: true });
-        if (!session.drawn) {
-          session.drawn = true;
-          if (session.pendingSize) {
-            const { cols: pendingCols, rows: pendingRows } = session.pendingSize;
-            session.pendingSize = null;
-            void resizeWindow(session, pendingCols, pendingRows);
-          }
-        }
-        if (!str) continue;
-        session.scrollbackBytes += value.byteLength;
-        session.scrollback.push({ text: str, bytes: value.byteLength });
-        while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
-          session.scrollbackBytes -= session.scrollback.shift()!.bytes;
-        }
-        session.onData?.(str);
-      }
-    } catch (err) {
-      // Stream closed normally — no action needed.
-      // Log anything unexpected so it surfaces during debugging.
-      if (!session.cancelled) {
-        log.error(`[term] stdout reader error(${attachId})`, err);
-      }
-    }
-  })();
-
-  // Read stderr → log for diagnostics
-  (async () => {
-    const reader = proc.stderr.getReader();
-    const decoder = new TextDecoder();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        log.debug(`[term] stderr(${attachId}): ${decoder.decode(value, { stream: true }).trimEnd()}`);
-      }
-    } catch { /* stream closed */ }
-  })();
-
   proc.exited.then((exitCode) => {
     log.debug(`[term] proc exited(${attachId}) pid=${proc.pid} code=${exitCode}`);
+    proc.terminal.close();
     // Only clean up if this session is still the active one (not replaced by a new attach)
     if (sessions.get(attachId) === session) {
       session.onExit?.(exitCode);
@@ -343,6 +283,7 @@ export async function detach(attachId: string): Promise<void> {
   log.debug(`[term] detach(${attachId}) killing pid=${session.proc.pid} tmux=${session.groupedSessionName}`);
   session.cancelled = true;
   session.proc.kill();
+  session.proc.terminal.close();
   sessions.delete(attachId);
 
   await killTmuxSession(session.groupedSessionName);
@@ -355,10 +296,9 @@ export function write(attachId: string, data: string): void {
     return;
   }
   try {
-    session.proc.stdin.write(textEncoder.encode(data));
-    session.proc.stdin.flush();
+    session.proc.terminal.write(data);
   } catch (err) {
-    log.error(`[term] write(${attachId}) stdin closed`, err);
+    log.error(`[term] write(${attachId}) terminal closed`, err);
   }
 }
 
@@ -371,22 +311,9 @@ export async function sendKeys(attachId: string, hexBytes: string[]): Promise<vo
   await tmuxExec(["tmux", "send-keys", "-t", windowTarget, "-H", ...hexBytes]);
 }
 
-async function resizeWindow(session: TerminalSession, cols: number, rows: number): Promise<void> {
-  const windowTarget = buildExactWindowTarget(session.groupedSessionName, session.windowName);
-  const result = await tmuxExec(["tmux", "resize-window", "-t", windowTarget, "-x", String(cols), "-y", String(rows)]);
-  if (result.exitCode !== 0) log.warn(`[term] resize failed: ${result.stderr}`);
-}
-
-export async function resize(attachId: string, cols: number, rows: number): Promise<void> {
-  const session = sessions.get(attachId);
-  if (!session) return;
-  if (!session.drawn) {
-    // The grouped session may not exist yet, and the attach-session client would
-    // override the window size anyway: apply the latest size once tmux draws.
-    session.pendingSize = { cols, rows };
-    return;
-  }
-  await resizeWindow(session, cols, rows);
+export function resize(attachId: string, cols: number, rows: number): void {
+  // The tmux client follows its tty size, and `window-size latest` makes the window follow it.
+  sessions.get(attachId)?.proc.terminal.resize(cols, rows);
 }
 
 export function getScrollback(attachId: string): string {
