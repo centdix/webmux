@@ -170,14 +170,15 @@ const linearClaimedIssues = new Map<string, string>();
 /** Strict check: is `dir` itself inside a git work tree? Unlike
  *  git.resolveRepoRoot it never scans child directories, so a non-repo path is
  *  rejected rather than silently resolving to an unrelated nested repo. */
-function isGitRepo(dir: string): boolean {
+async function isGitRepo(dir: string): Promise<boolean> {
   try {
-    const result = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], {
+    const proc = Bun.spawn(["git", "rev-parse", "--is-inside-work-tree"], {
       cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
     });
-    return result.exitCode === 0;
+    return (await proc.exited) === 0;
   } catch {
     return false;
   }
@@ -2283,7 +2284,7 @@ async function apiAddProject(req: BunRequest): Promise<Response> {
     return errorResponse("Request body must be { path: string }", 400);
   }
   const inputPath = body.path.trim();
-  if (!isGitRepo(inputPath)) return errorResponse(`Not a git repository: ${inputPath}`, 400);
+  if (!(await isGitRepo(inputPath))) return errorResponse(`Not a git repository: ${inputPath}`, 400);
   const root = projectRoot(inputPath);
 
   const { created, configPath } = writeDefaultProjectConfig(root);
@@ -2451,9 +2452,9 @@ function reloadRoutes(): void {
   server.reload({ routes: buildServeRoutes(), fetch: globalFetch, websocket: globalWebsocket });
 }
 
-function cwdRepoRoot(): string | null {
+async function cwdRepoRoot(): Promise<string | null> {
   const cwd = Bun.env.WEBMUX_PROJECT_DIR ?? process.cwd();
-  return isGitRepo(cwd) ? projectRoot(cwd) : null;
+  return (await isGitRepo(cwd)) ? projectRoot(cwd) : null;
 }
 
 function hasProjectConfig(repoRoot: string): boolean {
@@ -2466,8 +2467,8 @@ function hasProjectConfig(repoRoot: string): boolean {
  *  `~/.webmux/projects.json`, persisting it would make every other running
  *  server reload — and double-serve — this repo on its next restart. Only an
  *  explicit `webmux project add` persists. */
-function autoAddCwd(): void {
-  const repoRoot = cwdRepoRoot();
+async function autoAddCwd(): Promise<void> {
+  const repoRoot = await cwdRepoRoot();
   if (!repoRoot || !hasProjectConfig(repoRoot)) return;
   try {
     manager.addEphemeral(repoRoot);
@@ -2513,10 +2514,10 @@ if (tmuxCheck.exitCode !== 0) {
   Bun.spawnSync(["tmux", "new-session", "-d", "-s", "0"]);
   log.info("Started tmux session");
 }
-cleanupStaleSessions();
+await cleanupStaleSessions();
 
 manager.loadPersisted();
-autoAddCwd();
+await autoAddCwd();
 reloadRoutes();
 
 // Ungated by dashboard activity: registrations must expire even when nobody watches.
@@ -2561,7 +2562,7 @@ for (const addrs of Object.values(nets)) {
 }
 
 if (manager.list().length === 0) {
-  const repoRoot = cwdRepoRoot();
+  const repoRoot = await cwdRepoRoot();
   const lines = buildNoProjectsMessage({
     url: `http://localhost:${BOUND_PORT}`,
     inUnconfiguredRepo: repoRoot !== null && !hasProjectConfig(repoRoot),

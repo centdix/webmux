@@ -111,7 +111,7 @@ function setFakeDependencies(overrides: TerminalAdapterDependencies = {}): void 
       kill(): void {},
     }),
     sleep: async () => {},
-    spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
+    spawnCommand: async () => ({ exitCode: 0, stdout: "" }),
     ...overrides,
   });
 }
@@ -137,7 +137,7 @@ describe("terminal adapter", () => {
   afterEach(async () => {
     await detach("attach-a");
     await detach("attach-b");
-    cleanupStaleSessions();
+    await cleanupStaleSessions();
     setTerminalAdapterDependenciesForTests();
   });
 
@@ -153,40 +153,21 @@ describe("terminal adapter", () => {
           managedSessions.delete(groupedSessionName);
         });
       },
-      spawnSyncCommand: (args) => {
+      spawnCommand: async (args) => {
         if (args[0] === "tmux" && args[1] === "list-sessions") {
-          return {
-            exitCode: 0,
-            stdout: encode([...managedSessions].join("\n")),
-            stderr: encode(""),
-          };
+          return { exitCode: 0, stdout: [...managedSessions].join("\n") };
         }
 
         if (args[0] === "tmux" && args[1] === "kill-session") {
           const name = args[3];
-          if (name && managedSessions.delete(name)) {
-            return {
-              exitCode: 0,
-              stdout: encode(""),
-              stderr: encode(""),
-            };
-          }
-          return {
-            exitCode: 1,
-            stdout: encode(""),
-            stderr: encode("can't find session"),
-          };
+          return { exitCode: name && managedSessions.delete(name) ? 0 : 1, stdout: "" };
         }
 
-        return {
-          exitCode: 0,
-          stdout: encode(""),
-          stderr: encode(""),
-        };
+        return { exitCode: 0, stdout: "" };
       },
     });
 
-    cleanupStaleSessions();
+    await cleanupStaleSessions();
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     await attach("attach-b", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const afterAttach = [...managedSessions];
@@ -208,7 +189,7 @@ describe("terminal adapter", () => {
         attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
-      spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
+      spawnCommand: async () => ({ exitCode: 0, stdout: "" }),
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
@@ -227,7 +208,7 @@ describe("terminal adapter", () => {
         attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
-      spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
+      spawnCommand: async () => ({ exitCode: 0, stdout: "" }),
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
@@ -412,21 +393,21 @@ describe("terminal adapter", () => {
 
   it("sets up the grouped session and attaches in a single tmux invocation without blocking on a sync kill", async () => {
     let attachArgs: string[] = [];
-    const syncCalls: string[][] = [];
+    const commandCalls: string[][] = [];
     setFakeDependencies({
       spawnPtyProcess: (args) => {
         attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
-      spawnSyncCommand: (args) => {
-        syncCalls.push(args);
-        return { exitCode: 0, stdout: encode(""), stderr: encode("") };
+      spawnCommand: async (args) => {
+        commandCalls.push(args);
+        return { exitCode: 0, stdout: "" };
       },
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
 
-    expect(syncCalls).toEqual([]);
+    expect(commandCalls).toEqual([]);
     expect(attachArgs.filter((arg) => arg === "tmux")).toEqual(["tmux"]);
     expect(attachArgs[0]).toBe("tmux");
     expect(attachArgs.slice(-4)).toEqual([";", "attach-session", "-t", extractGroupedSessionName(attachArgs)]);
