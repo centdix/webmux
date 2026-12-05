@@ -11,7 +11,7 @@
     "test:coverage": "bun test --coverage"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "1.4.5"
   },
   "dependencies": {
     "@webmux/api-contract": "workspace:*",
