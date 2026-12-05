@@ -123,6 +123,7 @@ import type { ReconcileOptions } from "./services/reconciliation-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
 import { planTerminalResize, type TerminalSize } from "./services/terminal-resize-plan";
+import { createOutputCoalescer, type OutputCoalescer } from "./lib/output-coalescer";
 import {
   ClaudeConversationService,
   isPendingClaudeConversationId,
@@ -198,6 +199,8 @@ interface TerminalWsData {
   attached: boolean;
   /** Latest size a client reported while its attach was still resolving. */
   pendingSize: TerminalSize | null;
+  /** Coalesces PTY output into one message per window while output is bursting. */
+  output: OutputCoalescer | null;
 }
 
 interface AgentsWsData {
@@ -510,6 +513,12 @@ function sendWs(ws: { send: (data: string) => void }, msg: WsOutboundMessage): v
   }
 }
 
+/** Send on a terminal socket after flushing its pending output, to keep ordering. */
+function sendTerminalWs(ws: { send: (data: string) => void }, data: TerminalWsData, msg: WsOutboundMessage): void {
+  data.output?.flush();
+  sendWs(ws, msg);
+}
+
 function sendAgentsWs(ws: { readyState: number; send: (data: string) => void }, msg: AgentsUiConversationEvent): void {
   if (ws.readyState <= 1) {
     ws.send(JSON.stringify(msg));
@@ -633,7 +642,7 @@ function getAttachedSessionId(
     return data.attachId;
   }
 
-  sendWs(ws, { type: "error", message: "Terminal not attached" });
+  sendTerminalWs(ws, data, { type: "error", message: "Terminal not attached" });
   return null;
 }
 
@@ -655,15 +664,16 @@ async function getWorktreeGitDirs(): Promise<Map<string, string>> {
   return gitDirs;
 }
 
-function makeCallbacks(ws: { send: (data: string) => void; readyState: number }): {
+function makeCallbacks(ws: { send: (data: string) => void; readyState: number }, output: OutputCoalescer): {
   onData: (data: string) => void;
   onExit: (exitCode: number) => void;
 } {
   return {
     onData: (data: string) => {
-      if (ws.readyState <= 1) sendWs(ws, { type: "output", data });
+      output.push(data);
     },
     onExit: (exitCode: number) => {
+      output.flush();
       if (ws.readyState <= 1) sendWs(ws, { type: "exit", exitCode });
     },
   };
@@ -1750,7 +1760,7 @@ function parseNotificationIdParam(params: Record<string, string>):
       if (!parsed.ok) return parsed.response;
       const worktreeId = parsed.data.id;
       return server.upgrade(req, {
-        data: { kind: "terminal", prefix: instancePrefix, worktreeId, attachId: null, attached: false, pendingSize: null },
+        data: { kind: "terminal", prefix: instancePrefix, worktreeId, attachId: null, attached: false, pendingSize: null, output: null },
       })
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 });
@@ -2068,7 +2078,7 @@ function parseNotificationIdParam(params: Record<string, string>):
 
       const msg = parseWsMessage(message);
       if (!msg) {
-        sendWs(ws, { type: "error", message: "malformed message" });
+        sendTerminalWs(ws, data, { type: "error", message: "malformed message" });
         return;
       }
       const { worktreeId } = data;
@@ -2140,7 +2150,10 @@ function parseNotificationIdParam(params: Record<string, string>):
                 data.pendingSize = null;
                 await resize(attachId, cols, rows);
               }
-              const { onData, onExit } = makeCallbacks(ws);
+              data.output = createOutputCoalescer((chunk) => {
+                if (ws.readyState <= 1) sendWs(ws, { type: "output", data: chunk });
+              });
+              const { onData, onExit } = makeCallbacks(ws, data.output);
               setCallbacks(attachId, onData, onExit);
               sendWs(ws, { type: "attached" });
               const scrollback = getScrollback(attachId);
@@ -2155,7 +2168,7 @@ function parseNotificationIdParam(params: Record<string, string>):
               data.attached = false;
               data.attachId = null;
               log.error(`[ws] attach failed worktreeId=${worktreeId}: ${errMsg}`);
-              sendWs(ws, { type: "error", message: errMsg });
+              sendTerminalWs(ws, data, { type: "error", message: errMsg });
               ws.close(1011, errMsg.slice(0, 123)); // 1011 = Internal Error
             }
           }
@@ -2176,6 +2189,8 @@ function parseNotificationIdParam(params: Record<string, string>):
       log.debug(
         `[ws] close code=${code} reason=${reason} attached=${data.attached} worktreeId=${data.worktreeId} attachId=${data.attachId}`,
       );
+      data.output?.dispose();
+      data.output = null;
       if (data.attachId) {
         clearCallbacks(data.attachId);
         await detach(data.attachId);
