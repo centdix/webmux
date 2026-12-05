@@ -35,6 +35,7 @@ Options:
   --out <file>        Write the raw results as JSON
   --baseline <file>   Compare against a JSON written by --out
   --latency <ms>      One-way latency added by the WebSocket proxy, each direction (default 0)
+                      Adds delay only, no bandwidth limit: durations are not slow-link numbers
   --env KEY=VALUE     Extra env for the backend, repeatable (inherited WEBMUX_* vars are dropped)
   --keep              Keep the temp dir (repo, server logs) for inspection
   -h, --help          Show this help`;
@@ -224,6 +225,7 @@ interface WireCounter {
 class Pipe {
   dest: Bun.Socket<unknown> | null = null;
   private queue: Uint8Array[] = [];
+  private ending = false;
 
   push(chunk: Uint8Array): void {
     this.queue.push(chunk);
@@ -241,6 +243,13 @@ class Pipe {
       }
       this.queue.shift();
     }
+    if (this.ending) this.dest.end();
+  }
+
+  /** Ends the destination once every queued chunk is written (or as soon as it connects). */
+  end(): void {
+    this.ending = true;
+    this.flush();
   }
 }
 
@@ -281,7 +290,7 @@ function startWireProxy(targetPort: number, latencyMs: number): { port: number; 
               conn.toServer.flush();
             },
             close(): void {
-              later(() => client.end());
+              later(() => conn.toClient.end());
             },
             error(): void {
               client.end();
@@ -298,7 +307,7 @@ function startWireProxy(targetPort: number, latencyMs: number): { port: number; 
         client.data.toClient.flush();
       },
       close(client): void {
-        later(() => client.data.toServer.dest?.end());
+        later(() => client.data.toServer.end());
       },
     },
   });
