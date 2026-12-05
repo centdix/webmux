@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeWorktreeMeta } from "../adapters/fs";
 import { resolveWorktreeGitDir } from "../adapters/git";
-import { runOneshotWatch, resetOneshotWatcherState } from "../services/oneshot-watcher-service";
+import {
+  runOneshotWatch,
+  resetOneshotWatcherState,
+  type OneshotWatcherDependencies,
+} from "../services/oneshot-watcher-service";
+import type { TmuxWindowSummary } from "../adapters/tmux";
 import type {
   AgentLifecycle,
   ManagedWorktreeRuntimeState,
@@ -113,6 +118,28 @@ function makeLifecycle(): {
   return { service, closeCalls, disarmCalls, outcomes };
 }
 
+const SESSION_NAME = "wm-project";
+
+/** Live tmux windows: one per worktree whose runtime session reads as open, unless the test overrides it. */
+function watch(
+  deps: Omit<OneshotWatcherDependencies, "tmux" | "sessionName"> & Partial<OneshotWatcherDependencies>,
+): Promise<void> {
+  const tmux = {
+    listWindows: async (): Promise<TmuxWindowSummary[]> =>
+      deps.projectRuntime
+        .listWorktrees()
+        .filter((wt) => wt.session.exists)
+        .map((wt) => ({
+          sessionName: SESSION_NAME,
+          windowName: `wm-${wt.branch}`,
+          paneCount: 1,
+          worktreeId: wt.worktreeId,
+          role: "main",
+        })),
+  };
+  return runOneshotWatch({ tmux, sessionName: SESSION_NAME, ...deps });
+}
+
 describe("oneshot-watcher-service", () => {
   beforeEach(() => {
     resetOneshotWatcherState();
@@ -121,7 +148,7 @@ describe("oneshot-watcher-service", () => {
   it("skips worktrees that are not oneshot source", async () => {
     const lc = makeLifecycle();
     const readMeta = mock(async () => makeMeta({ autoCloseOnDone: true }));
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "idle" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: readMeta,
@@ -134,7 +161,7 @@ describe("oneshot-watcher-service", () => {
 
   it("skips when meta is missing oneshot block (disarmed)", async () => {
     const lc = makeLifecycle();
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "idle" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta(undefined),
@@ -147,7 +174,7 @@ describe("oneshot-watcher-service", () => {
 
   it("does not fire while agent is still running", async () => {
     const lc = makeLifecycle();
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "running" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -167,20 +194,20 @@ describe("oneshot-watcher-service", () => {
       idleGraceMs: 5_000,
       now: () => nowMs,
     };
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual([]);
     nowMs += 1_000;
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual([]);
     nowMs += 5_000;
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual(["id-feat/a"]);
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
   });
 
   it("fires immediately on stopped without waiting for grace", async () => {
     const lc = makeLifecycle();
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -192,7 +219,7 @@ describe("oneshot-watcher-service", () => {
 
   it("respects autoCloseOnDone=false: disarms without closing", async () => {
     const lc = makeLifecycle();
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: false }),
@@ -208,7 +235,7 @@ describe("oneshot-watcher-service", () => {
     lc.service.closeWorktree = mock(async () => {
       throw new Error("tmux gone");
     });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -229,7 +256,7 @@ describe("oneshot-watcher-service", () => {
       idleGraceMs: 60_000,
       now: () => 0,
     };
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual([]);
     expect(lc.disarmCalls).toEqual([]);
   });
@@ -244,10 +271,10 @@ describe("oneshot-watcher-service", () => {
       idleGraceMs: 5_000,
       now: () => nowMs,
     };
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual([]);
     nowMs += 6_000;
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.closeCalls).toEqual(["id-feat/a"]);
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
   });
@@ -259,7 +286,7 @@ describe("oneshot-watcher-service", () => {
     lc.service.closeWorktree = mock(async () => {
       outcomesWhenClosing.push(worktree.oneshotOutcome);
     });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -287,7 +314,7 @@ describe("oneshot-watcher-service", () => {
       comments: [],
     };
     const worktree = makeWorktree({ branch: "feat/a", lifecycle: "idle" });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -301,7 +328,7 @@ describe("oneshot-watcher-service", () => {
   it("falls back to the known PRs when the forced sync fails", async () => {
     const lc = makeLifecycle();
     const worktree = makeWorktree({ branch: "feat/a", lifecycle: "idle" });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -325,10 +352,10 @@ describe("oneshot-watcher-service", () => {
       idleGraceMs: 5_000,
       now: () => nowMs,
     };
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(lc.disarmCalls).toEqual([]);
     nowMs += 6_000;
-    await runOneshotWatch(deps);
+    await watch(deps);
     expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
     expect(lc.disarmCalls).toEqual(["id-feat/a"]);
     expect(lc.closeCalls).toEqual([]);
@@ -342,7 +369,7 @@ describe("oneshot-watcher-service", () => {
       lifecycle: "stopped",
       oneshot: { autoCloseOnDone: true },
     });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -358,7 +385,7 @@ describe("oneshot-watcher-service", () => {
     lc.service.disarmOneshot = mock(async () => false);
     const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped" });
     worktree.oneshotOutcome = { kind: "userTookOver" };
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -372,7 +399,7 @@ describe("oneshot-watcher-service", () => {
   it("reports sessionClosed when the session is gone as the run ends, whatever the agent status", async () => {
     const lc = makeLifecycle();
     const worktree = makeWorktree({ branch: "feat/a", lifecycle: "stopped", sessionExists: false });
-    await runOneshotWatch({
+    await watch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
@@ -381,6 +408,44 @@ describe("oneshot-watcher-service", () => {
     });
     expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
     expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("records sessionClosed when tmux has no window although the runtime still reads the session as open", async () => {
+    const lc = makeLifecycle();
+    let nowMs = 1_000;
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "running", sessionExists: true });
+    const deps = {
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      tmux: { listWindows: async (): Promise<TmuxWindowSummary[]> => [] },
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 5_000,
+      now: () => nowMs,
+    };
+    await watch(deps);
+    expect(lc.disarmCalls).toEqual([]);
+    nowMs += 6_000;
+    await watch(deps);
+    expect(worktree.oneshotOutcome).toEqual({ kind: "sessionClosed" });
+    expect(lc.closeCalls).toEqual([]);
+  });
+
+  it("trusts the runtime session state when tmux can't be read", async () => {
+    const lc = makeLifecycle();
+    const worktree = makeWorktree({ branch: "feat/a", lifecycle: "running", sessionExists: true });
+    await watch({
+      projectRuntime: makeRuntime([worktree]),
+      lifecycleService: lc.service,
+      tmux: {
+        listWindows: async (): Promise<TmuxWindowSummary[]> => {
+          throw new Error("tmux: permission denied");
+        },
+      },
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      idleGraceMs: 0,
+      now: () => 0,
+    });
+    expect(lc.disarmCalls).toEqual([]);
   });
 
   it("reads meta from the worktree's git dir when no reader is injected", async () => {
@@ -398,7 +463,7 @@ describe("oneshot-watcher-service", () => {
       await writeWorktreeMeta(await resolveWorktreeGitDir(worktreePath), makeMeta({ autoCloseOnDone: true }));
 
       const lc = makeLifecycle();
-      await runOneshotWatch({
+      await watch({
         projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", path: worktreePath, lifecycle: "stopped" })]),
         lifecycleService: lc.service,
       });
