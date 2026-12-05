@@ -275,12 +275,13 @@ export async function attach(
   // Read stdout → push to scrollback + callback
   (async () => {
     const reader = proc.stdout.getReader();
+    const decoder = new TextDecoder();
     try {
       while (true) {
         if (session.cancelled) break;
         const { done, value } = await reader.read();
         if (done) break;
-        const str = textDecoder.decode(value);
+        const str = decoder.decode(value, { stream: true });
         if (!session.drawn) {
           session.drawn = true;
           if (session.pendingSize) {
@@ -289,6 +290,7 @@ export async function attach(
             void resizeWindow(session, pendingCols, pendingRows);
           }
         }
+        if (!str) continue;
         session.scrollbackBytes += textEncoder.encode(str).byteLength;
         session.scrollback.push(str);
         while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
@@ -309,11 +311,12 @@ export async function attach(
   // Read stderr → log for diagnostics
   (async () => {
     const reader = proc.stderr.getReader();
+    const decoder = new TextDecoder();
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        log.debug(`[term] stderr(${attachId}): ${textDecoder.decode(value).trimEnd()}`);
+        log.debug(`[term] stderr(${attachId}): ${decoder.decode(value, { stream: true }).trimEnd()}`);
       }
     } catch { /* stream closed */ }
   })();

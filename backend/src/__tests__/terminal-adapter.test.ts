@@ -3,9 +3,11 @@ import {
   attach,
   cleanupStaleSessions,
   detach,
+  getScrollback,
   interruptPrompt,
   resize,
   sendPrompt,
+  setCallbacks,
   setTerminalAdapterDependenciesForTests,
 } from "../adapters/terminal";
 
@@ -61,10 +63,10 @@ function createFakePtyProcess(pid: number, onKill: () => void) {
 /** A fake PTY whose stdout the test feeds, to model the moment tmux attach-session draws. */
 function createStreamingPtyProcess(pid: number) {
   const exit = deferredNumber();
-  let push!: (text: string) => void;
+  let push!: (bytes: Uint8Array) => void;
   const stdout = new ReadableStream<Uint8Array>({
     start(controller) {
-      push = (text) => controller.enqueue(encode(text));
+      push = (bytes) => controller.enqueue(bytes);
     },
   });
   return {
@@ -81,7 +83,8 @@ function createStreamingPtyProcess(pid: number) {
         exit.resolve(0);
       },
     },
-    emitOutput: (text: string): void => push(text),
+    emitOutput: (text: string): void => push(encode(text)),
+    emitBytes: (bytes: Uint8Array): void => push(bytes),
   };
 }
 
@@ -339,6 +342,25 @@ describe("terminal adapter", () => {
     expect(tmuxCalls.filter(isResizeWindow)).toEqual([
       ["tmux", "resize-window", "-t", expect.stringMatching(/:=wm-feature\/search$/), "-x", "100", "-y", "30"],
     ]);
+  });
+
+  it("decodes multi-byte characters split across stdout reads without replacement chars", async () => {
+    const pty = createStreamingPtyProcess(1000);
+    setFakeDependencies({ spawnPtyProcess: () => pty.proc });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
+    const received: string[] = [];
+    setCallbacks("attach-a", (data) => received.push(data), () => {});
+
+    const bytes = encode("é─🚀");
+    pty.emitBytes(bytes.subarray(0, 1));
+    pty.emitBytes(bytes.subarray(1, 4));
+    pty.emitBytes(bytes.subarray(4, 7));
+    pty.emitBytes(bytes.subarray(7));
+    for (let i = 0; i < 8; i++) await Bun.sleep(0);
+
+    expect(received.join("")).toBe("é─🚀");
+    expect(getScrollback("attach-a")).toBe("é─🚀");
   });
 
   it("sets up the grouped session in a single tmux invocation without blocking on a sync kill", async () => {
