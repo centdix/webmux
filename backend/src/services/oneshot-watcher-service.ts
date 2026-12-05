@@ -162,9 +162,11 @@ async function processWorktree(
 export async function runOneshotWatch(deps: OneshotWatcherDependencies): Promise<void> {
   // Intentionally NOT gated on dashboard activity: a CLI-only or label-triggered
   // oneshot run produces no browser hits, but is exactly the case we need to act on.
-  // A run is armed on a oneshot-created worktree, or on any worktree reopened in
-  // oneshot mode (its source stays "ui"); the meta read confirms it.
-  const candidates = deps.projectRuntime.listWorktrees().filter((wt) => wt.source === "oneshot" || wt.oneshot !== null);
+  // Every arming path (create, reopen in oneshot mode, Linear auto-create)
+  // reconciles the meta into the runtime and every disarm mirrors there, so the
+  // runtime alone tells which runs are armed: with none, the tick does no I/O.
+  // The meta read confirms an armed run.
+  const candidates = deps.projectRuntime.listWorktrees().filter((wt) => wt.oneshot !== null);
   if (candidates.length === 0) return;
   // A window closed by hand fires no agent event, so no reconcile may follow:
   // check tmux itself, falling back to the runtime state when tmux can't be read.
@@ -177,10 +179,25 @@ export async function runOneshotWatch(deps: OneshotWatcherDependencies): Promise
   }
 }
 
-/** Start periodic polling for armed oneshot worktrees. Returns a cleanup function. */
-export function startOneshotWatcher(deps: OneshotWatcherDependencies): () => void {
+/** Start periodic polling for armed oneshot worktrees. Returns a cleanup function.
+ *  The runtime is empty until a first reconcile, so the watcher runs one itself:
+ *  a run armed before a server restart is picked up without waiting for a read. */
+export function startOneshotWatcher(deps: OneshotWatcherDependencies & { reconcile: () => Promise<void> }): () => void {
   log.info("[oneshot-watcher] monitor started");
-  return startSerializedInterval(() => runOneshotWatch(deps), deps.pollIntervalMs ?? POLL_INTERVAL_MS);
+  let reconciled = false;
+  return startSerializedInterval(async () => {
+    if (!reconciled) {
+      try {
+        await deps.reconcile();
+        reconciled = true;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log.warn(`[oneshot-watcher] startup reconcile failed — ${msg}`);
+        return;
+      }
+    }
+    await runOneshotWatch(deps);
+  }, deps.pollIntervalMs ?? POLL_INTERVAL_MS);
 }
 
 /** Test/reset helper — clears the per-branch idle timer state. */

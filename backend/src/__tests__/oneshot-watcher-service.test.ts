@@ -7,6 +7,7 @@ import { resolveWorktreeGitDir } from "../adapters/git";
 import {
   runOneshotWatch,
   resetOneshotWatcherState,
+  startOneshotWatcher,
   type OneshotWatcherDependencies,
 } from "../services/oneshot-watcher-service";
 import type { TmuxWindowSummary } from "../adapters/tmux";
@@ -42,7 +43,7 @@ function makeWorktree(overrides: {
     profile: "default",
     agentName: "claude",
     source: overrides.source ?? "oneshot",
-    oneshot: overrides.oneshot ?? null,
+    oneshot: overrides.oneshot === undefined ? { autoCloseOnDone: true } : overrides.oneshot,
     oneshotOutcome: null,
     agentTerminalStale: false,
     git: { exists: true, branch: overrides.branch, dirty: false, aheadCount: 0, currentCommit: null },
@@ -145,17 +146,23 @@ describe("oneshot-watcher-service", () => {
     resetOneshotWatcherState();
   });
 
-  it("skips worktrees that are not oneshot source", async () => {
+  it("does no I/O when no run is armed, even on a finished oneshot worktree", async () => {
     const lc = makeLifecycle();
     const readMeta = mock(async () => makeMeta({ autoCloseOnDone: true }));
+    const listWindows = mock(async (): Promise<TmuxWindowSummary[]> => []);
     await watch({
-      projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "idle" })]),
+      projectRuntime: makeRuntime([
+        makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "idle", oneshot: null }),
+        makeWorktree({ branch: "feat/b", source: "oneshot", lifecycle: "idle", oneshot: null }),
+      ]),
       lifecycleService: lc.service,
+      tmux: { listWindows },
       readWorktreeMeta: readMeta,
       idleGraceMs: 0,
       now: () => 0,
     });
     expect(readMeta).not.toHaveBeenCalled();
+    expect(listWindows).not.toHaveBeenCalled();
     expect(lc.closeCalls).toEqual([]);
   });
 
@@ -446,6 +453,31 @@ describe("oneshot-watcher-service", () => {
       now: () => 0,
     });
     expect(lc.disarmCalls).toEqual([]);
+  });
+
+  it("reconciles once at start so a run armed before a restart is picked up", async () => {
+    const lc = makeLifecycle();
+    const worktrees: ManagedWorktreeRuntimeState[] = [];
+    const projectRuntime = makeRuntime(worktrees);
+    const reconcile = mock(async () => {
+      if (worktrees.length === 0) worktrees.push(makeWorktree({ branch: "feat/a", lifecycle: "stopped" }));
+    });
+    const stop = startOneshotWatcher({
+      projectRuntime,
+      lifecycleService: lc.service,
+      tmux: { listWindows: async (): Promise<TmuxWindowSummary[]> => [] },
+      sessionName: SESSION_NAME,
+      reconcile,
+      readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
+      pollIntervalMs: 60_000,
+    });
+    try {
+      for (let i = 0; i < 50 && lc.disarmCalls.length === 0; i++) await Bun.sleep(1);
+    } finally {
+      stop();
+    }
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(worktrees[0]?.oneshotOutcome).toEqual({ kind: "sessionClosed" });
   });
 
   it("reads meta from the worktree's git dir when no reader is injected", async () => {
