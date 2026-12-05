@@ -2,14 +2,6 @@ import type { CodexAppServerClient, CodexAppServerNotification } from "../adapte
 import type { RouteHandler } from "../api-route";
 import type { AgentsUiConversationMessage, AgentsUiWorktreeConversationResponse } from "../domain/agents-ui";
 import { log } from "../lib/log";
-import {
-  agentsWorktreeNotFoundMessage,
-  findAgentsWorktree,
-  resolveRouteWorktree,
-  resolveWorktreeAgentChatSupport,
-  withClaudeLiveConversation,
-  type ProjectContext,
-} from "../project-context";
 import { AgentsConversationStreamSession } from "../services/agents-ui-stream-service";
 import type { ClaudeConversationStreamService } from "../services/claude-conversation-stream-service";
 import {
@@ -34,29 +26,6 @@ export interface AgentsSocketDeps {
 export interface AgentsSocket {
   upgrade: RouteHandler;
   handlers: SocketHandlers<AgentsWsData>;
-}
-
-/** The worktree's conversation as the agents socket starts it: history plus any live Claude turn. */
-export async function loadAgentsConversation(ctx: ProjectContext, id: string): Promise<AgentsConversationLoadResult> {
-  let worktreeId: string;
-  try {
-    ({ worktreeId } = await resolveRouteWorktree(ctx, id));
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
-  }
-  const worktree = await findAgentsWorktree(ctx, worktreeId);
-  if (!worktree) return { ok: false, message: agentsWorktreeNotFoundMessage(worktreeId) };
-
-  const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-  if (!chatSupport.ok) return { ok: false, message: chatSupport.error };
-
-  const result =
-    chatSupport.data.provider === "claude"
-      ? await ctx.claudeConversationService.readWorktreeConversation(worktree)
-      : await ctx.worktreeConversationService.readWorktreeConversation(worktree);
-  return result.ok
-    ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
-    : { ok: false, message: result.error };
 }
 
 function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {

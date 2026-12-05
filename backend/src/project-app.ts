@@ -7,7 +7,7 @@ import type { ReconcileOptions } from "./services/reconciliation-service";
 import type { ProjectSnapshot } from "./domain/model";
 import type { WebmuxRuntime } from "./runtime";
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
-import { createAgentsSocket, loadAgentsConversation } from "./sockets/agents-socket";
+import { createAgentsSocket } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import { createProjectRoutes } from "./routes/project-routes";
 import { createWorktreeRoutes } from "./routes/worktree-routes";
@@ -19,7 +19,9 @@ import {
   createProjectContext,
   getWorktreeGitDirs,
   openGuardedWorktree,
+  loadWorktreeConversation,
   readProjectWorktrees,
+  resolveRouteWorktree,
   resolveTerminalWorktree,
   type ProjectAppDeps,
 } from "./project-context";
@@ -44,10 +46,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),
     openWorktree: (worktreeId, branch) => openGuardedWorktree(ctx, worktreeId, branch),
   });
-  const { projectRuntime, claudeConversationStreamService } = ctx;
-
-  // --- Server ---
-
   const terminalSocket = createTerminalSocket({
     prefix: instancePrefix,
     terminal: terminalAdapter,
@@ -55,26 +53,33 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     disarmOneshot: (worktreeId, reason) => {
       // Cheap path: in-memory check first — disk read + write only when
       // actually armed. Survives a re-arm on the same WS (no stale cache).
-      if (projectRuntime.getWorktree(worktreeId)?.oneshot) void disarmOneshotIfArmed(ctx, worktreeId, reason);
+      if (ctx.projectRuntime.getWorktree(worktreeId)?.oneshot) void disarmOneshotIfArmed(ctx, worktreeId, reason);
     },
   });
   const agentsSocket = createAgentsSocket({
     prefix: instancePrefix,
-    loadConversation: (worktreeId) => loadAgentsConversation(ctx, worktreeId),
+    // The history plus any live Claude turn the socket starts from.
+    loadConversation: async (id) => {
+      let worktreeId: string;
+      try {
+        ({ worktreeId } = await resolveRouteWorktree(ctx, id));
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+      const result = await loadWorktreeConversation(ctx, worktreeId, "read");
+      return result.ok ? result : { ok: false, message: result.error };
+    },
     codexNotifications: ctx.codexAppServerClient,
-    claudeStream: claudeConversationStreamService,
+    claudeStream: ctx.claudeConversationStreamService,
   });
-
-  const routes: ProjectRoutes = {
-    [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,
-
-    [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
-  };
 
   return {
     prefix: instancePrefix,
     routes: mergeRoutes(
-      routes,
+      {
+        [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,
+        [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
+      },
       createProjectRoutes(ctx, background),
       createWorktreeRoutes(ctx),
       createUploadRoutes(ctx),

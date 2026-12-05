@@ -3,18 +3,19 @@ import { AgentsSendMessageRequestSchema, projectApiPaths } from "@webmux/api-con
 import { interruptPrompt, sendPrompt as sendTerminalPrompt, type TerminalAttachTarget } from "../adapters/terminal";
 import { readWorktreeMeta, writeWorktreeMeta } from "../adapters/fs";
 import { worktreeRoute, type ProjectRoutes } from "../api-route";
-import { parseJsonBody } from "../api-validation";
+import { parseJsonBody, type RouteStep } from "../api-validation";
 import type { WorktreeSnapshot } from "../domain/model";
 import { errorResponse, jsonResponse } from "../lib/http";
 import {
   agentsWorktreeNotFoundMessage,
   findAgentsWorktree,
+  loadWorktreeConversation,
   resolveRouteWorktree,
   resolveTerminalWorktree,
   resolveWorktreeAgentChatSupport,
-  withClaudeLiveConversation,
   type ProjectContext,
 } from "../project-context";
+import type { AgentChatSupport } from "../services/agent-chat-service";
 import { classifyAgentsTerminalWorktreeError } from "../services/agents-ui-action-service";
 import { isPendingClaudeConversationId } from "../services/claude-conversation-service";
 import {
@@ -23,6 +24,10 @@ import {
 } from "../services/claude-streaming-launch-service";
 import { disarmOneshotIfArmed } from "../services/oneshot-watcher-service";
 
+function isBusyAgentStatus(status: string): boolean {
+  return status === "starting" || status === "running";
+}
+
 export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
   const {
     config,
@@ -30,50 +35,47 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     projectRuntime,
     worktreeConversationService,
     claudeConversationService,
-    claudeConversationStreamService,
+    claudeConversationStreamService: claudeStream,
   } = ctx;
 
-  type ParamsRequest = Request & { params: Record<string, string> };
-
-  async function resolveAgentsTerminalWorktree(worktreeId: string): Promise<
-    | {
-        ok: true;
-        data: {
-          worktreeId: string;
-          attachTarget: TerminalAttachTarget;
-        };
-      }
-    | {
-        ok: false;
-        response: Response;
-      }
-  > {
+  async function resolveAgentsTerminalWorktree(
+    worktreeId: string,
+  ): Promise<RouteStep<{ worktreeId: string; attachTarget: TerminalAttachTarget }>> {
     try {
-      return {
-        ok: true,
-        data: await resolveTerminalWorktree(ctx, worktreeId),
-      };
+      return { ok: true, data: await resolveTerminalWorktree(ctx, worktreeId) };
     } catch (error) {
       const classified = classifyAgentsTerminalWorktreeError(error);
       if (!classified) throw error;
-      return {
-        ok: false,
-        response: errorResponse(classified.error, classified.status),
-      };
+      return { ok: false, response: errorResponse(classified.error, classified.status) };
     }
   }
 
-  async function setAgentTerminalStale(worktree: WorktreeSnapshot, stale: boolean): Promise<void> {
+  /** The worktree a send or interrupt targets: it must be open in the dashboard and run an agent that supports `action`. */
+  async function resolveOpenAgentsWorktree(
+    worktreeId: string,
+    action: "chat" | "interrupt",
+    notOpenMessage: string,
+  ): Promise<RouteStep<{ worktree: WorktreeSnapshot; chatSupport: AgentChatSupport }>> {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return { ok: false, response: errorResponse(agentsWorktreeNotFoundMessage(worktreeId), 404) };
+    if (!worktree.mux) return { ok: false, response: errorResponse(notOpenMessage, 409) };
+
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, action);
+    if (!chatSupport.ok) return { ok: false, response: errorResponse(chatSupport.error, chatSupport.status) };
+    return { ok: true, data: { worktree, chatSupport: chatSupport.data } };
+  }
+
+  async function markAgentTerminalStale(worktree: WorktreeSnapshot): Promise<void> {
     const gitDir = await git.resolveWorktreeGitDir(worktree.path);
     const meta = await readWorktreeMeta(gitDir);
     if (!meta) return;
 
     await writeWorktreeMeta(gitDir, {
       ...meta,
-      agentTerminalStale: stale,
+      agentTerminalStale: true,
     });
     if (projectRuntime.getWorktree(meta.worktreeId)) {
-      projectRuntime.setAgentTerminalStale(meta.worktreeId, stale);
+      projectRuntime.setAgentTerminalStale(meta.worktreeId, true);
     }
   }
 
@@ -91,47 +93,25 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     });
   }
 
-  async function resolveClaudeStreamingLaunchContext(worktree: WorktreeSnapshot): Promise<
-    | {
-        ok: true;
-        data: ClaudeStreamingLaunchContext | null;
-      }
-    | {
-        ok: false;
-        response: Response;
-      }
-  > {
+  async function resolveClaudeStreamingLaunchContext(
+    worktree: WorktreeSnapshot,
+  ): Promise<RouteStep<ClaudeStreamingLaunchContext | null>> {
     const gitDir = await git.resolveWorktreeGitDir(worktree.path);
     const meta = await readWorktreeMeta(gitDir);
-    if (!meta) {
-      return {
-        ok: false,
-        response: errorResponse("Worktree metadata is missing", 409),
-      };
-    }
+    if (!meta) return { ok: false, response: errorResponse("Worktree metadata is missing", 409) };
 
     const profile = config.profiles[meta.profile];
     if (!profile) {
-      return {
-        ok: false,
-        response: errorResponse(`Profile is missing for Claude web chat: ${meta.profile}`, 409),
-      };
+      return { ok: false, response: errorResponse(`Profile is missing for Claude web chat: ${meta.profile}`, 409) };
     }
 
     return {
       ok: true,
-      data: await buildClaudeStreamingLaunchContext({
-        meta,
-        profile,
-        worktreePath: worktree.path,
-      }),
+      data: await buildClaudeStreamingLaunchContext({ meta, profile, worktreePath: worktree.path }),
     };
   }
 
-  function isBusyAgentStatus(status: string): boolean {
-    return status === "starting" || status === "running";
-  }
-
+  /** Send through an owned `claude -p` run; null when the profile does not stream, so the caller falls back to tmux. */
   async function sendClaudeStreamingMessage(input: {
     worktree: WorktreeSnapshot;
     text: string;
@@ -159,7 +139,7 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
 
     // TODO: a tool-call-ending turn can still re-stick "running" if the subprocess's async PostToolUse hook lands after this onRunSettled; fully fix by suppressing status hooks for owned runs.
     const turnId = `claude-turn:${randomUUID()}`;
-    const started = claudeConversationStreamService.startRun({
+    const started = claudeStream.startRun({
       conversationId: sessionId,
       turnId,
       cwd: input.worktree.path,
@@ -177,7 +157,7 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     }
 
     setWorktreeAgentLifecycle(input.worktree, "running");
-    await setAgentTerminalStale(input.worktree, true);
+    await markAgentTerminalStale(input.worktree);
     return jsonResponse({
       conversationId: sessionId,
       turnId,
@@ -186,46 +166,12 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     });
   }
 
-  function agentsWorktreeNotFound(worktreeId: string): Response {
-    return errorResponse(agentsWorktreeNotFoundMessage(worktreeId), 404);
-  }
-
-  async function apiAttachAgentsWorktree(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) return agentsWorktreeNotFound(worktreeId);
-
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-    if (!chatSupport.ok) {
-      return errorResponse(chatSupport.error, chatSupport.status);
-    }
-
-    const result =
-      chatSupport.data.provider === "claude"
-        ? await claudeConversationService.attachWorktreeConversation(worktree)
-        : await worktreeConversationService.attachWorktreeConversation(worktree);
-    return result.ok
-      ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
-      : errorResponse(result.error, result.status);
-  }
-
-  async function apiGetAgentsWorktreeHistory(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) return agentsWorktreeNotFound(worktreeId);
-
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-    if (!chatSupport.ok) {
-      return errorResponse(chatSupport.error, chatSupport.status);
-    }
-
-    const result =
-      chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(worktree)
-        : await worktreeConversationService.readWorktreeConversation(worktree);
-    return result.ok
-      ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
-      : errorResponse(result.error, result.status);
+  function conversationRoute(mode: "attach" | "read"): (id: string) => Promise<Response> {
+    return async (id) => {
+      const { worktreeId } = await resolveRouteWorktree(ctx, id);
+      const result = await loadWorktreeConversation(ctx, worktreeId, mode);
+      return result.ok ? jsonResponse(result.data) : errorResponse(result.error, result.status);
+    };
   }
 
   async function apiSendAgentsWorktreeMessage(id: string, req: Request): Promise<Response> {
@@ -233,24 +179,22 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
     const parsed = await parseJsonBody(req, AgentsSendMessageRequestSchema);
     if (!parsed.ok) return parsed.response;
+    const { text } = parsed.data;
 
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) return agentsWorktreeNotFound(worktreeId);
-    if (!worktree.mux) {
-      return errorResponse("Open this worktree in the main dashboard before sending messages here", 409);
-    }
+    const target = await resolveOpenAgentsWorktree(
+      worktreeId,
+      "chat",
+      "Open this worktree in the main dashboard before sending messages here",
+    );
+    if (!target.ok) return target.response;
+    const { worktree, chatSupport } = target.data;
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-    if (!chatSupport.ok) {
-      return errorResponse(chatSupport.error, chatSupport.status);
-    }
-
-    if (chatSupport.data.provider === "codex") {
-      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(worktree, parsed.data.text);
+    if (chatSupport.provider === "codex") {
+      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(worktree, text);
       if (!sendResult.ok) {
         return errorResponse(sendResult.error, sendResult.status);
       }
-      await setAgentTerminalStale(worktree, true);
+      await markAgentTerminalStale(worktree);
       return jsonResponse(sendResult.data);
     }
 
@@ -258,12 +202,9 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
+    const { conversationId } = conversationResult.data.conversation;
 
-    const streamingResponse = await sendClaudeStreamingMessage({
-      worktree: worktree,
-      text: parsed.data.text,
-      conversationId: conversationResult.data.conversation.conversationId,
-    });
+    const streamingResponse = await sendClaudeStreamingMessage({ worktree, text, conversationId });
     if (streamingResponse) return streamingResponse;
 
     const terminalWorktree = await resolveAgentsTerminalWorktree(worktreeId);
@@ -271,10 +212,10 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     const sendResult = await sendTerminalPrompt(
       terminalWorktree.data.worktreeId,
       terminalWorktree.data.attachTarget,
-      parsed.data.text,
+      text,
       0,
       undefined,
-      chatSupport.data.submitDelayMs,
+      chatSupport.submitDelayMs,
     );
     if (!sendResult.ok) {
       return errorResponse(sendResult.error, 503);
@@ -282,8 +223,8 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
 
     // tmux send has no real turn id yet; history replaces this optimistic placeholder on refresh.
     return jsonResponse({
-      conversationId: conversationResult.data.conversation.conversationId,
-      turnId: `tmux:${crypto.randomUUID()}`,
+      conversationId,
+      turnId: `tmux:${randomUUID()}`,
       running: true,
       streaming: false,
     });
@@ -292,23 +233,20 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
   async function apiInterruptAgentsWorktree(id: string): Promise<Response> {
     const { worktreeId } = await resolveRouteWorktree(ctx, id);
     await disarmOneshotIfArmed(ctx, worktreeId, "agents-interrupt");
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) return agentsWorktreeNotFound(worktreeId);
-    if (!worktree.mux) {
-      return errorResponse("Open this worktree in the main dashboard before interrupting it here", 409);
-    }
+    const target = await resolveOpenAgentsWorktree(
+      worktreeId,
+      "interrupt",
+      "Open this worktree in the main dashboard before interrupting it here",
+    );
+    if (!target.ok) return target.response;
+    const { worktree, chatSupport } = target.data;
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "interrupt");
-    if (!chatSupport.ok) {
-      return errorResponse(chatSupport.error, chatSupport.status);
-    }
-
-    if (chatSupport.data.provider === "codex") {
+    if (chatSupport.provider === "codex") {
       const interruptResult = await worktreeConversationService.interruptWorktreeConversation(worktree);
       if (!interruptResult.ok) {
         return errorResponse(interruptResult.error, interruptResult.status);
       }
-      await setAgentTerminalStale(worktree, true);
+      await markAgentTerminalStale(worktree);
       return jsonResponse(interruptResult.data);
     }
 
@@ -316,13 +254,12 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
-    const activeClaudeInterrupt = claudeConversationStreamService.interrupt(
-      conversationResult.data.conversation.conversationId,
-    );
+    const { conversationId, activeTurnId } = conversationResult.data.conversation;
+    const activeClaudeInterrupt = claudeStream.interrupt(conversationId);
     if (activeClaudeInterrupt.ok) {
-      await setAgentTerminalStale(worktree, true);
+      await markAgentTerminalStale(worktree);
       return jsonResponse({
-        conversationId: conversationResult.data.conversation.conversationId,
+        conversationId,
         turnId: activeClaudeInterrupt.turnId,
         interrupted: true,
         streaming: true,
@@ -337,8 +274,8 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     }
 
     return jsonResponse({
-      conversationId: conversationResult.data.conversation.conversationId,
-      turnId: conversationResult.data.conversation.activeTurnId ?? `tmux:${crypto.randomUUID()}`,
+      conversationId,
+      turnId: activeTurnId ?? `tmux:${randomUUID()}`,
       interrupted: true,
       streaming: false,
     });
@@ -346,27 +283,19 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
 
   return {
     [projectApiPaths.attachAgentsWorktreeConversation]: {
-      POST: worktreeRoute("POST", projectApiPaths.attachAgentsWorktreeConversation, (id) =>
-        apiAttachAgentsWorktree(id),
-      ),
+      POST: worktreeRoute("POST", projectApiPaths.attachAgentsWorktreeConversation, conversationRoute("attach")),
     },
 
     [projectApiPaths.fetchAgentsWorktreeConversationHistory]: {
-      GET: worktreeRoute("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, (id) =>
-        apiGetAgentsWorktreeHistory(id),
-      ),
+      GET: worktreeRoute("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, conversationRoute("read")),
     },
 
     [projectApiPaths.sendAgentsWorktreeConversationMessage]: {
-      POST: worktreeRoute("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, (id, req) =>
-        apiSendAgentsWorktreeMessage(id, req),
-      ),
+      POST: worktreeRoute("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, apiSendAgentsWorktreeMessage),
     },
 
     [projectApiPaths.interruptAgentsWorktreeConversation]: {
-      POST: worktreeRoute("POST", projectApiPaths.interruptAgentsWorktreeConversation, (id) =>
-        apiInterruptAgentsWorktree(id),
-      ),
+      POST: worktreeRoute("POST", projectApiPaths.interruptAgentsWorktreeConversation, apiInterruptAgentsWorktree),
     },
   };
 }
