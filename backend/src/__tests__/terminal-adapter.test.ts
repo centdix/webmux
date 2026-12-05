@@ -10,6 +10,7 @@ import {
   setCallbacks,
   setTerminalAdapterDependenciesForTests,
 } from "../adapters/terminal";
+import type { TerminalSize } from "../services/terminal-resize-plan";
 
 interface DeferredNumber {
   promise: Promise<number>;
@@ -38,18 +39,23 @@ function closedStream(): ReadableStream<Uint8Array> {
   });
 }
 
+function fakeTerminal(resizes: TerminalSize[] = []) {
+  return {
+    write: (data: string): number => data.length,
+    resize: (cols: number, rows: number): void => {
+      resizes.push({ cols, rows });
+    },
+    close(): void {},
+  };
+}
+
 function createFakePtyProcess(pid: number, onKill: () => void) {
   const exit = deferredNumber();
   let killed = false;
 
   return {
     pid,
-    stdin: {
-      write(_data: Uint8Array): void {},
-      flush(): void {},
-    },
-    stdout: closedStream(),
-    stderr: closedStream(),
+    terminal: fakeTerminal(),
     exited: exit.promise,
     kill(): void {
       if (killed) return;
@@ -60,39 +66,37 @@ function createFakePtyProcess(pid: number, onKill: () => void) {
   };
 }
 
-/** A fake PTY whose stdout the test feeds, to model the moment tmux attach-session draws. */
+/** A fake PTY whose output the test feeds through the spawn's data callback. */
 function createStreamingPtyProcess(pid: number) {
   const exit = deferredNumber();
-  let push!: (bytes: Uint8Array) => void;
-  const stdout = new ReadableStream<Uint8Array>({
-    start(controller) {
-      push = (bytes) => controller.enqueue(bytes);
-    },
-  });
-  return {
-    proc: {
+  const resizes: TerminalSize[] = [];
+  const spawns: SpawnPtyOptions[] = [];
+  const spawn = (_args: string[], opts: SpawnPtyOptions) => {
+    spawns.push(opts);
+    return {
       pid,
-      stdin: {
-        write(_data: Uint8Array): void {},
-        flush(): void {},
-      },
-      stdout,
-      stderr: closedStream(),
+      terminal: fakeTerminal(resizes),
       exited: exit.promise,
       kill(): void {
         exit.resolve(0);
       },
-    },
-    emitOutput: (text: string): void => push(encode(text)),
-    emitBytes: (bytes: Uint8Array): void => push(bytes),
+    };
+  };
+  const emitBytes = (bytes: Uint8Array): void => {
+    const opts = spawns.at(-1);
+    if (!opts) throw new Error("PTY not spawned yet");
+    opts.onData(bytes);
+  };
+  return {
+    spawn,
+    spawns,
+    resizes,
+    emitBytes,
   };
 }
 
-function isResizeWindow(args: string[]): boolean {
-  return args[1] === "resize-window";
-}
-
 type TerminalAdapterDependencies = NonNullable<Parameters<typeof setTerminalAdapterDependenciesForTests>[0]>;
+type SpawnPtyOptions = Parameters<NonNullable<TerminalAdapterDependencies["spawnPtyProcess"]>>[1];
 
 // Any dependency left to its default runs the real tmux, and tests run inside a webmux pane,
 // so cleanupStaleSessions() would kill the live dashboard's wm-dash-5111-* sessions.
@@ -113,12 +117,12 @@ function setFakeDependencies(overrides: TerminalAdapterDependencies = {}): void 
 }
 
 function extractGroupedSessionName(args: string[]): string {
-  const joined = args.join(" ");
-  const match = /new-session -d -s "([^"]+)"/.exec(joined);
-  if (!match?.[1]) {
-    throw new Error(`expected grouped session name in args: ${joined}`);
+  const i = args.indexOf("new-session");
+  const name = args[i + 3];
+  if (i < 0 || args[i + 2] !== "-s" || !name) {
+    throw new Error(`expected grouped session name in args: ${args.join(" ")}`);
   }
-  return match[1];
+  return name;
 }
 
 describe("terminal adapter", () => {
@@ -194,37 +198,39 @@ describe("terminal adapter", () => {
   });
 
   it("hides the tmux status bar in the dashboard's grouped session only", async () => {
-    let attachCommand = "";
+    let attachArgs: string[] = [];
     setFakeDependencies({
       spawnPtyProcess: (args) => {
-        attachCommand = args.join(" ");
+        attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
       spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
-    const groupedSessionName = extractGroupedSessionName(attachCommand.split(" "));
+    const groupedSessionName = extractGroupedSessionName(attachArgs);
+    const attachCommand = attachArgs.join(" ");
 
-    expect(attachCommand).toContain(`set-option -t "${groupedSessionName}" status off`);
-    expect(attachCommand).not.toContain(`set-option -t "owner" status off`);
+    expect(attachCommand).toContain(`set-option -t ${groupedSessionName} status off`);
+    expect(attachCommand).not.toContain("set-option -t owner status off");
   });
 
   it("selects the window by exact name so a vanished window never falls back to a prefix match", async () => {
-    let attachCommand = "";
+    let attachArgs: string[] = [];
     setFakeDependencies({
       spawnPtyProcess: (args) => {
-        attachCommand = args.join(" ");
+        attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
       spawnSyncCommand: () => ({ exitCode: 0, stdout: encode(""), stderr: encode("") }),
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
-    const groupedSessionName = extractGroupedSessionName(attachCommand.split(" "));
+    const groupedSessionName = extractGroupedSessionName(attachArgs);
+    const attachCommand = attachArgs.join(" ");
 
-    expect(attachCommand).toContain(`select-window -t "${groupedSessionName}:=wm-b5ui"`);
-    expect(attachCommand).toContain(`select-pane -t "${groupedSessionName}:=wm-b5ui.0"`);
+    expect(attachCommand).toContain(`select-window -t ${groupedSessionName}:=wm-b5ui`);
+    expect(attachCommand).toContain(`select-pane -t ${groupedSessionName}:=wm-b5ui.0`);
   });
 
   it("sends ctrl-c to the target pane when interrupting a prompt", async () => {
@@ -296,11 +302,11 @@ describe("terminal adapter", () => {
     ]);
   });
 
-  it("defers a resize that arrives while the attach is still being set up and applies it once tmux draws", async () => {
+  it("spawns the PTY at the client's size and resizes the PTY itself, not the tmux window", async () => {
     const tmuxCalls: string[][] = [];
     const pty = createStreamingPtyProcess(1000);
     setFakeDependencies({
-      spawnPtyProcess: () => pty.proc,
+      spawnPtyProcess: pty.spawn,
       spawnTmuxProcess: (args) => {
         tmuxCalls.push(args);
         return { stderr: closedStream(), exited: Promise.resolve(0), kill(): void {} };
@@ -308,45 +314,16 @@ describe("terminal adapter", () => {
     });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 5);
-    await resize("attach-a", 220, 50);
+    resize("attach-a", 220, 50);
 
-    expect(tmuxCalls.filter(isResizeWindow)).toEqual([]);
-
-    pty.emitOutput("tmux redraw");
-    await Bun.sleep(0);
-    await Bun.sleep(0);
-
-    expect(tmuxCalls.filter(isResizeWindow)).toEqual([
-      ["tmux", "resize-window", "-t", expect.stringMatching(/:=wm-feature\/search$/), "-x", "220", "-y", "50"],
-    ]);
-  });
-
-  it("does not resize after the first draw when no resize arrived during setup", async () => {
-    const tmuxCalls: string[][] = [];
-    const pty = createStreamingPtyProcess(1000);
-    setFakeDependencies({
-      spawnPtyProcess: () => pty.proc,
-      spawnTmuxProcess: (args) => {
-        tmuxCalls.push(args);
-        return { stderr: closedStream(), exited: Promise.resolve(0), kill(): void {} };
-      },
-    });
-
-    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
-    pty.emitOutput("tmux redraw");
-    await Bun.sleep(0);
-    await Bun.sleep(0);
-    expect(tmuxCalls.filter(isResizeWindow)).toEqual([]);
-
-    await resize("attach-a", 100, 30);
-    expect(tmuxCalls.filter(isResizeWindow)).toEqual([
-      ["tmux", "resize-window", "-t", expect.stringMatching(/:=wm-feature\/search$/), "-x", "100", "-y", "30"],
-    ]);
+    expect(pty.spawns.map(({ cols, rows }) => ({ cols, rows }))).toEqual([{ cols: 80, rows: 5 }]);
+    expect(pty.resizes).toEqual([{ cols: 220, rows: 50 }]);
+    expect(tmuxCalls).toEqual([]);
   });
 
   it("decodes multi-byte characters split across stdout reads without replacement chars", async () => {
     const pty = createStreamingPtyProcess(1000);
-    setFakeDependencies({ spawnPtyProcess: () => pty.proc });
+    setFakeDependencies({ spawnPtyProcess: pty.spawn });
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const received: string[] = [];
@@ -357,18 +334,17 @@ describe("terminal adapter", () => {
     pty.emitBytes(bytes.subarray(1, 4));
     pty.emitBytes(bytes.subarray(4, 7));
     pty.emitBytes(bytes.subarray(7));
-    for (let i = 0; i < 8; i++) await Bun.sleep(0);
 
     expect(received.join("")).toBe("é─🚀");
     expect(getScrollback("attach-a")).toBe("é─🚀");
   });
 
-  it("sets up the grouped session in a single tmux invocation without blocking on a sync kill", async () => {
-    let attachCommand = "";
+  it("sets up the grouped session and attaches in a single tmux invocation without blocking on a sync kill", async () => {
+    let attachArgs: string[] = [];
     const syncCalls: string[][] = [];
     setFakeDependencies({
       spawnPtyProcess: (args) => {
-        attachCommand = args.join(" ");
+        attachArgs = args;
         return createFakePtyProcess(1000, () => {});
       },
       spawnSyncCommand: (args) => {
@@ -380,6 +356,8 @@ describe("terminal adapter", () => {
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
 
     expect(syncCalls).toEqual([]);
-    expect(attachCommand.match(/\btmux /g)).toHaveLength(2);
+    expect(attachArgs.filter((arg) => arg === "tmux")).toEqual(["tmux"]);
+    expect(attachArgs[0]).toBe("tmux");
+    expect(attachArgs.slice(-4)).toEqual([";", "attach-session", "-t", extractGroupedSessionName(attachArgs)]);
   });
 });
