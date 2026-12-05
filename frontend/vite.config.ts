@@ -55,12 +55,10 @@ export default defineConfig({
   // (matches the backend's static serving).
   appType: "mpa",
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes("node_modules/@xterm/")) {
-            return "vendor-xterm";
-          }
+        codeSplitting: {
+          groups: [{ name: "vendor-xterm", test: /node_modules[\\/]@xterm[\\/]/ }],
         },
       },
     },
