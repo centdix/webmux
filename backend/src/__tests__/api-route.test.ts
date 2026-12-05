@@ -1,6 +1,24 @@
 import { describe, expect, it } from "bun:test";
-import { catching, routeLabel } from "../api-route";
+import type { BunRequest } from "bun";
+import { WorktreeIdParamsSchema, WorktreeTabParamsSchema } from "@webmux/api-contract";
+import { catching, paramsRoute, route, routeLabel, worktreeRoute } from "../api-route";
+import { parseParams } from "../api-validation";
 import { LifecycleError } from "../services/lifecycle-service";
+
+function makeRequest(params: Record<string, string>): BunRequest {
+  const req: BunRequest = Object.assign(new Request("http://localhost/api/test"), {
+    params,
+    cookies: new Bun.CookieMap(),
+    clone: (): BunRequest => req,
+  });
+  return req;
+}
+
+function expectParseFailure(params: Record<string, string>, schema: typeof WorktreeIdParamsSchema): Response {
+  const parsed = parseParams(params, schema);
+  if (parsed.ok) throw new Error("expected params to be rejected");
+  return parsed.response;
+}
 
 describe("catching", () => {
   it("passes through the handler's response", async () => {
@@ -36,5 +54,92 @@ describe("routeLabel", () => {
 
   it("keeps placeholders without a value", () => {
     expect(routeLabel("PUT", "/api/agents/:id")).toBe("PUT /api/agents/:id");
+  });
+});
+
+describe("route", () => {
+  it("passes the request to the handler", async () => {
+    const req = makeRequest({});
+    const received: BunRequest[] = [];
+    const res = await route("GET", "/api/project", async (r) => {
+      received.push(r);
+      return new Response("ok");
+    })(req);
+
+    expect(received).toEqual([req]);
+    expect(await res.text()).toBe("ok");
+  });
+
+  it("maps a thrown LifecycleError to its status", async () => {
+    const res = await route("POST", "/api/worktrees", async () => {
+      throw new LifecycleError("conflict", 409);
+    })(makeRequest({}));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "conflict" });
+  });
+});
+
+describe("worktreeRoute", () => {
+  it("calls the handler with the decoded worktree id and request", async () => {
+    const req = makeRequest({ id: "feature%2Fsearch" });
+    const calls: Array<[string, BunRequest]> = [];
+    const res = await worktreeRoute("POST", "/api/worktrees/:id/open", async (id, r) => {
+      calls.push([id, r]);
+      return new Response("ok");
+    })(req);
+
+    expect(calls).toEqual([["feature/search", req]]);
+    expect(await res.text()).toBe("ok");
+  });
+
+  it("returns the same 400 response as parseParams for invalid params", async () => {
+    let called = false;
+    const handler = worktreeRoute("POST", "/api/worktrees/:id/open", async () => {
+      called = true;
+      return new Response("ok");
+    });
+
+    for (const params of [{ id: "" }, { id: "%E0%A4%A" }]) {
+      const res = await handler(makeRequest(params));
+      const expected = expectParseFailure(params, WorktreeIdParamsSchema);
+      expect(res.status).toBe(400);
+      expect(res.status).toBe(expected.status);
+      expect(await res.json()).toEqual(await expected.json());
+    }
+    expect(called).toBe(false);
+  });
+
+  it("maps a thrown LifecycleError to its status", async () => {
+    const res = await worktreeRoute("DELETE", "/api/worktrees/:id", async () => {
+      throw new LifecycleError("Worktree not found", 404);
+    })(makeRequest({ id: "wt" }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Worktree not found" });
+  });
+});
+
+describe("paramsRoute", () => {
+  it("calls the handler with every parsed param", async () => {
+    const calls: Array<{ id: string; tabId: string }> = [];
+    const res = await paramsRoute("POST", "/api/worktrees/:id/tabs/:tabId/select", WorktreeTabParamsSchema, async (params) => {
+      calls.push(params);
+      return new Response("ok");
+    })(makeRequest({ id: "wt", tabId: "2" }));
+
+    expect(calls).toEqual([{ id: "wt", tabId: "2" }]);
+    expect(await res.text()).toBe("ok");
+  });
+
+  it("returns a 400 for invalid params without calling the handler", async () => {
+    let called = false;
+    const res = await paramsRoute("POST", "/api/worktrees/:id/tabs/:tabId/select", WorktreeTabParamsSchema, async () => {
+      called = true;
+      return new Response("ok");
+    })(makeRequest({ id: "wt" }));
+
+    expect(res.status).toBe(400);
+    expect(called).toBe(false);
   });
 });

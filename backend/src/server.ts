@@ -63,7 +63,7 @@ import {
   type ProjectConfig,
 } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
-import { catching, routeLabel } from "./api-route";
+import { catching, paramsRoute, route, routeLabel, worktreeRoute } from "./api-route";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
 import { isRecord, isStringArray } from "./lib/type-guards";
 import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
@@ -1740,270 +1740,139 @@ function parseNotificationIdParam(params: Record<string, string>):
     },
 
     [projectApiPaths.fetchAvailableBranches]: {
-      GET: (req) => catching(routeLabel("GET", projectApiPaths.fetchAvailableBranches), () => apiListBranches(req)),
+      GET: route("GET", projectApiPaths.fetchAvailableBranches, (req) => apiListBranches(req)),
     },
 
     [projectApiPaths.fetchBaseBranches]: {
-      GET: () => catching(routeLabel("GET", projectApiPaths.fetchBaseBranches), () => apiListBaseBranches()),
+      GET: route("GET", projectApiPaths.fetchBaseBranches, () => apiListBaseBranches()),
     },
 
     [projectApiPaths.fetchProject]: {
-      GET: () => catching(routeLabel("GET", projectApiPaths.fetchProject), () => apiGetProject()),
+      GET: route("GET", projectApiPaths.fetchProject, () => apiGetProject()),
     },
 
     [projectApiPaths.attachAgentsWorktreeConversation]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.attachAgentsWorktreeConversation, { id }), () => apiAttachAgentsWorktree(id));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.attachAgentsWorktreeConversation, (id) => apiAttachAgentsWorktree(id)),
     },
 
     [projectApiPaths.fetchAgentsWorktreeConversationHistory]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, { id }), () => apiGetAgentsWorktreeHistory(id));
-      },
+      GET: worktreeRoute("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, (id) => apiGetAgentsWorktreeHistory(id)),
     },
 
     [projectApiPaths.sendAgentsWorktreeConversationMessage]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(
-          routeLabel("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, { id }),
-          () => apiSendAgentsWorktreeMessage(id, req),
-        );
-      },
+      POST: worktreeRoute("POST", projectApiPaths.sendAgentsWorktreeConversationMessage, (id, req) => apiSendAgentsWorktreeMessage(id, req)),
     },
 
     [projectApiPaths.interruptAgentsWorktreeConversation]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(
-          routeLabel("POST", projectApiPaths.interruptAgentsWorktreeConversation, { id }),
-          () => apiInterruptAgentsWorktree(id),
-        );
-      },
+      POST: worktreeRoute("POST", projectApiPaths.interruptAgentsWorktreeConversation, (id) => apiInterruptAgentsWorktree(id)),
     },
 
     [projectApiPaths.postRuntimeEvent]: {
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.postRuntimeEvent), () => apiRuntimeEvent(req)),
+      POST: route("POST", projectApiPaths.postRuntimeEvent, (req) => apiRuntimeEvent(req)),
     },
 
     [projectApiPaths.fetchWorktrees]: {
-      GET: () => catching(routeLabel("GET", projectApiPaths.fetchWorktrees), () => apiGetWorktrees()),
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.createWorktree), () => apiCreateWorktree(req)),
+      GET: route("GET", projectApiPaths.fetchWorktrees, () => apiGetWorktrees()),
+      POST: route("POST", projectApiPaths.createWorktree, (req) => apiCreateWorktree(req)),
     },
 
     [projectApiPaths.pruneWorktrees]: {
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.pruneWorktrees), () => apiPruneWorktrees(req)),
+      POST: route("POST", projectApiPaths.pruneWorktrees, (req) => apiPruneWorktrees(req)),
     },
 
     [projectApiPaths.removeWorktree]: {
-      DELETE: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.removeWorktree, { id }), () => apiDeleteWorktree(id, req));
-      },
+      DELETE: worktreeRoute("DELETE", projectApiPaths.removeWorktree, (id, req) => apiDeleteWorktree(id, req)),
     },
 
     [projectApiPaths.openWorktree]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.openWorktree, { id }), () => apiOpenWorktree(id, req));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.openWorktree, (id, req) => apiOpenWorktree(id, req)),
     },
 
     [projectApiPaths.fetchNativeTerminalLaunch]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchNativeTerminalLaunch, { id }), () => apiGetNativeTerminalLaunch(id));
-      },
+      GET: worktreeRoute("GET", projectApiPaths.fetchNativeTerminalLaunch, (id) => apiGetNativeTerminalLaunch(id)),
     },
 
     [projectApiPaths.closeWorktree]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.closeWorktree, { id }), () => apiCloseWorktree(id));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.closeWorktree, (id) => apiCloseWorktree(id)),
     },
 
     [projectApiPaths.refreshWorktreeAgentTerminal]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.refreshWorktreeAgentTerminal, { id }), () => apiRefreshWorktreeAgentTerminal(id));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.refreshWorktreeAgentTerminal, (id) => apiRefreshWorktreeAgentTerminal(id)),
     },
 
     [projectApiPaths.setWorktreeArchived]: {
-      PUT: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeArchived, { id }), () => apiSetWorktreeArchived(id, req));
-      },
+      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeArchived, (id, req) => apiSetWorktreeArchived(id, req)),
     },
 
     [projectApiPaths.setWorktreeLabel]: {
-      PUT: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeLabel, { id }), () => apiSetWorktreeLabel(id, req));
-      },
+      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeLabel, (id, req) => apiSetWorktreeLabel(id, req)),
     },
 
     [projectApiPaths.setWorktreeProfile]: {
-      PUT: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("PUT", projectApiPaths.setWorktreeProfile, { id }), () => apiSetWorktreeProfile(id, req));
-      },
+      PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeProfile, (id, req) => apiSetWorktreeProfile(id, req)),
     },
 
     [projectApiPaths.sendWorktreePrompt]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.sendWorktreePrompt, { id }), () => apiSendPrompt(id, req));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.sendWorktreePrompt, (id, req) => apiSendPrompt(id, req)),
     },
 
     [projectApiPaths.uploadWorktreeFiles]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.uploadWorktreeFiles, { id }), () => apiUploadFiles(id, req));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.uploadWorktreeFiles, (id, req) => apiUploadFiles(id, req)),
     },
 
     [projectApiPaths.createWorktreeTab]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.createWorktreeTab, { id }), () => apiCreateWorktreeTab(id));
-      },
+      POST: worktreeRoute("POST", projectApiPaths.createWorktreeTab, (id) => apiCreateWorktreeTab(id)),
     },
 
     [projectApiPaths.selectWorktreeTab]: {
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeTabParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id, tabId } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.selectWorktreeTab, { id, tabId }), () => apiSelectWorktreeTab(id, tabId));
-      },
+      POST: paramsRoute("POST", projectApiPaths.selectWorktreeTab, WorktreeTabParamsSchema, ({ id, tabId }) => apiSelectWorktreeTab(id, tabId)),
     },
 
     [projectApiPaths.deleteWorktreeTab]: {
-      DELETE: (req) => {
-        const parsed = parseParams(req.params, WorktreeTabParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id, tabId } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreeTab, { id, tabId }), () => apiDeleteWorktreeTab(id, tabId));
-      },
+      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreeTab, WorktreeTabParamsSchema, ({ id, tabId }) => apiDeleteWorktreeTab(id, tabId)),
     },
 
     [projectApiPaths.worktreePorts]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.worktreePorts, { id }), () => apiListWorktreePorts(id));
-      },
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.worktreePorts, { id }), () => apiRegisterWorktreePort(id, req));
-      },
+      GET: worktreeRoute("GET", projectApiPaths.worktreePorts, (id) => apiListWorktreePorts(id)),
+      POST: worktreeRoute("POST", projectApiPaths.worktreePorts, (id, req) => apiRegisterWorktreePort(id, req)),
     },
 
     [projectApiPaths.deleteWorktreePort]: {
-      DELETE: (req) => {
-        const parsed = parseParams(req.params, WorktreePortParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id, label } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreePort, { id, label }), () => apiDeleteWorktreePort(id, label));
-      },
+      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreePort, WorktreePortParamsSchema, ({ id, label }) => apiDeleteWorktreePort(id, label)),
     },
 
     [projectApiPaths.worktreeArtifacts]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.worktreeArtifacts, { id }), () => apiListWorktreeArtifacts(id));
-      },
-      POST: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("POST", projectApiPaths.worktreeArtifacts, { id }), () => apiRegisterWorktreeArtifact(id, req));
-      },
+      GET: worktreeRoute("GET", projectApiPaths.worktreeArtifacts, (id) => apiListWorktreeArtifacts(id)),
+      POST: worktreeRoute("POST", projectApiPaths.worktreeArtifacts, (id, req) => apiRegisterWorktreeArtifact(id, req)),
     },
 
     [projectApiPaths.deleteWorktreeArtifact]: {
-      DELETE: (req) => {
-        const parsed = parseParams(req.params, WorktreeArtifactParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id, artifactId } = parsed.data;
-        return catching(routeLabel("DELETE", projectApiPaths.deleteWorktreeArtifact, { id, artifactId }), () => apiDeleteWorktreeArtifact(id, artifactId));
-      },
+      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreeArtifact, WorktreeArtifactParamsSchema, ({ id, artifactId }) => apiDeleteWorktreeArtifact(id, artifactId)),
     },
 
     [projectApiPaths.fetchWorktreeArtifactContent]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeArtifactParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id, artifactId } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchWorktreeArtifactContent, { id, artifactId }), () => apiFetchWorktreeArtifactContent(id, artifactId));
-      },
+      GET: paramsRoute("GET", projectApiPaths.fetchWorktreeArtifactContent, WorktreeArtifactParamsSchema, ({ id, artifactId }) => apiFetchWorktreeArtifactContent(id, artifactId)),
     },
 
     [projectApiPaths.fetchWorktreeDiff]: {
-      GET: (req) => {
-        const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-        if (!parsed.ok) return parsed.response;
-        const { id } = parsed.data;
-        return catching(routeLabel("GET", projectApiPaths.fetchWorktreeDiff, { id }), () => apiGetWorktreeDiff(id));
-      },
+      GET: worktreeRoute("GET", projectApiPaths.fetchWorktreeDiff, (id) => apiGetWorktreeDiff(id)),
     },
 
     [projectApiPaths.fetchLinearIssues]: {
-      GET: () => catching(routeLabel("GET", projectApiPaths.fetchLinearIssues), () => apiGetLinearIssues()),
+      GET: route("GET", projectApiPaths.fetchLinearIssues, () => apiGetLinearIssues()),
     },
 
 
     [projectApiPaths.setLinearAutoCreate]: {
-      PUT: (req) => catching(routeLabel("PUT", projectApiPaths.setLinearAutoCreate), () => apiSetLinearAutoCreate(req)),
+      PUT: route("PUT", projectApiPaths.setLinearAutoCreate, (req) => apiSetLinearAutoCreate(req)),
     },
 
     [projectApiPaths.setAutoRemoveOnMerge]: {
-      PUT: (req) => catching(routeLabel("PUT", projectApiPaths.setAutoRemoveOnMerge), () => apiSetAutoRemoveOnMerge(req)),
+      PUT: route("PUT", projectApiPaths.setAutoRemoveOnMerge, (req) => apiSetAutoRemoveOnMerge(req)),
     },
 
     [projectApiPaths.pullMain]: {
-      POST: (req) => catching(routeLabel("POST", projectApiPaths.pullMain), () => apiPullMain(req)),
+      POST: route("POST", projectApiPaths.pullMain, (req) => apiPullMain(req)),
     },
 
     [projectApiPaths.fetchCiLogs]: {
@@ -2400,23 +2269,23 @@ function buildServeRoutes(): ProjectRoutes {
   const hubRoutes: ProjectRoutes = {
     [hubApiPaths.fetchProjects]: {
       GET: () => apiListProjects(),
-      POST: (req) => catching(routeLabel("POST", hubApiPaths.addProject), () => apiAddProject(req)),
+      POST: route("POST", hubApiPaths.addProject, (req) => apiAddProject(req)),
     },
     [hubApiPaths.fetchAllProjectWorktrees]: {
-      GET: (req) => catching(routeLabel("GET", hubApiPaths.fetchAllProjectWorktrees), () => apiListAllProjectWorktrees(req)),
+      GET: route("GET", hubApiPaths.fetchAllProjectWorktrees, (req) => apiListAllProjectWorktrees(req)),
     },
     [hubApiPaths.removeProject]: {
-      DELETE: (req) => catching(routeLabel("DELETE", hubApiPaths.removeProject), () => apiRemoveProject(decodeURIComponent(req.params.prefix))),
+      DELETE: route("DELETE", hubApiPaths.removeProject, (req) => apiRemoveProject(decodeURIComponent(req.params.prefix))),
     },
     [hubApiPaths.streamNotifications]: {
       GET: () => notificationHub.stream(),
     },
     [hubApiPaths.fetchAgents]: {
       GET: () => jsonResponse({ agents: customAgentsStore.details() }),
-      POST: (req) => catching(routeLabel("POST", hubApiPaths.createAgent), () => apiCreateAgent(req)),
+      POST: route("POST", hubApiPaths.createAgent, (req) => apiCreateAgent(req)),
     },
     [hubApiPaths.validateAgent]: {
-      POST: (req) => catching(routeLabel("POST", hubApiPaths.validateAgent), () => apiValidateAgent(req)),
+      POST: route("POST", hubApiPaths.validateAgent, (req) => apiValidateAgent(req)),
     },
     [hubApiPaths.updateAgent]: {
       PUT: (req) => {

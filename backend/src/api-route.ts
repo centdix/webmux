@@ -1,6 +1,12 @@
+import type { BunRequest } from "bun";
+import type { z } from "zod";
+import { WorktreeIdParamsSchema } from "@webmux/api-contract";
+import { parseParams } from "./api-validation";
 import { errorResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { LifecycleError } from "./services/lifecycle-service";
+
+type ApiHandler = (req: BunRequest) => Response | Promise<Response>;
 
 /** Log label for an API route: `METHOD /path` with the given params filled in. */
 export function routeLabel(method: string, path: string, params: Record<string, string> = {}): string {
@@ -19,4 +25,34 @@ export function catching(label: string, fn: () => Promise<Response>): Promise<Re
     log.error(`[api:error] ${label}: ${msg}`);
     return errorResponse(msg);
   });
+}
+
+/** Route handler that runs `fn` under `catching`, labelled `METHOD path`. */
+export function route(method: string, path: string, fn: (req: BunRequest) => Promise<Response>): ApiHandler {
+  return (req) => catching(routeLabel(method, path), () => fn(req));
+}
+
+/** Route handler that validates path params against `schema` (400 on failure),
+ *  then runs `fn` under `catching` with the params filled into the label. */
+export function paramsRoute<TSchema extends z.ZodType<Record<string, string>>>(
+  method: string,
+  path: string,
+  schema: TSchema,
+  fn: (params: z.infer<TSchema>, req: BunRequest) => Promise<Response>,
+): ApiHandler {
+  return (req) => {
+    const parsed = parseParams(req.params, schema);
+    if (!parsed.ok) return parsed.response;
+    const params = parsed.data;
+    return catching(routeLabel(method, path, params), () => fn(params, req));
+  };
+}
+
+/** `paramsRoute` for routes keyed by a worktree `:id`. */
+export function worktreeRoute(
+  method: string,
+  path: string,
+  fn: (id: string, req: BunRequest) => Promise<Response>,
+): ApiHandler {
+  return paramsRoute(method, path, WorktreeIdParamsSchema, ({ id }, req) => fn(id, req));
 }
