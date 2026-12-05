@@ -4,11 +4,12 @@ import {
   AllProjectWorktreesQuerySchema,
   hubApiPaths,
   UpsertCustomAgentRequestSchema,
+  type ProjectSummary,
 } from "@webmux/api-contract";
 import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
-import { catching, route, routeLabel, type ProjectRoutes } from "./api-route";
-import { parseJsonBody, parseParams, parseQuery } from "./api-validation";
+import { paramsRoute, route, type ProjectRoutes } from "./api-route";
+import { parseJsonBody, parseQuery } from "./api-validation";
 import { errorResponse, jsonResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { isRecord } from "./lib/type-guards";
@@ -17,33 +18,15 @@ import { validateCustomAgentInput } from "./services/agent-validation-service";
 import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-projects-worktrees-service";
 import type { CustomAgentsResult } from "./services/custom-agents-store";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
-import type { ManagedProject, ProjectManager } from "./services/project-manager";
+import type { ManagedProject, ProjectManager, RuntimeLike } from "./services/project-manager";
 
 /** What the process-wide hub routes need: the shared server state, the project
  *  manager, and a way to republish the route map after a project is added or
  *  removed. */
 export interface HubRoutesDeps {
-  state: ServerState;
-  manager: ProjectManager;
+  state: Pick<ServerState, "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore">;
+  manager: Pick<ProjectManager<RuntimeLike>, "list" | "getByPath" | "add" | "remove">;
   reloadRoutes: () => void;
-}
-
-function parseAgentIdParam(
-  params: Record<string, string>,
-): { ok: true; data: string } | { ok: false; response: Response } {
-  const parsed = parseParams(params, AgentIdParamsSchema);
-  if (!parsed.ok) return parsed;
-  const agentId = parsed.data.id.trim();
-  if (!agentId) {
-    return {
-      ok: false,
-      response: errorResponse("Invalid agent id", 400),
-    };
-  }
-  return {
-    ok: true,
-    data: agentId,
-  };
 }
 
 function customAgentsResponse<T>(result: CustomAgentsResult<T>, toBody: (data: T) => unknown): Response {
@@ -72,7 +55,7 @@ async function apiDeleteAgent(deps: HubRoutesDeps, agentId: string): Promise<Res
   return customAgentsResponse(await deps.state.customAgentsStore.remove(agentId), () => ({ ok: true }));
 }
 
-function toProjectSummary(p: ManagedProject): { prefix: string; name: string; path: string; active: boolean } {
+function toProjectSummary(p: ManagedProject<RuntimeLike>): ProjectSummary {
   return { prefix: p.prefix, name: p.entry.name, path: p.entry.path, active: p.active };
 }
 
@@ -164,23 +147,13 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
       POST: route("POST", hubApiPaths.createAgent, (req) => apiCreateAgent(deps, req)),
     },
     [hubApiPaths.validateAgent]: {
-      POST: route("POST", hubApiPaths.validateAgent, (req) => apiValidateAgent(req)),
+      POST: route("POST", hubApiPaths.validateAgent, apiValidateAgent),
     },
     [hubApiPaths.updateAgent]: {
-      PUT: (req) => {
-        const parsed = parseAgentIdParam(req.params);
-        if (!parsed.ok) return parsed.response;
-        return catching(routeLabel("PUT", hubApiPaths.updateAgent, { id: parsed.data }), () =>
-          apiUpdateAgent(deps, parsed.data, req),
-        );
-      },
-      DELETE: (req) => {
-        const parsed = parseAgentIdParam(req.params);
-        if (!parsed.ok) return parsed.response;
-        return catching(routeLabel("DELETE", hubApiPaths.deleteAgent, { id: parsed.data }), () =>
-          apiDeleteAgent(deps, parsed.data),
-        );
-      },
+      PUT: paramsRoute("PUT", hubApiPaths.updateAgent, AgentIdParamsSchema, ({ id }, req) =>
+        apiUpdateAgent(deps, id, req),
+      ),
+      DELETE: paramsRoute("DELETE", hubApiPaths.deleteAgent, AgentIdParamsSchema, ({ id }) => apiDeleteAgent(deps, id)),
     },
   };
 }

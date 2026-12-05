@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { Server } from "bun";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ProjectsRegistry } from "../adapters/projects-registry";
+import type { ProjectEntry } from "../domain/projects";
+import { createHubRoutes } from "../hub-routes";
+import type { ProjectApp } from "../project-app";
+import type { ServerState } from "../server-state";
+import { CustomAgentsStore } from "../services/custom-agents-store";
+import { DashboardActivityTracker } from "../services/dashboard-activity";
+import { NotificationHub } from "../services/notification-hub-service";
+import { ProjectManager } from "../services/project-manager";
+import type { WsData } from "../sockets/protocol";
+
+function fakeRegistry(): ProjectsRegistry {
+  const entries: ProjectEntry[] = [];
+  return {
+    list: (): ProjectEntry[] => [...entries],
+    add: (entry: ProjectEntry): void => {
+      entries.push(entry);
+    },
+    remove: (): void => {},
+  };
+}
+
+function fakeApp(prefix: string): ProjectApp {
+  return {
+    prefix,
+    routes: {},
+    wsHandlers: { open: (): void => {}, message: (): void => {}, close: (): void => {} },
+    readWorktrees: async () => ({ worktrees: [], pendingCreations: [] }),
+    startLight: (): void => {},
+    stopLight: (): void => {},
+  };
+}
+
+let tempDir: string;
+let server: Server<WsData>;
+let state: Pick<ServerState, "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore">;
+let manager: ProjectManager<{ config: { name: string } }>;
+let reloads: number;
+
+function url(path: string): string {
+  return `http://localhost:${server.port}${path}`;
+}
+
+function addProject(path: string): Promise<Response> {
+  return fetch(url("/api/projects"), { method: "POST", body: JSON.stringify({ path }) });
+}
+
+beforeEach(() => {
+  tempDir = realpathSync(mkdtempSync(join(tmpdir(), "webmux-hub-routes-")));
+  reloads = 0;
+  state = {
+    apps: new Map(),
+    openSockets: new Map(),
+    dashboardActivity: new DashboardActivityTracker(),
+    notificationHub: new NotificationHub(),
+    customAgentsStore: new CustomAgentsStore({
+      path: join(tempDir, "config.yaml"),
+      agents: {},
+      read: () => ({}),
+      write: async () => ({}),
+    }),
+  };
+  manager = new ProjectManager({
+    registry: fakeRegistry(),
+    port: 5111,
+    resolveRoot: (path) => path,
+    createRuntime: ({ projectDir }) => ({ config: { name: `name:${projectDir}` } }),
+    createLoops: (project) => {
+      state.apps.set(project.prefix, fakeApp(project.prefix));
+      return {
+        startLight: (): void => {},
+        stopLight: (): void => {},
+        dispose: (): void => {
+          state.apps.delete(project.prefix);
+        },
+      };
+    },
+  });
+  server = Bun.serve<WsData>({
+    port: 0,
+    routes: createHubRoutes({ state, manager, reloadRoutes: () => reloads++ }),
+    fetch: () => new Response("not found", { status: 404 }),
+  });
+});
+
+afterEach(() => {
+  server.stop(true);
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("hub project routes", () => {
+  it("rejects a path that is not a git repository", async () => {
+    const res = await addProject(tempDir);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: `Not a git repository: ${tempDir}` });
+    expect(manager.list()).toEqual([]);
+  });
+
+  it("adds a git repo once, writing its default config, and serves it", async () => {
+    Bun.spawnSync(["git", "init", "-q", tempDir]);
+
+    const first = await addProject(` ${tempDir} `);
+    const second = await addProject(tempDir);
+
+    const configPath = join(tempDir, ".webmux.yaml");
+    const prefix = manager.list()[0]?.prefix;
+    expect(await first.json()).toEqual({
+      project: { prefix, name: `name:${tempDir}`, path: tempDir, active: false },
+      createdConfig: true,
+      configPath,
+    });
+    expect(existsSync(configPath)).toBe(true);
+    expect((await second.json()).createdConfig).toBe(false);
+    expect(manager.list()).toHaveLength(1);
+    expect(reloads).toBe(1);
+  });
+
+  it("removes a served project and 404s an unknown one", async () => {
+    Bun.spawnSync(["git", "init", "-q", tempDir]);
+    await addProject(tempDir);
+    const prefix = manager.list()[0]?.prefix ?? "";
+
+    const removed = await fetch(url(`/api/projects/${prefix}`), { method: "DELETE" });
+    const missing = await fetch(url(`/api/projects/${prefix}`), { method: "DELETE" });
+
+    expect(removed.status).toBe(200);
+    expect(manager.list()).toEqual([]);
+    expect(state.apps.has(prefix)).toBe(false);
+    expect(reloads).toBe(2);
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe("hub custom agent routes", () => {
+  it("rejects a blank agent id with a 400", async () => {
+    const res = await fetch(url("/api/agents/%20"), { method: "DELETE" });
+
+    expect(res.status).toBe(400);
+  });
+});

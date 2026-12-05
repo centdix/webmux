@@ -73,7 +73,7 @@ export function untrackSocket(state: ServerState, manager: ProjectManager, ws: S
 /** Run each open socket's per-project cleanup (tmux detach, agents unsubscribe)
  *  and close it. Must run BEFORE the app is removed — once `apps.delete` has
  *  happened the global close handler can no longer find the project's cleanup. */
-export function closeProjectSockets(state: ServerState, prefix: string): void {
+export function closeProjectSockets(state: Pick<ServerState, "apps" | "openSockets">, prefix: string): void {
   const sockets = state.openSockets.get(prefix);
   if (!sockets) return;
   const app = state.apps.get(prefix);

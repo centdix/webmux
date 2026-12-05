@@ -46,9 +46,8 @@ type WsOutboundMessage =
 export function parseWsMessage(raw: string | Buffer): WsInboundMessage | null {
   try {
     const str = typeof raw === "string" ? raw : new TextDecoder().decode(raw);
-    const msg: unknown = JSON.parse(str);
-    if (!isRecord(msg)) return null;
-    const m = msg;
+    const m: unknown = JSON.parse(str);
+    if (!isRecord(m)) return null;
     switch (m.type) {
       case "input":
         return typeof m.data === "string" ? { type: "input", data: m.data } : null;

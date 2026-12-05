@@ -7,7 +7,6 @@ import { isGitRepo } from "./adapters/git";
 import { createInstanceRegistry } from "./adapters/instance-registry";
 import { createProjectsRegistry } from "./adapters/projects-registry";
 import { cleanupStaleSessions } from "./adapters/terminal";
-import type { ProjectRoutes } from "./api-route";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createHubRoutes } from "./hub-routes";
 import { startSerializedInterval } from "./lib/async";
@@ -22,10 +21,6 @@ import type { WsData } from "./sockets/protocol";
 
 const PORT = parseInt(Bun.env.PORT || "5111", 10);
 const STATIC_DIR = Bun.env.WEBMUX_STATIC_DIR || "";
-
-function actualPort(server: Server<WsData>, requested: number): number {
-  return server.port ?? requested;
-}
 
 function createFetchHandler(state: ServerState): (req: Request) => Promise<Response> {
   return async (req) =>
@@ -65,21 +60,13 @@ function bindServer(fetch: (req: Request) => Promise<Response>): Server<WsData> 
       fetch,
     });
   } catch (err: unknown) {
-    const code = (err as { code?: string } | null)?.code;
-    if (code === "EADDRINUSE") {
+    if (err instanceof Error && "code" in err && err.code === "EADDRINUSE") {
       log.error(
         `[serve] port ${PORT} is already in use — another webmux is likely running there. Stop it or pick another --server.`,
       );
     }
     throw err;
   }
-}
-
-/** Build the full route map: global hub endpoints plus every project's routes
- *  re-keyed under `/api/projects/${prefix}`. Rebuilt (via `server.reload`) on
- *  every add/remove so newly known projects are served immediately. */
-function buildServeRoutes(state: ServerState, manager: ProjectManager, reloadRoutes: () => void): ProjectRoutes {
-  return assembleServeRoutes(createHubRoutes({ state, manager, reloadRoutes }), state.apps.values());
 }
 
 async function cwdRepoRoot(): Promise<string | null> {
@@ -91,19 +78,28 @@ function hasProjectConfig(repoRoot: string): boolean {
   return existsSync(join(repoRoot, ".webmux.yaml")) || existsSync(join(repoRoot, ".webmux.local.yaml"));
 }
 
-/** Add the current repo as a project when it is a webmux project (has a config
- *  file). Lets `webmux serve` inside a repo behave like today with zero setup.
+/** Add the current repo (`null` outside one) as a project when it is a webmux
+ *  project (has a config file). Lets `webmux serve` inside a repo behave like
+ *  today with zero setup.
  *  The auto-add is in-memory only (not persisted): with one shared
  *  `~/.webmux/projects.json`, persisting it would make every other running
  *  server reload — and double-serve — this repo on its next restart. Only an
  *  explicit `webmux project add` persists. */
-async function autoAddCwd(manager: ProjectManager): Promise<void> {
-  const repoRoot = await cwdRepoRoot();
+function autoAddCwd(manager: ProjectManager, repoRoot: string | null): void {
   if (!repoRoot || !hasProjectConfig(repoRoot)) return;
   try {
     manager.addEphemeral(repoRoot);
   } catch (err: unknown) {
     log.error(`[serve] failed to auto-add project ${repoRoot}: ${String(err)}`);
+  }
+}
+
+/** tmux only keeps its server alive while a session exists, so make sure one does. */
+function ensureTmuxServer(): void {
+  const tmuxCheck = Bun.spawnSync(["tmux", "list-sessions"], { stdout: "pipe", stderr: "pipe" });
+  if (tmuxCheck.exitCode !== 0) {
+    Bun.spawnSync(["tmux", "new-session", "-d", "-s", "0"]);
+    log.info("Started tmux session");
   }
 }
 
@@ -115,7 +111,7 @@ const fetchHandler = createFetchHandler(state);
 // turn, before any request can be served. Projects are loaded afterwards and
 // published by a second reloadRoutes().
 const server = bindServer(fetchHandler);
-const BOUND_PORT = actualPort(server, PORT);
+const BOUND_PORT = server.port ?? PORT;
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -149,25 +145,24 @@ const manager = new ProjectManager({
 });
 
 const websocketHandler = createWebsocketHandler(state, manager);
+const hubRoutes = createHubRoutes({ state, manager, reloadRoutes });
+/** Publish the hub routes plus every served project's routes. Called again on
+ *  every project add/remove so the change is served immediately. */
 function reloadRoutes(): void {
   server.reload({
-    routes: buildServeRoutes(state, manager, reloadRoutes),
+    routes: assembleServeRoutes(hubRoutes, state.apps.values()),
     fetch: fetchHandler,
     websocket: websocketHandler,
   });
 }
 reloadRoutes();
 
-// Ensure tmux server is running (needs at least one session to persist)
-const tmuxCheck = Bun.spawnSync(["tmux", "list-sessions"], { stdout: "pipe", stderr: "pipe" });
-if (tmuxCheck.exitCode !== 0) {
-  Bun.spawnSync(["tmux", "new-session", "-d", "-s", "0"]);
-  log.info("Started tmux session");
-}
+ensureTmuxServer();
 await cleanupStaleSessions();
 
+const cwdRoot = await cwdRepoRoot();
 manager.loadPersisted();
-await autoAddCwd(manager);
+autoAddCwd(manager, cwdRoot);
 reloadRoutes();
 
 // Ungated by dashboard activity: registrations must expire even when nobody watches.
@@ -184,22 +179,16 @@ startSerializedInterval(
 const instanceRegistry = createInstanceRegistry();
 instanceRegistry.register({ port: BOUND_PORT, pid: process.pid });
 log.info(`[serve] registered instance port=${BOUND_PORT} projects=${manager.list().length}`);
-function deregisterSelf(): void {
+// process.exit() fires the `exit` event, so the signals deregister through it.
+process.on("exit", () => {
   try {
     instanceRegistry.deregister(BOUND_PORT, process.pid);
   } catch {
     // best effort
   }
-}
-process.on("SIGINT", () => {
-  deregisterSelf();
-  process.exit(0);
 });
-process.on("SIGTERM", () => {
-  deregisterSelf();
-  process.exit(0);
-});
-process.on("exit", deregisterSelf);
+process.on("SIGINT", () => process.exit(0));
+process.on("SIGTERM", () => process.exit(0));
 
 log.info(`Dev Dashboard API running at http://localhost:${BOUND_PORT}`);
 const nets = networkInterfaces();
@@ -212,10 +201,9 @@ for (const addrs of Object.values(nets)) {
 }
 
 if (manager.list().length === 0) {
-  const repoRoot = await cwdRepoRoot();
   const lines = buildNoProjectsMessage({
     url: `http://localhost:${BOUND_PORT}`,
-    inUnconfiguredRepo: repoRoot !== null && !hasProjectConfig(repoRoot),
+    inUnconfiguredRepo: cwdRoot !== null && !hasProjectConfig(cwdRoot),
   });
   for (const line of lines) log.info(line);
 }
