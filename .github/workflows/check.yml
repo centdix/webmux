@@ -33,3 +33,9 @@ jobs:
 
       - name: Build distribution
         run: bun run build
+
+      - name: Install tmux
+        run: command -v tmux || sudo apt-get install -y tmux
+
+      - name: Tests
+        run: bun run test
