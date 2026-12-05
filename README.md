@@ -109,9 +109,9 @@ webmux project add /path/to/your/project   # writes a default .webmux.yaml if th
 webmux service install
 ```
 
-To update, run `webmux update`. It pulls the clone (fast-forward only), runs `bun install` and `bun run build`, then restarts any installed webmux service. It refuses to run if the clone has uncommitted changes.
+To update, run `webmux update`. It pulls the clone (fast-forward only), runs `bun install` and `bun run build`, then restarts any installed webmux service. If the pulled code needs a newer Bun, it runs `bun upgrade` first. It refuses to run if the clone has uncommitted changes.
 
-`webmux serve` and `webmux service install` check your toolchain first. They stop if git, bun, python3 or tmux is missing, or if Bun is older than 1.3.5. They warn, and keep going, when `gh` is missing or not logged in (PR and CI status are then unavailable) or when no agent CLI (`claude`, `codex`, `opencode`, `pi`) is installed.
+`webmux serve` and `webmux service install` check your toolchain first. They stop if git, bun, python3 or tmux is missing, or if Bun is older than the `engines.bun` version in `package.json` (currently 1.4.5). They warn, and keep going, when `gh` is missing or not logged in (PR and CI status are then unavailable) or when no agent CLI (`claude`, `codex`, `opencode`, `pi`) is installed.
 
 With no projects yet, `webmux serve` prints how to add one, and the dashboard opens on an "Add project" form. Step 4 works three ways:
 

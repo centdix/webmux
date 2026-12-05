@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { checkDependencies, isBunVersionTooOld, printDependencyReport, type DependencyProbe } from "./deps.ts";
+import { checkDependencies, isBunVersionTooOld, MIN_BUN_VERSION, printDependencyReport, type DependencyProbe } from "./deps.ts";
 
 function probe(opts: { installed: string[]; bunVersion?: string; ghAuthed?: boolean }): DependencyProbe {
   return {
     which: (tool) => opts.installed.includes(tool),
     run: (cmd, args) => {
-      if (cmd === "bun" && args[0] === "--version") return { success: true, stdout: `${opts.bunVersion ?? "1.3.5"}\n` };
+      if (cmd === "bun" && args[0] === "--version") return { success: true, stdout: `${opts.bunVersion ?? "1.4.5"}\n` };
       if (cmd === "gh" && args.join(" ") === "auth status") return { success: opts.ghAuthed ?? true, stdout: "" };
       throw new Error(`unexpected command: ${cmd} ${args.join(" ")}`);
     },
@@ -29,8 +29,8 @@ describe("checkDependencies", () => {
   });
 
   it("makes a too-old Bun fatal", () => {
-    const report = checkDependencies(probe({ installed: ALL, bunVersion: "1.3.4" }));
-    expect(report.fatal).toEqual(["Bun 1.3.4 is too old; webmux requires Bun >= 1.3.5. Upgrade with: bun upgrade"]);
+    const report = checkDependencies(probe({ installed: ALL, bunVersion: "1.4.4" }));
+    expect(report.fatal).toEqual(["Bun 1.4.4 is too old; webmux requires Bun >= 1.4.5. Upgrade with: bun upgrade"]);
   });
 
   it("skips the Bun version check when bun is missing", () => {
@@ -64,14 +64,20 @@ describe("checkDependencies", () => {
 });
 
 describe("isBunVersionTooOld", () => {
+  it("defaults to package.json engines.bun", () => {
+    expect(MIN_BUN_VERSION).toBe("1.4.5");
+    expect(isBunVersionTooOld("1.4.4")).toBe(true);
+    expect(isBunVersionTooOld("1.4.5")).toBe(false);
+  });
+
   it("compares major, minor and patch", () => {
-    expect(isBunVersionTooOld("1.3.5")).toBe(false);
-    expect(isBunVersionTooOld("1.3.10")).toBe(false);
-    expect(isBunVersionTooOld("1.4.0")).toBe(false);
-    expect(isBunVersionTooOld("2.0.0")).toBe(false);
-    expect(isBunVersionTooOld("1.3.4")).toBe(true);
-    expect(isBunVersionTooOld("1.2.99")).toBe(true);
-    expect(isBunVersionTooOld("0.9.9")).toBe(true);
+    expect(isBunVersionTooOld("1.3.5", "1.3.5")).toBe(false);
+    expect(isBunVersionTooOld("1.3.10", "1.3.5")).toBe(false);
+    expect(isBunVersionTooOld("1.4.0", "1.3.5")).toBe(false);
+    expect(isBunVersionTooOld("2.0.0", "1.3.5")).toBe(false);
+    expect(isBunVersionTooOld("1.3.4", "1.3.5")).toBe(true);
+    expect(isBunVersionTooOld("1.2.99", "1.3.5")).toBe(true);
+    expect(isBunVersionTooOld("0.9.9", "1.3.5")).toBe(true);
   });
 });
 

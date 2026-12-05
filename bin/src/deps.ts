@@ -1,7 +1,8 @@
+import pkg from "../../package.json";
 import { run, which } from "./shared.ts";
 import { AGENT_ADAPTERS, AGENT_KINDS } from "../../backend/src/agents/index.ts";
 
-export const MIN_BUN_VERSION = "1.3.5";
+export const MIN_BUN_VERSION = pkg.engines.bun.replace(/^>=/, "");
 
 const REQUIRED_TOOLS: { tool: string; hint: string }[] = [
   { tool: "git", hint: "https://git-scm.com/downloads" },
