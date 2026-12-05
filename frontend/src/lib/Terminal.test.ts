@@ -62,6 +62,7 @@ vi.mock("@xterm/addon-fit", () => ({ FitAddon: MockFitAddon }));
 vi.mock("@xterm/addon-web-links", () => ({
   WebLinksAddon: class MockWebLinksAddon {},
 }));
+vi.mock("./terminal-webgl", () => ({ loadWebglRenderer: vi.fn() }));
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
