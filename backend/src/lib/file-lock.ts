@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, unlink } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isProcessAlive } from "./process";
 
@@ -37,7 +37,7 @@ async function acquireFileLock(path: string, opts: FileLockOptions): Promise<voi
     // An empty file is a holder that has not written its PID yet: still live.
     const holder = Number.parseInt(await readFile(path, "utf8").catch(() => ""), 10);
     if (holder > 0 && !isAlive(holder)) {
-      await unlink(path).catch(() => {});
+      await removeStaleLock(path, holder);
       continue;
     }
     if (Date.now() >= deadline) {
@@ -45,4 +45,20 @@ async function acquireFileLock(path: string, opts: FileLockOptions): Promise<voi
     }
     await Bun.sleep(opts.pollMs ?? 250);
   }
+}
+
+/** Remove the lock file only if it still names the dead `holder`: another waiter may
+ *  already have replaced it with its own lock. Renaming it away first makes the check
+ *  and the removal apply to the same file; a live lock moved by mistake is linked back
+ *  (link never overwrites a lock taken in the meantime). */
+async function removeStaleLock(path: string, holder: number): Promise<void> {
+  const claimed = `${path}.stale-${crypto.randomUUID()}`;
+  try {
+    await rename(path, claimed);
+  } catch {
+    return;
+  }
+  const pid = Number.parseInt(await readFile(claimed, "utf8").catch(() => ""), 10);
+  if (pid !== holder) await link(claimed, path).catch(() => {});
+  await unlink(claimed).catch(() => {});
 }

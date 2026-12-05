@@ -8,7 +8,7 @@ _Points relevés pendant le découpage de `server.ts` (#165 à #172) et les corr
 - ~~**`parseParams` décode deux fois les paramètres de route**~~ : corrigé (#174).
 - ~~**`catching` n'attrape pas les erreurs synchrones**~~ : corrigé (#176).
 - ~~**Upload : deux fichiers de même nom dans la même milliseconde s'écrasent**~~ : corrigé (#178).
-- **Verrou de fichier repris à un processus mort.** Quand le fichier de verrou est laissé par un processus mort, deux processus en attente peuvent tous les deux le voir mort. Le premier supprime le vieux fichier et prend le verrou ; le second, qui raisonne encore sur l'ancien PID, supprime le nouveau verrou, et les deux le tiennent en même temps (`lib/file-lock.ts`, qui fait passer chacun son tour les lancements Docker). Il faut plusieurs processus et un crash pour le déclencher.
+- ~~**Verrou de fichier repris à un processus mort**~~ : corrigé, le vieux verrou est d'abord renommé, et il n'est supprimé que s'il porte encore le PID mort ; sinon il est remis en place.
 - **La surveillance des oneshots peut lire un état périmé (à vérifier).** Elle lit `session.exists` et le statut de l'agent en mémoire, qui ne sont rafraîchis que par une réconciliation. Une fenêtre tmux fermée à la main, sans événement d'agent, peut rester vue comme ouverte tant que ni le dashboard ni la CLI ne lisent l'état (`services/oneshot-watcher-service.ts`). Voir [le plan SSE](sse-plan.md).
 
 ## Performance
