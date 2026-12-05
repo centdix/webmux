@@ -116,13 +116,13 @@ function SveltePlugin(options: SvelteOptions = kEmptyObject as SvelteOptions): B
             loader: "js",
           };
         })
-        .onResolve({ filter: /^bun-svelte:/ }, args => {
+        .onResolve({ filter: /^bun-svelte:/ }, (args) => {
           return {
             path: args.path,
             namespace: "bun-svelte",
           };
         })
-        .onLoad({ filter: /\.css$/, namespace: virtualNamespace }, args => {
+        .onLoad({ filter: /\.css$/, namespace: virtualNamespace }, (args) => {
           const { path } = args;
 
           const mod = virtualCssModules.get(path);

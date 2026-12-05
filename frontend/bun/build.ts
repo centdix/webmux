@@ -21,4 +21,5 @@ if (!result.success) {
 }
 await cp(new URL("../public/", import.meta.url).pathname, out, { recursive: true });
 console.log(`built in ${(performance.now() - t).toFixed(0)} ms`);
-for (const o of result.outputs) console.log(o.kind.padEnd(10), (o.size / 1024).toFixed(1).padStart(8), "KB", o.path.replace(out, ""));
+for (const o of result.outputs)
+  console.log(o.kind.padEnd(10), (o.size / 1024).toFixed(1).padStart(8), "KB", o.path.replace(out, ""));
