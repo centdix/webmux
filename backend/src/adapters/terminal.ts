@@ -42,7 +42,7 @@ interface TerminalSession {
   proc: PtyProcess;
   groupedSessionName: string;
   windowName: string;
-  scrollback: string[];
+  scrollback: { text: string; bytes: number }[];
   scrollbackBytes: number;
   onData: ((data: string) => void) | null;
   onExit: ((exitCode: number) => void) | null;
@@ -275,12 +275,13 @@ export async function attach(
   // Read stdout → push to scrollback + callback
   (async () => {
     const reader = proc.stdout.getReader();
+    const decoder = new TextDecoder();
     try {
       while (true) {
         if (session.cancelled) break;
         const { done, value } = await reader.read();
         if (done) break;
-        const str = textDecoder.decode(value);
+        const str = decoder.decode(value, { stream: true });
         if (!session.drawn) {
           session.drawn = true;
           if (session.pendingSize) {
@@ -289,11 +290,11 @@ export async function attach(
             void resizeWindow(session, pendingCols, pendingRows);
           }
         }
-        session.scrollbackBytes += textEncoder.encode(str).byteLength;
-        session.scrollback.push(str);
+        if (!str) continue;
+        session.scrollbackBytes += value.byteLength;
+        session.scrollback.push({ text: str, bytes: value.byteLength });
         while (session.scrollbackBytes > MAX_SCROLLBACK_BYTES && session.scrollback.length > 0) {
-          const removed = session.scrollback.shift()!;
-          session.scrollbackBytes -= textEncoder.encode(removed).byteLength;
+          session.scrollbackBytes -= session.scrollback.shift()!.bytes;
         }
         session.onData?.(str);
       }
@@ -309,11 +310,12 @@ export async function attach(
   // Read stderr → log for diagnostics
   (async () => {
     const reader = proc.stderr.getReader();
+    const decoder = new TextDecoder();
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        log.debug(`[term] stderr(${attachId}): ${textDecoder.decode(value).trimEnd()}`);
+        log.debug(`[term] stderr(${attachId}): ${decoder.decode(value, { stream: true }).trimEnd()}`);
       }
     } catch { /* stream closed */ }
   })();
@@ -388,7 +390,7 @@ export async function resize(attachId: string, cols: number, rows: number): Prom
 }
 
 export function getScrollback(attachId: string): string {
-  return sessions.get(attachId)?.scrollback.join("") ?? "";
+  return sessions.get(attachId)?.scrollback.map((chunk) => chunk.text).join("") ?? "";
 }
 
 export function setCallbacks(
