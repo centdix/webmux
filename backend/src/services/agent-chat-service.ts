@@ -6,6 +6,9 @@ export interface AgentChatSupport {
   submitDelayMs: number;
 }
 
+export type AgentChatSupportResult =
+  { ok: true; data: AgentChatSupport } | { ok: false; error: string; status: number };
+
 const CODEX_SUBMIT_DELAY_MS = 200;
 
 export function resolveAgentTerminalSubmitDelayMs(input: {
@@ -21,7 +24,7 @@ export function resolveAgentChatSupport(input: {
   agentLabel: string | null;
   agent: AgentDefinition | null;
   action: "chat" | "interrupt";
-}): { ok: true; data: AgentChatSupport } | { ok: false; error: string; status: number } {
+}): AgentChatSupportResult {
   if (!input.agentId) {
     return {
       ok: false,

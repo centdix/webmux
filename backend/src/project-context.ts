@@ -6,10 +6,9 @@ import type { TerminalAttachTarget } from "./adapters/terminal";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import type { AgentsUiWorktreeConversationResponse } from "./domain/agents-ui";
 import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
-import { errorResponse } from "./lib/http";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
-import { resolveAgentChatSupport, type AgentChatSupport } from "./services/agent-chat-service";
+import { resolveAgentChatSupport, type AgentChatSupportResult } from "./services/agent-chat-service";
 import { getAgentDefinition } from "./services/agent-registry";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
 import { ClaudeConversationService } from "./services/claude-conversation-service";
@@ -32,7 +31,9 @@ import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/wor
  *  port, the port registry, the dashboard activity tracker and the Linear
  *  issue claims. */
 export interface ProjectAppDeps {
-  port: number;
+  /** The port the server was asked for, which can differ from the bound
+   *  `WebmuxRuntime.port` (e.g. 0 lets the OS pick). */
+  requestedPort: number;
   portRegistrationService: PortRegistrationService;
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
@@ -62,7 +63,6 @@ export interface ProjectContext
   prSyncState: PrSyncState;
   busyGuards: WorktreeBusyGuards;
   codexAppServerClient: CodexAppServerClient;
-  claudeCliClient: ClaudeCliClient;
   worktreeConversationService: WorktreeConversationService;
   claudeConversationService: ClaudeConversationService;
   claudeConversationStreamService: ClaudeConversationStreamService;
@@ -92,7 +92,6 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     prSyncState: createPrSyncState(),
     busyGuards: new WorktreeBusyGuards((worktreeId) => worktreeCreationTracker.has(worktreeId)),
     codexAppServerClient,
-    claudeCliClient,
     worktreeConversationService: new WorktreeConversationService({
       appServer: codexAppServerClient,
       git,
@@ -251,40 +250,19 @@ export async function readProjectSnapshot(
   });
 }
 
-export async function resolveAgentsWorktree(
-  ctx: ProjectContext,
-  worktreeId: string,
-): Promise<
-  | {
-      ok: true;
-      worktree: WorktreeSnapshot;
-    }
-  | {
-      ok: false;
-      response: Response;
-    }
-> {
+/** The worktree's snapshot, or null (logged) when the project has no worktree with this id. */
+export async function findAgentsWorktree(ctx: ProjectContext, worktreeId: string): Promise<WorktreeSnapshot | null> {
   const snapshot = await readProjectSnapshot(ctx);
   const worktree = snapshot.worktrees.find((worktree) => worktree.id === worktreeId) ?? null;
-  if (!worktree) {
-    log.warn(`[api:404] agents worktree not found: ${worktreeId}`);
-    return {
-      ok: false,
-      response: errorResponse(`Worktree not found: ${worktreeId}`, 404),
-    };
-  }
-
-  return {
-    ok: true,
-    worktree,
-  };
+  if (!worktree) log.warn(`[api:404] agents worktree not found: ${worktreeId}`);
+  return worktree;
 }
 
 export function resolveWorktreeAgentChatSupport(
   ctx: ProjectContext,
   worktree: WorktreeSnapshot,
   action: "chat" | "interrupt",
-): { ok: true; data: AgentChatSupport } | { ok: false; error: string; status: number } {
+): AgentChatSupportResult {
   return resolveAgentChatSupport({
     agentId: worktree.agentName,
     agentLabel: worktree.agentLabel,

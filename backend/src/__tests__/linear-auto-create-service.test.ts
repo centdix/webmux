@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 import type { CreateLifecycleWorktreeInput } from "../services/lifecycle-service";
 import { resetLinearCaches, type FetchIssuesResult, type LinearIssue } from "../services/linear-service";
 import {
+  createLinearAutoCreateToggle,
   filterAutoCreateIssues,
   filterAutoOneshotIssues,
   LINEAR_AUTO_CREATE_POLL_INTERVAL_MS,
   releaseLinearIssueClaims,
   resetLinearAutoCreateState,
+  resolveLinearAutoCreatePollIntervalMs,
   runLinearAutoCreateOnce,
   startLinearAutoCreateMonitor,
   type LinearAutoCreateDependencies,
@@ -861,5 +863,79 @@ describe("startLinearAutoCreateMonitor", () => {
     stop();
 
     expect(fetchOptions[0]).toEqual({ maxAgeMs: 15_000 });
+  });
+});
+
+describe("resolveLinearAutoCreatePollIntervalMs", () => {
+  it("takes a positive env override and falls back to the default otherwise", () => {
+    expect(resolveLinearAutoCreatePollIntervalMs("500")).toBe(500);
+    for (const value of [undefined, "", "0", "-5", "soon"]) {
+      expect(resolveLinearAutoCreatePollIntervalMs(value)).toBe(LINEAR_AUTO_CREATE_POLL_INTERVAL_MS);
+    }
+  });
+});
+
+describe("createLinearAutoCreateToggle", () => {
+  function createToggle(enabled: boolean): {
+    toggle: ReturnType<typeof createLinearAutoCreateToggle>;
+    claimedIssues: Map<string, string>;
+    failedIssueIds: Set<string>;
+    monitors: { started: number; running: number };
+  } {
+    const claimedIssues = new Map([
+      ["mine", "/repo/a"],
+      ["theirs", "/repo/b"],
+    ]);
+    const failedIssueIds = new Set(["failed"]);
+    const monitors = { started: 0, running: 0 };
+    const toggle = createLinearAutoCreateToggle({
+      enabled,
+      state: { claimedIssues, failedIssueIds, projectRoot: "/repo/a" },
+      startMonitor: () => {
+        monitors.started += 1;
+        monitors.running += 1;
+        return () => {
+          monitors.running -= 1;
+        };
+      },
+    });
+    return { toggle, claimedIssues, failedIssueIds, monitors };
+  }
+
+  it("runs a single monitor however often it is enabled, and stops it when disabled", () => {
+    const { toggle, monitors } = createToggle(false);
+
+    toggle.resume();
+    expect(monitors.running).toBe(0);
+
+    toggle.setEnabled(true);
+    toggle.setEnabled(true);
+    toggle.resume();
+    expect(toggle.isEnabled()).toBe(true);
+    expect(monitors).toEqual({ started: 1, running: 1 });
+
+    toggle.setEnabled(false);
+    expect(toggle.isEnabled()).toBe(false);
+    expect(monitors.running).toBe(0);
+  });
+
+  it("resets only this project's claims and failures when enabled", () => {
+    const { toggle, claimedIssues, failedIssueIds } = createToggle(false);
+
+    toggle.setEnabled(true);
+
+    expect([...claimedIssues.keys()]).toEqual(["theirs"]);
+    expect(failedIssueIds.size).toBe(0);
+  });
+
+  it("stops the monitor and releases this project's claims on stop", () => {
+    const { toggle, claimedIssues, monitors } = createToggle(true);
+    toggle.resume();
+
+    toggle.stop();
+
+    expect(monitors.running).toBe(0);
+    expect([...claimedIssues.keys()]).toEqual(["theirs"]);
+    expect(toggle.isEnabled()).toBe(true);
   });
 });

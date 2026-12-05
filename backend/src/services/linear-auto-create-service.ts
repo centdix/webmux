@@ -5,6 +5,13 @@ import type { CreateLifecycleWorktreeInput } from "./lifecycle-service";
 import type { GitGateway } from "../adapters/git";
 
 export const LINEAR_AUTO_CREATE_POLL_INTERVAL_MS = 60_000;
+
+/** The poll interval, overridable by a positive `LINEAR_AUTO_CREATE_POLL_INTERVAL_MS`
+ *  env value; anything else falls back to the default. */
+export function resolveLinearAutoCreatePollIntervalMs(envValue: string | undefined): number {
+  const parsed = parseInt(envValue ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : LINEAR_AUTO_CREATE_POLL_INTERVAL_MS;
+}
 /** Slack between the poll interval and the accepted issue age, so a result
  *  fetched by another project's tick in the current interval is reused while
  *  this project's previous tick result is not. Trade-off: any fresh fetch is
@@ -293,4 +300,53 @@ export function startLinearAutoCreateMonitor(
     pollIntervalMs,
     options.intervalDeps,
   );
+}
+
+/** A project's Linear auto-create switch and the monitor it drives. */
+export interface LinearAutoCreateToggle {
+  isEnabled(): boolean;
+  /** Enabling resets the project's auto-create state and starts the monitor; disabling stops it. */
+  setEnabled(enabled: boolean): void;
+  /** Start the monitor if enabled. Safe to call while it runs: there is never more than one. */
+  resume(): void;
+  /** Stop the monitor and release the project's claims for other projects. */
+  stop(): void;
+}
+
+export function createLinearAutoCreateToggle(input: {
+  enabled: boolean;
+  state: Pick<LinearAutoCreateDependencies, "claimedIssues" | "failedIssueIds" | "projectRoot">;
+  /** Starts the monitor and returns its stop function. */
+  startMonitor: () => () => void;
+}): LinearAutoCreateToggle {
+  let enabled = input.enabled;
+  let stopMonitor: (() => void) | null = null;
+
+  function resume(): void {
+    if (!enabled || stopMonitor) return;
+    stopMonitor = input.startMonitor();
+  }
+
+  function pause(): void {
+    stopMonitor?.();
+    stopMonitor = null;
+  }
+
+  return {
+    isEnabled: () => enabled,
+    setEnabled: (next) => {
+      enabled = next;
+      if (next) {
+        resetLinearAutoCreateState(input.state);
+        resume();
+      } else {
+        pause();
+      }
+    },
+    resume,
+    stop: () => {
+      pause();
+      releaseLinearIssueClaims(input.state.claimedIssues, input.state.projectRoot);
+    },
+  };
 }

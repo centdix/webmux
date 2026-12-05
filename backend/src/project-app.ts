@@ -51,7 +51,6 @@ import {
 } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
 import { catching, paramsRoute, route, routeLabel, worktreeRoute, type ProjectRoutes } from "./api-route";
-import { isRecord } from "./lib/type-guards";
 import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
 import { resolveAgentTerminalSubmitDelayMs } from "./services/agent-chat-service";
 import { getAgentDefinition, listAgentSummaries } from "./services/agent-registry";
@@ -104,7 +103,7 @@ import {
   getWorktreeGitDirs,
   openGuardedWorktree,
   readProjectSnapshot,
-  resolveAgentsWorktree,
+  findAgentsWorktree,
   resolveIdleRouteWorktree,
   resolveRouteWorktree,
   resolveTerminalWorktree,
@@ -128,7 +127,11 @@ export interface ProjectApp {
 
 export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string, deps: ProjectAppDeps): ProjectApp {
   const ctx = createProjectContext(runtime, instancePrefix, deps);
-  const background = createProjectBackgroundService(ctx);
+  const background = createProjectBackgroundService({
+    ...ctx,
+    listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),
+    openWorktree: (worktreeId, branch) => openGuardedWorktree(ctx, worktreeId, branch),
+  });
   const {
     projectDir: PROJECT_DIR,
     config,
@@ -228,7 +231,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       branch,
       state: projectRuntime.getWorktree(worktreeId),
       tmuxCommand: buildNativeTerminalTmuxCommand(Bun.env),
-      sessionPrefix: `wm-native-${ctx.port}-`,
+      sessionPrefix: `wm-native-${ctx.requestedPort}-`,
     });
     if (!launch.ok) {
       return errorResponse(launch.message, launch.reason === "not_found" ? 404 : 409);
@@ -402,20 +405,28 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     });
   }
 
+  function agentsWorktreeNotFoundMessage(worktreeId: string): string {
+    return `Worktree not found: ${worktreeId}`;
+  }
+
+  function agentsWorktreeNotFound(worktreeId: string): Response {
+    return errorResponse(agentsWorktreeNotFoundMessage(worktreeId), 404);
+  }
+
   async function apiAttachAgentsWorktree(id: string): Promise<Response> {
     const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    const resolved = await resolveAgentsWorktree(ctx, worktreeId);
-    if (!resolved.ok) return resolved.response;
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.attachWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.attachWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.attachWorktreeConversation(worktree)
+        : await worktreeConversationService.attachWorktreeConversation(worktree);
     return result.ok
       ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
       : errorResponse(result.error, result.status);
@@ -423,18 +434,18 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
   async function apiGetAgentsWorktreeHistory(id: string): Promise<Response> {
     const { worktreeId } = await resolveRouteWorktree(ctx, id);
-    const resolved = await resolveAgentsWorktree(ctx, worktreeId);
-    if (!resolved.ok) return resolved.response;
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.readWorktreeConversation(worktree)
+        : await worktreeConversationService.readWorktreeConversation(worktree);
     return result.ok
       ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
       : errorResponse(result.error, result.status);
@@ -446,36 +457,33 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     const parsed = await parseJsonBody(req, AgentsSendMessageRequestSchema);
     if (!parsed.ok) return parsed.response;
 
-    const resolved = await resolveAgentsWorktree(ctx, worktreeId);
-    if (!resolved.ok) return resolved.response;
-    if (!resolved.worktree.mux) {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
+    if (!worktree.mux) {
       return errorResponse("Open this worktree in the main dashboard before sending messages here", 409);
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     if (chatSupport.data.provider === "codex") {
-      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(
-        resolved.worktree,
-        parsed.data.text,
-      );
+      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(worktree, parsed.data.text);
       if (!sendResult.ok) {
         return errorResponse(sendResult.error, sendResult.status);
       }
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse(sendResult.data);
     }
 
-    const conversationResult = await claudeConversationService.readWorktreeConversation(resolved.worktree);
+    const conversationResult = await claudeConversationService.readWorktreeConversation(worktree);
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
 
     const streamingResponse = await sendClaudeStreamingMessage({
-      worktree: resolved.worktree,
+      worktree: worktree,
       text: parsed.data.text,
       conversationId: conversationResult.data.conversation.conversationId,
     });
@@ -507,27 +515,27 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   async function apiInterruptAgentsWorktree(id: string): Promise<Response> {
     const { worktreeId } = await resolveRouteWorktree(ctx, id);
     await disarmOneshotIfArmed(ctx, worktreeId, "agents-interrupt");
-    const resolved = await resolveAgentsWorktree(ctx, worktreeId);
-    if (!resolved.ok) return resolved.response;
-    if (!resolved.worktree.mux) {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
+    if (!worktree.mux) {
       return errorResponse("Open this worktree in the main dashboard before interrupting it here", 409);
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, resolved.worktree, "interrupt");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "interrupt");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     if (chatSupport.data.provider === "codex") {
-      const interruptResult = await worktreeConversationService.interruptWorktreeConversation(resolved.worktree);
+      const interruptResult = await worktreeConversationService.interruptWorktreeConversation(worktree);
       if (!interruptResult.ok) {
         return errorResponse(interruptResult.error, interruptResult.status);
       }
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse(interruptResult.data);
     }
 
-    const conversationResult = await claudeConversationService.readWorktreeConversation(resolved.worktree);
+    const conversationResult = await claudeConversationService.readWorktreeConversation(worktree);
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
@@ -535,7 +543,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       conversationResult.data.conversation.conversationId,
     );
     if (activeClaudeInterrupt.ok) {
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse({
         conversationId: conversationResult.data.conversation.conversationId,
         turnId: activeClaudeInterrupt.turnId,
@@ -583,15 +591,15 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
-    const resolved = await resolveAgentsWorktree(ctx, worktreeId);
-    if (!resolved.ok) {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) {
       return {
         ok: false,
-        message: await readErrorMessage(resolved.response),
+        message: agentsWorktreeNotFoundMessage(worktreeId),
       };
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return {
         ok: false,
@@ -601,28 +609,11 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.readWorktreeConversation(worktree)
+        : await worktreeConversationService.readWorktreeConversation(worktree);
     return result.ok
       ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
       : { ok: false, message: result.error };
-  }
-
-  async function readErrorMessage(response: Response): Promise<string> {
-    const contentType = response.headers.get("Content-Type") ?? "";
-    if (contentType.includes("application/json")) {
-      try {
-        const body: unknown = await response.json();
-        if (isRecord(body) && typeof body.error === "string" && body.error.length > 0) {
-          return body.error;
-        }
-      } catch {
-        // Ignore parse failures and fall through to raw text.
-      }
-    }
-
-    const text = await response.text();
-    return text.length > 0 ? text : `HTTP ${response.status}`;
   }
 
   function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {
