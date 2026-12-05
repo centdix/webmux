@@ -1,12 +1,18 @@
-import type { BunRequest } from "bun";
+import type { BunRequest, Server } from "bun";
 import type { z } from "zod";
 import { WorktreeIdParamsSchema } from "@webmux/api-contract";
 import { parseParams } from "./api-validation";
 import { errorResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { LifecycleError } from "./services/lifecycle-service";
+import type { WsData } from "./sockets/protocol";
 
 type ApiHandler = (req: BunRequest) => Response | Promise<Response>;
+
+// --- Per-project route types ---
+type RouteHandler = (req: BunRequest, server: Server<WsData>) => Response | Promise<Response | undefined> | undefined;
+type RouteEntry = RouteHandler | { [method: string]: RouteHandler };
+export type ProjectRoutes = Record<string, RouteEntry>;
 
 /** Log label for an API route: `METHOD /path` with the given params filled in. */
 export function routeLabel(method: string, path: string, params: Record<string, string> = {}): string {

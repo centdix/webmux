@@ -31,7 +31,7 @@ Do not ship a shell-drivable feature that only works from one surface.
 
 ### 4. Build incrementally
 
-- **Backend**: implement the handler, delegate logic to pure testable functions, wire it into `server.ts` routing.
+- **Backend**: implement the handler, delegate logic to pure testable functions, wire it into the route table (`project-app.ts` for per-project routes, `hub-routes.ts` for hub routes).
 - **Frontend**: build the component with mock data first, then connect the real API.
 - Test each layer independently before integrating.
 
