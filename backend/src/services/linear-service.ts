@@ -187,6 +187,14 @@ export function buildLinearIssuesResponse(input: {
   };
 }
 
+/** The issues assigned to the Linear user, or why there are none: the integration
+ *  is disabled, or `LINEAR_API_KEY` is unset (then nothing is fetched). */
+export async function readAssignedIssues(integrationEnabled: boolean): Promise<BuildLinearIssuesResponseResult> {
+  const apiKey = Bun.env.LINEAR_API_KEY;
+  const fetchResult = integrationEnabled && apiKey?.trim() ? await fetchAssignedIssues() : undefined;
+  return buildLinearIssuesResponse({ integrationEnabled, apiKey, fetchResult });
+}
+
 export function branchMatchesIssue(worktreeBranch: string, issueBranchName: string): boolean {
   if (!worktreeBranch || !issueBranchName) return false;
   if (worktreeBranch === issueBranchName) return true;
