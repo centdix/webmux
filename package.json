@@ -46,7 +46,7 @@
   "devDependencies": {
     "@webmux/api-contract": "workspace:*",
     "@clack/prompts": "^1.1.0",
-    "@types/bun": "latest"
+    "@types/bun": "1.4.5"
   },
   "license": "MIT"
 }

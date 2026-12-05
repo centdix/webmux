@@ -1,9 +1,6 @@
 node_modules/
-bun.lock
 backend/node_modules/
-backend/bun.lock
 frontend/node_modules/
-frontend/bun.lock
 agents-frontend/node_modules/
 backend/dist/
 frontend/dist/
