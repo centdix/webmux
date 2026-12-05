@@ -8,7 +8,11 @@ export function buildPortRegistrationSystemPrompt(): string {
 }
 
 export function buildArtifactSystemPrompt(): string {
-  return 'When you write a document meant for the user to read (plan, report, notes, HTML mockup), register it with `webmux artifact add <path> [--title "…"]` so it shows up in the webmux dashboard.';
+  return [
+    'For a plan, a report, a long explanation (more than a screen) or anything a diagram or table makes clearer, write it to a file (Markdown or HTML) and register it with `webmux artifact add <path> [--title "…"]`: it prints the artifact id, then a link that opens it in the webmux dashboard viewer.',
+    "- Put that link in your reply with a 2–3 line summary, so the user can open the document from your answer. Registering the same path again after editing the file keeps the same link.",
+    "- Short answers stay in your reply; don't make a file for them.",
+  ].join("\n");
 }
 
 export function buildCliConventionsSystemPrompt(): string {

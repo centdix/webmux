@@ -231,6 +231,7 @@ describe("formatWorktreeDetails", () => {
           kind: "markdown",
           title: "Plan",
           path: "/repo/wt/plan.md",
+          url: "http://localhost:5111/?artifact=a1#myproject/feature/search",
           createdAt: "",
           updatedAt: "",
           exists: true,
@@ -257,7 +258,7 @@ describe("formatWorktreeDetails", () => {
       "prs\t12\topen\thttps://example.test/pr/12",
       "services\tweb\t3000\ttrue",
       "ports\tweb\t3000\tfalse\ttrue",
-      "artifacts\ta1\tmarkdown\tPlan\t/repo/wt/plan.md\ttrue",
+      "artifacts\ta1\tmarkdown\tPlan\t/repo/wt/plan.md\ttrue\thttp://localhost:5111/?artifact=a1#myproject/feature/search",
     ]);
   });
 });
@@ -2149,6 +2150,7 @@ describe("runWorktreeCommand artifact", () => {
     path: "/work/plan.md",
     title: "Plan",
     kind: "markdown",
+    url: "http://localhost:5111/?artifact=plan#myproject/feature/search",
     createdAt: "",
     updatedAt: "",
     exists: true,
@@ -2177,13 +2179,13 @@ describe("runWorktreeCommand artifact", () => {
     return { exitCode, stdout, stderr };
   }
 
-  it("prints only the artifact id when registering, sending the absolute path and title", async () => {
+  it("prints the artifact id then its viewer link when registering, sending the absolute path and title", async () => {
     const calls = stubProjectApi(() => Response.json(artifact()));
 
     const { exitCode, stdout } = await runArtifact(["add", "plan.md", "--title", "Plan"]);
 
     expect(exitCode).toBe(0);
-    expect(stdout).toEqual(["plan"]);
+    expect(stdout).toEqual(["plan", "http://localhost:5111/?artifact=plan#myproject/feature/search"]);
     expect(calls).toEqual([
       { call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "Plan" } },
     ]);
@@ -2194,7 +2196,14 @@ describe("runWorktreeCommand artifact", () => {
       Response.json({
         artifacts: [
           artifact(),
-          artifact({ id: "old", kind: "text", title: "Old", path: "/work/old.txt", exists: false }),
+          artifact({
+            id: "old",
+            kind: "text",
+            title: "Old",
+            path: "/work/old.txt",
+            exists: false,
+            url: "http://x/old",
+          }),
         ],
       }),
     );
@@ -2203,9 +2212,9 @@ describe("runWorktreeCommand artifact", () => {
 
     expect(exitCode).toBe(0);
     expect(stdout).toEqual([
-      "id\tkind\ttitle\tpath\texists",
-      "plan\tmarkdown\tPlan\t/work/plan.md\ttrue",
-      "old\ttext\tOld\t/work/old.txt\tfalse",
+      "id\tkind\ttitle\tpath\texists\turl",
+      "plan\tmarkdown\tPlan\t/work/plan.md\ttrue\thttp://localhost:5111/?artifact=plan#myproject/feature/search",
+      "old\ttext\tOld\t/work/old.txt\tfalse\thttp://x/old",
     ]);
   });
 

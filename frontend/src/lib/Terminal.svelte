@@ -8,6 +8,7 @@
   import { copyToClipboard } from "./clipboard";
   import { altArrowSequence } from "./terminal-keys";
   import { loadWebglRenderer } from "./terminal-webgl";
+  import { parseArtifactLink, type ArtifactLink } from "./project-location";
   import "@xterm/xterm/css/xterm.css";
 
   let {
@@ -19,6 +20,7 @@
     agentTerminalStale = false,
     refreshingAgentTerminal = false,
     onrefreshagentterminal,
+    onartifactlink,
   }: {
     project: string;
     worktreeId: string;
@@ -28,6 +30,8 @@
     agentTerminalStale?: boolean;
     refreshingAgentTerminal?: boolean;
     onrefreshagentterminal?: () => void;
+    /** A clicked link to an artifact of this dashboard, opened in place instead of a new tab. */
+    onartifactlink?: (link: ArtifactLink) => void;
   } = $props();
 
   const DISCONNECTED_NOTICE = "\r\n\x1b[90m[Disconnected]\x1b[0m";
@@ -309,6 +313,12 @@
     };
   }
 
+  function activateLink(_event: MouseEvent, uri: string): void {
+    const link = onartifactlink ? parseArtifactLink(uri, window.location.origin) : null;
+    if (link && onartifactlink) onartifactlink(link);
+    else window.open(uri, "_blank", "noopener,noreferrer");
+  }
+
   function reconnectIfNeeded(): void {
     if (document.hidden) return;
     connect(true);
@@ -325,7 +335,7 @@
 
     fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.loadAddon(new WebLinksAddon());
+    term.loadAddon(new WebLinksAddon(activateLink));
     term.open(containerEl);
     loadWebglRenderer(term);
     attachManualTouchScroll();

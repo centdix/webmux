@@ -655,8 +655,10 @@ export const WorktreeArtifactRecordSchema = z.object({
   updatedAt: z.string(),
 });
 
-/** An artifact as served, with a stat of its file taken at read time. */
+/** An artifact as served, with a stat of its file taken at read time and the
+ *  dashboard link that opens it in the viewer. */
 export const WorktreeArtifactSchema = WorktreeArtifactRecordSchema.extend({
+  url: z.string(),
   exists: z.boolean(),
   mtimeMs: z.number().nullable(),
   size: z.number().nullable(),

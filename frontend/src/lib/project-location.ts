@@ -1,8 +1,7 @@
+import { ARTIFACT_LINK_PARAM, formatLocationHash } from "@webmux/api-contract";
 import type { PendingSelection, WorktreeRef } from "./types";
 
-/** The `#<project>/<branch>` location hash that reopens a precise worktree.
- *  Project prefixes are slugs (no `/`), so the first `/` splits project from
- *  branch; branch segments are URI-encoded but keep their `/` for readability. */
+/** A parsed `#<project>/<branch>` location hash (see `formatLocationHash`). */
 export interface LocationHash {
   project: string;
   branch: string | null;
@@ -21,10 +20,38 @@ export function parseLocationHash(hash: string): LocationHash | null {
   }
 }
 
-export function formatLocationHash(project: string, branch: string | null): string {
-  const encodedProject = encodeURIComponent(project);
-  if (!branch) return `#${encodedProject}`;
-  return `#${encodedProject}/${branch.split("/").map(encodeURIComponent).join("/")}`;
+/** A dashboard link to one artifact (see `formatArtifactLink`): the worktree
+ *  its hash names and the artifact to open there. */
+export interface ArtifactLink {
+  project: string;
+  branch: string;
+  artifactId: string;
+}
+
+/** The artifact `href` links to when it is an artifact link of the dashboard
+ *  served at `origin`; `null` for any other URL. */
+export function parseArtifactLink(href: string, origin: string): ArtifactLink | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  const artifactId = url.searchParams.get(ARTIFACT_LINK_PARAM);
+  const hash = parseLocationHash(url.hash);
+  if (url.origin !== origin || !artifactId || !hash?.branch) return null;
+  return { project: hash.project, branch: hash.branch, artifactId };
+}
+
+/** The artifact link the page was opened with, removed from the URL so a
+ *  reload doesn't open the viewer again. */
+export function takeArtifactLinkFromLocation(): ArtifactLink | null {
+  const link = parseArtifactLink(window.location.href, window.location.origin);
+  if (!link) return null;
+  const url = new URL(window.location.href);
+  url.searchParams.delete(ARTIFACT_LINK_PARAM);
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  return link;
 }
 
 /** Project to open at boot: a valid hash project, else the last opened one,

@@ -26,7 +26,13 @@ beforeEach(async () => {
   const gitDir = join(dir, "gitdir");
   await mkdir(gitDir);
   notifications = new NotificationService("proj");
-  deps = { resolveGitDir: async () => gitDir, notifications, now: () => new Date("2026-01-01T00:00:00.000Z") };
+  deps = {
+    resolveGitDir: async () => gitDir,
+    notifications,
+    project: "proj",
+    dashboardOrigin: () => "http://dash.test:5111",
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+  };
 });
 
 afterEach(async () => {
@@ -77,6 +83,7 @@ describe("worktree artifact API", () => {
       path,
       title: "plan.md",
       kind: "markdown",
+      url: "http://dash.test:5111/?artifact=plan#proj/feature/search",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       exists: true,
