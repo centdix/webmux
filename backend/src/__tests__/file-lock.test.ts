@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withFileLock } from "../lib/file-lock";
@@ -56,6 +57,27 @@ describe("withFileLock", () => {
       isAlive: (pid) => pid !== 999999,
     });
     expect(result).toBe("took over");
+  });
+
+  it("does not remove a lock another waiter took over from the same dead process", async () => {
+    const path = join(dir, "e.lock");
+    await writeFile(path, "999999");
+    let otherWaiterTookOver = false;
+    const isAlive = (pid: number): boolean => {
+      // Between this waiter's PID check and its unlink, another waiter removes the
+      // stale file and takes the lock for itself (live pid 4242).
+      if (pid === 999999 && !otherWaiterTookOver) {
+        otherWaiterTookOver = true;
+        unlinkSync(path);
+        writeFileSync(path, "4242");
+      }
+      return pid !== 999999;
+    };
+    await expect(withFileLock(path, async () => "both hold it", { timeoutMs: 50, pollMs: 5, isAlive })).rejects.toThrow(
+      "held by pid 4242",
+    );
+    expect(await Bun.file(path).text()).toBe("4242");
+    expect(await readdir(dir)).toEqual(["e.lock"]);
   });
 
   it("times out while a live process holds the lock", async () => {
