@@ -21,6 +21,7 @@ import { createPrSyncState, type PrSyncState } from "./services/pr-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
 import { buildProjectSnapshot } from "./services/snapshot-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
+import { err, ok, type WorktreeConversationResult } from "./services/worktree-conversation-result";
 import {
   WorktreeConversationService,
   resolveCodexAppServerLaunchContext,
@@ -279,7 +280,7 @@ export function resolveWorktreeAgentChatSupport(
   });
 }
 
-export function withClaudeLiveConversation(
+function withClaudeLiveConversation(
   ctx: ProjectContext,
   response: AgentsUiWorktreeConversationResponse,
 ): AgentsUiWorktreeConversationResponse {
@@ -296,4 +297,26 @@ export function withClaudeLiveConversation(
       activeTurnId,
     },
   };
+}
+
+/** The worktree's conversation plus any live Claude turn: `attach` starts or resumes the
+ *  provider session, `read` only reads its history. */
+export async function loadWorktreeConversation(
+  ctx: ProjectContext,
+  worktreeId: string,
+  mode: "attach" | "read",
+): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
+  const worktree = await findAgentsWorktree(ctx, worktreeId);
+  if (!worktree) return err(404, agentsWorktreeNotFoundMessage(worktreeId));
+
+  const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
+  if (!chatSupport.ok) return err(chatSupport.status, chatSupport.error);
+
+  const service =
+    chatSupport.data.provider === "claude" ? ctx.claudeConversationService : ctx.worktreeConversationService;
+  const result =
+    mode === "attach"
+      ? await service.attachWorktreeConversation(worktree)
+      : await service.readWorktreeConversation(worktree);
+  return result.ok ? ok(withClaudeLiveConversation(ctx, result.data)) : result;
 }
