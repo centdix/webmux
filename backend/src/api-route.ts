@@ -33,7 +33,7 @@ export function mergeRoutes(...tables: ProjectRoutes[]): ProjectRoutes {
         throw new Error(`Duplicate route: ${path}`);
       }
       for (const method of Object.keys(entry)) {
-        if (method in existing) throw new Error(`Duplicate route: ${method} ${path}`);
+        if (Object.hasOwn(existing, method)) throw new Error(`Duplicate route: ${method} ${path}`);
       }
       merged[path] = { ...existing, ...entry };
     }

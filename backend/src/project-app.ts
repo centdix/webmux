@@ -54,6 +54,7 @@ import { createAgentsSocket, loadAgentsConversation } from "./sockets/agents-soc
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import { createProjectRoutes } from "./routes/project-routes";
 import { createWorktreeRoutes } from "./routes/worktree-routes";
+import { createUploadRoutes } from "./routes/upload-routes";
 import {
   agentsWorktreeNotFoundMessage,
   createProjectContext,
@@ -759,7 +760,12 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
   return {
     prefix: instancePrefix,
-    routes: mergeRoutes(routes, createProjectRoutes(ctx, background), createWorktreeRoutes(ctx)),
+    routes: mergeRoutes(
+      routes,
+      createProjectRoutes(ctx, background),
+      createWorktreeRoutes(ctx),
+      createUploadRoutes(ctx),
+    ),
     wsHandlers: composeWsHandlers({ terminal: terminalSocket.handlers, agents: agentsSocket.handlers }),
     readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),
     startLight: background.start,
