@@ -23,12 +23,14 @@ import {
   type WorktreePortApiDeps,
 } from "../services/worktree-port-api";
 
+const MAX_DIFF_BYTES = 200 * 1024;
+
 export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes {
-  const { projectDir: PROJECT_DIR, git, runtimeNotifications } = ctx;
+  const { projectDir, git, runtimeNotifications, portRegistrationService } = ctx;
 
   const worktreePortApiDeps: WorktreePortApiDeps = {
-    projectDir: PROJECT_DIR,
-    portRegistrations: ctx.portRegistrationService,
+    projectDir,
+    portRegistrations: portRegistrationService,
   };
 
   async function apiListWorktreePorts(id: string): Promise<Response> {
@@ -43,7 +45,7 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
     return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
   }
 
-  async function apiDeleteWorktreePort(id: string, label: string): Promise<Response> {
+  async function apiDeleteWorktreePort({ id, label }: { id: string; label: string }): Promise<Response> {
     const { worktreeId } = await resolveRouteWorktree(ctx, id);
     return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
   }
@@ -63,15 +65,19 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
     return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), parsed.data);
   }
 
-  async function apiDeleteWorktreeArtifact(id: string, artifactId: string): Promise<Response> {
+  async function apiDeleteWorktreeArtifact({ id, artifactId }: { id: string; artifactId: string }): Promise<Response> {
     return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), artifactId);
   }
 
-  async function apiFetchWorktreeArtifactContent(id: string, artifactId: string): Promise<Response> {
+  async function apiFetchWorktreeArtifactContent({
+    id,
+    artifactId,
+  }: {
+    id: string;
+    artifactId: string;
+  }): Promise<Response> {
     return fetchWorktreeArtifactContent(worktreeArtifactApiDeps, await resolveRouteWorktree(ctx, id), artifactId);
   }
-
-  const MAX_DIFF_BYTES = 200 * 1024;
 
   async function apiGetWorktreeDiff(id: string): Promise<Response> {
     const state = await resolveIdleRouteWorktree(ctx, id);
@@ -90,19 +96,22 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
 
   return {
     [projectApiPaths.worktreePorts]: {
-      GET: worktreeRoute("GET", projectApiPaths.worktreePorts, (id) => apiListWorktreePorts(id)),
-      POST: worktreeRoute("POST", projectApiPaths.worktreePorts, (id, req) => apiRegisterWorktreePort(id, req)),
+      GET: worktreeRoute("GET", projectApiPaths.worktreePorts, apiListWorktreePorts),
+      POST: worktreeRoute("POST", projectApiPaths.worktreePorts, apiRegisterWorktreePort),
     },
 
     [projectApiPaths.deleteWorktreePort]: {
-      DELETE: paramsRoute("DELETE", projectApiPaths.deleteWorktreePort, WorktreePortParamsSchema, ({ id, label }) =>
-        apiDeleteWorktreePort(id, label),
+      DELETE: paramsRoute(
+        "DELETE",
+        projectApiPaths.deleteWorktreePort,
+        WorktreePortParamsSchema,
+        apiDeleteWorktreePort,
       ),
     },
 
     [projectApiPaths.worktreeArtifacts]: {
-      GET: worktreeRoute("GET", projectApiPaths.worktreeArtifacts, (id) => apiListWorktreeArtifacts(id)),
-      POST: worktreeRoute("POST", projectApiPaths.worktreeArtifacts, (id, req) => apiRegisterWorktreeArtifact(id, req)),
+      GET: worktreeRoute("GET", projectApiPaths.worktreeArtifacts, apiListWorktreeArtifacts),
+      POST: worktreeRoute("POST", projectApiPaths.worktreeArtifacts, apiRegisterWorktreeArtifact),
     },
 
     [projectApiPaths.deleteWorktreeArtifact]: {
@@ -110,7 +119,7 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
         "DELETE",
         projectApiPaths.deleteWorktreeArtifact,
         WorktreeArtifactParamsSchema,
-        ({ id, artifactId }) => apiDeleteWorktreeArtifact(id, artifactId),
+        apiDeleteWorktreeArtifact,
       ),
     },
 
@@ -119,12 +128,12 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
         "GET",
         projectApiPaths.fetchWorktreeArtifactContent,
         WorktreeArtifactParamsSchema,
-        ({ id, artifactId }) => apiFetchWorktreeArtifactContent(id, artifactId),
+        apiFetchWorktreeArtifactContent,
       ),
     },
 
     [projectApiPaths.fetchWorktreeDiff]: {
-      GET: worktreeRoute("GET", projectApiPaths.fetchWorktreeDiff, (id) => apiGetWorktreeDiff(id)),
+      GET: worktreeRoute("GET", projectApiPaths.fetchWorktreeDiff, apiGetWorktreeDiff),
     },
   };
 }

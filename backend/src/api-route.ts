@@ -42,8 +42,8 @@ export function mergeRoutes(...tables: ProjectRoutes[]): ProjectRoutes {
 }
 
 /** Log label for an API route: `METHOD /path` with the given params filled in. */
-export function routeLabel(method: string, path: string, params: Record<string, string> = {}): string {
-  return `${method} ${path.replace(/:(\w+)/g, (placeholder: string, key: string) => params[key] ?? placeholder)}`;
+export function routeLabel(method: string, path: string, params: Record<string, string | number> = {}): string {
+  return `${method} ${path.replace(/:(\w+)/g, (placeholder: string, key: string) => String(params[key] ?? placeholder))}`;
 }
 
 /** Wrap an async API handler to catch and log unhandled errors. */
@@ -67,7 +67,7 @@ export function route(method: string, path: string, fn: (req: BunRequest) => Pro
 
 /** Route handler that validates path params against `schema` (400 on failure),
  *  then runs `fn` under `catching` with the params filled into the label. */
-export function paramsRoute<TSchema extends z.ZodType<Record<string, string>>>(
+export function paramsRoute<TSchema extends z.ZodType<Record<string, string | number>>>(
   method: string,
   path: string,
   schema: TSchema,

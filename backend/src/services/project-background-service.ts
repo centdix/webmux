@@ -26,14 +26,15 @@ import {
 
 /** A project's light-tier background loops and the runtime toggles that gate
  *  them (Linear auto-create, auto-remove on merge). */
+/** Members are closures, safe to pass around detached. */
 export interface ProjectBackgroundService {
-  start(): void;
-  stop(): void;
-  isLinearAutoCreateEnabled(): boolean;
+  start: () => void;
+  stop: () => void;
+  isLinearAutoCreateEnabled: () => boolean;
   /** Enabling resets the failed-issue state and starts the Linear monitor; disabling stops it. */
-  setLinearAutoCreateEnabled(enabled: boolean): void;
-  isAutoRemoveOnMergeEnabled(): boolean;
-  setAutoRemoveOnMergeEnabled(enabled: boolean): void;
+  setLinearAutoCreateEnabled: (enabled: boolean) => void;
+  isAutoRemoveOnMergeEnabled: () => boolean;
+  setAutoRemoveOnMergeEnabled: (enabled: boolean) => void;
 }
 
 /** What the background loops need from a project, plus the two context-bound

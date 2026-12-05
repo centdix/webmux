@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { errorResponse } from "./lib/http";
 
-type ParseResult<T> = { ok: true; data: T } | { ok: false; response: Response };
+/** A handler step that either yields a value or has already settled the response. */
+export type RouteStep<T> = { ok: true; data: T } | { ok: false; response: Response };
 
 function formatZodError(error: z.ZodError): string {
   const issue = error.issues[0];
@@ -30,7 +31,7 @@ function parseWithSchema<TSchema extends z.ZodTypeAny>(
   schema: TSchema,
   input: unknown,
   label: string,
-): ParseResult<z.infer<TSchema>> {
+): RouteStep<z.infer<TSchema>> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -44,7 +45,7 @@ function parseWithSchema<TSchema extends z.ZodTypeAny>(
   };
 }
 
-function decodeParams(params: Record<string, string>): ParseResult<Record<string, string>> {
+function decodeParams(params: Record<string, string>): RouteStep<Record<string, string>> {
   try {
     return {
       ok: true,
@@ -61,7 +62,7 @@ function decodeParams(params: Record<string, string>): ParseResult<Record<string
 export async function parseJsonBody<TSchema extends z.ZodTypeAny>(
   req: Request,
   schema: TSchema,
-): Promise<ParseResult<z.infer<TSchema>>> {
+): Promise<RouteStep<z.infer<TSchema>>> {
   let raw: unknown;
   try {
     raw = await req.json();
@@ -78,7 +79,7 @@ export async function parseJsonBody<TSchema extends z.ZodTypeAny>(
 export async function parseOptionalJsonBody<TSchema extends z.ZodTypeAny>(
   req: Request,
   schema: TSchema,
-): Promise<ParseResult<z.infer<TSchema>>> {
+): Promise<RouteStep<z.infer<TSchema>>> {
   const text = await req.text();
   if (text.trim() === "") return parseWithSchema(schema, {}, "Invalid request body");
   let raw: unknown;
@@ -90,14 +91,14 @@ export async function parseOptionalJsonBody<TSchema extends z.ZodTypeAny>(
   return parseWithSchema(schema, raw, "Invalid request body");
 }
 
-export function parseQuery<TSchema extends z.ZodTypeAny>(req: Request, schema: TSchema): ParseResult<z.infer<TSchema>> {
+export function parseQuery<TSchema extends z.ZodTypeAny>(req: Request, schema: TSchema): RouteStep<z.infer<TSchema>> {
   return parseWithSchema(schema, readSearchParams(new URL(req.url)), "Invalid query");
 }
 
 export function parseParams<TSchema extends z.ZodTypeAny>(
   params: Record<string, string>,
   schema: TSchema,
-): ParseResult<z.infer<TSchema>> {
+): RouteStep<z.infer<TSchema>> {
   const decoded = decodeParams(params);
   if (!decoded.ok) return decoded;
   return parseWithSchema(schema, decoded.data, "Invalid path parameters");

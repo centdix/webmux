@@ -15,7 +15,7 @@ import { ClaudeConversationService } from "./services/claude-conversation-servic
 import { ClaudeConversationStreamService } from "./services/claude-conversation-stream-service";
 import type { DashboardActivityTracker } from "./services/dashboard-activity";
 import { LifecycleError } from "./services/lifecycle-service";
-import { branchMatchesIssue, fetchAssignedIssues } from "./services/linear-service";
+import { branchMatchesIssue, readAssignedIssues } from "./services/linear-service";
 import type { PortRegistrationService } from "./services/port-registration-service";
 import { createPrSyncState, type PrSyncState } from "./services/pr-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
@@ -213,18 +213,14 @@ export async function readProjectSnapshot(
   reconcileOptions: ReconcileOptions = {},
 ): Promise<ProjectSnapshot> {
   const { config, projectRuntime, worktreeCreationTracker, customAgents } = ctx;
-  const linearApiKey = Bun.env.LINEAR_API_KEY;
-  const linearIssuesPromise =
-    config.integrations.linear.enabled && linearApiKey?.trim()
-      ? fetchAssignedIssues()
-      : Promise.resolve({ ok: true as const, data: [] });
+  const linearIssuesPromise = readAssignedIssues(config.integrations.linear.enabled);
   await ctx.reconciliationService.reconcile(ctx.projectDir, reconcileOptions);
   const archiveState = await ctx.archiveStateService.prune(
     projectRuntime.listWorktrees().map((worktree) => worktree.path),
   );
   const linearResult = await linearIssuesPromise;
   const archivedPaths = buildArchivedWorktreePathSet(archiveState);
-  const linearIssues = linearResult.ok ? linearResult.data : [];
+  const linearIssues = linearResult.ok ? linearResult.data.issues : [];
   return buildProjectSnapshot({
     projectName: config.name,
     mainBranch: config.workspace.mainBranch,
