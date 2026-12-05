@@ -31,8 +31,7 @@ function defaultRegistryDir(): string {
 function isInstanceEntry(value: unknown): value is InstanceEntry {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.port === "number"
-    && typeof v.pid === "number";
+  return typeof v.port === "number" && typeof v.pid === "number";
 }
 
 /** `checkPids: false` trusts every entry: used inside sandbox containers, whose

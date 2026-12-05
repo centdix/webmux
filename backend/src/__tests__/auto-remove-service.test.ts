@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { GitGateway, GitWorktreeEntry } from "../adapters/git";
 import type { PrEntry } from "../domain/model";
-import {
-  runAutoRemove,
-  type AutoRemoveDependencies,
-} from "../services/auto-remove-service";
+import { runAutoRemove, type AutoRemoveDependencies } from "../services/auto-remove-service";
 import { makeUnmanagedWorktreeId } from "../services/worktree-identity";
 
 const ROOT = "/repo";
@@ -124,7 +121,10 @@ describe("runAutoRemove", () => {
     const wt = worktree("feature");
     const { deps, removed } = makeDeps({
       worktrees: [gone, wt],
-      states: new Map([["gone", ["merged"]], ["feature", ["merged"]]]),
+      states: new Map([
+        ["gone", ["merged"]],
+        ["feature", ["merged"]],
+      ]),
       vanished: new Set([gone.path]),
     });
     await runAutoRemove(deps);

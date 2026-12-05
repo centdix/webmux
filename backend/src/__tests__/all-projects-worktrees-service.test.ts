@@ -9,14 +9,25 @@ import {
 } from "../services/all-projects-worktrees-service";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
 
-function listing(worktrees: string[], pendingCreations: string[] = []): { worktrees: string[]; pendingCreations: string[] } {
+function listing(
+  worktrees: string[],
+  pendingCreations: string[] = [],
+): { worktrees: string[]; pendingCreations: string[] } {
   return { worktrees, pendingCreations };
 }
 
 describe("all-projects-worktrees-service", () => {
   it("returns each project's worktrees and pending creations in input order", async () => {
     const result = await collectAllProjectWorktrees([
-      { prefix: "a", name: "Alpha", readWorktrees: async () => { await Bun.sleep(5); return listing(["a1", "a2"], ["a-naming"]); }, isServed: () => true },
+      {
+        prefix: "a",
+        name: "Alpha",
+        readWorktrees: async () => {
+          await Bun.sleep(5);
+          return listing(["a1", "a2"], ["a-naming"]);
+        },
+        isServed: () => true,
+      },
       { prefix: "b", name: "Beta", readWorktrees: async () => listing(["b1"]), isServed: () => true },
     ]);
     expect(result).toEqual([
@@ -27,7 +38,14 @@ describe("all-projects-worktrees-service", () => {
 
   it("reports a failing project as an error entry while others succeed", async () => {
     const result = await collectAllProjectWorktrees([
-      { prefix: "a", name: "Alpha", readWorktrees: async () => { throw new Error("git exploded"); }, isServed: () => true },
+      {
+        prefix: "a",
+        name: "Alpha",
+        readWorktrees: async () => {
+          throw new Error("git exploded");
+        },
+        isServed: () => true,
+      },
       { prefix: "b", name: "Beta", readWorktrees: async () => listing(["b1"]), isServed: () => true },
     ]);
     expect(result).toEqual([
@@ -40,7 +58,9 @@ describe("all-projects-worktrees-service", () => {
     const result = await collectAllProjectWorktrees<string, string>([
       { prefix: "a", name: "Alpha", readWorktrees: () => Promise.reject("plain failure"), isServed: () => true },
     ]);
-    expect(result).toEqual([{ prefix: "a", name: "Alpha", worktrees: [], pendingCreations: [], error: "plain failure" }]);
+    expect(result).toEqual([
+      { prefix: "a", name: "Alpha", worktrees: [], pendingCreations: [], error: "plain failure" },
+    ]);
   });
 
   it("uses the default reconcile freshness for active projects only", () => {
@@ -93,7 +113,10 @@ describe("listAllProjectWorktrees", () => {
   });
 
   it("accepts an empty focus query instead of rejecting the listing", () => {
-    const parsed = parseQuery(new Request("http://localhost/api/projects/worktrees?focus="), AllProjectWorktreesQuerySchema);
+    const parsed = parseQuery(
+      new Request("http://localhost/api/projects/worktrees?focus="),
+      AllProjectWorktreesQuerySchema,
+    );
     expect(parsed.ok && parsed.data).toEqual({ focus: "" });
   });
 

@@ -10,8 +10,5 @@ export interface ProjectEntry {
 export function isProjectEntry(value: unknown): value is ProjectEntry {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.path === "string"
-    && v.path.length > 0
-    && typeof v.name === "string"
-    && typeof v.addedAt === "number";
+  return typeof v.path === "string" && v.path.length > 0 && typeof v.name === "string" && typeof v.addedAt === "number";
 }

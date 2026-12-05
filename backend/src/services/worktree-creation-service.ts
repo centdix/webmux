@@ -35,24 +35,25 @@ export class WorktreeCreationTracker {
   private readonly worktrees = new Map<string, TrackedCreation>();
 
   set(progress: WorktreeCreationProgress): void {
-    const next: TrackedCreation = progress.phase === "naming_branch"
-      ? {
-          worktreeId: progress.worktreeId,
-          profile: progress.profile,
-          agentName: progress.agent,
-          phase: progress.phase,
-          source: progress.source,
-        }
-      : {
-          worktreeId: progress.worktreeId,
-          branch: progress.branch,
-          ...(progress.baseBranch ? { baseBranch: progress.baseBranch } : {}),
-          path: progress.path,
-          profile: progress.profile,
-          agentName: progress.agent,
-          phase: progress.phase,
-          source: progress.source,
-        };
+    const next: TrackedCreation =
+      progress.phase === "naming_branch"
+        ? {
+            worktreeId: progress.worktreeId,
+            profile: progress.profile,
+            agentName: progress.agent,
+            phase: progress.phase,
+            source: progress.source,
+          }
+        : {
+            worktreeId: progress.worktreeId,
+            branch: progress.branch,
+            ...(progress.baseBranch ? { baseBranch: progress.baseBranch } : {}),
+            path: progress.path,
+            profile: progress.profile,
+            agentName: progress.agent,
+            phase: progress.phase,
+            source: progress.source,
+          };
     this.worktrees.set(progress.worktreeId, next);
   }
 

@@ -12,7 +12,15 @@ const T1 = "2026-01-01T00:00:00.000Z";
 const T2 = "2026-01-02T00:00:00.000Z";
 
 function artifact(overrides: Partial<WorktreeArtifactRecord> = {}): WorktreeArtifactRecord {
-  return { id: "plan", path: "/w/plan.md", title: "plan.md", kind: "markdown", createdAt: T1, updatedAt: T1, ...overrides };
+  return {
+    id: "plan",
+    path: "/w/plan.md",
+    title: "plan.md",
+    kind: "markdown",
+    createdAt: T1,
+    updatedAt: T1,
+    ...overrides,
+  };
 }
 
 describe("artifactKindFromPath", () => {
@@ -52,7 +60,10 @@ describe("upsertArtifact", () => {
   });
 
   it("uses the given title for a new artifact", () => {
-    expect(upsertArtifact([], { path: "/w/a.html", title: "Mock" }, T1).artifact).toMatchObject({ title: "Mock", kind: "html" });
+    expect(upsertArtifact([], { path: "/w/a.html", title: "Mock" }, T1).artifact).toMatchObject({
+      title: "Mock",
+      kind: "html",
+    });
   });
 
   it("refreshes an existing path without duplicating", () => {
@@ -84,7 +95,9 @@ describe("removeArtifact", () => {
 describe("parseArtifacts", () => {
   it("keeps valid entries and drops invalid ones", () => {
     const valid = artifact();
-    expect(parseArtifacts([valid, { id: "x" }, null, "str", { ...valid, kind: "pdf" }, { ...valid, id: 3 }])).toEqual([valid]);
+    expect(parseArtifacts([valid, { id: "x" }, null, "str", { ...valid, kind: "pdf" }, { ...valid, id: 3 }])).toEqual([
+      valid,
+    ]);
   });
 
   it("returns an empty list for non-arrays", () => {

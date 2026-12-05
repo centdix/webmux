@@ -40,7 +40,9 @@ describe("parseProjectArgs", () => {
 
   it("rejects unknown subcommands, the dropped list/remove aliases and unknown options", () => {
     for (const subcommand of ["frobnicate", "list", "remove"]) {
-      expect(() => parseProjectArgs([subcommand])).toThrow(new CommandUsageError(`Unknown project subcommand: ${subcommand}`));
+      expect(() => parseProjectArgs([subcommand])).toThrow(
+        new CommandUsageError(`Unknown project subcommand: ${subcommand}`),
+      );
     }
     expect(() => parseProjectArgs(["ls", "--bogus"])).toThrow(new CommandUsageError("Unknown option: --bogus"));
   });
@@ -48,10 +50,12 @@ describe("parseProjectArgs", () => {
 
 describe("formatProjectTable", () => {
   it("prints a header and tab-separated columns without glyphs", () => {
-    expect(formatProjectTable([
-      { prefix: "web", name: "Web", path: "/code/web", active: true },
-      { prefix: "api", name: "API", path: "/code/api", active: false },
-    ])).toEqual(["prefix\tname\tpath\tactive", "web\tWeb\t/code/web\ttrue", "api\tAPI\t/code/api\tfalse"]);
+    expect(
+      formatProjectTable([
+        { prefix: "web", name: "Web", path: "/code/web", active: true },
+        { prefix: "api", name: "API", path: "/code/api", active: false },
+      ]),
+    ).toEqual(["prefix\tname\tpath\tactive", "web\tWeb\t/code/web\ttrue", "api\tAPI\t/code/api\tfalse"]);
   });
 });
 
@@ -63,12 +67,17 @@ describe("runProjectCommand", () => {
 
   const run = async (args: string[], respond: (call: string) => Response, json = true) => {
     globalThis.fetch = Object.assign(
-      async (input: string | URL | Request, init?: RequestInit) => respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`),
+      async (input: string | URL | Request, init?: RequestInit) =>
+        respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`),
       { preconnect: globalThis.fetch.preconnect },
     );
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const code = await runProjectCommand(args, 5111, { json, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
+    const code = await runProjectCommand(args, 5111, {
+      json,
+      stdout: (line) => stdout.push(line),
+      stderr: (line) => stderr.push(line),
+    });
     return { code, stdout, stderr };
   };
 
@@ -130,7 +139,9 @@ describe("runProjectCommand", () => {
   });
 
   it("prints a failure as a JSON error on stdout", async () => {
-    const { code, stdout, stderr } = await run(["rm", "nope"], () => Response.json({ error: "Project not found" }, { status: 404 }));
+    const { code, stdout, stderr } = await run(["rm", "nope"], () =>
+      Response.json({ error: "Project not found" }, { status: 404 }),
+    );
     expect(code).toBe(3);
     expect(JSON.parse(stdout[0])).toEqual({ error: { code: "not_found", message: "Project not found" } });
     expect(stderr).toEqual([]);

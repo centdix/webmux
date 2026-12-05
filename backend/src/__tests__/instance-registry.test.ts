@@ -81,14 +81,20 @@ describe("instance-registry", () => {
     const { dir, registry } = await freshRegistry();
     registry.register(makeEntry({ port: 5111 }));
     // Missing pid.
-    writeFileSync(join(dir, "5112.json"), JSON.stringify({
-      port: 5112,
-    }));
+    writeFileSync(
+      join(dir, "5112.json"),
+      JSON.stringify({
+        port: 5112,
+      }),
+    );
     // Wrong type for port.
-    writeFileSync(join(dir, "5113.json"), JSON.stringify({
-      port: "nope",
-      pid: process.pid,
-    }));
+    writeFileSync(
+      join(dir, "5113.json"),
+      JSON.stringify({
+        port: "nope",
+        pid: process.pid,
+      }),
+    );
 
     expect(registry.listLive().map((e) => e.port)).toEqual([5111]);
   });

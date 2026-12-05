@@ -300,10 +300,7 @@ function tmuxTarget(branch: string): TmuxTarget {
   return { session: "wm-webmux", windowTarget: `wm-webmux:=wm-${branch}` };
 }
 
-function createWorktree(
-  branch: string,
-  overrides: Partial<WorktreeInfo> = {},
-): WorktreeInfo {
+function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
     project: PROJECT,
     id: `wt-${branch}`,
@@ -336,9 +333,7 @@ function createWorktree(
   };
 }
 
-function createLinearIssuesResponse(
-  overrides: Partial<LinearIssuesResponse> = {},
-): LinearIssuesResponse {
+function createLinearIssuesResponse(overrides: Partial<LinearIssuesResponse> = {}): LinearIssuesResponse {
   return {
     availability: "ready",
     issues: [],
@@ -346,9 +341,7 @@ function createLinearIssuesResponse(
   };
 }
 
-function createConversationResponse(
-  worktree: WorktreeInfo,
-): AgentsUiWorktreeConversationResponse {
+function createConversationResponse(worktree: WorktreeInfo): AgentsUiWorktreeConversationResponse {
   return {
     worktree: {
       branch: worktree.branch,
@@ -379,9 +372,7 @@ function createConversationResponse(
   };
 }
 
-function createAppNotification(
-  overrides: Partial<AppNotification> = {},
-): AppNotification {
+function createAppNotification(overrides: Partial<AppNotification> = {}): AppNotification {
   return {
     id: 1,
     project: "webmux",
@@ -604,13 +595,15 @@ describe("App create selection", () => {
   });
 
   it("selects the worktree a changed hash names, and puts back a hash naming an unknown one", async () => {
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [createWorktree("feature/img", { project: "images" })],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main")]);
     const changeHash = (hash: string): void => {
       window.history.replaceState(null, "", `/${hash}`);
@@ -639,13 +632,15 @@ describe("App create selection", () => {
   });
 
   it("refetches the config when moving back to a project, keeping the cached one meanwhile", async () => {
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [createWorktree("feature/img", { project: "images" })],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("feature/web")]);
     localStorage.setItem(`wt-last-selected-worktree:${PROJECT}`, "wt-feature/web");
     const edited = deferred<AppConfig>();
@@ -685,13 +680,18 @@ describe("App create selection", () => {
 
   it("selects a worktree of another project from its notification toast", async () => {
     let onNotification: ((notification: AppNotification) => void) | undefined;
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("main", { project: "images" }), createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [
+          createWorktree("main", { project: "images" }),
+          createWorktree("feature/img", { project: "images" }),
+        ],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/img")]);
     vi.mocked(subscribeNotifications).mockImplementation((handleNotification) => {
       onNotification = handleNotification;
@@ -700,8 +700,18 @@ describe("App create selection", () => {
 
     renderApp();
     await screen.findByTitle("main");
-    onNotification?.(createAppNotification({ id: 1, project: "images", worktreeId: "wt-feature/img", branch: "feature/img", message: "Images done" }));
-    onNotification?.(createAppNotification({ id: 1, project: PROJECT, worktreeId: "wt-main", branch: "main", message: "Webmux done" }));
+    onNotification?.(
+      createAppNotification({
+        id: 1,
+        project: "images",
+        worktreeId: "wt-feature/img",
+        branch: "feature/img",
+        message: "Images done",
+      }),
+    );
+    onNotification?.(
+      createAppNotification({ id: 1, project: PROJECT, worktreeId: "wt-main", branch: "main", message: "Webmux done" }),
+    );
 
     expect(await screen.findByText("Images done")).toBeInTheDocument();
     expect(screen.getByText("Webmux done")).toBeInTheDocument();
@@ -770,7 +780,9 @@ describe("App create selection", () => {
     renderApp();
     await screen.findByTitle("main");
     // Emitted while the worktree was still on its old branch, now taken by another worktree.
-    onNotification?.(createAppNotification({ id: 7, worktreeId: "wt-done", branch: "feature/decoy", message: "Done here" }));
+    onNotification?.(
+      createAppNotification({ id: 7, worktreeId: "wt-done", branch: "feature/decoy", message: "Done here" }),
+    );
     await fireEvent.click(await screen.findByRole("button", { name: "Done here" }));
 
     expect(await screen.findByTitle("feature/done")).toBeInTheDocument();
@@ -778,13 +790,15 @@ describe("App create selection", () => {
   });
 
   it("reports the rail's project with every poll", async () => {
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [createWorktree("feature/img", { project: "images" })],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
 
     renderApp();
     await waitFor(() => expect(fetchAllProjectWorktrees).toHaveBeenCalledWith(PROJECT));
@@ -833,7 +847,10 @@ describe("App create selection", () => {
 
   it("keeps a hash worktree pending, even through a hashchange, while its project fails to load, and selects it once loaded", async () => {
     window.history.replaceState(null, "", `/#${PROJECT}/feature/hash`);
-    vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/hash", { id: "wt-hashed" })]);
+    vi.mocked(fetchWorktrees).mockResolvedValue([
+      createWorktree("main"),
+      createWorktree("feature/hash", { id: "wt-hashed" }),
+    ]);
     vi.mocked(fetchAllProjectWorktrees).mockResolvedValueOnce([
       { prefix: PROJECT, name: PROJECT, worktrees: [], pendingCreations: [], error: "git exploded" },
     ]);
@@ -869,13 +886,15 @@ describe("App create selection", () => {
   });
 
   it("drops the pending auto-select of a create once the user selects another project's worktree", async () => {
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [createWorktree("feature/img", { project: "images" })],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
     vi.mocked(fetchProjects).mockResolvedValue([
       { prefix: PROJECT, name: PROJECT, path: "/repos/webmux", active: true },
       { prefix: "images", name: "images", path: "/repos/images", active: false },
@@ -905,13 +924,15 @@ describe("App create selection", () => {
   });
 
   it("drops the pending auto-select of a create once the hash moves to another project", async () => {
-    otherProjects.list = [{
-      prefix: "images",
-      name: "images",
-      worktrees: [createWorktree("feature/img", { project: "images" })],
-      pendingCreations: [],
-      error: null,
-    }];
+    otherProjects.list = [
+      {
+        prefix: "images",
+        name: "images",
+        worktrees: [createWorktree("feature/img", { project: "images" })],
+        pendingCreations: [],
+        error: null,
+      },
+    ];
     const creatingWorktree = createWorktree("feature/new", { creating: true, creationPhase: "creating_worktree" });
     const createResult = deferred<CreateWorktreeResponse>();
     vi.mocked(fetchWorktrees)
@@ -942,11 +963,20 @@ describe("App create selection", () => {
       {
         prefix: "images",
         name: "images",
-        worktrees: [createWorktree("main", { project: "images" }), createWorktree("feature/img", { project: "images" })],
+        worktrees: [
+          createWorktree("main", { project: "images" }),
+          createWorktree("feature/img", { project: "images" }),
+        ],
         pendingCreations: [],
         error: null,
       },
-      { prefix: "docs", name: "docs", worktrees: [createWorktree("feature/doc", { project: "docs" })], pendingCreations: [], error: null },
+      {
+        prefix: "docs",
+        name: "docs",
+        worktrees: [createWorktree("feature/doc", { project: "docs" })],
+        pendingCreations: [],
+        error: null,
+      },
     ];
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/web")]);
   }
@@ -1022,15 +1052,17 @@ describe("App create selection", () => {
     otherProjects.list[1] = {
       ...otherProjects.list[1]!,
       worktrees: [],
-      pendingCreations: [{
-        project: "docs",
-        id: "wt-new",
-        profile: "default",
-        agentName: "claude",
-        agentLabel: "Claude",
-        phase: "naming_branch",
-        source: "ui",
-      }],
+      pendingCreations: [
+        {
+          project: "docs",
+          id: "wt-new",
+          profile: "default",
+          agentName: "claude",
+          agentLabel: "Claude",
+          phase: "naming_branch",
+          source: "ui",
+        },
+      ],
     };
 
     renderApp();
@@ -1130,7 +1162,9 @@ describe("App create selection", () => {
     renderApp();
     await screen.findByTitle("main");
     await chooseProject("docs");
-    await fireEvent.click(within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }),
+    );
     expect(await screen.findByText("New Sub-Worktree")).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "feature/doc-child" } });
     await fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -1149,7 +1183,9 @@ describe("App create selection", () => {
     renderApp();
     await screen.findByTitle("main");
     await chooseProject("docs");
-    await fireEvent.click(within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("New Sub-Worktree")).not.toBeInTheDocument();
 
@@ -1170,7 +1206,9 @@ describe("App create selection", () => {
     renderApp();
     await screen.findByTitle("main");
     await chooseProject("docs");
-    await fireEvent.click(within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load the docs config: offline");
     expect(screen.queryByText("New Sub-Worktree")).not.toBeInTheDocument();
@@ -1202,14 +1240,18 @@ describe("App create selection", () => {
     expect(projectOfFirstCall(api.closeWorktree)).toBe("docs");
 
     await runRowAction("Archive");
-    await waitFor(() => expect(api.setWorktreeArchived).toHaveBeenCalledWith({ params: { id: "doc-id" }, body: { archived: true } }));
+    await waitFor(() =>
+      expect(api.setWorktreeArchived).toHaveBeenCalledWith({ params: { id: "doc-id" }, body: { archived: true } }),
+    );
     expect(projectOfFirstCall(api.setWorktreeArchived)).toBe("docs");
 
     await runRowAction("Remove");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent('Remove worktree "feature/doc" from docs?');
     await fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "doc-id" }, body: { force: true } }));
+    await waitFor(() =>
+      expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "doc-id" }, body: { force: true } }),
+    );
     expect(projectOfFirstCall(api.removeWorktree)).toBe("docs");
   });
 
@@ -1225,7 +1267,9 @@ describe("App create selection", () => {
     await fireEvent.keyDown(window, { key: "d", metaKey: true });
     await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
 
-    await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "wt-feature/img" }, body: { force: true } }));
+    await waitFor(() =>
+      expect(api.removeWorktree).toHaveBeenCalledWith({ params: { id: "wt-feature/img" }, body: { force: true } }),
+    );
     expect(projectOfFirstCall(api.removeWorktree)).toBe("images");
     await waitFor(() => expect(window.location.hash).toBe("#images/main"));
   });
@@ -1349,7 +1393,11 @@ describe("App create selection", () => {
       phase: "naming_branch",
       source: "ui",
     };
-    const creatingWorktree = createWorktree("fix-login", { id: "wt-new", creating: true, creationPhase: "creating_worktree" });
+    const creatingWorktree = createWorktree("fix-login", {
+      id: "wt-new",
+      creating: true,
+      creationPhase: "creating_worktree",
+    });
     const newWorktree = createWorktree("fix-login", { id: "wt-new" });
     const createResult = deferred<CreateWorktreeResponse>();
 
@@ -1358,9 +1406,7 @@ describe("App create selection", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([creatingWorktree])
       .mockResolvedValue([newWorktree]);
-    vi.mocked(fetchPendingCreations)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([pending]);
+    vi.mocked(fetchPendingCreations).mockResolvedValueOnce([]).mockResolvedValueOnce([pending]);
     vi.mocked(api.createWorktree).mockReturnValueOnce(createResult.promise);
 
     renderApp();
@@ -1422,11 +1468,13 @@ describe("App create selection", () => {
   });
 
   it("shows a success toast when pulling a linked repo succeeds", async () => {
-    vi.mocked(api.fetchConfig).mockResolvedValue(createConfig({
-      projectDir: "/repo",
-      mainBranch: "main",
-      linkedRepos: [{ alias: "shared", dir: "/repos/shared" }],
-    }));
+    vi.mocked(api.fetchConfig).mockResolvedValue(
+      createConfig({
+        projectDir: "/repo",
+        mainBranch: "main",
+        linkedRepos: [{ alias: "shared", dir: "/repos/shared" }],
+      }),
+    );
     vi.mocked(fetchWorktrees).mockResolvedValue([]);
     vi.mocked(api.pullMain).mockResolvedValueOnce({ status: "updated" });
 
@@ -1442,7 +1490,9 @@ describe("App create selection", () => {
   });
 
   describe("project actions", () => {
-    function useImagesProject(worktrees: WorktreeInfo[] = [createWorktree("feature/img", { project: "images" })]): void {
+    function useImagesProject(
+      worktrees: WorktreeInfo[] = [createWorktree("feature/img", { project: "images" })],
+    ): void {
       otherProjects.list = [{ prefix: "images", name: "images", worktrees, pendingCreations: [], error: null }];
     }
 
@@ -1499,17 +1549,25 @@ describe("App create selection", () => {
 
     it("pulls the header's project and opens it in the IDE", async () => {
       useImagesProject();
-      vi.mocked(api.fetchConfig).mockResolvedValue(createConfig({
-        projectDir: "/repos/images",
-        mainBranch: "trunk",
-        linkedRepos: [{ alias: "shared", dir: "/repos/shared" }],
-      }));
+      vi.mocked(api.fetchConfig).mockResolvedValue(
+        createConfig({
+          projectDir: "/repos/images",
+          mainBranch: "trunk",
+          linkedRepos: [{ alias: "shared", dir: "/repos/shared" }],
+        }),
+      );
       renderApp();
       await chooseProject("images");
 
       await openProjectMenu("images");
-      expect(await screen.findByRole("link", { name: "Open in Cursor" })).toHaveAttribute("href", "cursor://file/repos/images");
-      expect(screen.getByRole("link", { name: "Open shared in Cursor" })).toHaveAttribute("href", "cursor://file/repos/shared");
+      expect(await screen.findByRole("link", { name: "Open in Cursor" })).toHaveAttribute(
+        "href",
+        "cursor://file/repos/images",
+      );
+      expect(screen.getByRole("link", { name: "Open shared in Cursor" })).toHaveAttribute(
+        "href",
+        "cursor://file/repos/shared",
+      );
       expect(screen.queryByRole("button", { name: "Pull trunk" })).not.toBeInTheDocument();
       await fireEvent.click(screen.getByRole("button", { name: "Pull shared" }));
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Pull" }));
@@ -1686,9 +1744,7 @@ describe("App create selection", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Archived (1)" }));
 
-    expect(
-      await screen.findByRole("button", { name: /^feature\/archived\b/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^feature\/archived\b/i })).toBeInTheDocument();
   });
 
   it("labels a row from its context menu", async () => {
@@ -1725,10 +1781,7 @@ describe("App create selection", () => {
   });
 
   it("clears the worktree search from the trailing clear button", async () => {
-    vi.mocked(fetchWorktrees).mockResolvedValue([
-      createWorktree("feature/alpha"),
-      createWorktree("feature/beta"),
-    ]);
+    vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("feature/alpha"), createWorktree("feature/beta")]);
 
     renderApp();
 
@@ -1818,13 +1871,13 @@ describe("App create selection", () => {
   });
 
   it("switches a worktree to another profile from the sidebar row menu", async () => {
-    vi.mocked(api.fetchConfig).mockResolvedValue(createConfig({
-      profiles: [{ name: "slim" }, { name: "full" }],
-      defaultProfileName: "slim",
-    }));
-    vi.mocked(fetchWorktrees).mockResolvedValue([
-      createWorktree("feature/active", { profile: "slim", mux: "✓" }),
-    ]);
+    vi.mocked(api.fetchConfig).mockResolvedValue(
+      createConfig({
+        profiles: [{ name: "slim" }, { name: "full" }],
+        defaultProfileName: "slim",
+      }),
+    );
+    vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("feature/active", { profile: "slim", mux: "✓" })]);
 
     renderApp();
 
@@ -1841,9 +1894,7 @@ describe("App create selection", () => {
 
   it("shows a setup message in the Linear panel when LINEAR_API_KEY is missing", async () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([]);
-    vi.mocked(api.fetchLinearIssues).mockResolvedValue(
-      createLinearIssuesResponse({ availability: "missing_api_key" }),
-    );
+    vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse({ availability: "missing_api_key" }));
 
     renderApp();
 
@@ -1853,8 +1904,8 @@ describe("App create selection", () => {
     await fireEvent.click(toggle);
 
     expect(
-      await screen.findByText((_, element) =>
-        element?.textContent === "Set LINEAR_API_KEY to show your assigned Linear issues here.",
+      await screen.findByText(
+        (_, element) => element?.textContent === "Set LINEAR_API_KEY to show your assigned Linear issues here.",
       ),
     ).toBeInTheDocument();
   });
@@ -1872,9 +1923,7 @@ describe("App create selection", () => {
 
     await fireEvent.click(toggle);
 
-    expect(
-      await screen.findByText("No assigned Linear issues right now."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No assigned Linear issues right now.")).toBeInTheDocument();
   });
 
   function createLinearIssue(identifier: string, title: string): LinearIssue {
@@ -1901,7 +1950,9 @@ describe("App create selection", () => {
     const docs: typeof api = {
       ...api,
       createWorktree: vi.fn(),
-      fetchLinearIssues: vi.fn(async () => createLinearIssuesResponse({ issues: [createLinearIssue("DOC-1", "Docs issue")] })),
+      fetchLinearIssues: vi.fn(async () =>
+        createLinearIssuesResponse({ issues: [createLinearIssue("DOC-1", "Docs issue")] }),
+      ),
     };
     vi.mocked(projectApi).mockImplementation((project) => (project === "docs" ? docs : api));
     return docs;
@@ -1985,9 +2036,11 @@ describe("App create selection", () => {
 
   /** Opens the create dialog from the Implement button of an issue with a description. */
   async function implementLinearIssue(): Promise<void> {
-    vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse({
-      issues: [{ ...createLinearIssue("WEB-1", "Webmux issue"), description: "Issue details" }],
-    }));
+    vi.mocked(api.fetchLinearIssues).mockResolvedValue(
+      createLinearIssuesResponse({
+        issues: [{ ...createLinearIssue("WEB-1", "Webmux issue"), description: "Issue details" }],
+      }),
+    );
     vi.mocked(api.createWorktree).mockResolvedValue(createdResult("web-1"));
     renderApp();
     await fireEvent.click(await screen.findByRole("button", { name: /^Linear \(1\) · webmux\b/ }));
@@ -2000,7 +2053,10 @@ describe("App create selection", () => {
 
     const prompt = screen.getByLabelText(/Prompt/i);
     expect(prompt).toHaveValue("");
-    expect(prompt).toHaveAttribute("placeholder", expect.stringMatching(/title and description are included automatically/));
+    expect(prompt).toHaveAttribute(
+      "placeholder",
+      expect.stringMatching(/title and description are included automatically/),
+    );
     const branch = screen.getByLabelText(/Branch name/i);
     expect(branch).toHaveValue("");
     expect(branch).toHaveAttribute("placeholder", "web-1");

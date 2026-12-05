@@ -64,9 +64,7 @@ export function parseAskUserQuestion(text: string): AskUserQuestionInput | null 
 // Builds the follow-up message text sent back to Claude when the user answers.
 // Each answered question becomes a `${header}: ${values}` line; empty questions
 // are dropped.
-export function formatAskUserQuestionAnswer(
-  answers: Array<{ header: string; values: string[] }>,
-): string {
+export function formatAskUserQuestionAnswer(answers: Array<{ header: string; values: string[] }>): string {
   return answers
     .filter((answer) => answer.values.length > 0)
     .map((answer) => `${answer.header}: ${answer.values.join(", ")}`)

@@ -45,14 +45,26 @@ function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
 }
 
 function createPending(id: string): PendingCreationInfo {
-  return { project: "webmux", id, profile: "default", agentName: "claude", agentLabel: "Claude Code", phase: "naming_branch", source: "ui" };
+  return {
+    project: "webmux",
+    id,
+    profile: "default",
+    agentName: "claude",
+    agentLabel: "Claude Code",
+    phase: "naming_branch",
+    source: "ui",
+  };
 }
 
 function createRow(worktree: WorktreeInfo, depth = 0): WorktreeListRow {
   return { kind: "worktree", worktree, depth };
 }
 
-function rowsOf(active: WorktreeInfo[], archived: WorktreeInfo[] = [], unmanaged: WorktreeInfo[] = []): ProjectListRows {
+function rowsOf(
+  active: WorktreeInfo[],
+  archived: WorktreeInfo[] = [],
+  unmanaged: WorktreeInfo[] = [],
+): ProjectListRows {
   return {
     active: active.map((worktree) => createRow(worktree)),
     unmanaged: unmanaged.map((worktree) => createRow(worktree)),
@@ -161,7 +173,9 @@ describe("WorktreeList", () => {
     renderList({ rows: rowsOf([createWorktree("feature/menu-actions")]), onarchive });
 
     const menu = await openRowMenu("feature/menu-actions");
-    const labels = within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim());
+    const labels = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim());
     expect(labels).toEqual([
       "Close",
       "Add to favorites",
@@ -200,7 +214,10 @@ describe("WorktreeList", () => {
 
   it("shows a creation still naming its branch as a row that cannot be selected and has no actions", async () => {
     const onselect = vi.fn();
-    renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] }, onselect });
+    renderList({
+      rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] },
+      onselect,
+    });
 
     const button = screen.getByRole("button", { name: "Naming branch…" });
     expect(button).toBeDisabled();
@@ -217,12 +234,16 @@ describe("WorktreeList", () => {
   });
 
   it("keeps a pending row's elements when its worktree arrives under the same id", async () => {
-    const { rerender } = renderList({ rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] } });
+    const { rerender } = renderList({
+      rows: { active: [{ kind: "pending", pending: createPending("wt-new"), depth: 0 }], unmanaged: [], archived: [] },
+    });
     const pendingButton = screen.getByRole("button", { name: "Naming branch…" });
     const pendingItem = pendingButton.closest("li");
 
     await rerender({
-      rows: rowsOf([{ ...createWorktree("fix-login"), id: "wt-new", creating: true, creationPhase: "creating_worktree" }]),
+      rows: rowsOf([
+        { ...createWorktree("fix-login"), id: "wt-new", creating: true, creationPhase: "creating_worktree" },
+      ]),
     });
 
     const button = screen.getByRole("button", { name: "Creating worktree…" });
@@ -280,7 +301,10 @@ describe("WorktreeList", () => {
   });
 
   it("closes the ⋯ menu on a second click of ⋯", async () => {
-    renderList({ rows: rowsOf([createWorktree("feature/toggle")]), selected: { project: "webmux", id: "wt-feature/toggle" } });
+    renderList({
+      rows: rowsOf([createWorktree("feature/toggle")]),
+      selected: { project: "webmux", id: "wt-feature/toggle" },
+    });
     const more = screen.getByRole("button", { name: "Actions for feature/toggle" });
 
     await fireEvent.click(more);
@@ -307,7 +331,9 @@ describe("WorktreeList", () => {
     const oneditlabel = vi.fn();
     renderList({ rows: rowsOf([createWorktree("feature/sub-base", "images")]), oncreatesubworktree, oneditlabel });
 
-    await fireEvent.click(within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Create sub-worktree" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Create sub-worktree" }),
+    );
     await fireEvent.click(within(await openRowMenu("feature/sub-base")).getByRole("menuitem", { name: "Edit label…" }));
 
     const ref = { project: "images", id: "wt-feature/sub-base" };
@@ -326,9 +352,13 @@ describe("WorktreeList", () => {
     expect(within(row("feature/fav")).getByText("★")).toBeInTheDocument();
     expect(within(row("feature/plain")).queryByText("★")).not.toBeInTheDocument();
 
-    await fireEvent.click(within(await openRowMenu("feature/fav")).getByRole("menuitem", { name: "Remove from favorites" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/fav")).getByRole("menuitem", { name: "Remove from favorites" }),
+    );
     expect(ontogglefavorite).toHaveBeenCalledWith({ project: "webmux", id: "wt-feature/fav" });
-    await fireEvent.click(within(await openRowMenu("feature/plain")).getByRole("menuitem", { name: "Add to favorites" }));
+    await fireEvent.click(
+      within(await openRowMenu("feature/plain")).getByRole("menuitem", { name: "Add to favorites" }),
+    );
     expect(ontogglefavorite).toHaveBeenCalledWith({ project: "webmux", id: "wt-feature/plain" });
   });
 
@@ -361,7 +391,9 @@ describe("WorktreeList", () => {
   });
 
   it("names a row by its creation phase while it is being created, keeping the branch in its tooltip", () => {
-    renderList({ rows: rowsOf([{ ...createWorktree("feature/new"), creating: true, creationPhase: "running_post_create_hook" }]) });
+    renderList({
+      rows: rowsOf([{ ...createWorktree("feature/new"), creating: true, creationPhase: "running_post_create_hook" }]),
+    });
 
     const button = screen.getByRole("button", { name: "Running post-create hook…" });
     expect(button.getAttribute("title")).toContain("feature/new");
@@ -404,7 +436,13 @@ describe("WorktreeList", () => {
 
   it("nests sub-worktrees under their parent", () => {
     render(WorktreeList, {
-      props: listProps({ rows: { active: [createRow(createWorktree("main")), createRow(createWorktree("feature/child"), 1)], unmanaged: [], archived: [] } }),
+      props: listProps({
+        rows: {
+          active: [createRow(createWorktree("main")), createRow(createWorktree("feature/child"), 1)],
+          unmanaged: [],
+          archived: [],
+        },
+      }),
     });
 
     expect(row("feature/child").style.paddingLeft).toBe("20px");
@@ -425,7 +463,9 @@ describe("WorktreeList", () => {
     expect(ontogglearchived).toHaveBeenCalledTimes(1);
 
     await rerender({ showArchived: true });
-    expect(within(screen.getByRole("list", { name: "Archived worktrees" })).getByText("feature/old")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Archived worktrees" })).getByText("feature/old"),
+    ).toBeInTheDocument();
   });
 
   it("folds worktrees created outside webmux above the archived ones and unfolds them on demand", async () => {

@@ -18,7 +18,12 @@ import type {
 import type { WorktreeArtifactRecord } from "@webmux/api-contract";
 import { parseArtifacts } from "../domain/artifacts";
 import { writeFileAtomic } from "../lib/file-atomic";
-import { conversationSessionId, OPEN_SESSIONS_STATE_VERSION, ROOT_TAB_ID, WORKTREE_ARCHIVE_STATE_VERSION } from "../domain/model";
+import {
+  conversationSessionId,
+  OPEN_SESSIONS_STATE_VERSION,
+  ROOT_TAB_ID,
+  WORKTREE_ARCHIVE_STATE_VERSION,
+} from "../domain/model";
 
 const SAFE_ENV_VALUE_RE = /^[A-Za-z0-9_./:@%+=,-]+$/;
 const DOTENV_LINE_RE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)/;
@@ -36,9 +41,10 @@ export function parseDotenv(content: string): Record<string, string> {
     if (!match) continue;
     const key = match[1];
     let value = match[2];
-    if (value.length >= 2
-      && ((value.startsWith('"') && value.endsWith('"'))
-        || (value.startsWith("'") && value.endsWith("'")))) {
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+    ) {
       value = value.slice(1, -1);
     } else {
       value = value.trimEnd();
@@ -87,7 +93,7 @@ export async function ensureWorktreeStorageDirs(gitDir: string): Promise<Worktre
 export async function readWorktreeMeta(gitDir: string): Promise<WorktreeMeta | null> {
   const { metaPath } = getWorktreeStoragePaths(gitDir);
   try {
-    const raw = await Bun.file(metaPath).json() as WorktreeMeta & { allocatedPorts?: unknown };
+    const raw = (await Bun.file(metaPath).json()) as WorktreeMeta & { allocatedPorts?: unknown };
     // Left over from the removed `services` config; dropped so it is not written back.
     delete raw.allocatedPorts;
     return normalizeWorktreeMeta(raw);
@@ -102,9 +108,7 @@ export async function writeWorktreeMeta(gitDir: string, meta: WorktreeMeta): Pro
 }
 
 function isArchivedWorktreeEntry(raw: unknown): raw is ArchivedWorktreeEntry {
-  return isRecord(raw)
-    && typeof raw.path === "string"
-    && typeof raw.archivedAt === "string";
+  return isRecord(raw) && typeof raw.path === "string" && typeof raw.archivedAt === "string";
 }
 
 function emptyWorktreeArchiveState(): WorktreeArchiveState {
@@ -115,10 +119,12 @@ function emptyWorktreeArchiveState(): WorktreeArchiveState {
 }
 
 function isWorktreeArchiveState(raw: unknown): raw is WorktreeArchiveState {
-  return isRecord(raw)
-    && typeof raw.schemaVersion === "number"
-    && Array.isArray(raw.entries)
-    && raw.entries.every((entry) => isArchivedWorktreeEntry(entry));
+  return (
+    isRecord(raw) &&
+    typeof raw.schemaVersion === "number" &&
+    Array.isArray(raw.entries) &&
+    raw.entries.every((entry) => isArchivedWorktreeEntry(entry))
+  );
 }
 
 export async function readWorktreeArchiveState(gitDir: string): Promise<WorktreeArchiveState> {
@@ -151,11 +157,13 @@ function emptyOpenSessionsState(): OpenSessionsState {
 }
 
 function isOpenSessionsState(raw: unknown): raw is OpenSessionsState {
-  return isRecord(raw)
-    && typeof raw.schemaVersion === "number"
-    && typeof raw.savedAt === "string"
-    && Array.isArray(raw.branches)
-    && raw.branches.every((branch) => typeof branch === "string");
+  return (
+    isRecord(raw) &&
+    typeof raw.schemaVersion === "number" &&
+    typeof raw.savedAt === "string" &&
+    Array.isArray(raw.branches) &&
+    raw.branches.every((branch) => typeof branch === "string")
+  );
 }
 
 export async function readOpenSessionsState(gitDir: string): Promise<OpenSessionsState> {
@@ -232,7 +240,9 @@ function isRecord(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === "object" && raw !== null && !Array.isArray(raw);
 }
 
-function normalizeConversationMeta(raw: WorktreeConversationMeta | null | undefined): WorktreeConversationMeta | null | undefined {
+function normalizeConversationMeta(
+  raw: WorktreeConversationMeta | null | undefined,
+): WorktreeConversationMeta | null | undefined {
   if (!raw) return raw;
 
   if (raw.provider === "codexAppServer") {
@@ -306,46 +316,52 @@ function normalizeWorktreeMeta(meta: WorktreeMeta): WorktreeMeta {
 
 function isPrComment(raw: unknown): raw is PrComment {
   if (!isRecord(raw)) return false;
-  return (raw.type === "comment" || raw.type === "inline")
-    && typeof raw.author === "string"
-    && typeof raw.body === "string"
-    && typeof raw.createdAt === "string"
-    && (raw.path === undefined || typeof raw.path === "string")
-    && (raw.line === undefined || raw.line === null || typeof raw.line === "number")
-    && (raw.diffHunk === undefined || typeof raw.diffHunk === "string")
-    && (raw.isReply === undefined || typeof raw.isReply === "boolean");
+  return (
+    (raw.type === "comment" || raw.type === "inline") &&
+    typeof raw.author === "string" &&
+    typeof raw.body === "string" &&
+    typeof raw.createdAt === "string" &&
+    (raw.path === undefined || typeof raw.path === "string") &&
+    (raw.line === undefined || raw.line === null || typeof raw.line === "number") &&
+    (raw.diffHunk === undefined || typeof raw.diffHunk === "string") &&
+    (raw.isReply === undefined || typeof raw.isReply === "boolean")
+  );
 }
 
 function isCiCheck(raw: unknown): raw is CiCheck {
   if (!isRecord(raw)) return false;
-  return typeof raw.name === "string"
-    && (raw.status === "pending"
-      || raw.status === "success"
-      || raw.status === "failed"
-      || raw.status === "skipped")
-    && (raw.url === null || typeof raw.url === "string")
-    && (raw.runId === null || typeof raw.runId === "number");
+  return (
+    typeof raw.name === "string" &&
+    (raw.status === "pending" || raw.status === "success" || raw.status === "failed" || raw.status === "skipped") &&
+    (raw.url === null || typeof raw.url === "string") &&
+    (raw.runId === null || typeof raw.runId === "number")
+  );
 }
 
 /** `isDraft` is absent in entries written before draft tracking existed; the read
  *  path defaults it to false rather than discarding the stored PR. */
-function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecision"> & { isDraft?: boolean; reviewDecision?: PrEntry["reviewDecision"] } {
+function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecision"> & {
+  isDraft?: boolean;
+  reviewDecision?: PrEntry["reviewDecision"];
+} {
   if (!isRecord(raw)) return false;
-  return typeof raw.repo === "string"
-    && typeof raw.number === "number"
-    && (raw.state === "open" || raw.state === "closed" || raw.state === "merged")
-    && (raw.isDraft === undefined || typeof raw.isDraft === "boolean")
-    && (raw.reviewDecision === undefined || typeof raw.reviewDecision === "string")
-    && typeof raw.url === "string"
-    && typeof raw.updatedAt === "string"
-    && (raw.ciStatus === "none"
-      || raw.ciStatus === "pending"
-      || raw.ciStatus === "success"
-      || raw.ciStatus === "failed")
-    && Array.isArray(raw.ciChecks)
-    && raw.ciChecks.every((check) => isCiCheck(check))
-    && Array.isArray(raw.comments)
-    && raw.comments.every((comment) => isPrComment(comment));
+  return (
+    typeof raw.repo === "string" &&
+    typeof raw.number === "number" &&
+    (raw.state === "open" || raw.state === "closed" || raw.state === "merged") &&
+    (raw.isDraft === undefined || typeof raw.isDraft === "boolean") &&
+    (raw.reviewDecision === undefined || typeof raw.reviewDecision === "string") &&
+    typeof raw.url === "string" &&
+    typeof raw.updatedAt === "string" &&
+    (raw.ciStatus === "none" ||
+      raw.ciStatus === "pending" ||
+      raw.ciStatus === "success" ||
+      raw.ciStatus === "failed") &&
+    Array.isArray(raw.ciChecks) &&
+    raw.ciChecks.every((check) => isCiCheck(check)) &&
+    Array.isArray(raw.comments) &&
+    raw.comments.every((comment) => isPrComment(comment))
+  );
 }
 
 export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {
@@ -353,7 +369,11 @@ export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {
   try {
     const raw: unknown = await Bun.file(prsPath).json();
     if (!Array.isArray(raw) || !raw.every((entry) => isPrEntry(entry))) return [];
-    return raw.map((entry) => ({ ...entry, isDraft: entry.isDraft ?? false, reviewDecision: entry.reviewDecision ?? "none" }));
+    return raw.map((entry) => ({
+      ...entry,
+      isDraft: entry.isDraft ?? false,
+      reviewDecision: entry.reviewDecision ?? "none",
+    }));
   } catch {
     return [];
   }

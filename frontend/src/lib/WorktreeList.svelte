@@ -1,6 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
-    import type { ActiveListRow, PendingCreationInfo, PrEntry, ProjectListRows, WorktreeInfo, WorktreeRef } from "./types";
+  import type {
+    ActiveListRow,
+    PendingCreationInfo,
+    PrEntry,
+    ProjectListRows,
+    WorktreeInfo,
+    WorktreeRef,
+  } from "./types";
   import AgentStatusCount from "./AgentStatusCount.svelte";
   import Btn from "./Btn.svelte";
   import ContextMenu from "./ContextMenu.svelte";
@@ -91,7 +98,9 @@
   let foldedCount = $derived(rows.unmanaged.length + rows.archived.length);
 
   let menu = $state<{ key: string; x: number; y: number; trigger: HTMLElement } | null>(null);
-  let menuWorktree = $derived(menu ? shownRows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined);
+  let menuWorktree = $derived(
+    menu ? shownRows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined,
+  );
   // A menu whose row left the list (project switch, search) closes for good.
   $effect(() => {
     if (menu && !menuWorktree) menu = null;
@@ -230,7 +239,9 @@
       agentProfileLine(wt),
       wt.source === "oneshot" ? "Autonomous run — auto-closes when done" : null,
       opening ? "Opening…" : attentionLabel(attention, wt),
-    ].filter((line) => line !== null).join("\n");
+    ]
+      .filter((line) => line !== null)
+      .join("\n");
   }
 
   function pendingRowTitle(pending: PendingCreationInfo): string {
@@ -282,7 +293,10 @@
 <div class="relative flex min-h-0 flex-1 flex-col">
   <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
     {#if error !== null}
-      <div class="m-1 mb-2 flex flex-col items-start gap-2 rounded-md border border-danger/30 bg-danger/5 p-2.5 text-[11px]" data-project-error>
+      <div
+        class="m-1 mb-2 flex flex-col items-start gap-2 rounded-md border border-danger/30 bg-danger/5 p-2.5 text-[11px]"
+        data-project-error
+      >
         <span class="font-medium text-danger">Couldn't load worktrees</span>
         <span class="font-mono break-all text-muted">{error}</span>
         <Btn small type="button" onclick={onretry}>Retry</Btn>
@@ -336,7 +350,8 @@
     </MenuItem>
     <MenuItem onclick={() => runMenuAction(wt, oneditlabel)}>Edit label…</MenuItem>
     <MenuItem disabled={isCreating} onclick={() => runMenuAction(wt, oneditprofile)}>Change profile…</MenuItem>
-    <MenuItem disabled={isCreating} onclick={() => runMenuAction(wt, oncreatesubworktree)}>Create sub-worktree</MenuItem>
+    <MenuItem disabled={isCreating} onclick={() => runMenuAction(wt, oncreatesubworktree)}>Create sub-worktree</MenuItem
+    >
     <div class="my-1 border-t border-edge"></div>
     <MenuItem disabled={isCreating || archiving.has(key)} onclick={() => runMenuAction(wt, onarchive)}>
       {wt.archived ? "Restore" : "Archive"}
@@ -347,7 +362,13 @@
 
 <!-- A creation still naming its branch renders through the same markup, as a
      disabled row, so it keeps its elements once its worktree exists. -->
-{#snippet foldedGroup(title: string, ariaLabel: string, groupRows: ActiveListRow[], open: boolean, ontoggle: () => void)}
+{#snippet foldedGroup(
+  title: string,
+  ariaLabel: string,
+  groupRows: ActiveListRow[],
+  open: boolean,
+  ontoggle: () => void,
+)}
   {#if groupRows.length > 0}
     <button
       type="button"
@@ -384,9 +405,11 @@
   {@const isActive = target !== null && target.key === selectedKey}
   <li
     data-worktree-key={target?.key}
-    class="group relative rounded-md {isActive ? 'bg-active shadow-[inset_2px_0_0_var(--color-accent)]' : target ? 'hover:bg-hover' : ''} {isBusy
-      ? 'pointer-events-none opacity-40'
-      : ''}"
+    class="group relative rounded-md {isActive
+      ? 'bg-active shadow-[inset_2px_0_0_var(--color-accent)]'
+      : target
+        ? 'hover:bg-hover'
+        : ''} {isBusy ? 'pointer-events-none opacity-40' : ''}"
   >
     <div class="flex min-h-7 items-center">
       <button
@@ -406,8 +429,12 @@
         }}
       >
         <WorktreeStatusGlyph {attention} />
-        <span class="min-w-0 flex-1 truncate {dim ? 'text-muted' : ''} {attention === 'creating' ? 'italic' : ''}">{name}</span>
-        {#if target && favorites.has(target.key)}<span class="shrink-0 text-[10px] text-warning/80" aria-hidden="true">★</span>{/if}
+        <span class="min-w-0 flex-1 truncate {dim ? 'text-muted' : ''} {attention === 'creating' ? 'italic' : ''}"
+          >{name}</span
+        >
+        {#if target && favorites.has(target.key)}<span class="shrink-0 text-[10px] text-warning/80" aria-hidden="true"
+            >★</span
+          >{/if}
         {#if pr}<PrMark {pr} />{/if}
       </button>
       {#if target}
@@ -426,7 +453,9 @@
 {/snippet}
 
 {#snippet statusBar(counts: Record<OverflowStatusBarStatus, number>, direction: "above" | "below")}
-  <div class="pointer-events-auto flex items-center gap-1 rounded-full border border-edge bg-surface/90 px-1.5 py-1 shadow-lg backdrop-blur">
+  <div
+    class="pointer-events-auto flex items-center gap-1 rounded-full border border-edge bg-surface/90 px-1.5 py-1 shadow-lg backdrop-blur"
+  >
     {#each OVERFLOW_STATUS_BAR_STATUSES as status (status)}
       {#if counts[status] > 0}
         <button

@@ -61,9 +61,10 @@ function replayLine(line: string, callbacks: ClaudeCliRunCallbacks, cursor: Curs
     });
   }
   for (const block of parsed.blocks) {
-    const id = block.kind === "toolResult"
-      ? `tool_result:${block.toolCallId ?? `${cursor.messageId ?? "msg"}:${cursor.blockIndex}`}`
-      : `${block.messageId ?? cursor.messageId ?? "msg"}:${cursor.blockIndex}`;
+    const id =
+      block.kind === "toolResult"
+        ? `tool_result:${block.toolCallId ?? `${cursor.messageId ?? "msg"}:${cursor.blockIndex}`}`
+        : `${block.messageId ?? cursor.messageId ?? "msg"}:${cursor.blockIndex}`;
     callbacks.onMessage?.({
       id,
       role: block.role,
@@ -84,25 +85,89 @@ function replayLine(line: string, callbacks: ClaudeCliRunCallbacks, cursor: Curs
 // messages). msgA says one thing, calls a tool, then msgB answers.
 const TWO_MESSAGE_TURN: string[] = [
   // ---- assistant message A: text@0, tool_use@1 ----
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_start", message: { id: "msg_AAA", role: "assistant" } } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Let me read that file." } } }),
-  JSON.stringify({ type: "assistant", session_id: "session-1", uuid: "rec-A-text", message: { id: "msg_AAA", role: "assistant", content: [{ type: "text", text: "Let me read that file." }] } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "message_start", message: { id: "msg_AAA", role: "assistant" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Let me read that file." } },
+  }),
+  JSON.stringify({
+    type: "assistant",
+    session_id: "session-1",
+    uuid: "rec-A-text",
+    message: { id: "msg_AAA", role: "assistant", content: [{ type: "text", text: "Let me read that file." }] },
+  }),
   JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_stop", index: 0 } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "Read", input: {} } } }),
-  JSON.stringify({ type: "assistant", session_id: "session-1", uuid: "rec-A-tool", message: { id: "msg_AAA", role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "/tmp/alpha.txt" } }] } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: {
+      type: "content_block_start",
+      index: 1,
+      content_block: { type: "tool_use", id: "toolu_1", name: "Read", input: {} },
+    },
+  }),
+  JSON.stringify({
+    type: "assistant",
+    session_id: "session-1",
+    uuid: "rec-A-tool",
+    message: {
+      id: "msg_AAA",
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "/tmp/alpha.txt" } }],
+    },
+  }),
   JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_stop", index: 1 } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_delta", delta: { stop_reason: "tool_use" } } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "message_delta", delta: { stop_reason: "tool_use" } },
+  }),
   // ---- tool result ----
-  JSON.stringify({ type: "user", session_id: "session-1", uuid: "rec-toolresult", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "hello from alpha" }] } }),
+  JSON.stringify({
+    type: "user",
+    session_id: "session-1",
+    uuid: "rec-toolresult",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "hello from alpha" }] },
+  }),
   JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_stop" } }),
   // ---- assistant message B: text@0 (index RESETS) ----
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_start", message: { id: "msg_BBB", role: "assistant" } } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "The file says hello." } } }),
-  JSON.stringify({ type: "assistant", session_id: "session-1", uuid: "rec-B-text", message: { id: "msg_BBB", role: "assistant", content: [{ type: "text", text: "The file says hello." }] } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "message_start", message: { id: "msg_BBB", role: "assistant" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "The file says hello." } },
+  }),
+  JSON.stringify({
+    type: "assistant",
+    session_id: "session-1",
+    uuid: "rec-B-text",
+    message: { id: "msg_BBB", role: "assistant", content: [{ type: "text", text: "The file says hello." }] },
+  }),
   JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_stop", index: 0 } }),
-  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_delta", delta: { stop_reason: "end_turn" } } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "message_delta", delta: { stop_reason: "end_turn" } },
+  }),
   JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "message_stop" } }),
   JSON.stringify({ type: "result", session_id: "session-1", is_error: false, result: "done" }),
 ];
@@ -126,13 +191,11 @@ function collectAssistantTextsByItem(events: AgentsUiConversationEvent[]): Map<s
 
 describe("Claude stream block identity (investigation)", () => {
   it("the parser surfaces message.id so two same-index text blocks can be told apart", () => {
-    const starts = TWO_MESSAGE_TURN
-      .map(parseClaudeStreamLine)
-      .filter((p): p is NonNullable<typeof p> => p !== null);
+    const starts = TWO_MESSAGE_TURN.map(parseClaudeStreamLine).filter((p): p is NonNullable<typeof p> => p !== null);
     // The delta path only knows about blockIndex today — both text blocks
     // report index 0, with no message id attached. That is the information
     // loss at the root of the bug.
-    const deltaIndexes = starts.flatMap((p) => p.assistantDelta ? [p.assistantDelta.blockIndex] : []);
+    const deltaIndexes = starts.flatMap((p) => (p.assistantDelta ? [p.assistantDelta.blockIndex] : []));
     expect(deltaIndexes).toEqual([0, 0]);
   });
 

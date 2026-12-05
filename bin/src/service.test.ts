@@ -51,9 +51,7 @@ describe("restartCommands", () => {
   };
 
   it("restarts the user unit on linux", () => {
-    expect(restartCommands(base)).toEqual([
-      ["systemctl", ["--user", "restart", "webmux"]],
-    ]);
+    expect(restartCommands(base)).toEqual([["systemctl", ["--user", "restart", "webmux"]]]);
   });
 
   it("kickstarts the labeled agent on darwin", () => {
@@ -122,28 +120,42 @@ describe("parseServiceArgs", () => {
   });
 
   it("parses the action and its flags", () => {
-    expect(parseServiceArgs(["install", "--server", "5112", "-y", "--no-auto-env", "--env", "A=1", "--env=B=x=y"])).toEqual({
+    expect(
+      parseServiceArgs(["install", "--server", "5112", "-y", "--no-auto-env", "--env", "A=1", "--env=B=x=y"]),
+    ).toEqual({
       action: "install",
       port: 5112,
       autoPickup: false,
       autoConfirm: true,
       cliEnv: { A: "1", B: "x=y" },
     });
-    expect(parseServiceArgs(["status"])).toEqual({ action: "status", port: null, autoPickup: true, autoConfirm: false, cliEnv: {} });
+    expect(parseServiceArgs(["status"])).toEqual({
+      action: "status",
+      port: null,
+      autoPickup: true,
+      autoConfirm: false,
+      cliEnv: {},
+    });
   });
 
   it("rejects a missing or unknown action, extra arguments and unknown options", () => {
-    expect(() => parseServiceArgs([])).toThrow(new CommandUsageError("Missing subcommand: install|uninstall|restart|status|logs"));
+    expect(() => parseServiceArgs([])).toThrow(
+      new CommandUsageError("Missing subcommand: install|uninstall|restart|status|logs"),
+    );
     expect(() => parseServiceArgs(["start"])).toThrow(new CommandUsageError("Unknown service subcommand: start"));
     expect(() => parseServiceArgs(["status", "now"])).toThrow(new CommandUsageError("Unexpected argument: now"));
     expect(() => parseServiceArgs(["install", "--bogus"])).toThrow(new CommandUsageError("Unknown option: --bogus"));
   });
 
   it("keeps the --server and --env validation messages", () => {
-    expect(() => parseServiceArgs(["install", "--server", "abc"])).toThrow(new CommandUsageError("--server requires a numeric value"));
+    expect(() => parseServiceArgs(["install", "--server", "abc"])).toThrow(
+      new CommandUsageError("--server requires a numeric value"),
+    );
     expect(() => parseServiceArgs(["install", "--env"])).toThrow(new CommandUsageError("--env requires a value"));
     expect(() => parseServiceArgs(["install", "--env", "PATH=/tmp", "--env", "nope"])).toThrow(
-      new CommandUsageError("--env cannot set PATH — it is managed by the service unit; --env expects KEY=VALUE (got: nope)"),
+      new CommandUsageError(
+        "--env cannot set PATH — it is managed by the service unit; --env expects KEY=VALUE (got: nope)",
+      ),
     );
   });
 });
@@ -222,7 +234,10 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
   it("strips a legacy PORT env line from an old unit", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "webmux.service");
-      await writeFile(filePath, "[Service]\nExecStart=/bin/webmux serve --port 5117\nEnvironment=PORT=5117\nEnvironment=FOO=bar\n");
+      await writeFile(
+        filePath,
+        "[Service]\nExecStart=/bin/webmux serve --port 5117\nEnvironment=PORT=5117\nEnvironment=FOO=bar\n",
+      );
       expect(readEnvVarsFromUnit(filePath, "linux")).toEqual({ FOO: "bar" });
       expect(readPortFromUnit(filePath)).toBe(5117);
     });
@@ -328,7 +343,7 @@ describe("readPortFromUnit", () => {
       await writeFile(
         filePath,
         [
-          "<plist version=\"1.0\"><dict>",
+          '<plist version="1.0"><dict>',
           "  <key>ProgramArguments</key>",
           "  <array>",
           "    <string>/usr/local/bin/webmux</string>",

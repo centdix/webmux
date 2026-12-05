@@ -39,9 +39,11 @@ function isServerUserForPendingTurn(
   pendingMessage: AgentsUiConversationMessage,
   incomingMessage: AgentsUiConversationMessage,
 ): boolean {
-  return incomingMessage.role === "user"
-    && incomingMessage.kind === "text"
-    && pendingMessage.turnId === incomingMessage.turnId;
+  return (
+    incomingMessage.role === "user" &&
+    incomingMessage.kind === "text" &&
+    pendingMessage.turnId === incomingMessage.turnId
+  );
 }
 
 function replaceAt(
@@ -49,7 +51,7 @@ function replaceAt(
   index: number,
   message: AgentsUiConversationMessage,
 ): AgentsUiConversationMessage[] {
-  return messages.map((current, currentIndex) => currentIndex === index ? message : current);
+  return messages.map((current, currentIndex) => (currentIndex === index ? message : current));
 }
 
 export function applyConversationMessageDelta(
@@ -59,7 +61,7 @@ export function applyConversationMessageDelta(
   if (!conversation || conversation.conversationId !== event.conversationId) return conversation;
 
   const existingIndex = conversation.messages.findIndex((message) => message.id === event.itemId);
-  const existingMessage = existingIndex === -1 ? null : conversation.messages[existingIndex] ?? null;
+  const existingMessage = existingIndex === -1 ? null : (conversation.messages[existingIndex] ?? null);
   const newMessage: AgentsUiConversationMessage = {
     id: event.itemId,
     turnId: event.turnId,
@@ -93,15 +95,17 @@ export function applyConversationMessageUpsert(
   if (!conversation || conversation.conversationId !== event.conversationId) return conversation;
 
   const exactIndex = conversation.messages.findIndex((message) => message.id === event.message.id);
-  const optimisticIndex = exactIndex === -1
-    ? conversation.messages.findIndex((message) =>
-        isOptimisticUserMessage(message) && isServerUserForPendingTurn(message, event.message)
-      )
-    : -1;
+  const optimisticIndex =
+    exactIndex === -1
+      ? conversation.messages.findIndex(
+          (message) => isOptimisticUserMessage(message) && isServerUserForPendingTurn(message, event.message),
+        )
+      : -1;
   const existingIndex = exactIndex !== -1 ? exactIndex : optimisticIndex;
-  const messages = existingIndex === -1
-    ? [...conversation.messages, event.message]
-    : replaceAt(conversation.messages, existingIndex, event.message);
+  const messages =
+    existingIndex === -1
+      ? [...conversation.messages, event.message]
+      : replaceAt(conversation.messages, existingIndex, event.message);
 
   return {
     ...conversation,
@@ -145,7 +149,7 @@ export function mergeConversationSnapshot(
   for (const currentMessage of current.messages) {
     if (!isOptimisticUserMessage(currentMessage)) continue;
     const serverMessageArrived = incomingUserMessages.some((message) =>
-      isServerUserForPendingTurn(currentMessage, message)
+      isServerUserForPendingTurn(currentMessage, message),
     );
     if (serverMessageArrived) continue;
 

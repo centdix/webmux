@@ -1,5 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { COMMANDS, CommandUsageError, commandWantsJson, formatFlagRows, getCommandSynopsis, getCommandUsage, parseCommandArgs, requireSubcommand, ROOT_SYNOPSIS, supportsJson } from "./commands";
+import {
+  COMMANDS,
+  CommandUsageError,
+  commandWantsJson,
+  formatFlagRows,
+  getCommandSynopsis,
+  getCommandUsage,
+  parseCommandArgs,
+  requireSubcommand,
+  ROOT_SYNOPSIS,
+  supportsJson,
+} from "./commands";
 
 describe("parseCommandArgs", () => {
   it("reads values from both --flag value and --flag=value, including dash-led values", () => {
@@ -74,10 +85,13 @@ describe("--json", () => {
 
 describe("formatFlagRows", () => {
   it("starts every help text in the same column, even when a label fills the minimum width", () => {
-    const rows = formatFlagRows([
-      { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree" },
-      { name: "json", help: "Print JSON" },
-    ], 25);
+    const rows = formatFlagRows(
+      [
+        { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree" },
+        { name: "json", help: "Print JSON" },
+      ],
+      25,
+    );
     expect(rows).toEqual(["  -w, --worktree <worktree> Target worktree", "  --json                    Print JSON"]);
   });
 });
@@ -86,7 +100,9 @@ describe("getCommandUsage sections", () => {
   it("lists subcommands and command-specific exit codes", () => {
     const usage = getCommandUsage("service");
     expect(usage).toContain("Subcommands:\n  install                  Install, enable, and start the service");
-    expect(usage).toContain("Exit codes (see webmux --help for the shared ones):\n  1     status: the service is not loaded or not running");
+    expect(usage).toContain(
+      "Exit codes (see webmux --help for the shared ones):\n  1     status: the service is not loaded or not running",
+    );
   });
 
   it("gives every command a usage line", () => {
@@ -113,7 +129,11 @@ describe("requireSubcommand", () => {
 
   it("returns a declared subcommand and rejects a missing or unknown one", () => {
     expect(requireSubcommand("project", parse(["rm", "x"]))).toBe("rm");
-    expect(() => requireSubcommand("project", parse([]))).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm"));
-    expect(() => requireSubcommand("project", parse(["remove"]))).toThrow(new CommandUsageError("Unknown project subcommand: remove"));
+    expect(() => requireSubcommand("project", parse([]))).toThrow(
+      new CommandUsageError("Missing subcommand: ls|add|rm"),
+    );
+    expect(() => requireSubcommand("project", parse(["remove"]))).toThrow(
+      new CommandUsageError("Unknown project subcommand: remove"),
+    );
   });
 });

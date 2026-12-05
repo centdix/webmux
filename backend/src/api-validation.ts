@@ -1,16 +1,15 @@
 import { z } from "zod";
 import { errorResponse } from "./lib/http";
 
-type ParseResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; response: Response };
+type ParseResult<T> = { ok: true; data: T } | { ok: false; response: Response };
 
 function formatZodError(error: z.ZodError): string {
   const issue = error.issues[0];
   if (!issue) return "Invalid request";
   const path = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
   const remainingCount = error.issues.length - 1;
-  const remainingSuffix = remainingCount > 0 ? ` (and ${remainingCount} more error${remainingCount === 1 ? "" : "s"})` : "";
+  const remainingSuffix =
+    remainingCount > 0 ? ` (and ${remainingCount} more error${remainingCount === 1 ? "" : "s"})` : "";
   return `${path}${issue.message}${remainingSuffix}`;
 }
 
@@ -49,9 +48,7 @@ function decodeParams(params: Record<string, string>): ParseResult<Record<string
   try {
     return {
       ok: true,
-      data: Object.fromEntries(
-        Object.entries(params).map(([key, value]) => [key, decodeURIComponent(value)]),
-      ),
+      data: Object.fromEntries(Object.entries(params).map(([key, value]) => [key, decodeURIComponent(value)])),
     };
   } catch {
     return {
@@ -93,10 +90,7 @@ export async function parseOptionalJsonBody<TSchema extends z.ZodTypeAny>(
   return parseWithSchema(schema, raw, "Invalid request body");
 }
 
-export function parseQuery<TSchema extends z.ZodTypeAny>(
-  req: Request,
-  schema: TSchema,
-): ParseResult<z.infer<TSchema>> {
+export function parseQuery<TSchema extends z.ZodTypeAny>(req: Request, schema: TSchema): ParseResult<z.infer<TSchema>> {
   return parseWithSchema(schema, readSearchParams(new URL(req.url)), "Invalid query");
 }
 

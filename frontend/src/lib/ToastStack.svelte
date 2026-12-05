@@ -34,8 +34,8 @@
             <button
               type="button"
               class="text-sm text-primary whitespace-normal break-words text-left bg-transparent border-none cursor-pointer p-0"
-              onclick={() => onselect(toast.id)}
-            >{toast.message}</button>
+              onclick={() => onselect(toast.id)}>{toast.message}</button
+            >
           {:else}
             <span class="text-sm text-primary whitespace-normal break-words">{toast.message}</span>
           {/if}
@@ -44,8 +44,8 @@
               href={toast.url}
               target="_blank"
               rel="noopener noreferrer"
-              class="text-xs text-accent whitespace-normal break-all hover:underline"
-            >{toast.url}</a>
+              class="text-xs text-accent whitespace-normal break-all hover:underline">{toast.url}</a
+            >
           {/if}
           {#if toast.detail}
             <span class="text-xs text-accent whitespace-normal break-all">{toast.detail}</span>
@@ -54,8 +54,8 @@
         <button
           type="button"
           class="shrink-0 w-6 h-6 flex items-center justify-center text-muted hover:text-primary cursor-pointer bg-transparent border-none text-sm"
-          onclick={() => ondismiss(toast.id)}
-        >&times;</button>
+          onclick={() => ondismiss(toast.id)}>&times;</button
+        >
       </div>
     {/each}
   </div>

@@ -207,7 +207,10 @@ export async function createManagedWorktree(
       worktreePath: opts.worktreePath,
       branch: opts.branch,
       mode: opts.mode,
-      baseBranch: opts.mode === "new" && opts.baseBranch ? await resolveRemoteBaseRef(git, opts.repoRoot, opts.baseBranch) : opts.baseBranch,
+      baseBranch:
+        opts.mode === "new" && opts.baseBranch
+          ? await resolveRemoteBaseRef(git, opts.repoRoot, opts.baseBranch)
+          : opts.baseBranch,
       startPoint: opts.startPoint,
     });
     worktreeCreated = true;

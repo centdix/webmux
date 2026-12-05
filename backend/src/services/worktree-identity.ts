@@ -36,26 +36,25 @@ export function findWindow(
   branch: string,
   role: TmuxWindowRole = "main",
 ): TmuxWindowSummary | null {
-  const anchored = windows.find((window) =>
-    window.sessionName === sessionName
-    && window.worktreeId === worktreeId
-    && window.role === role
+  const anchored = windows.find(
+    (window) => window.sessionName === sessionName && window.worktreeId === worktreeId && window.role === role,
   );
   if (anchored) return anchored;
 
-  const windowName = role === "parking"
-    ? buildWorktreeParkingWindowName(branch)
-    : buildWorktreeWindowName(branch);
-  return windows.find((window) =>
-    window.sessionName === sessionName
-    && window.windowName === windowName
-    && window.worktreeId === null
-  ) ?? null;
+  const windowName = role === "parking" ? buildWorktreeParkingWindowName(branch) : buildWorktreeWindowName(branch);
+  return (
+    windows.find(
+      (window) => window.sessionName === sessionName && window.windowName === windowName && window.worktreeId === null,
+    ) ?? null
+  );
 }
 
 /** The branch a worktree is listed (and addressed from the CLI) by: git's branch, else the branch
  *  its meta recorded (detached HEAD, e.g. mid-rebase), else its directory name. */
-export function labelWorktreeBranch(entry: Pick<GitWorktreeEntry, "path" | "branch">, metaBranch: string | null): string {
+export function labelWorktreeBranch(
+  entry: Pick<GitWorktreeEntry, "path" | "branch">,
+  metaBranch: string | null,
+): string {
   const fallback = basename(entry.path);
   return entry.branch ?? metaBranch ?? (fallback.length > 0 ? fallback : "unknown");
 }

@@ -1,8 +1,7 @@
 import type { ManagedWorktreeRuntimeState, NativeTerminalLaunch } from "../domain/model";
 
 export type NativeTerminalLaunchResult =
-  | { ok: true; data: NativeTerminalLaunch }
-  | { ok: false; reason: "not_found" | "closed"; message: string };
+  { ok: true; data: NativeTerminalLaunch } | { ok: false; reason: "not_found" | "closed"; message: string };
 
 function quoteShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
@@ -18,9 +17,7 @@ function sanitizeSessionSuffix(value: string): string {
   return trimmed || "x";
 }
 
-export function buildNativeTerminalTmuxCommand(
-  env: Record<string, string | undefined>,
-): string {
+export function buildNativeTerminalTmuxCommand(env: Record<string, string | undefined>): string {
   const socket = env.WEBMUX_ISOLATED_TMUX_SOCKET;
   const config = env.WEBMUX_ISOLATED_TMUX_CONFIG;
 

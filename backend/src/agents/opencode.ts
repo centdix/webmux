@@ -1,16 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import {
-  newestFirst,
-  quoteShell,
-  type StampedSession,
-} from "./shared";
-import type {
-  AgentAdapter,
-  BuiltInLaunchInput,
-  RuntimeArtifactsContext,
-} from "./types";
+import { newestFirst, quoteShell, type StampedSession } from "./shared";
+import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 /** File the opencode launch command writes the profile system prompt to, referenced from
  *  `OPENCODE_CONFIG_CONTENT.instructions` because opencode has no `--append-system-prompt`. */
@@ -31,14 +23,14 @@ export function opencodeSessionsPath(worktreePath: string): string {
 function buildOpencodeInstructionsPrefix(systemPrompt: string, worktreePath: string): string {
   const instructionsPath = opencodeInstructionsPath(worktreePath);
   const inlineConfig = JSON.stringify({ instructions: [instructionsPath] });
-  return `printf '%s' ${quoteShell(systemPrompt)} > ${quoteShell(instructionsPath)}; `
-    + `OPENCODE_CONFIG_CONTENT=${quoteShell(inlineConfig)} `;
+  return (
+    `printf '%s' ${quoteShell(systemPrompt)} > ${quoteShell(instructionsPath)}; ` +
+    `OPENCODE_CONFIG_CONTENT=${quoteShell(inlineConfig)} `
+  );
 }
 
 function buildOpencodeInvocation(input: BuiltInLaunchInput): string {
-  const prefix = input.systemPrompt
-    ? buildOpencodeInstructionsPrefix(input.systemPrompt, input.worktreePath)
-    : "";
+  const prefix = input.systemPrompt ? buildOpencodeInstructionsPrefix(input.systemPrompt, input.worktreePath) : "";
   // `--auto` approves every permission that isn't explicitly denied by the user's config.
   const autoFlag = input.yolo ? " --auto" : "";
   // `--prompt` is submitted as the first turn while the TUI boots, so there is no

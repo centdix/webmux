@@ -39,9 +39,6 @@
   } = $props();
 </script>
 
-<button
-  class="{btnClass(variant, small)} {extraClass}"
-  {...rest}
->
+<button class="{btnClass(variant, small)} {extraClass}" {...rest}>
   {@render children()}
 </button>

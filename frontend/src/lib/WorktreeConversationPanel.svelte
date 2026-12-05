@@ -27,18 +27,18 @@
   type TranscriptItem =
     | { type: "message"; key: string; message: AgentsUiConversationMessage }
     | {
-      type: "question";
-      key: string;
-      tool: AgentsUiConversationMessage;
-      input: AskUserQuestionInput;
-      answered: boolean;
-    }
+        type: "question";
+        key: string;
+        tool: AgentsUiConversationMessage;
+        input: AskUserQuestionInput;
+        answered: boolean;
+      }
     | {
-      type: "tool";
-      key: string;
-      tool: AgentsUiConversationMessage;
-      result: AgentsUiConversationMessage | null;
-    };
+        type: "tool";
+        key: string;
+        tool: AgentsUiConversationMessage;
+        result: AgentsUiConversationMessage | null;
+      };
 
   const {
     worktree,
@@ -62,14 +62,16 @@
   const showInterrupt = $derived(chatAvailable && (conversation?.running ?? false));
   const showComposerInterrupt = $derived(showInterrupt && !conversationError);
   const showProcessingIndicator = $derived(isSending || showComposerInterrupt);
-  const transcriptItems = $derived(buildTranscriptItems((conversation?.messages ?? []).filter(isVisibleTranscriptMessage)));
+  const transcriptItems = $derived(
+    buildTranscriptItems((conversation?.messages ?? []).filter(isVisibleTranscriptMessage)),
+  );
   const canSend = $derived(
-    chatAvailable
-      && conversation !== null
-      && !conversationLoading
-      && composerText.trim().length > 0
-      && !isSending
-      && !(conversation?.running ?? false),
+    chatAvailable &&
+      conversation !== null &&
+      !conversationLoading &&
+      composerText.trim().length > 0 &&
+      !isSending &&
+      !(conversation?.running ?? false),
   );
 
   let transcriptViewport = $state<HTMLDivElement | null>(null);
@@ -148,18 +150,20 @@
         if (message.toolName === ASK_USER_QUESTION_TOOL_NAME) {
           const input = parseAskUserQuestion(message.text);
           if (input) {
-            const answered = messages.some((other) =>
-              other.role === "user" && messageKind(other) === "text" && other.order > message.order
+            const answered = messages.some(
+              (other) => other.role === "user" && messageKind(other) === "text" && other.order > message.order,
             );
             return [{ type: "question", key: message.id, tool: message, input, answered }];
           }
         }
-        return [{
-          type: "tool",
-          key: message.id,
-          tool: message,
-          result: message.toolCallId ? resultByCallId.get(message.toolCallId) ?? null : null,
-        }];
+        return [
+          {
+            type: "tool",
+            key: message.id,
+            tool: message,
+            result: message.toolCallId ? (resultByCallId.get(message.toolCallId) ?? null) : null,
+          },
+        ];
       }
 
       if (kind === "toolResult" && message.toolCallId && toolUseCallIds.has(message.toolCallId)) {
@@ -173,8 +177,8 @@
   $effect(() => {
     const conversationId = conversation?.conversationId ?? null;
     const messageCount = conversation?.messages.length ?? 0;
-    const lastMessageId = messageCount > 0 ? conversation?.messages[messageCount - 1]?.id ?? null : null;
-    const lastMessageTextLength = messageCount > 0 ? conversation?.messages[messageCount - 1]?.text.length ?? 0 : 0;
+    const lastMessageId = messageCount > 0 ? (conversation?.messages[messageCount - 1]?.id ?? null) : null;
+    const lastMessageTextLength = messageCount > 0 ? (conversation?.messages[messageCount - 1]?.text.length ?? 0) : 0;
     if (!conversationId || !transcriptViewport) return;
     void scrollTranscriptToBottom();
     void conversationId;
@@ -230,7 +234,9 @@
 {/snippet}
 
 {#snippet processingIndicator()}
-  <div class="flex max-w-[88%] items-center gap-2 self-start rounded-md border border-edge bg-topbar px-3 py-2 text-xs text-muted">
+  <div
+    class="flex max-w-[88%] items-center gap-2 self-start rounded-md border border-edge bg-topbar px-3 py-2 text-xs text-muted"
+  >
     <span class="spinner"></span>
     {agentLabel} is processing
   </div>
@@ -262,7 +268,10 @@
     {/if}
 
     <div class="flex min-h-0 flex-1 flex-col px-4 pt-4">
-      <div bind:this={transcriptViewport} class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden pb-4 pr-1">
+      <div
+        bind:this={transcriptViewport}
+        class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden pb-4 pr-1"
+      >
         {#if conversationLoading && !conversation}
           <div class="rounded-md border border-edge bg-topbar px-4 py-5 text-sm text-muted">
             Connecting to the {agentLabel} session...
@@ -283,7 +292,9 @@
           {#each transcriptItems as item (item.key)}
             {#if item.type === "message" && messageKind(item.message) === "thinking"}
               {@const message = item.message}
-              <div class="self-start max-w-[88%] min-w-0 rounded-md border border-edge bg-topbar/60 px-3 py-2 text-xs text-muted">
+              <div
+                class="self-start max-w-[88%] min-w-0 rounded-md border border-edge bg-topbar/60 px-3 py-2 text-xs text-muted"
+              >
                 <div class="mb-1 uppercase tracking-[0.12em]">Thinking</div>
                 <div class="whitespace-pre-wrap break-words text-primary/85">{message.text}</div>
                 {#if message.status === "inProgress"}
@@ -291,11 +302,7 @@
                 {/if}
               </div>
             {:else if item.type === "question"}
-              <AskUserQuestionCard
-                input={item.input}
-                disabled={item.answered}
-                onSubmit={onAnswerQuestion}
-              />
+              <AskUserQuestionCard input={item.input} disabled={item.answered} onSubmit={onAnswerQuestion} />
             {:else if item.type === "tool"}
               {@const message = item.tool}
               {@const result = item.result}
@@ -308,7 +315,9 @@
                 open={message.status === "failed" || result?.status === "failed"}
               >
                 <summary class="cursor-pointer px-3 py-2 text-muted">
-                  <div class="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] uppercase tracking-[0.12em]">
+                  <div
+                    class="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] uppercase tracking-[0.12em]"
+                  >
                     <span>{toolStatusLabel(message)} {message.toolName ?? "tool"}</span>
                     {#if exitCodeLabel(message)}
                       <span>{exitCodeLabel(message)}</span>
@@ -318,22 +327,27 @@
                     {/if}
                   </div>
                   <div class="group-open:hidden relative mt-1 max-h-[2.05rem] overflow-hidden">
-                    <pre class="whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.35] text-primary/75">{message.text}</pre>
+                    <pre
+                      class="whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.35] text-primary/75">{message.text}</pre>
                     {#if showToolInputFade(message.text)}
-                      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-b from-transparent to-topbar"></div>
+                      <div
+                        class="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-b from-transparent to-topbar"
+                      ></div>
                     {/if}
                   </div>
                 </summary>
 
                 <div class="border-t border-edge/60 px-3 py-2">
-                  <pre class="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-primary">{message.text}</pre>
+                  <pre
+                    class="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-primary">{message.text}</pre>
                   {#if message.status === "inProgress"}
                     <div class="mt-2 text-[10px] uppercase tracking-[0.12em] text-muted">running</div>
                   {/if}
                   {#if result}
                     <div class="mt-3 border-t border-edge/60 pt-2">
                       <div class="mb-1 text-[10px] uppercase tracking-[0.12em] text-muted">Output</div>
-                      <pre class="max-h-[18rem] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-primary">{result.text}</pre>
+                      <pre
+                        class="max-h-[18rem] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-primary">{result.text}</pre>
                     </div>
                   {/if}
                 </div>
@@ -371,8 +385,7 @@
           value={composerText}
           oninput={handleComposerInput}
           onkeydown={handleComposerKeydown}
-          disabled={isSending}
-        ></textarea>
+          disabled={isSending}></textarea>
 
         {#if showComposerInterrupt}
           <button

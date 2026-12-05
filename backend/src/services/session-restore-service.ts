@@ -31,9 +31,7 @@ export function computeOpenBranches(input: {
 }): string[] {
   const resolvedProjectDir = resolve(input.projectDir);
   const openWindowNames = new Set(
-    input.windows
-      .filter((window) => window.sessionName === input.sessionName)
-      .map((window) => window.windowName),
+    input.windows.filter((window) => window.sessionName === input.sessionName).map((window) => window.windowName),
   );
 
   return input.worktrees
@@ -71,9 +69,7 @@ export interface SessionSnapshotDependencies {
  *  clobber the very data the restore needs. An empty open set is only written
  *  with `allowEmpty`, i.e. once a restore has succeeded, so sessions closed on
  *  purpose stay closed; otherwise the last non-empty snapshot is kept. */
-export async function saveOpenSessionsSnapshot(
-  deps: SessionSnapshotDependencies,
-): Promise<string[] | null> {
+export async function saveOpenSessionsSnapshot(deps: SessionSnapshotDependencies): Promise<string[] | null> {
   const projectRoot = resolve(deps.projectRoot);
   const sessionName = buildProjectSessionName(projectRoot);
 
@@ -157,9 +153,7 @@ async function listWindowsOrThrow(tmux: Pick<TmuxGateway, "listWindows">): Promi
 
 /** Re-open every saved session that is closed, one at a time; a failure to open
  *  one doesn't stop the others, but a failure to list tmux windows aborts the restore. */
-export async function restoreOpenSessions(
-  deps: RestoreSessionsDependencies,
-): Promise<RestoreSessionsResult> {
+export async function restoreOpenSessions(deps: RestoreSessionsDependencies): Promise<RestoreSessionsResult> {
   const result: RestoreSessionsResult = { restored: [], skipped: [], failed: [] };
   const branches = await deps.readSavedBranches();
   if (branches.length === 0) return result;
@@ -223,16 +217,21 @@ export function startSessionsWithRestore(deps: StartupRestoreDependencies): () =
     startMonitor(false);
   }, timeoutMs);
 
-  void deps.restore(() => stopped || timedOut)
+  void deps
+    .restore(() => stopped || timedOut)
     .then((result) => {
-      log.info(`[sessions:restore] project=${deps.label} restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`);
+      log.info(
+        `[sessions:restore] project=${deps.label} restored=${result.restored.length} skipped=${result.skipped.length} failed=${result.failed.length}`,
+      );
       for (const { branch, error } of result.failed) {
         log.warn(`[sessions:restore] project=${deps.label} branch=${branch} failed: ${error}`);
       }
       return !timedOut && result.failed.length === 0;
     })
     .catch((error: unknown) => {
-      log.error(`[sessions:restore] project=${deps.label} failed: ${error instanceof Error ? error.message : String(error)}`);
+      log.error(
+        `[sessions:restore] project=${deps.label} failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     })
     .then((succeeded) => {

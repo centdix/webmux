@@ -1,8 +1,4 @@
-import {
-  fetchIssueWithAttachments,
-  findLinkedGitHubPr,
-  type LinearIssueWithAttachments,
-} from "./linear-service";
+import { fetchIssueWithAttachments, findLinkedGitHubPr, type LinearIssueWithAttachments } from "./linear-service";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -51,9 +47,7 @@ export function applyFromLinearSeed(
   return { branch, mode, prompt };
 }
 
-export type BuildSeedResult =
-  | { ok: true; data: LinearSeedResult }
-  | { ok: false; error: string; status: number };
+export type BuildSeedResult = { ok: true; data: LinearSeedResult } | { ok: false; error: string; status: number };
 
 // ── Pure helpers ───────────────────────────────────────────────────────────
 
@@ -68,7 +62,9 @@ function buildIssueHeader(issue: LinearIssueWithAttachments): string {
   const lines: string[] = [];
   lines.push(`This worktree is for Linear issue **${issue.identifier}** — ${issue.url}`);
   lines.push("");
-  lines.push(`When opening a PR, reference \`Fixes ${issue.identifier}\` in the title or body so Linear links it back automatically (Linear also auto-links PRs on the branch \`${issue.branchName}\`).`);
+  lines.push(
+    `When opening a PR, reference \`Fixes ${issue.identifier}\` in the title or body so Linear links it back automatically (Linear also auto-links PRs on the branch \`${issue.branchName}\`).`,
+  );
   lines.push("");
   lines.push(`## Issue: ${issue.title}`);
   if (issue.description?.trim()) {

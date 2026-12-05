@@ -24,7 +24,11 @@ function legacyProjectRedirect(): Plugin {
         server.middlewares.use(async (req, res, next) => {
           const path = (req.url ?? "/").split("?")[0];
           const lastSegment = path.split("/").pop() ?? "";
-          if ((req.method !== "GET" && req.method !== "HEAD") || lastSegment.includes(".") || /^\/(@|api(\/|$)|src\/|node_modules\/)/.test(path)) {
+          if (
+            (req.method !== "GET" && req.method !== "HEAD") ||
+            lastSegment.includes(".") ||
+            /^\/(@|api(\/|$)|src\/|node_modules\/)/.test(path)
+          ) {
             next();
             return;
           }
@@ -63,7 +67,7 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
-    allowedHosts: ['diego-devbox'],
+    allowedHosts: ["diego-devbox"],
     port,
     proxy,
   },

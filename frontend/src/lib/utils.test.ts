@@ -69,14 +69,9 @@ describe("worktree selection persistence", () => {
   });
 
   it("keeps the current selection when that worktree still exists", () => {
-    expect(
-      resolveSelectedId(
-        "wt-last-used",
-        { id: "wt-last-used" },
-        [{ id: "wt-last-used", mux: "✗" }],
-        true,
-      ),
-    ).toBe("wt-last-used");
+    expect(resolveSelectedId("wt-last-used", { id: "wt-last-used" }, [{ id: "wt-last-used", mux: "✗" }], true)).toBe(
+      "wt-last-used",
+    );
   });
 
   it("falls back to an open worktree when the saved one is gone", () => {
@@ -159,9 +154,7 @@ describe("makeIdeUrl", () => {
   });
 
   it("builds an ssh cursor:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", "devbox", "cursor")).toBe(
-      "cursor://vscode-remote/ssh-remote+devbox/tmp/repo",
-    );
+    expect(makeIdeUrl("/tmp/repo", "devbox", "cursor")).toBe("cursor://vscode-remote/ssh-remote+devbox/tmp/repo");
   });
 
   it("builds a local vscode:// URL", () => {
@@ -169,9 +162,7 @@ describe("makeIdeUrl", () => {
   });
 
   it("builds an ssh vscode:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", "devbox", "vscode")).toBe(
-      "vscode://vscode-remote/ssh-remote+devbox/tmp/repo",
-    );
+    expect(makeIdeUrl("/tmp/repo", "devbox", "vscode")).toBe("vscode://vscode-remote/ssh-remote+devbox/tmp/repo");
   });
 });
 

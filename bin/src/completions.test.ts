@@ -3,7 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRANCH_COMMANDS, COMMANDS, CommandUsageError } from "./commands";
-import { extractBranches, generateCompletionScript, handleCompletions, listWorktreeBranches, runCompletionCommand } from "./completions";
+import {
+  extractBranches,
+  generateCompletionScript,
+  handleCompletions,
+  listWorktreeBranches,
+  runCompletionCommand,
+} from "./completions";
 
 describe("extractBranches", () => {
   const porcelain = [
@@ -22,18 +28,11 @@ describe("extractBranches", () => {
   ].join("\n");
 
   it("returns non-main, non-bare branches", () => {
-    expect(extractBranches(porcelain, "/repo")).toEqual([
-      "fix-bug",
-      "feature-auth",
-    ]);
+    expect(extractBranches(porcelain, "/repo")).toEqual(["fix-bug", "feature-auth"]);
   });
 
   it("returns all branches when mainWorktreePath is null", () => {
-    expect(extractBranches(porcelain, null)).toEqual([
-      "main",
-      "fix-bug",
-      "feature-auth",
-    ]);
+    expect(extractBranches(porcelain, null)).toEqual(["main", "fix-bug", "feature-auth"]);
   });
 
   it("falls back to basename when branch is missing", () => {
@@ -94,7 +93,9 @@ describe("generateCompletionScript", () => {
   const bash = generateCompletionScript("bash");
 
   it("lists every command of the table in both scripts", () => {
-    const bashCommands = bash.match(/COMP_CWORD} -eq 1 ]]; then\n\s+COMPREPLY=\(\$\(compgen -W "([^"]+)"/)?.[1]?.split(" ");
+    const bashCommands = bash
+      .match(/COMP_CWORD} -eq 1 ]]; then\n\s+COMPREPLY=\(\$\(compgen -W "([^"]+)"/)?.[1]
+      ?.split(" ");
     expect(bashCommands).toEqual(COMMANDS.map((command) => command.name));
     for (const command of COMMANDS) {
       expect(zsh).toContain(`    '${command.name}:${command.summary}'`);
@@ -114,11 +115,19 @@ describe("generateCompletionScript", () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-completion-"));
     try {
       await Bun.write(join(dir, "plan.md"), "# plan");
-      const complete = (words: string, cword: number): string => Bun.spawnSync(["bash", "-c", `${bash}\nCOMP_WORDS=(${words}); COMP_CWORD=${cword}; _webmux; printf '%s|' "\${COMPREPLY[@]}"`], {
-        cwd: dir,
-        stdout: "pipe",
-        stderr: "pipe",
-      }).stdout.toString();
+      const complete = (words: string, cword: number): string =>
+        Bun.spawnSync(
+          [
+            "bash",
+            "-c",
+            `${bash}\nCOMP_WORDS=(${words}); COMP_CWORD=${cword}; _webmux; printf '%s|' "\${COMPREPLY[@]}"`,
+          ],
+          {
+            cwd: dir,
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        ).stdout.toString();
       expect(complete('webmux artifact ""', 2)).toBe("add|ls|rm|");
       expect(complete('webmux port ""', 2)).toBe("get|ls|rm|");
       expect(complete('webmux artifact add ""', 3)).toBe("plan.md|");
@@ -135,7 +144,9 @@ describe("generateCompletionScript", () => {
   it("completes command names after help", () => {
     const names = COMMANDS.map((command) => command.name).join(" ");
     expect(zsh).toContain("    help)\n      if (( CURRENT == 3 )); then\n        _describe 'command' commands");
-    expect(bash).toContain(`    help)\n      if [[ \${COMP_CWORD} -eq 2 ]]; then\n        COMPREPLY=($(compgen -W "${names}" -- "\${cur}"))`);
+    expect(bash).toContain(
+      `    help)\n      if [[ \${COMP_CWORD} -eq 2 ]]; then\n        COMPREPLY=($(compgen -W "${names}" -- "\${cur}"))`,
+    );
   });
 });
 
@@ -160,7 +171,9 @@ describe("runCompletionCommand", () => {
 
   it("rejects a missing or unknown shell as a usage error", () => {
     expect(() => runCompletionCommand([])).toThrow(new CommandUsageError("Missing required argument: <bash|zsh>"));
-    expect(() => runCompletionCommand(["fish"])).toThrow(new CommandUsageError("Unknown shell: fish. Supported: bash, zsh"));
+    expect(() => runCompletionCommand(["fish"])).toThrow(
+      new CommandUsageError("Unknown shell: fish. Supported: bash, zsh"),
+    );
   });
 
   it("outputs zsh completion script", () => {
@@ -175,7 +188,9 @@ describe("runCompletionCommand", () => {
     expect(output).toContain("artifact:Register, list, or unregister a file shown in the dashboard");
     expect(output).toContain("'rm:Unregister an artifact (never deletes the file)'");
     expect(output).not.toContain('_webmux "$@"');
-    expect(output).toContain("'--all-projects:List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)'");
+    expect(output).toContain(
+      "'--all-projects:List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)'",
+    );
     spy.mockRestore();
   });
 

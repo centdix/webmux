@@ -199,9 +199,7 @@ describe("updateInstalledService", () => {
     // never corrupt ExecStart.
     expect(await Bun.file(service.filePath).text()).toBe(originalContent);
     // Only the restart should fire — no daemon-reload.
-    expect(calls).toEqual([
-      { bin: "systemctl", args: ["--user", "restart", "webmux-orch"] },
-    ]);
+    expect(calls).toEqual([{ bin: "systemctl", args: ["--user", "restart", "webmux-orch"] }]);
   });
 
   it("skips reload when regenerated content matches existing", async () => {
@@ -213,9 +211,7 @@ describe("updateInstalledService", () => {
 
     expect(outcome.regenerated).toBe(false);
     expect(outcome.restarted).toBe(true);
-    expect(calls).toEqual([
-      { bin: "systemctl", args: ["--user", "restart", "webmux-orch"] },
-    ]);
+    expect(calls).toEqual([{ bin: "systemctl", args: ["--user", "restart", "webmux-orch"] }]);
   });
 
   it("regenerates + reloads + restarts when webmuxPath changes", async () => {
@@ -251,9 +247,7 @@ describe("updateInstalledService", () => {
     expect(outcome.regenerated).toBe(true);
     expect(outcome.restarted).toBe(false);
     expect(outcome.error).toContain("reload broke");
-    expect(calls).toEqual([
-      { bin: "systemctl", args: ["--user", "daemon-reload"] },
-    ]);
+    expect(calls).toEqual([{ bin: "systemctl", args: ["--user", "daemon-reload"] }]);
   });
 
   it("surfaces a launchctl load recovery hint when reload fails", async () => {

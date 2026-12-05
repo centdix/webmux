@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeWorktreeMeta } from "../adapters/fs";
 import { resolveWorktreeGitDir } from "../adapters/git";
-import {
-  runOneshotWatch,
-  resetOneshotWatcherState,
-} from "../services/oneshot-watcher-service";
+import { runOneshotWatch, resetOneshotWatcherState } from "../services/oneshot-watcher-service";
 import type {
   AgentLifecycle,
   ManagedWorktreeRuntimeState,
@@ -78,8 +75,7 @@ function makeRuntime(worktrees: ManagedWorktreeRuntimeState[]): ProjectRuntime {
   // place so a follow-up listWorktrees() reflects the disarm.
   return {
     listWorktrees: () => worktrees,
-    getWorktree: (worktreeId: string) =>
-      worktrees.find((wt) => wt.worktreeId === worktreeId) ?? null,
+    getWorktree: (worktreeId: string) => worktrees.find((wt) => wt.worktreeId === worktreeId) ?? null,
     setOneshot: (
       worktreeId: string,
       oneshot: ManagedWorktreeRuntimeState["oneshot"],
@@ -209,7 +205,9 @@ describe("oneshot-watcher-service", () => {
 
   it("still disarms when closeWorktree throws", async () => {
     const lc = makeLifecycle();
-    lc.service.closeWorktree = mock(async () => { throw new Error("tmux gone"); });
+    lc.service.closeWorktree = mock(async () => {
+      throw new Error("tmux gone");
+    });
     await runOneshotWatch({
       projectRuntime: makeRuntime([makeWorktree({ branch: "feat/a", lifecycle: "stopped" })]),
       lifecycleService: lc.service,
@@ -307,7 +305,9 @@ describe("oneshot-watcher-service", () => {
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,
       readWorktreeMeta: async () => makeMeta({ autoCloseOnDone: true }),
-      refreshPrs: async () => { throw new Error("gh down"); },
+      refreshPrs: async () => {
+        throw new Error("gh down");
+      },
       idleGraceMs: 0,
       now: () => 0,
     });
@@ -336,7 +336,12 @@ describe("oneshot-watcher-service", () => {
 
   it("watches a ui-created worktree reopened in oneshot mode", async () => {
     const lc = makeLifecycle();
-    const worktree = makeWorktree({ branch: "feat/a", source: "ui", lifecycle: "stopped", oneshot: { autoCloseOnDone: true } });
+    const worktree = makeWorktree({
+      branch: "feat/a",
+      source: "ui",
+      lifecycle: "stopped",
+      oneshot: { autoCloseOnDone: true },
+    });
     await runOneshotWatch({
       projectRuntime: makeRuntime([worktree]),
       lifecycleService: lc.service,

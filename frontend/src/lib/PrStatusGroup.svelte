@@ -34,7 +34,9 @@
 </script>
 
 <div
-  class="shrink-0 inline-flex min-w-0 items-stretch overflow-hidden rounded-full border text-[10px] font-medium leading-none {prStatusShellClass(pr)}"
+  class="shrink-0 inline-flex min-w-0 items-stretch overflow-hidden rounded-full border text-[10px] font-medium leading-none {prStatusShellClass(
+    pr,
+  )}"
 >
   <a
     href={pr.url}

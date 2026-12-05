@@ -48,9 +48,7 @@ export interface UnpushedCommit {
   message: string;
 }
 
-export type TryGitCommandResult =
-  | { ok: true; stdout: string }
-  | { ok: false; stderr: string };
+export type TryGitCommandResult = { ok: true; stdout: string } | { ok: false; stderr: string };
 
 export interface RemoveGitWorktreeDeps {
   tryRunGit?: (args: string[], cwd: string) => Promise<TryGitCommandResult>;
@@ -81,8 +79,7 @@ export interface GitGateway {
 }
 
 type GitProcessResult =
-  | { spawned: true; exitCode: number; stdout: string; stderr: string }
-  | { spawned: false; stderr: string };
+  { spawned: true; exitCode: number; stdout: string; stderr: string } | { spawned: false; stderr: string };
 
 /** Every git command runs through Bun.spawn: a spawnSync would block the server's
  *  event loop (terminal output included) for as long as git runs. */
@@ -280,13 +277,15 @@ export async function listRemoteGitBranches(cwd: string): Promise<string[]> {
   // A failed fetch (e.g. no network) still lists whatever is cached locally.
   await tryRunGit(["fetch", "--prune", "origin"], cwd);
   const output = await runGit(["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"], cwd);
-  return output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line) => line.replace(/^origin\//, ""))
-    // Defensive: some repos expose a bare symbolic `origin` ref alongside origin/*.
-    .filter((name) => name !== "HEAD" && name !== "origin");
+  return (
+    output
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .map((line) => line.replace(/^origin\//, ""))
+      // Defensive: some repos expose a bare symbolic `origin` ref alongside origin/*.
+      .filter((name) => name !== "HEAD" && name !== "origin")
+  );
 }
 
 export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
@@ -316,10 +315,12 @@ export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeSta
 /** Counts the commits on HEAD that removing the worktree would lose: those on
  *  no remote-tracking branch and in none of `baseBranches` (the missing ones are ignored). */
 export async function countGitUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number> {
-  const bases = await Promise.all(baseBranches.map(async (branch) => {
-    const resolved = await tryRunGit(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`], cwd);
-    return resolved.ok ? resolved.stdout : null;
-  }));
+  const bases = await Promise.all(
+    baseBranches.map(async (branch) => {
+      const resolved = await tryRunGit(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`], cwd);
+      return resolved.ok ? resolved.stdout : null;
+    }),
+  );
   const existing = bases.filter((commit): commit is string => commit !== null);
   const output = await runGit(["rev-list", "--count", "HEAD", "--not", "--remotes", ...existing], cwd);
   return parseInt(output, 10) || 0;

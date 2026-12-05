@@ -28,7 +28,8 @@ describe("ProjectCache", () => {
   it("reloads after maxAge or an invalidate, and not after a fresh failure", async () => {
     vi.useFakeTimers();
     const onError = vi.fn();
-    const load = vi.fn<(project: string) => Promise<number>>()
+    const load = vi
+      .fn<(project: string) => Promise<number>>()
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValue(1);
     const cache = new ProjectCache(load, { maxAgeMs: 1000, onError });
@@ -50,7 +51,8 @@ describe("ProjectCache", () => {
 
   it("keeps the newest load when an older one resolves after it", async () => {
     let resolveStale!: (value: string) => void;
-    const load = vi.fn<(project: string) => Promise<string>>()
+    const load = vi
+      .fn<(project: string) => Promise<string>>()
       .mockReturnValueOnce(new Promise((resolve) => (resolveStale = resolve)))
       .mockResolvedValueOnce("fresh");
     const cache = new ProjectCache(load, { maxAgeMs: Infinity });
@@ -67,7 +69,8 @@ describe("ProjectCache", () => {
 
   it("update during an in-flight load wins", async () => {
     let resolveStale!: (value: { agents: number }) => void;
-    const load = vi.fn<(project: string) => Promise<{ agents: number }>>()
+    const load = vi
+      .fn<(project: string) => Promise<{ agents: number }>>()
       .mockResolvedValueOnce({ agents: 1 })
       .mockReturnValueOnce(new Promise((resolve) => (resolveStale = resolve)));
     const cache = new ProjectCache(load, { maxAgeMs: Infinity });

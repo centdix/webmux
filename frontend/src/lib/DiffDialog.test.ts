@@ -50,8 +50,8 @@ describe("DiffDialog", () => {
       },
     });
 
-    const statusOutput = await screen.findByText((_content, node) =>
-      node?.tagName === "PRE" && node.textContent?.includes("src/new-file.ts") === true
+    const statusOutput = await screen.findByText(
+      (_content, node) => node?.tagName === "PRE" && node.textContent?.includes("src/new-file.ts") === true,
     );
 
     expect(projectApi).toHaveBeenCalledWith("myproject");
@@ -59,10 +59,7 @@ describe("DiffDialog", () => {
     expect(screen.getByRole("button", { name: "Git status (2)" })).toHaveClass("active");
     expect(statusOutput.textContent).toContain("A  src/new-file.ts");
     expect(statusOutput.textContent).toContain("D  src/old-file.ts");
-    expect(screen.getByRole("link", { name: "Cursor" })).toHaveAttribute(
-      "href",
-      "cursor://file/tmp/feature/status",
-    );
+    expect(screen.getByRole("link", { name: "Cursor" })).toHaveAttribute("href", "cursor://file/tmp/feature/status");
   });
 
   it("shows a VS Code link when the ideUrl uses the vscode scheme", async () => {
@@ -85,10 +82,7 @@ describe("DiffDialog", () => {
 
     await screen.findByRole("button", { name: "Git status (1)" });
 
-    expect(screen.getByRole("link", { name: "VS Code" })).toHaveAttribute(
-      "href",
-      "vscode://file/tmp/feature/status",
-    );
+    expect(screen.getByRole("link", { name: "VS Code" })).toHaveAttribute("href", "vscode://file/tmp/feature/status");
   });
 
   it("renders uncommitted diffs with the app's dark color scheme", async () => {

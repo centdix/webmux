@@ -116,7 +116,10 @@ export const AvailableBranchesQuerySchema = z.object({
 
 const NumberLikePathParamSchema = z.union([
   z.number().int().nonnegative(),
-  z.string().regex(/^\d+$/).transform((value) => Number(value)),
+  z
+    .string()
+    .regex(/^\d+$/)
+    .transform((value) => Number(value)),
 ]);
 
 export const BranchListResponseSchema = z.object({
@@ -237,12 +240,7 @@ export const PullMainRequestSchema = z.object({
   repo: z.string().optional(),
 });
 
-export const PullMainStatusSchema = z.enum([
-  "updated",
-  "already_up_to_date",
-  "fetch_failed",
-  "merge_failed",
-]);
+export const PullMainStatusSchema = z.enum(["updated", "already_up_to_date", "fetch_failed", "merge_failed"]);
 
 export const PullMainResponseSchema = z.object({
   status: PullMainStatusSchema,

@@ -224,7 +224,8 @@
     const inFlight = availableBranchRequests[key];
     if (inFlight) return inFlight;
 
-    const request = projectApi(targetProject).fetchAvailableBranches({ query: { includeRemote } })
+    const request = projectApi(targetProject)
+      .fetchAvailableBranches({ query: { includeRemote } })
       .then((data) => {
         availableBranchCache[key] = data.branches;
         return data.branches;
@@ -243,7 +244,8 @@
     const inFlight = baseBranchRequests[targetProject];
     if (inFlight) return inFlight;
 
-    const request = projectApi(targetProject).fetchBaseBranches()
+    const request = projectApi(targetProject)
+      .fetchBaseBranches()
       .then((data) => {
         baseBranchCache[targetProject] = data.branches;
         return data.branches;
@@ -582,11 +584,12 @@
   async function handleCreate(request: CreateWorktreeRequest) {
     const targetProject = createProject;
     const shouldAutoSelectCreatedWorktree = selectedWorktree == null;
-    const requestedAgentIds = request.agents && request.agents.length > 0
-      ? request.agents
-      : request.agent
-        ? [request.agent]
-        : [createConfig.defaultAgentId];
+    const requestedAgentIds =
+      request.agents && request.agents.length > 0
+        ? request.agents
+        : request.agent
+          ? [request.agent]
+          : [createConfig.defaultAgentId];
     const expectedCreatedCount = requestedAgentIds.length;
     pendingCreateCount += expectedCreatedCount;
     const created: WorktreeRef = { project: targetProject, id: randomUuid() };
@@ -753,9 +756,15 @@
   function handleKeydown(e: KeyboardEvent) {
     // Ignore shortcuts when a dialog is open (let dialog handle its own keys)
     if (
-      createDialogOpen || removeWorktree || pull.target || removal.target || showAddProjectDialog
-      || detailIssue || showSettingsDialog
-    ) return;
+      createDialogOpen ||
+      removeWorktree ||
+      pull.target ||
+      removal.target ||
+      showAddProjectDialog ||
+      detailIssue ||
+      showSettingsDialog
+    )
+      return;
 
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
@@ -838,7 +847,10 @@
   });
 </script>
 
-<div class="flex h-dvh bg-surface text-primary {isResizingSidebar ? 'select-none' : ''}" style={isResizingSidebar ? 'cursor: col-resize' : ''}>
+<div
+  class="flex h-dvh bg-surface text-primary {isResizingSidebar ? 'select-none' : ''}"
+  style={isResizingSidebar ? "cursor: col-resize" : ""}
+>
   <!-- Sidebar: fixed overlay on mobile, static on desktop -->
   {#if !isMobile || sidebarOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -855,7 +867,7 @@
       class="{isMobile
         ? 'fixed inset-0 z-50 w-full'
         : ''} bg-sidebar border-r border-edge flex overflow-hidden shrink-0"
-      style={isMobile ? '' : `width: ${sidebarWidth}px`}
+      style={isMobile ? "" : `width: ${sidebarWidth}px`}
     >
       <ProjectRail
         items={railItems}
@@ -916,8 +928,8 @@
                   searchQuery = "";
                   worktreeSearchInput?.focus();
                 }}
-                aria-label="Clear worktree search"
-              >&times;</button>
+                aria-label="Clear worktree search">&times;</button
+              >
             {/if}
           </div>
         </div>
@@ -1142,8 +1154,12 @@
     initialLabel={labelWorktree.label}
     loading={labelLoading}
     error={labelError}
-    onconfirm={(label) => { void handleLabelChange(label); }}
-    onclear={() => { void handleLabelChange(null); }}
+    onconfirm={(label) => {
+      void handleLabelChange(label);
+    }}
+    onclear={() => {
+      void handleLabelChange(null);
+    }}
     oncancel={() => {
       labelRef = null;
       labelError = "";
@@ -1159,7 +1175,9 @@
     isOpen={profileWorktree.mux === "✓"}
     loading={profileLoading}
     error={profileError}
-    onconfirm={(profile) => { void handleProfileChange(profile); }}
+    onconfirm={(profile) => {
+      void handleProfileChange(profile);
+    }}
     oncancel={() => {
       profileRef = null;
       profileError = "";

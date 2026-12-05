@@ -53,9 +53,7 @@ export interface CodexAppServerCommandExecutionItem {
 }
 
 export type CodexAppServerPatchChangeKind =
-  | { type: "add" }
-  | { type: "delete" }
-  | { type: "update"; move_path: string | null };
+  { type: "add" } | { type: "delete" } | { type: "update"; move_path: string | null };
 
 export type CodexAppServerPatchApplyStatus = "inProgress" | "completed" | "failed" | "declined";
 
@@ -101,8 +99,7 @@ export interface CodexAppServerMcpToolCallItem {
 export type CodexAppServerDynamicToolCallStatus = "inProgress" | "completed" | "failed";
 
 export type CodexAppServerDynamicToolCallContentItem =
-  | { type: "inputText"; text: string }
-  | { type: "inputImage"; imageUrl: string };
+  { type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string };
 
 export interface CodexAppServerDynamicToolCallItem {
   type: "dynamicToolCall";
@@ -311,54 +308,62 @@ const CodexAppServerUserMessageItemSchema: z.ZodType<CodexAppServerUserMessageIt
   id: z.string(),
   content: z.array(CodexAppServerContentItemSchema),
 });
-const CodexAppServerAgentMessageItemSchema: z.ZodType<CodexAppServerAgentMessageItem, z.ZodTypeDef, unknown> = z.object({
-  type: z.literal("agentMessage"),
-  id: z.string(),
-  text: z.string().optional(),
-  message: z.string().optional(),
-  phase: z.string().nullable().optional(),
-  memoryCitation: UnknownValueSchema.optional(),
-});
+const CodexAppServerAgentMessageItemSchema: z.ZodType<CodexAppServerAgentMessageItem, z.ZodTypeDef, unknown> = z.object(
+  {
+    type: z.literal("agentMessage"),
+    id: z.string(),
+    text: z.string().optional(),
+    message: z.string().optional(),
+    phase: z.string().nullable().optional(),
+    memoryCitation: UnknownValueSchema.optional(),
+  },
+);
 const CodexAppServerCommandActionSchema: z.ZodType<CodexAppServerCommandAction, z.ZodTypeDef, unknown> = z.object({
   type: z.string(),
   command: z.string().optional(),
   path: z.string().nullable().optional(),
 });
-const CodexAppServerCommandExecutionItemSchema: z.ZodType<CodexAppServerCommandExecutionItem, z.ZodTypeDef, unknown> = z.object({
-  type: z.literal("commandExecution"),
-  id: z.string(),
-  command: z.string(),
-  cwd: z.string().nullable(),
-  status: z.enum(["inProgress", "completed", "failed", "declined"]),
-  commandActions: z.array(CodexAppServerCommandActionSchema).default([]),
-  aggregatedOutput: z.string().nullable(),
-  exitCode: z.number().nullable(),
-  durationMs: z.number().nullable(),
-});
+const CodexAppServerCommandExecutionItemSchema: z.ZodType<CodexAppServerCommandExecutionItem, z.ZodTypeDef, unknown> =
+  z.object({
+    type: z.literal("commandExecution"),
+    id: z.string(),
+    command: z.string(),
+    cwd: z.string().nullable(),
+    status: z.enum(["inProgress", "completed", "failed", "declined"]),
+    commandActions: z.array(CodexAppServerCommandActionSchema).default([]),
+    aggregatedOutput: z.string().nullable(),
+    exitCode: z.number().nullable(),
+    durationMs: z.number().nullable(),
+  });
 const CodexAppServerPatchChangeKindSchema: z.ZodType<CodexAppServerPatchChangeKind, z.ZodTypeDef, unknown> = z.union([
   z.object({ type: z.literal("add") }),
   z.object({ type: z.literal("delete") }),
   z.object({ type: z.literal("update"), move_path: z.string().nullable() }),
 ]);
-const CodexAppServerFileUpdateChangeSchema: z.ZodType<CodexAppServerFileUpdateChange, z.ZodTypeDef, unknown> = z.object({
-  path: z.string(),
-  kind: CodexAppServerPatchChangeKindSchema,
-  diff: z.string(),
-});
+const CodexAppServerFileUpdateChangeSchema: z.ZodType<CodexAppServerFileUpdateChange, z.ZodTypeDef, unknown> = z.object(
+  {
+    path: z.string(),
+    kind: CodexAppServerPatchChangeKindSchema,
+    diff: z.string(),
+  },
+);
 const CodexAppServerFileChangeItemSchema: z.ZodType<CodexAppServerFileChangeItem, z.ZodTypeDef, unknown> = z.object({
   type: z.literal("fileChange"),
   id: z.string(),
   changes: z.array(CodexAppServerFileUpdateChangeSchema),
   status: z.enum(["inProgress", "completed", "failed", "declined"]),
 });
-const CodexAppServerMcpToolCallResultSchema: z.ZodType<CodexAppServerMcpToolCallResult, z.ZodTypeDef, unknown> = z.object({
-  content: z.array(JsonValueSchema),
-  structuredContent: JsonValueSchema,
-  _meta: JsonValueSchema,
-});
-const CodexAppServerMcpToolCallErrorSchema: z.ZodType<CodexAppServerMcpToolCallError, z.ZodTypeDef, unknown> = z.object({
-  message: z.string(),
-});
+const CodexAppServerMcpToolCallResultSchema: z.ZodType<CodexAppServerMcpToolCallResult, z.ZodTypeDef, unknown> =
+  z.object({
+    content: z.array(JsonValueSchema),
+    structuredContent: JsonValueSchema,
+    _meta: JsonValueSchema,
+  });
+const CodexAppServerMcpToolCallErrorSchema: z.ZodType<CodexAppServerMcpToolCallError, z.ZodTypeDef, unknown> = z.object(
+  {
+    message: z.string(),
+  },
+);
 const CodexAppServerMcpToolCallItemSchema: z.ZodType<CodexAppServerMcpToolCallItem, z.ZodTypeDef, unknown> = z.object({
   type: z.literal("mcpToolCall"),
   id: z.string(),
@@ -372,21 +377,26 @@ const CodexAppServerMcpToolCallItemSchema: z.ZodType<CodexAppServerMcpToolCallIt
   error: CodexAppServerMcpToolCallErrorSchema.nullable(),
   durationMs: z.number().nullable(),
 });
-const CodexAppServerDynamicToolCallContentItemSchema: z.ZodType<CodexAppServerDynamicToolCallContentItem, z.ZodTypeDef, unknown> = z.union([
+const CodexAppServerDynamicToolCallContentItemSchema: z.ZodType<
+  CodexAppServerDynamicToolCallContentItem,
+  z.ZodTypeDef,
+  unknown
+> = z.union([
   z.object({ type: z.literal("inputText"), text: z.string() }),
   z.object({ type: z.literal("inputImage"), imageUrl: z.string() }),
 ]);
-const CodexAppServerDynamicToolCallItemSchema: z.ZodType<CodexAppServerDynamicToolCallItem, z.ZodTypeDef, unknown> = z.object({
-  type: z.literal("dynamicToolCall"),
-  id: z.string(),
-  namespace: z.string().nullable(),
-  tool: z.string(),
-  arguments: JsonValueSchema,
-  status: z.enum(["inProgress", "completed", "failed"]),
-  contentItems: z.array(CodexAppServerDynamicToolCallContentItemSchema).nullable(),
-  success: z.boolean().nullable(),
-  durationMs: z.number().nullable(),
-});
+const CodexAppServerDynamicToolCallItemSchema: z.ZodType<CodexAppServerDynamicToolCallItem, z.ZodTypeDef, unknown> =
+  z.object({
+    type: z.literal("dynamicToolCall"),
+    id: z.string(),
+    namespace: z.string().nullable(),
+    tool: z.string(),
+    arguments: JsonValueSchema,
+    status: z.enum(["inProgress", "completed", "failed"]),
+    contentItems: z.array(CodexAppServerDynamicToolCallContentItemSchema).nullable(),
+    success: z.boolean().nullable(),
+    durationMs: z.number().nullable(),
+  });
 const CodexAppServerWebSearchActionSchema: z.ZodType<CodexAppServerWebSearchAction, z.ZodTypeDef, unknown> = z.union([
   z.object({ type: z.literal("search"), query: z.string().nullable(), queries: z.array(z.string()).nullable() }),
   z.object({ type: z.literal("openPage"), url: z.string().nullable() }),
@@ -428,71 +438,77 @@ const CodexAppServerThreadItemSchema: z.ZodType<CodexAppServerThreadItem, z.ZodT
   CodexAppServerIgnoredItemSchema,
   CodexAppServerGenericItemSchema,
 ]);
-const CodexAppServerTurnSchema: z.ZodType<CodexAppServerTurn, z.ZodTypeDef, unknown> = z.object({
-  id: z.string(),
-  items: z.array(CodexAppServerThreadItemSchema),
-  status: z.string(),
-  error: UnknownValueSchema,
-  startedAt: z.number().nullable(),
-  completedAt: z.number().nullable(),
-  durationMs: z.number().nullable(),
-}).transform((value) => ({
-  id: value.id,
-  items: value.items,
-  status: value.status,
-  error: value.error,
-  startedAt: value.startedAt,
-  completedAt: value.completedAt,
-  durationMs: value.durationMs,
-}));
+const CodexAppServerTurnSchema: z.ZodType<CodexAppServerTurn, z.ZodTypeDef, unknown> = z
+  .object({
+    id: z.string(),
+    items: z.array(CodexAppServerThreadItemSchema),
+    status: z.string(),
+    error: UnknownValueSchema,
+    startedAt: z.number().nullable(),
+    completedAt: z.number().nullable(),
+    durationMs: z.number().nullable(),
+  })
+  .transform((value) => ({
+    id: value.id,
+    items: value.items,
+    status: value.status,
+    error: value.error,
+    startedAt: value.startedAt,
+    completedAt: value.completedAt,
+    durationMs: value.durationMs,
+  }));
 const CodexAppServerThreadStatusSchema: z.ZodType<CodexAppServerThreadStatus, z.ZodTypeDef, unknown> = z.object({
   type: z.string(),
   activeFlags: z.array(z.string()).optional(),
 });
-const CodexAppServerThreadSchema: z.ZodType<CodexAppServerThread, z.ZodTypeDef, unknown> = z.object({
-  id: z.string(),
-  forkedFromId: z.string().nullable(),
-  preview: z.string(),
-  ephemeral: z.boolean(),
-  modelProvider: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  status: CodexAppServerThreadStatusSchema,
-  path: z.string().nullable(),
-  cwd: z.string(),
-  cliVersion: z.string(),
-  source: z.string(),
-  agentNickname: z.string().nullable(),
-  agentRole: z.string().nullable(),
-  gitInfo: UnknownValueSchema,
-  name: z.string().nullable(),
-  turns: z.array(CodexAppServerTurnSchema),
-}).transform((value) => ({
-  id: value.id,
-  forkedFromId: value.forkedFromId,
-  preview: value.preview,
-  ephemeral: value.ephemeral,
-  modelProvider: value.modelProvider,
-  createdAt: value.createdAt,
-  updatedAt: value.updatedAt,
-  status: value.status,
-  path: value.path,
-  cwd: value.cwd,
-  cliVersion: value.cliVersion,
-  source: value.source,
-  agentNickname: value.agentNickname,
-  agentRole: value.agentRole,
-  gitInfo: value.gitInfo,
-  name: value.name,
-  turns: value.turns,
-}));
-const CodexAppServerThreadListResponseSchema: z.ZodType<CodexAppServerThreadListResponse, z.ZodTypeDef, unknown> = z.object({
-  data: z.array(CodexAppServerThreadSchema),
-  nextCursor: z.string().nullable(),
-});
-const CodexAppServerThreadReadResponseSchema: z.ZodType<CodexAppServerThreadReadResponse, z.ZodTypeDef, unknown> = z.object({
-  thread: CodexAppServerThreadSchema,
-});
+const CodexAppServerThreadSchema: z.ZodType<CodexAppServerThread, z.ZodTypeDef, unknown> = z
+  .object({
+    id: z.string(),
+    forkedFromId: z.string().nullable(),
+    preview: z.string(),
+    ephemeral: z.boolean(),
+    modelProvider: z.string(),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+    status: CodexAppServerThreadStatusSchema,
+    path: z.string().nullable(),
+    cwd: z.string(),
+    cliVersion: z.string(),
+    source: z.string(),
+    agentNickname: z.string().nullable(),
+    agentRole: z.string().nullable(),
+    gitInfo: UnknownValueSchema,
+    name: z.string().nullable(),
+    turns: z.array(CodexAppServerTurnSchema),
+  })
+  .transform((value) => ({
+    id: value.id,
+    forkedFromId: value.forkedFromId,
+    preview: value.preview,
+    ephemeral: value.ephemeral,
+    modelProvider: value.modelProvider,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    status: value.status,
+    path: value.path,
+    cwd: value.cwd,
+    cliVersion: value.cliVersion,
+    source: value.source,
+    agentNickname: value.agentNickname,
+    agentRole: value.agentRole,
+    gitInfo: value.gitInfo,
+    name: value.name,
+    turns: value.turns,
+  }));
+const CodexAppServerThreadListResponseSchema: z.ZodType<CodexAppServerThreadListResponse, z.ZodTypeDef, unknown> =
+  z.object({
+    data: z.array(CodexAppServerThreadSchema),
+    nextCursor: z.string().nullable(),
+  });
+const CodexAppServerThreadReadResponseSchema: z.ZodType<CodexAppServerThreadReadResponse, z.ZodTypeDef, unknown> =
+  z.object({
+    thread: CodexAppServerThreadSchema,
+  });
 const CodexAppServerThreadContextSchema: z.ZodType<CodexAppServerThreadContext, z.ZodTypeDef, unknown> = z.object({
   thread: CodexAppServerThreadSchema,
   model: z.string(),
@@ -506,9 +522,10 @@ const CodexAppServerThreadContextSchema: z.ZodType<CodexAppServerThreadContext, 
   }),
   reasoningEffort: z.string().nullable(),
 });
-const CodexAppServerTurnStartResponseSchema: z.ZodType<CodexAppServerTurnStartResponse, z.ZodTypeDef, unknown> = z.object({
-  turn: CodexAppServerTurnSchema,
-});
+const CodexAppServerTurnStartResponseSchema: z.ZodType<CodexAppServerTurnStartResponse, z.ZodTypeDef, unknown> =
+  z.object({
+    turn: CodexAppServerTurnSchema,
+  });
 const CodexAppServerInitializeResponseSchema = z.object({
   userAgent: z.string(),
   codexHome: z.string(),
@@ -516,17 +533,12 @@ const CodexAppServerInitializeResponseSchema = z.object({
   platformOs: z.string(),
 });
 
-export function readCodexAppServerStdoutLines(input: {
-  decoder: TextDecoder;
-  buffer: string;
-  chunk?: Uint8Array;
-}): {
+export function readCodexAppServerStdoutLines(input: { decoder: TextDecoder; buffer: string; chunk?: Uint8Array }): {
   buffer: string;
   lines: string[];
 } {
-  let buffer = input.buffer + (
-    input.chunk ? input.decoder.decode(input.chunk, { stream: true }) : input.decoder.decode()
-  );
+  let buffer =
+    input.buffer + (input.chunk ? input.decoder.decode(input.chunk, { stream: true }) : input.decoder.decode());
   const lines: string[] = [];
 
   while (true) {
@@ -777,11 +789,7 @@ export class CodexAppServerClient implements CodexAppServerGateway {
 
     const responseError = this.readResponseError(raw);
     if (responseError) {
-      pending.reject(new CodexAppServerRequestError(
-        responseError.message,
-        responseError.code,
-        responseError.data,
-      ));
+      pending.reject(new CodexAppServerRequestError(responseError.message, responseError.code, responseError.data));
       return;
     }
 

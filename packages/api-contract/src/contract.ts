@@ -135,435 +135,441 @@ const commonErrorResponses = {
   503: ErrorResponseSchema,
 } as const;
 
-export const projectContract = c.router({
-  fetchConfig: {
-    method: "GET",
-    path: projectApiPaths.fetchConfig,
-    responses: {
-      200: AppConfigSchema,
+export const projectContract = c.router(
+  {
+    fetchConfig: {
+      method: "GET",
+      path: projectApiPaths.fetchConfig,
+      responses: {
+        200: AppConfigSchema,
+      },
+    },
+    fetchAvailableBranches: {
+      method: "GET",
+      path: projectApiPaths.fetchAvailableBranches,
+      query: AvailableBranchesQuerySchema,
+      responses: {
+        200: BranchListResponseSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchBaseBranches: {
+      method: "GET",
+      path: projectApiPaths.fetchBaseBranches,
+      responses: {
+        200: BranchListResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchProject: {
+      method: "GET",
+      path: projectApiPaths.fetchProject,
+      responses: {
+        200: ProjectSnapshotSchema,
+        500: ErrorResponseSchema,
+        502: ErrorResponseSchema,
+      },
+    },
+    attachAgentsWorktreeConversation: {
+      method: "POST",
+      path: projectApiPaths.attachAgentsWorktreeConversation,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentsUiWorktreeConversationResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchAgentsWorktreeConversationHistory: {
+      method: "GET",
+      path: projectApiPaths.fetchAgentsWorktreeConversationHistory,
+      pathParams: WorktreeIdParamsSchema,
+      responses: {
+        200: AgentsUiWorktreeConversationResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    sendAgentsWorktreeConversationMessage: {
+      method: "POST",
+      path: projectApiPaths.sendAgentsWorktreeConversationMessage,
+      pathParams: WorktreeIdParamsSchema,
+      body: AgentsSendMessageRequestSchema,
+      responses: {
+        200: AgentsUiSendMessageResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    interruptAgentsWorktreeConversation: {
+      method: "POST",
+      path: projectApiPaths.interruptAgentsWorktreeConversation,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentsUiInterruptResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchWorktrees: {
+      method: "GET",
+      path: projectApiPaths.fetchWorktrees,
+      responses: {
+        200: WorktreeListResponseSchema,
+        500: ErrorResponseSchema,
+        502: ErrorResponseSchema,
+      },
+    },
+    createWorktree: {
+      method: "POST",
+      path: projectApiPaths.createWorktree,
+      body: CreateWorktreeRequestSchema,
+      responses: {
+        201: CreateWorktreeResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    pruneWorktrees: {
+      method: "POST",
+      path: projectApiPaths.pruneWorktrees,
+      body: PruneWorktreesRequestSchema,
+      responses: {
+        200: PruneWorktreesResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    removeWorktree: {
+      method: "DELETE",
+      path: projectApiPaths.removeWorktree,
+      pathParams: WorktreeIdParamsSchema,
+      body: RemoveWorktreeRequestSchema,
+      responses: {
+        200: RemoveWorktreeResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    openWorktree: {
+      method: "POST",
+      path: projectApiPaths.openWorktree,
+      pathParams: WorktreeIdParamsSchema,
+      body: OpenWorktreeRequestSchema,
+      responses: {
+        200: OpenWorktreeResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    closeWorktree: {
+      method: "POST",
+      path: projectApiPaths.closeWorktree,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    refreshWorktreeAgentTerminal: {
+      method: "POST",
+      path: projectApiPaths.refreshWorktreeAgentTerminal,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setWorktreeArchived: {
+      method: "PUT",
+      path: projectApiPaths.setWorktreeArchived,
+      pathParams: WorktreeIdParamsSchema,
+      body: SetWorktreeArchivedRequestSchema,
+      responses: {
+        200: SetWorktreeArchivedResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setWorktreeLabel: {
+      method: "PUT",
+      path: projectApiPaths.setWorktreeLabel,
+      pathParams: WorktreeIdParamsSchema,
+      body: SetWorktreeLabelRequestSchema,
+      responses: {
+        200: SetWorktreeLabelResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setWorktreeProfile: {
+      method: "PUT",
+      path: projectApiPaths.setWorktreeProfile,
+      pathParams: WorktreeIdParamsSchema,
+      body: SetWorktreeProfileRequestSchema,
+      responses: {
+        200: SetWorktreeProfileResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    sendWorktreePrompt: {
+      method: "POST",
+      path: projectApiPaths.sendWorktreePrompt,
+      pathParams: WorktreeIdParamsSchema,
+      body: SendWorktreePromptRequestSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    createWorktreeTab: {
+      method: "POST",
+      path: projectApiPaths.createWorktreeTab,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        201: CreateTabResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    selectWorktreeTab: {
+      method: "POST",
+      path: projectApiPaths.selectWorktreeTab,
+      pathParams: WorktreeTabParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    deleteWorktreeTab: {
+      method: "DELETE",
+      path: projectApiPaths.deleteWorktreeTab,
+      pathParams: WorktreeTabParamsSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    registerWorktreePort: {
+      method: "POST",
+      path: projectApiPaths.worktreePorts,
+      pathParams: WorktreeIdParamsSchema,
+      body: RegisterWorktreePortRequestSchema,
+      responses: {
+        200: RegisterWorktreePortResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchWorktreePorts: {
+      method: "GET",
+      path: projectApiPaths.worktreePorts,
+      pathParams: WorktreeIdParamsSchema,
+      responses: {
+        200: WorktreePortListResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    deleteWorktreePort: {
+      method: "DELETE",
+      path: projectApiPaths.deleteWorktreePort,
+      pathParams: WorktreePortParamsSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    registerWorktreeArtifact: {
+      method: "POST",
+      path: projectApiPaths.worktreeArtifacts,
+      pathParams: WorktreeIdParamsSchema,
+      body: RegisterWorktreeArtifactRequestSchema,
+      responses: {
+        200: WorktreeArtifactSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchWorktreeArtifacts: {
+      method: "GET",
+      path: projectApiPaths.worktreeArtifacts,
+      pathParams: WorktreeIdParamsSchema,
+      responses: {
+        200: WorktreeArtifactListResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    deleteWorktreeArtifact: {
+      method: "DELETE",
+      path: projectApiPaths.deleteWorktreeArtifact,
+      pathParams: WorktreeArtifactParamsSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchWorktreeDiff: {
+      method: "GET",
+      path: projectApiPaths.fetchWorktreeDiff,
+      pathParams: WorktreeIdParamsSchema,
+      responses: {
+        200: WorktreeDiffResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchLinearIssues: {
+      method: "GET",
+      path: projectApiPaths.fetchLinearIssues,
+      responses: {
+        200: LinearIssuesResponseSchema,
+        500: ErrorResponseSchema,
+        502: ErrorResponseSchema,
+      },
+    },
+    setLinearAutoCreate: {
+      method: "PUT",
+      path: projectApiPaths.setLinearAutoCreate,
+      body: ToggleEnabledRequestSchema,
+      responses: {
+        200: EnabledResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setAutoRemoveOnMerge: {
+      method: "PUT",
+      path: projectApiPaths.setAutoRemoveOnMerge,
+      body: ToggleEnabledRequestSchema,
+      responses: {
+        200: EnabledResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    pullMain: {
+      method: "POST",
+      path: projectApiPaths.pullMain,
+      body: PullMainRequestSchema,
+      responses: {
+        200: PullMainResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchCiLogs: {
+      method: "GET",
+      path: projectApiPaths.fetchCiLogs,
+      pathParams: RunIdParamsSchema,
+      responses: {
+        200: CiLogsResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    dismissNotification: {
+      method: "POST",
+      path: projectApiPaths.dismissNotification,
+      pathParams: NotificationIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        400: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+      },
     },
   },
-  fetchAvailableBranches: {
-    method: "GET",
-    path: projectApiPaths.fetchAvailableBranches,
-    query: AvailableBranchesQuerySchema,
-    responses: {
-      200: BranchListResponseSchema,
-      400: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
+  {
+    strictStatusCodes: true,
   },
-  fetchBaseBranches: {
-    method: "GET",
-    path: projectApiPaths.fetchBaseBranches,
-    responses: {
-      200: BranchListResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  fetchProject: {
-    method: "GET",
-    path: projectApiPaths.fetchProject,
-    responses: {
-      200: ProjectSnapshotSchema,
-      500: ErrorResponseSchema,
-      502: ErrorResponseSchema,
-    },
-  },
-  attachAgentsWorktreeConversation: {
-    method: "POST",
-    path: projectApiPaths.attachAgentsWorktreeConversation,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: AgentsUiWorktreeConversationResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchAgentsWorktreeConversationHistory: {
-    method: "GET",
-    path: projectApiPaths.fetchAgentsWorktreeConversationHistory,
-    pathParams: WorktreeIdParamsSchema,
-    responses: {
-      200: AgentsUiWorktreeConversationResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  sendAgentsWorktreeConversationMessage: {
-    method: "POST",
-    path: projectApiPaths.sendAgentsWorktreeConversationMessage,
-    pathParams: WorktreeIdParamsSchema,
-    body: AgentsSendMessageRequestSchema,
-    responses: {
-      200: AgentsUiSendMessageResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  interruptAgentsWorktreeConversation: {
-    method: "POST",
-    path: projectApiPaths.interruptAgentsWorktreeConversation,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: AgentsUiInterruptResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchWorktrees: {
-    method: "GET",
-    path: projectApiPaths.fetchWorktrees,
-    responses: {
-      200: WorktreeListResponseSchema,
-      500: ErrorResponseSchema,
-      502: ErrorResponseSchema,
-    },
-  },
-  createWorktree: {
-    method: "POST",
-    path: projectApiPaths.createWorktree,
-    body: CreateWorktreeRequestSchema,
-    responses: {
-      201: CreateWorktreeResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  pruneWorktrees: {
-    method: "POST",
-    path: projectApiPaths.pruneWorktrees,
-    body: PruneWorktreesRequestSchema,
-    responses: {
-      200: PruneWorktreesResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  removeWorktree: {
-    method: "DELETE",
-    path: projectApiPaths.removeWorktree,
-    pathParams: WorktreeIdParamsSchema,
-    body: RemoveWorktreeRequestSchema,
-    responses: {
-      200: RemoveWorktreeResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  openWorktree: {
-    method: "POST",
-    path: projectApiPaths.openWorktree,
-    pathParams: WorktreeIdParamsSchema,
-    body: OpenWorktreeRequestSchema,
-    responses: {
-      200: OpenWorktreeResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  closeWorktree: {
-    method: "POST",
-    path: projectApiPaths.closeWorktree,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  refreshWorktreeAgentTerminal: {
-    method: "POST",
-    path: projectApiPaths.refreshWorktreeAgentTerminal,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  setWorktreeArchived: {
-    method: "PUT",
-    path: projectApiPaths.setWorktreeArchived,
-    pathParams: WorktreeIdParamsSchema,
-    body: SetWorktreeArchivedRequestSchema,
-    responses: {
-      200: SetWorktreeArchivedResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  setWorktreeLabel: {
-    method: "PUT",
-    path: projectApiPaths.setWorktreeLabel,
-    pathParams: WorktreeIdParamsSchema,
-    body: SetWorktreeLabelRequestSchema,
-    responses: {
-      200: SetWorktreeLabelResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  setWorktreeProfile: {
-    method: "PUT",
-    path: projectApiPaths.setWorktreeProfile,
-    pathParams: WorktreeIdParamsSchema,
-    body: SetWorktreeProfileRequestSchema,
-    responses: {
-      200: SetWorktreeProfileResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  sendWorktreePrompt: {
-    method: "POST",
-    path: projectApiPaths.sendWorktreePrompt,
-    pathParams: WorktreeIdParamsSchema,
-    body: SendWorktreePromptRequestSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  createWorktreeTab: {
-    method: "POST",
-    path: projectApiPaths.createWorktreeTab,
-    pathParams: WorktreeIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      201: CreateTabResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  selectWorktreeTab: {
-    method: "POST",
-    path: projectApiPaths.selectWorktreeTab,
-    pathParams: WorktreeTabParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  deleteWorktreeTab: {
-    method: "DELETE",
-    path: projectApiPaths.deleteWorktreeTab,
-    pathParams: WorktreeTabParamsSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  registerWorktreePort: {
-    method: "POST",
-    path: projectApiPaths.worktreePorts,
-    pathParams: WorktreeIdParamsSchema,
-    body: RegisterWorktreePortRequestSchema,
-    responses: {
-      200: RegisterWorktreePortResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchWorktreePorts: {
-    method: "GET",
-    path: projectApiPaths.worktreePorts,
-    pathParams: WorktreeIdParamsSchema,
-    responses: {
-      200: WorktreePortListResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  deleteWorktreePort: {
-    method: "DELETE",
-    path: projectApiPaths.deleteWorktreePort,
-    pathParams: WorktreePortParamsSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  registerWorktreeArtifact: {
-    method: "POST",
-    path: projectApiPaths.worktreeArtifacts,
-    pathParams: WorktreeIdParamsSchema,
-    body: RegisterWorktreeArtifactRequestSchema,
-    responses: {
-      200: WorktreeArtifactSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchWorktreeArtifacts: {
-    method: "GET",
-    path: projectApiPaths.worktreeArtifacts,
-    pathParams: WorktreeIdParamsSchema,
-    responses: {
-      200: WorktreeArtifactListResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  deleteWorktreeArtifact: {
-    method: "DELETE",
-    path: projectApiPaths.deleteWorktreeArtifact,
-    pathParams: WorktreeArtifactParamsSchema,
-    responses: {
-      200: OkResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchWorktreeDiff: {
-    method: "GET",
-    path: projectApiPaths.fetchWorktreeDiff,
-    pathParams: WorktreeIdParamsSchema,
-    responses: {
-      200: WorktreeDiffResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchLinearIssues: {
-    method: "GET",
-    path: projectApiPaths.fetchLinearIssues,
-    responses: {
-      200: LinearIssuesResponseSchema,
-      500: ErrorResponseSchema,
-      502: ErrorResponseSchema,
-    },
-  },
-  setLinearAutoCreate: {
-    method: "PUT",
-    path: projectApiPaths.setLinearAutoCreate,
-    body: ToggleEnabledRequestSchema,
-    responses: {
-      200: EnabledResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  setAutoRemoveOnMerge: {
-    method: "PUT",
-    path: projectApiPaths.setAutoRemoveOnMerge,
-    body: ToggleEnabledRequestSchema,
-    responses: {
-      200: EnabledResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  pullMain: {
-    method: "POST",
-    path: projectApiPaths.pullMain,
-    body: PullMainRequestSchema,
-    responses: {
-      200: PullMainResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  fetchCiLogs: {
-    method: "GET",
-    path: projectApiPaths.fetchCiLogs,
-    pathParams: RunIdParamsSchema,
-    responses: {
-      200: CiLogsResponseSchema,
-      ...commonErrorResponses,
-    },
-  },
-  dismissNotification: {
-    method: "POST",
-    path: projectApiPaths.dismissNotification,
-    pathParams: NotificationIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      400: ErrorResponseSchema,
-      404: ErrorResponseSchema,
-    },
-  },
-}, {
-  strictStatusCodes: true,
-});
+);
 
-export const hubContract = c.router({
-  fetchProjects: {
-    method: "GET",
-    path: hubApiPaths.fetchProjects,
-    responses: {
-      200: ProjectsResponseSchema,
-      500: ErrorResponseSchema,
+export const hubContract = c.router(
+  {
+    fetchProjects: {
+      method: "GET",
+      path: hubApiPaths.fetchProjects,
+      responses: {
+        200: ProjectsResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    addProject: {
+      method: "POST",
+      path: hubApiPaths.addProject,
+      body: AddProjectRequestSchema,
+      responses: {
+        200: AddProjectResponseSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchAllProjectWorktrees: {
+      method: "GET",
+      path: hubApiPaths.fetchAllProjectWorktrees,
+      query: AllProjectWorktreesQuerySchema,
+      responses: {
+        200: AllProjectWorktreesResponseSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    removeProject: {
+      method: "DELETE",
+      path: hubApiPaths.removeProject,
+      pathParams: ProjectPrefixParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        404: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchAgents: {
+      method: "GET",
+      path: hubApiPaths.fetchAgents,
+      responses: {
+        200: AgentListResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    createAgent: {
+      method: "POST",
+      path: hubApiPaths.createAgent,
+      body: UpsertCustomAgentRequestSchema,
+      responses: {
+        200: AgentResponseSchema,
+        400: ErrorResponseSchema,
+        409: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    updateAgent: {
+      method: "PUT",
+      path: hubApiPaths.updateAgent,
+      pathParams: AgentIdParamsSchema,
+      body: UpsertCustomAgentRequestSchema,
+      responses: {
+        200: AgentResponseSchema,
+        400: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+        409: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    deleteAgent: {
+      method: "DELETE",
+      path: hubApiPaths.deleteAgent,
+      pathParams: AgentIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
+        400: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    validateAgent: {
+      method: "POST",
+      path: hubApiPaths.validateAgent,
+      body: UpsertCustomAgentRequestSchema,
+      responses: {
+        200: ValidateCustomAgentResponseSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
     },
   },
-  addProject: {
-    method: "POST",
-    path: hubApiPaths.addProject,
-    body: AddProjectRequestSchema,
-    responses: {
-      200: AddProjectResponseSchema,
-      400: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
+  {
+    strictStatusCodes: true,
   },
-  fetchAllProjectWorktrees: {
-    method: "GET",
-    path: hubApiPaths.fetchAllProjectWorktrees,
-    query: AllProjectWorktreesQuerySchema,
-    responses: {
-      200: AllProjectWorktreesResponseSchema,
-      400: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  removeProject: {
-    method: "DELETE",
-    path: hubApiPaths.removeProject,
-    pathParams: ProjectPrefixParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      404: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  fetchAgents: {
-    method: "GET",
-    path: hubApiPaths.fetchAgents,
-    responses: {
-      200: AgentListResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  createAgent: {
-    method: "POST",
-    path: hubApiPaths.createAgent,
-    body: UpsertCustomAgentRequestSchema,
-    responses: {
-      200: AgentResponseSchema,
-      400: ErrorResponseSchema,
-      409: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  updateAgent: {
-    method: "PUT",
-    path: hubApiPaths.updateAgent,
-    pathParams: AgentIdParamsSchema,
-    body: UpsertCustomAgentRequestSchema,
-    responses: {
-      200: AgentResponseSchema,
-      400: ErrorResponseSchema,
-      404: ErrorResponseSchema,
-      409: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  deleteAgent: {
-    method: "DELETE",
-    path: hubApiPaths.deleteAgent,
-    pathParams: AgentIdParamsSchema,
-    body: c.noBody(),
-    responses: {
-      200: OkResponseSchema,
-      400: ErrorResponseSchema,
-      404: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-  validateAgent: {
-    method: "POST",
-    path: hubApiPaths.validateAgent,
-    body: UpsertCustomAgentRequestSchema,
-    responses: {
-      200: ValidateCustomAgentResponseSchema,
-      400: ErrorResponseSchema,
-      500: ErrorResponseSchema,
-    },
-  },
-}, {
-  strictStatusCodes: true,
-});
+);

@@ -5,7 +5,8 @@ export function copyToClipboard(text: string): void {
   }
   // Fallback for non-secure contexts (HTTP on non-localhost).
   // An open modal dialog makes everything outside it inert, so the textarea must live inside it.
-  const host = document.activeElement?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body;
+  const host =
+    document.activeElement?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body;
   const ta = document.createElement("textarea");
   ta.value = text;
   ta.style.position = "fixed";

@@ -9,10 +9,7 @@ vi.mock("./api", async (importOriginal) => ({
   fetchWorktreeArtifacts: vi.fn(() => Promise.resolve([])),
 }));
 
-function createWorktree(
-  branch: string,
-  overrides: Partial<WorktreeInfo> = {},
-): WorktreeInfo {
+function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
     project: "webmux",
     id: `wt-${branch}`,
@@ -45,10 +42,7 @@ function createWorktree(
   };
 }
 
-function renderTopBar(
-  branch: string,
-  overrides: Partial<WorktreeInfo> = {},
-): ReturnType<typeof render> {
+function renderTopBar(branch: string, overrides: Partial<WorktreeInfo> = {}): ReturnType<typeof render> {
   return render(TopBar, {
     props: {
       name: branch,
@@ -118,7 +112,15 @@ describe("TopBar", () => {
         sshHost: "",
         ide: "cursor",
         notificationHistory: [
-          { id: 1, project: "webmux", worktreeId: "wt-main", branch: "main", type: "agent_stopped", message: "Agent stopped", timestamp: 0 },
+          {
+            id: 1,
+            project: "webmux",
+            worktreeId: "wt-main",
+            branch: "main",
+            type: "agent_stopped",
+            message: "Agent stopped",
+            timestamp: 0,
+          },
         ],
         unreadCount: 12,
         // App marks everything seen on open; Svelte flushes that (dropping the badge)
@@ -139,7 +141,13 @@ describe("TopBar", () => {
   });
 
   it("lists notifications of two projects that share an id", async () => {
-    const base = { id: 1, worktreeId: "wt-main", branch: "main", type: "agent_stopped" as const, timestamp: Date.UTC(2026, 9, 31) };
+    const base = {
+      id: 1,
+      worktreeId: "wt-main",
+      branch: "main",
+      type: "agent_stopped" as const,
+      timestamp: Date.UTC(2026, 9, 31),
+    };
     render(TopBar, {
       props: {
         name: null,
@@ -228,10 +236,7 @@ describe("TopBar", () => {
 
     renderTopBar(branch, { linearIssue });
 
-    expect(screen.getByRole("link", { name: "ENG-42" })).toHaveAttribute(
-      "href",
-      linearIssue.url,
-    );
+    expect(screen.getByRole("link", { name: "ENG-42" })).toHaveAttribute("href", linearIssue.url);
   });
 
   it("uses the configured service URL in the header", () => {
@@ -241,10 +246,7 @@ describe("TopBar", () => {
       services: [{ name: "mappings-v2", port: 2100, running: true, url }],
     });
 
-    expect(screen.getByRole("link", { name: "mappings-v2 :2100" })).toHaveAttribute(
-      "href",
-      url,
-    );
+    expect(screen.getByRole("link", { name: "mappings-v2 :2100" })).toHaveAttribute("href", url);
   });
 
   it("does not render stale terminal state in the web top bar", () => {

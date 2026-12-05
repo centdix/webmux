@@ -96,9 +96,7 @@ function cloneProfile(profile: ProfileConfig): ProfileConfig {
 }
 
 function cloneProfiles(profiles: Record<string, ProfileConfig>): Record<string, ProfileConfig> {
-  return Object.fromEntries(
-    Object.entries(profiles).map(([name, profile]) => [name, cloneProfile(profile)]),
-  );
+  return Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, cloneProfile(profile)]));
 }
 
 function defaultProfiles(): Record<string, ProfileConfig> {
@@ -243,9 +241,10 @@ function parseLifecycleHooks(raw: unknown): LifecycleHooksConfig {
 
 function parseOneshot(raw: unknown): OneshotConfig {
   if (!isRecord(raw)) return { systemPrompt: DEFAULT_ONESHOT_SYSTEM_PROMPT() };
-  const systemPrompt = typeof raw.systemPrompt === "string" && raw.systemPrompt.trim()
-    ? raw.systemPrompt.trim()
-    : DEFAULT_ONESHOT_SYSTEM_PROMPT();
+  const systemPrompt =
+    typeof raw.systemPrompt === "string" && raw.systemPrompt.trim()
+      ? raw.systemPrompt.trim()
+      : DEFAULT_ONESHOT_SYSTEM_PROMPT();
   return { systemPrompt };
 }
 
@@ -256,9 +255,7 @@ function parseAutoName(raw: unknown): AutoNameConfig | null {
 
   return {
     provider,
-    ...(typeof raw.model === "string" && raw.model.trim()
-      ? { model: raw.model.trim() }
-      : {}),
+    ...(typeof raw.model === "string" && raw.model.trim() ? { model: raw.model.trim() } : {}),
     ...(typeof raw.system_prompt === "string" && raw.system_prompt.trim()
       ? { systemPrompt: raw.system_prompt.trim() }
       : {}),
@@ -268,9 +265,10 @@ function parseAutoName(raw: unknown): AutoNameConfig | null {
 function parseAutoPull(raw: unknown): AutoPullConfig {
   if (!isRecord(raw)) return DEFAULT_CONFIG.workspace.autoPull;
   const enabled = typeof raw.enabled === "boolean" ? raw.enabled : false;
-  const interval = typeof raw.intervalSeconds === "number" && Number.isFinite(raw.intervalSeconds) && raw.intervalSeconds >= 30
-    ? raw.intervalSeconds
-    : 300;
+  const interval =
+    typeof raw.intervalSeconds === "number" && Number.isFinite(raw.intervalSeconds) && raw.intervalSeconds >= 30
+      ? raw.intervalSeconds
+      : 300;
   return { enabled, intervalSeconds: interval };
 }
 
@@ -282,7 +280,7 @@ function parseLinkedRepos(raw: unknown): LinkedRepoConfig[] {
     .filter((entry) => typeof entry.repo === "string")
     .map((entry) => ({
       repo: entry.repo as string,
-      alias: typeof entry.alias === "string" ? entry.alias : (entry.repo as string).split("/").pop() ?? "repo",
+      alias: typeof entry.alias === "string" ? entry.alias : ((entry.repo as string).split("/").pop() ?? "repo"),
       ...(typeof entry.dir === "string" && entry.dir.trim() ? { dir: entry.dir.trim() } : {}),
     }));
 }
@@ -321,34 +319,38 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
   return {
     name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : DEFAULT_CONFIG.name,
     workspace: {
-      mainBranch: isRecord(parsed.workspace) && typeof parsed.workspace.mainBranch === "string"
-        ? parsed.workspace.mainBranch
-        : DEFAULT_CONFIG.workspace.mainBranch,
-      worktreeRoot: isRecord(parsed.workspace) && typeof parsed.workspace.worktreeRoot === "string"
-        ? parsed.workspace.worktreeRoot
-        : DEFAULT_CONFIG.workspace.worktreeRoot,
+      mainBranch:
+        isRecord(parsed.workspace) && typeof parsed.workspace.mainBranch === "string"
+          ? parsed.workspace.mainBranch
+          : DEFAULT_CONFIG.workspace.mainBranch,
+      worktreeRoot:
+        isRecord(parsed.workspace) && typeof parsed.workspace.worktreeRoot === "string"
+          ? parsed.workspace.worktreeRoot
+          : DEFAULT_CONFIG.workspace.worktreeRoot,
       defaultAgent: isRecord(parsed.workspace)
         ? parseAgentKind(parsed.workspace.defaultAgent)
         : DEFAULT_CONFIG.workspace.defaultAgent,
       autoPull: isRecord(parsed.workspace)
         ? parseAutoPull(parsed.workspace.autoPull)
         : DEFAULT_CONFIG.workspace.autoPull,
-      ide: isRecord(parsed.workspace)
-        ? parseIdeKind(parsed.workspace.ide)
-        : DEFAULT_CONFIG.workspace.ide,
+      ide: isRecord(parsed.workspace) ? parseIdeKind(parsed.workspace.ide) : DEFAULT_CONFIG.workspace.ide,
     },
     profiles: parseProfiles(parsed.profiles, true),
     startupEnvs: parseStartupEnvs(parsed.startupEnvs),
     integrations: {
       github: {
-        linkedRepos: isRecord(parsed.integrations) && isRecord(parsed.integrations.github)
-          ? parseLinkedRepos(parsed.integrations.github.linkedRepos)
-          : isRecord(parsed.integrations) && Array.isArray(parsed.integrations.github)
-            ? parseLinkedRepos(parsed.integrations.github)
-            : [],
-        autoRemoveOnMerge: isRecord(parsed.integrations) && isRecord(parsed.integrations.github) && typeof parsed.integrations.github.autoRemoveOnMerge === "boolean"
-          ? parsed.integrations.github.autoRemoveOnMerge
-          : DEFAULT_CONFIG.integrations.github.autoRemoveOnMerge,
+        linkedRepos:
+          isRecord(parsed.integrations) && isRecord(parsed.integrations.github)
+            ? parseLinkedRepos(parsed.integrations.github.linkedRepos)
+            : isRecord(parsed.integrations) && Array.isArray(parsed.integrations.github)
+              ? parseLinkedRepos(parsed.integrations.github)
+              : [],
+        autoRemoveOnMerge:
+          isRecord(parsed.integrations) &&
+          isRecord(parsed.integrations.github) &&
+          typeof parsed.integrations.github.autoRemoveOnMerge === "boolean"
+            ? parsed.integrations.github.autoRemoveOnMerge
+            : DEFAULT_CONFIG.integrations.github.autoRemoveOnMerge,
       },
       linear: parseLinearIntegration(parsed),
     },
@@ -373,9 +375,8 @@ function parseTeamKeyList(raw: unknown): string[] | undefined {
 
 function parseLinearIntegration(parsed: Record<string, unknown>): LinearIntegrationConfig {
   const defaults = DEFAULT_CONFIG.integrations.linear;
-  const linear = isRecord(parsed.integrations) && isRecord(parsed.integrations.linear)
-    ? parsed.integrations.linear
-    : null;
+  const linear =
+    isRecord(parsed.integrations) && isRecord(parsed.integrations.linear) ? parsed.integrations.linear : null;
 
   if (!linear) return { ...defaults };
 
@@ -383,9 +384,8 @@ function parseLinearIntegration(parsed: Record<string, unknown>): LinearIntegrat
 
   return {
     enabled: typeof linear.enabled === "boolean" ? linear.enabled : defaults.enabled,
-    autoCreateWorktrees: typeof linear.autoCreateWorktrees === "boolean"
-      ? linear.autoCreateWorktrees
-      : defaults.autoCreateWorktrees,
+    autoCreateWorktrees:
+      typeof linear.autoCreateWorktrees === "boolean" ? linear.autoCreateWorktrees : defaults.autoCreateWorktrees,
     ...(watchTeams ? { watchTeams } : {}),
   };
 }
@@ -420,7 +420,11 @@ function parseLocalAutoPullOverlay(parsed: Record<string, unknown>): Partial<Aut
 
   const overlay: Partial<AutoPullConfig> = {};
   if (typeof autoPull.enabled === "boolean") overlay.enabled = autoPull.enabled;
-  if (typeof autoPull.intervalSeconds === "number" && Number.isFinite(autoPull.intervalSeconds) && autoPull.intervalSeconds >= 30) {
+  if (
+    typeof autoPull.intervalSeconds === "number" &&
+    Number.isFinite(autoPull.intervalSeconds) &&
+    autoPull.intervalSeconds >= 30
+  ) {
     overlay.intervalSeconds = autoPull.intervalSeconds;
   }
   return Object.keys(overlay).length > 0 ? overlay : null;
@@ -430,7 +434,16 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
   try {
     const text = readLocalConfigFile(root).trim();
     if (!text) {
-      return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null, autoName: null };
+      return {
+        worktreeRoot: null,
+        profiles: {},
+        lifecycleHooks: {},
+        linear: null,
+        github: null,
+        autoPull: null,
+        ide: null,
+        autoName: null,
+      };
     }
 
     const parsed = parseConfigDocument(text);
@@ -446,7 +459,16 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       autoName: parseAutoName(parsed.auto_name),
     };
   } catch {
-    return { worktreeRoot: null, profiles: {}, lifecycleHooks: {}, linear: null, github: null, autoPull: null, ide: null, autoName: null };
+    return {
+      worktreeRoot: null,
+      profiles: {},
+      lifecycleHooks: {},
+      linear: null,
+      github: null,
+      autoPull: null,
+      ide: null,
+      autoName: null,
+    };
   }
 }
 
@@ -502,14 +524,17 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
 
   const localOverlay = loadLocalProjectConfigOverlay(root);
 
-  const workspace = localOverlay.worktreeRoot !== null || localOverlay.autoPull || localOverlay.ide !== null
-    ? {
-        ...projectConfig.workspace,
-        ...(localOverlay.worktreeRoot !== null ? { worktreeRoot: localOverlay.worktreeRoot } : {}),
-        ...(localOverlay.autoPull ? { autoPull: { ...projectConfig.workspace.autoPull, ...localOverlay.autoPull } } : {}),
-        ...(localOverlay.ide !== null ? { ide: localOverlay.ide } : {}),
-      }
-    : projectConfig.workspace;
+  const workspace =
+    localOverlay.worktreeRoot !== null || localOverlay.autoPull || localOverlay.ide !== null
+      ? {
+          ...projectConfig.workspace,
+          ...(localOverlay.worktreeRoot !== null ? { worktreeRoot: localOverlay.worktreeRoot } : {}),
+          ...(localOverlay.autoPull
+            ? { autoPull: { ...projectConfig.workspace.autoPull, ...localOverlay.autoPull } }
+            : {}),
+          ...(localOverlay.ide !== null ? { ide: localOverlay.ide } : {}),
+        }
+      : projectConfig.workspace;
 
   const hasIntegrationOverlay = localOverlay.linear || localOverlay.github;
   const integrations = hasIntegrationOverlay
@@ -540,17 +565,16 @@ function readLocalConfigDocument(root: string): { localPath: string; existing: R
   try {
     const text = readFileSync(localPath, "utf8").trim();
     if (text) existing = parseConfigDocument(text);
-  } catch { /* file doesn't exist yet */ }
+  } catch {
+    /* file doesn't exist yet */
+  }
 
   return { localPath, existing };
 }
 
 /** Persist a partial Linear integration config override into `.webmux.local.yaml`.
  *  Reads the existing file, merges the changes under `integrations.linear`, and writes back. */
-export async function persistLocalLinearConfig(
-  dir: string,
-  changes: Partial<LinearIntegrationConfig>,
-): Promise<void> {
+export async function persistLocalLinearConfig(dir: string, changes: Partial<LinearIntegrationConfig>): Promise<void> {
   const root = projectRoot(dir);
   const { localPath, existing } = readLocalConfigDocument(root);
 
@@ -564,10 +588,7 @@ export async function persistLocalLinearConfig(
 }
 
 /** Persist a partial GitHub integration config override into `.webmux.local.yaml`. */
-export async function persistLocalGitHubConfig(
-  dir: string,
-  changes: Partial<GitHubIntegrationConfig>,
-): Promise<void> {
+export async function persistLocalGitHubConfig(dir: string, changes: Partial<GitHubIntegrationConfig>): Promise<void> {
   const root = projectRoot(dir);
   const { localPath, existing } = readLocalConfigDocument(root);
 

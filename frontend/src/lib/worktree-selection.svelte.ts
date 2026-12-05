@@ -67,9 +67,11 @@ export class WorktreeSelection {
   resolvePending(worktrees: Array<Pick<WorktreeInfo, "project" | "id" | "branch">>): void {
     const pending = this.pending;
     if (!pending) return;
-    this.select(worktrees.find((worktree) =>
-      "branch" in pending ? worktree.branch === pending.branch : worktree.id === pending.id
-    ) ?? null);
+    this.select(
+      worktrees.find((worktree) =>
+        "branch" in pending ? worktree.branch === pending.branch : worktree.id === pending.id,
+      ) ?? null,
+    );
   }
 
   /** Mirror the selection into the hash: its current branch, else the hash
@@ -82,7 +84,11 @@ export class WorktreeSelection {
   /** Mirror the selection into storage (its id) and the hash (its current
    *  branch). Once the project's list is known, a resolved worktree is saved,
    *  and an empty list clears it. */
-  persist(selectedWorktree: Pick<WorktreeInfo, "id" | "branch"> | undefined, loaded: boolean, hasSelectable: boolean): void {
+  persist(
+    selectedWorktree: Pick<WorktreeInfo, "id" | "branch"> | undefined,
+    loaded: boolean,
+    hasSelectable: boolean,
+  ): void {
     this.writeHash(selectedWorktree);
     if (!loaded) return;
     if (selectedWorktree) saveSelectedWorktree(this.project, selectedWorktree.id);

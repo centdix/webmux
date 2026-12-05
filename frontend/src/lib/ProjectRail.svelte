@@ -59,7 +59,8 @@
           onclick={() => onselect(item.prefix)}
         >
           <span
-            class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-semibold tracking-tight {item.error !== null
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-semibold tracking-tight {item.error !==
+            null
               ? 'bg-danger/15 text-danger'
               : item.tint}"
             aria-hidden="true">{item.initials}</span
@@ -86,7 +87,12 @@
     {/each}
   </ul>
   <div class="flex shrink-0 flex-col items-center gap-1.5 py-2.5">
-    <IconBtn icon="plus" label="Add project" class="h-8 w-8 rounded-lg border border-dashed border-edge" onclick={onaddproject} />
+    <IconBtn
+      icon="plus"
+      label="Add project"
+      class="h-8 w-8 rounded-lg border border-dashed border-edge"
+      onclick={onaddproject}
+    />
     {#if showShortcuts}
       <IconBtn icon="help" label="Keyboard shortcuts" onclick={toggleShortcuts} />
     {/if}

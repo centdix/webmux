@@ -28,10 +28,12 @@ const DEFAULT_LAUNCHD_DIR = join(homedir(), "Library", "LaunchAgents");
 /** Enumerate webmux service units installed for the current user, across both
  *  platforms (one platform's dir is typically absent). Best-effort: unreadable
  *  directories return nothing rather than throwing. */
-export function listInstalledServices(opts: {
-  systemdDir?: string;
-  launchdDir?: string;
-} = {}): InstalledService[] {
+export function listInstalledServices(
+  opts: {
+    systemdDir?: string;
+    launchdDir?: string;
+  } = {},
+): InstalledService[] {
   const out: InstalledService[] = [];
   const systemdDir = opts.systemdDir ?? DEFAULT_SYSTEMD_DIR;
   const launchdDir = opts.launchdDir ?? DEFAULT_LAUNCHD_DIR;
@@ -110,10 +112,7 @@ export interface UpdateOutcome {
   error?: string;
 }
 
-function reloadAfterRegenerate(
-  service: InstalledService,
-  runner: ServiceRunner,
-): { ok: boolean; error?: string } {
+function reloadAfterRegenerate(service: InstalledService, runner: ServiceRunner): { ok: boolean; error?: string } {
   if (service.platform === "linux") {
     const result = runner.run("systemctl", ["--user", "daemon-reload"]);
     return result.success
@@ -155,9 +154,7 @@ export async function updateInstalledService(
   // `serve --port N`, which the hidden deprecated `--port` alias keeps working
   // until the unit is regenerated.
   const canRegenerate = webmuxPath.length > 0;
-  const config = canRegenerate
-    ? parseInstalledServiceConfig(service.filePath, service.platform, webmuxPath)
-    : null;
+  const config = canRegenerate ? parseInstalledServiceConfig(service.filePath, service.platform, webmuxPath) : null;
   let regenerated = false;
 
   if (config !== null) {

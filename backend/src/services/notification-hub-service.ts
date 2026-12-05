@@ -10,9 +10,7 @@ export interface NotificationSource {
 
 /** Events sent to a hub client: the per-project events plus `initial`, the
  *  notifications that already existed when the client (or source) arrived. */
-export type NotificationHubEvent =
-  | NotificationEvent
-  | { event: "initial"; data: RuntimeNotification };
+export type NotificationHubEvent = NotificationEvent | { event: "initial"; data: RuntimeNotification };
 
 export type NotificationHubClient = (event: NotificationHubEvent) => void;
 

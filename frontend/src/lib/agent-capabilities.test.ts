@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import { supportsWorktreeChat, supportsWorktreeTabs } from "./agent-capabilities";
 import type { AgentSummary, WorktreeInfo } from "./types";
 
-function agent(overrides: {
-  id: string;
-  kind: AgentSummary["kind"];
-  inAppChat: boolean;
-}): AgentSummary {
+function agent(overrides: { id: string; kind: AgentSummary["kind"]; inAppChat: boolean }): AgentSummary {
   return {
     id: overrides.id,
     label: overrides.id,

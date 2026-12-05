@@ -12,7 +12,12 @@ import {
   isWorktreeOpen,
   planSessionLayout,
 } from "../services/session-service";
-import { buildArtifactSystemPrompt, buildCliConventionsSystemPrompt, buildPortRegistrationSystemPrompt, buildWebmuxCliSystemPrompt } from "../services/port-prompt";
+import {
+  buildArtifactSystemPrompt,
+  buildCliConventionsSystemPrompt,
+  buildPortRegistrationSystemPrompt,
+  buildWebmuxCliSystemPrompt,
+} from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 
 class FakeTmuxGateway implements TmuxGateway {
@@ -108,14 +113,14 @@ describe("buildTmuxPaneSystemPrompt", () => {
     ]);
 
     expect(prompt).toContain(
-      "- `backend` (command): `pane=$(tmux list-panes -t \"$TMUX_PANE\" "
-        + `-f '#{==:#{${WM_PANE_ID_OPTION}},backend}' -F '#{pane_id}') `
-        + "&& tmux capture-pane -p -S -50 -t \"${pane:?backend pane not found}\"`",
+      '- `backend` (command): `pane=$(tmux list-panes -t "$TMUX_PANE" ' +
+        `-f '#{==:#{${WM_PANE_ID_OPTION}},backend}' -F '#{pane_id}') ` +
+        '&& tmux capture-pane -p -S -50 -t "${pane:?backend pane not found}"`',
     );
     expect(prompt).toContain(
-      "- `frontend` (shell): `pane=$(tmux list-panes -t \"$TMUX_PANE\" "
-        + `-f '#{==:#{${WM_PANE_ID_OPTION}},frontend}' -F '#{pane_id}') `
-        + "&& tmux capture-pane -p -S -50 -t \"${pane:?frontend pane not found}\"`",
+      '- `frontend` (shell): `pane=$(tmux list-panes -t "$TMUX_PANE" ' +
+        `-f '#{==:#{${WM_PANE_ID_OPTION}},frontend}' -F '#{pane_id}') ` +
+        '&& tmux capture-pane -p -S -50 -t "${pane:?frontend pane not found}"`',
     );
     // The agent's own pane is not something it should be capturing from.
     expect(prompt).not.toContain("`agent` (agent)");
@@ -131,22 +136,18 @@ describe("buildTmuxPaneSystemPrompt", () => {
 
     // A label resolving to nothing collapses `-t "$(lookup)"` to `-t ""`, which tmux resolves to the
     // calling pane: the agent silently captures its own output, exit code 0.
-    expect(prompt).not.toContain("-t \"$(tmux list-panes");
+    expect(prompt).not.toContain('-t "$(tmux list-panes');
   });
 
   it("documents pane creation even when the profile has no other panes", () => {
     const prompt = buildTmuxPaneSystemPrompt([{ id: "agent", kind: "agent", focus: true }]);
 
     // No right-hand column yet: open one horizontally off the agent's own pane.
-    expect(prompt).toContain(
-      "tmux split-window -d -h -l 35% -c \"$PWD\" -t \"$TMUX_PANE\" -P -F '#{pane_id}'",
-    );
+    expect(prompt).toContain('tmux split-window -d -h -l 35% -c "$PWD" -t "$TMUX_PANE" -P -F \'#{pane_id}\'');
     // A column already exists: stack under its rightmost pane, leaving the agent's pane alone.
+    expect(prompt).toContain('tmux split-window -d -v -l 50% -c "$PWD" -t "$right" -P -F \'#{pane_id}\'');
     expect(prompt).toContain(
-      "tmux split-window -d -v -l 50% -c \"$PWD\" -t \"$right\" -P -F '#{pane_id}'",
-    );
-    expect(prompt).toContain(
-      "right=$(tmux list-panes -t \"$TMUX_PANE\" -F '#{pane_left} #{pane_id}' | sort -rn | head -1 | cut -d\" \" -f2)",
+      'right=$(tmux list-panes -t "$TMUX_PANE" -F \'#{pane_left} #{pane_id}\' | sort -rn | head -1 | cut -d" " -f2)',
     );
     expect(prompt).not.toContain("can be inspected");
   });
@@ -160,7 +161,7 @@ describe("buildTmuxPaneSystemPrompt", () => {
     expect(prompt).toContain("tmux send-keys -t %7 -l -- 'your-command'; tmux send-keys -t %7 C-m");
     expect(prompt).not.toContain("-F '#{pane_id}' 'your-command'");
     // The agent's own pane must never be the thing that gets split vertically.
-    expect(prompt).not.toContain("-v -l 25% -c \"$PWD\" -t \"$TMUX_PANE\"");
+    expect(prompt).not.toContain('-v -l 25% -c "$PWD" -t "$TMUX_PANE"');
   });
 });
 
@@ -183,7 +184,7 @@ describe("buildPortRegistrationSystemPrompt", () => {
 
 describe("buildArtifactSystemPrompt", () => {
   it("tells the agent to register documents for the dashboard", () => {
-    expect(buildArtifactSystemPrompt()).toContain("`webmux artifact add <path> [--title \"…\"]`");
+    expect(buildArtifactSystemPrompt()).toContain('`webmux artifact add <path> [--title "…"]`');
   });
 
   it("is part of the webmux CLI prompt, after the port instructions", () => {
@@ -284,20 +285,14 @@ describe("planSessionLayout", () => {
 
   it("throws when a command pane has no command", () => {
     expect(() =>
-      planSessionLayout(
-        "/repo/project",
-        "feature/search",
-        "wt_test",
-        [{ id: "dev", kind: "command" }],
-        {
-          repoRoot: "/repo/project",
-          worktreePath: "/repo/project/__worktrees/feature-search",
-          paneCommands: {
-            agent: "agent",
-            shell: "shell",
-          },
+      planSessionLayout("/repo/project", "feature/search", "wt_test", [{ id: "dev", kind: "command" }], {
+        repoRoot: "/repo/project",
+        worktreePath: "/repo/project/__worktrees/feature-search",
+        paneCommands: {
+          agent: "agent",
+          shell: "shell",
         },
-      ),
+      }),
     ).toThrow('Pane "dev" is kind=command but has no command');
   });
 });
@@ -356,7 +351,9 @@ describe("ensureSessionLayout", () => {
     expect(tmux.calls).toContain("ensureServer");
     expect(
       tmux.calls.some((call) =>
-        call.startsWith(`createWindow:${plan.sessionName}:${plan.windowName}:/repo/project/__worktrees/feature-search:shell-cmd`),
+        call.startsWith(
+          `createWindow:${plan.sessionName}:${plan.windowName}:/repo/project/__worktrees/feature-search:shell-cmd`,
+        ),
       ),
     ).toBe(true);
     expect(tmux.calls).toContain(`setWindowOption:${plan.sessionName}:${plan.windowName}:pane-base-index:0`);
@@ -369,18 +366,16 @@ describe("ensureSessionLayout", () => {
     );
     expect(
       tmux.calls.some((call) =>
-        call.startsWith(`splitWindow:${plan.sessionName}:${plan.windowName}.0:right:25:/repo/project/__worktrees/feature-search:shell-cmd`),
+        call.startsWith(
+          `splitWindow:${plan.sessionName}:${plan.windowName}.0:right:25:/repo/project/__worktrees/feature-search:shell-cmd`,
+        ),
       ),
     ).toBe(true);
     expect(tmux.calls).toContain(`runCommand:${plan.sessionName}:${plan.windowName}.0:agent-start`);
     expect(tmux.calls.at(-2)).toBe(`selectPane:${plan.sessionName}:${plan.windowName}.0`);
     // Every pane carries its template id, so later lookups never rely on an index.
-    expect(tmux.calls).toContain(
-      `setPaneOption:${plan.sessionName}:${plan.windowName}.0:${WM_PANE_ID_OPTION}:agent`,
-    );
-    expect(tmux.calls).toContain(
-      `setPaneOption:${plan.sessionName}:${plan.windowName}.1:${WM_PANE_ID_OPTION}:shell`,
-    );
+    expect(tmux.calls).toContain(`setPaneOption:${plan.sessionName}:${plan.windowName}.0:${WM_PANE_ID_OPTION}:agent`);
+    expect(tmux.calls).toContain(`setPaneOption:${plan.sessionName}:${plan.windowName}.1:${WM_PANE_ID_OPTION}:shell`);
     // Labelling must happen while the planned indexes still hold — before any startup command runs
     // and can split the window itself.
     const lastLabel = tmux.calls.findLastIndex((call) => call.startsWith("setPaneOption:"));
@@ -429,7 +424,12 @@ describe("ensureSessionLayout", () => {
         this.windowCounts.set(key, Math.max(0, (this.windowCounts.get(key) ?? 0) - 1));
       }
 
-      override async createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): Promise<void> {
+      override async createWindow(opts: {
+        sessionName: string;
+        windowName: string;
+        cwd: string;
+        command?: string;
+      }): Promise<void> {
         const key = `${opts.sessionName}:${opts.windowName}`;
         this.windowCounts.set(key, (this.windowCounts.get(key) ?? 0) + 1);
       }

@@ -14,12 +14,14 @@ function memoryRegistry(initial: PortRegistration[] = []): PortRegistry & { entr
   return registry;
 }
 
-function makeService(options: {
-  registry?: ReturnType<typeof memoryRegistry>;
-  listening?: Set<number>;
-  unbindable?: Set<number>;
-  clock?: { now: number };
-} = {}): { service: PortRegistrationService; registry: ReturnType<typeof memoryRegistry>; clock: { now: number } } {
+function makeService(
+  options: {
+    registry?: ReturnType<typeof memoryRegistry>;
+    listening?: Set<number>;
+    unbindable?: Set<number>;
+    clock?: { now: number };
+  } = {},
+): { service: PortRegistrationService; registry: ReturnType<typeof memoryRegistry>; clock: { now: number } } {
   const registry = options.registry ?? memoryRegistry();
   const listening = options.listening ?? new Set<number>();
   const unbindable = options.unbindable ?? new Set<number>();
@@ -40,19 +42,27 @@ describe("PortRegistrationService.register", () => {
     const { service } = makeService({ unbindable: new Set([4100]) });
     expect(service.register(web)).toEqual({ ok: true, data: { label: "web", port: 4101, keep: false } });
     expect(service.register(web)).toEqual({ ok: true, data: { label: "web", port: 4101, keep: false } });
-    expect(service.register({ ...web, label: "api" })).toEqual({ ok: true, data: { label: "api", port: 4102, keep: false } });
+    expect(service.register({ ...web, label: "api" })).toEqual({
+      ok: true,
+      data: { label: "api", port: 4102, keep: false },
+    });
   });
 
   it("never hands out a port registered by another project's worktree", () => {
     const { service } = makeService();
     service.register(web);
-    expect(service.register({ projectDir: "/repo-b", worktreeId: "wt-9", label: "web" }))
-      .toEqual({ ok: true, data: { label: "web", port: 4101, keep: false } });
+    expect(service.register({ projectDir: "/repo-b", worktreeId: "wt-9", label: "web" })).toEqual({
+      ok: true,
+      data: { label: "web", port: 4101, keep: false },
+    });
   });
 
   it("registers an explicit port without a bind check, and rejects one held elsewhere", () => {
     const { service } = makeService({ unbindable: new Set([5173]) });
-    expect(service.register(web, { port: 5173 })).toEqual({ ok: true, data: { label: "web", port: 5173, keep: false } });
+    expect(service.register(web, { port: 5173 })).toEqual({
+      ok: true,
+      data: { label: "web", port: 5173, keep: false },
+    });
     const other = service.register({ ...web, worktreeId: "wt-2" }, { port: 5173 });
     expect(other.ok).toBe(false);
     if (!other.ok) expect(other.reason).toBe("conflict");
@@ -62,13 +72,20 @@ describe("PortRegistrationService.register", () => {
     const { service } = makeService();
     service.register(web, { port: 5173 });
     const result = service.register({ ...web, label: "api" }, { port: 5173 });
-    expect(result).toEqual({ ok: false, reason: "conflict", error: 'Port 5173 is already registered as "web" by this worktree' });
+    expect(result).toEqual({
+      ok: false,
+      reason: "conflict",
+      error: 'Port 5173 is already registered as "web" by this worktree',
+    });
   });
 
   it("moves an existing label to a newly requested port", () => {
     const { service } = makeService();
     service.register(web);
-    expect(service.register(web, { port: 5173 })).toEqual({ ok: true, data: { label: "web", port: 5173, keep: false } });
+    expect(service.register(web, { port: 5173 })).toEqual({
+      ok: true,
+      data: { label: "web", port: 5173, keep: false },
+    });
     expect(service.list("/repo-a", "wt-1")).toEqual([{ label: "web", port: 5173, keep: false }]);
   });
 });
@@ -90,8 +107,10 @@ describe("PortRegistrationService.register --keep", () => {
 
   it("combines with an explicit port, and keeps the flag when the label moves", () => {
     const { service } = makeService();
-    expect(service.register(web, { port: 5173, keep: true }))
-      .toEqual({ ok: true, data: { label: "web", port: 5173, keep: true } });
+    expect(service.register(web, { port: 5173, keep: true })).toEqual({
+      ok: true,
+      data: { label: "web", port: 5173, keep: true },
+    });
     expect(service.register(web, { port: 5174 })).toEqual({ ok: true, data: { label: "web", port: 5174, keep: true } });
   });
 });

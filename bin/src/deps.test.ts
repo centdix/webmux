@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { checkDependencies, isBunVersionTooOld, MIN_BUN_VERSION, printDependencyReport, type DependencyProbe } from "./deps.ts";
+import {
+  checkDependencies,
+  isBunVersionTooOld,
+  MIN_BUN_VERSION,
+  printDependencyReport,
+  type DependencyProbe,
+} from "./deps.ts";
 
 function probe(opts: { installed: string[]; bunVersion?: string; ghAuthed?: boolean }): DependencyProbe {
   return {

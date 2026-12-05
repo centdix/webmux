@@ -39,7 +39,11 @@ export const EXIT_CODE_TABLE: readonly GlobalExitCodeEntry[] = [
   { code: EXIT_CODES.ok, meaning: "success" },
   { code: EXIT_CODES.failed, kind: "failed", meaning: "command failed (git, tmux, server error)" },
   { code: EXIT_CODES.usage, kind: "usage", meaning: "usage error (missing or unknown argument, HTTP 400)" },
-  { code: EXIT_CODES.notFound, kind: "not_found", meaning: "not found (HTTP 404, unknown worktree, port, artifact or project)" },
+  {
+    code: EXIT_CODES.notFound,
+    kind: "not_found",
+    meaning: "not found (HTTP 404, unknown worktree, port, artifact or project)",
+  },
   { code: EXIT_CODES.conflict, kind: "conflict", meaning: "conflict or refusal (HTTP 409)" },
   { code: EXIT_CODES.unreachable, kind: "unreachable", meaning: "webmux server unreachable" },
   { code: EXIT_CODES.oneshotNoPr, meaning: "oneshot: the agent finished without opening a PR" },

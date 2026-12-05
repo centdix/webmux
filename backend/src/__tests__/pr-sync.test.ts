@@ -76,7 +76,8 @@ class FakeGh {
         return {
           timedOut: false,
           exitCode: 1,
-          stdout: 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\n\r\n{"message":"API rate limit exceeded for user ID 1."}',
+          stdout:
+            'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\n\r\n{"message":"API rate limit exceeded for user ID 1."}',
           stderr: "gh: API rate limit exceeded for user ID 1. (HTTP 403)",
         };
       }
@@ -91,8 +92,7 @@ class FakeGh {
     if (repoFlag >= 0) return args[repoFlag + 1];
     const commentsPath = args[1]?.match(/^repos\/(.+)\/pulls\/\d+\/comments/);
     if (commentsPath) return this.resolveSlug(commentsPath[1], cwd);
-    const field = (name: string): string =>
-      args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+    const field = (name: string): string => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
     if (args[1] === "graphql") return `${field("owner")}/${field("name")}`;
     return this.resolveSlug(undefined, cwd);
   }
@@ -468,18 +468,20 @@ describe("linkOpenedPr", () => {
 
     expect(await linkOpenedPr(gitDir, "https://github.com/org/a/pull/42", [])).toBe(true);
 
-    expect(await readWorktreePrs(gitDir)).toEqual([{
-      repo: "",
-      number: 42,
-      state: "open",
-      isDraft: false,
-      reviewDecision: "none",
-      url: "https://github.com/org/a/pull/42",
-      updatedAt: "",
-      ciStatus: "none",
-      ciChecks: [],
-      comments: [],
-    }]);
+    expect(await readWorktreePrs(gitDir)).toEqual([
+      {
+        repo: "",
+        number: 42,
+        state: "open",
+        isDraft: false,
+        reviewDecision: "none",
+        url: "https://github.com/org/a/pull/42",
+        updatedAt: "",
+        ciStatus: "none",
+        ciChecks: [],
+        comments: [],
+      },
+    ]);
   });
 
   it("labels a PR in a linked repo with that repo's alias", async () => {

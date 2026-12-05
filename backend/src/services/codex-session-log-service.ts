@@ -128,12 +128,13 @@ function hasDuplicateTextMessage(input: {
   text: string;
   phase?: string;
 }): boolean {
-  return input.messages.some((message) =>
-    message.turnId === input.turnId
-    && message.role === input.role
-    && message.kind === "text"
-    && message.text === input.text
-    && message.phase === input.phase
+  return input.messages.some(
+    (message) =>
+      message.turnId === input.turnId &&
+      message.role === input.role &&
+      message.kind === "text" &&
+      message.text === input.text &&
+      message.phase === input.phase,
   );
 }
 
@@ -241,9 +242,14 @@ export function parseCodexSessionMessages(text: string): AgentsUiConversationMes
       const callId = readString(record.payload.call_id);
       if (!callId) continue;
       const toolName = readString(record.payload.name) ?? "tool";
-      const argumentsText = payloadType === "custom_tool_call"
-        ? typeof record.payload.input === "string" ? record.payload.input : compactJson(record.payload.input ?? {})
-        : typeof record.payload.arguments === "string" ? record.payload.arguments : compactJson(record.payload.arguments ?? {});
+      const argumentsText =
+        payloadType === "custom_tool_call"
+          ? typeof record.payload.input === "string"
+            ? record.payload.input
+            : compactJson(record.payload.input ?? {})
+          : typeof record.payload.arguments === "string"
+            ? record.payload.arguments
+            : compactJson(record.payload.arguments ?? {});
       const command = readToolCommand(toolName, argumentsText);
       const cwd = payloadType === "custom_tool_call" ? null : readToolCwd(argumentsText);
       toolCallMetadata.set(callId, {
@@ -272,9 +278,10 @@ export function parseCodexSessionMessages(text: string): AgentsUiConversationMes
       const callId = readString(record.payload.call_id);
       if (!callId) continue;
       const metadata = toolCallMetadata.get(callId);
-      const output = typeof record.payload.output === "string"
-        ? record.payload.output.trimEnd()
-        : compactJson(record.payload.output ?? "");
+      const output =
+        typeof record.payload.output === "string"
+          ? record.payload.output.trimEnd()
+          : compactJson(record.payload.output ?? "");
       const exitCode = readOutputExitCode(output);
       pushMessage(messages, {
         id: `${callId}:result`,
@@ -302,7 +309,7 @@ export async function readCodexSessionMessages(thread: CodexAppServerThread): Pr
 
   try {
     const file = Bun.file(thread.path);
-    if (!await file.exists()) return [];
+    if (!(await file.exists())) return [];
     return parseCodexSessionMessages(await file.text());
   } catch {
     return [];

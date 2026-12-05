@@ -217,13 +217,17 @@ describe("BunGitGateway", () => {
     const worktreePath = join(repoRoot, "__worktrees", "feature-async");
 
     expect(await timerFiresDuring(() => gateway.fetchBranch(repoRoot, "origin", "main"))).toBe(true);
-    expect(await timerFiresDuring(() => gateway.createWorktree({
-      repoRoot,
-      worktreePath,
-      branch: "feature-async",
-      mode: "new",
-      baseBranch: "main",
-    }))).toBe(true);
+    expect(
+      await timerFiresDuring(() =>
+        gateway.createWorktree({
+          repoRoot,
+          worktreePath,
+          branch: "feature-async",
+          mode: "new",
+          baseBranch: "main",
+        }),
+      ),
+    ).toBe(true);
     expect(await timerFiresDuring(() => gateway.removeWorktree({ repoRoot, worktreePath, force: true }))).toBe(true);
     expect(await timerFiresDuring(() => gateway.deleteBranch(repoRoot, "feature-async", true))).toBe(true);
     expect(await gateway.listLocalBranches(repoRoot)).toEqual(["main"]);
@@ -312,28 +316,37 @@ describe("stale worktree resilience", () => {
   it("throws a controlled error when runGit is invoked against a missing cwd", () => {
     // runGit-backed callers re-raise with a readable message that names the cwd —
     // not a bare posix_spawn stack trace.
-    expect(() => listLocalGitBranches("/tmp/webmux-missing-xyz-12345-does-not-exist"))
-      .toThrow(/cwd=\/tmp\/webmux-missing-xyz-12345-does-not-exist/);
+    expect(() => listLocalGitBranches("/tmp/webmux-missing-xyz-12345-does-not-exist")).toThrow(
+      /cwd=\/tmp\/webmux-missing-xyz-12345-does-not-exist/,
+    );
   });
 
   it("worktreeEntryPathExists rejects missing paths", () => {
-    expect(worktreeEntryPathExists({
-      path: "/tmp/webmux-missing-xyz-12345-does-not-exist",
-      head: null,
-      branch: null,
-      detached: false,
-      bare: false,
-    })).toBe(false);
+    expect(
+      worktreeEntryPathExists({
+        path: "/tmp/webmux-missing-xyz-12345-does-not-exist",
+        head: null,
+        branch: null,
+        detached: false,
+        bare: false,
+      }),
+    ).toBe(false);
   });
 
   it("filterLiveWorktreeEntries drops stale entries and keeps live ones", async () => {
     repoRoot = await mkdtemp(join(tmpdir(), "webmux-filter-live-"));
-    expect(filterLiveWorktreeEntries([
-      { path: repoRoot, head: "abc", branch: "main", detached: false, bare: false },
-      { path: "/tmp/webmux-missing-xyz-12345-does-not-exist", head: "def", branch: "stale", detached: false, bare: false },
-    ])).toEqual([
-      { path: repoRoot, head: "abc", branch: "main", detached: false, bare: false },
-    ]);
+    expect(
+      filterLiveWorktreeEntries([
+        { path: repoRoot, head: "abc", branch: "main", detached: false, bare: false },
+        {
+          path: "/tmp/webmux-missing-xyz-12345-does-not-exist",
+          head: "def",
+          branch: "stale",
+          detached: false,
+          bare: false,
+        },
+      ]),
+    ).toEqual([{ path: repoRoot, head: "abc", branch: "main", detached: false, bare: false }]);
   });
 
   it("BunGitGateway.listLiveWorktrees omits registrations whose directory was deleted", async () => {

@@ -1,17 +1,8 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import {
-  home,
-  newestFirst,
-  quoteShell,
-  type StampedSession,
-} from "./shared";
-import type {
-  AgentAdapter,
-  BuiltInLaunchInput,
-  RuntimeArtifactsContext,
-} from "./types";
+import { home, newestFirst, quoteShell, type StampedSession } from "./shared";
+import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
 

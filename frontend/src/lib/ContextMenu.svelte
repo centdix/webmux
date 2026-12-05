@@ -75,11 +75,15 @@
     const items = menuItems(event.currentTarget);
     const index = document.activeElement instanceof HTMLElement ? items.indexOf(document.activeElement) : -1;
     const next =
-      event.key === "ArrowDown" ? items[(index + 1) % items.length]
-      : event.key === "ArrowUp" ? items[index <= 0 ? items.length - 1 : index - 1]
-      : event.key === "Home" ? items[0]
-      : event.key === "End" ? items.at(-1)
-      : undefined;
+      event.key === "ArrowDown"
+        ? items[(index + 1) % items.length]
+        : event.key === "ArrowUp"
+          ? items[index <= 0 ? items.length - 1 : index - 1]
+          : event.key === "Home"
+            ? items[0]
+            : event.key === "End"
+              ? items.at(-1)
+              : undefined;
     if (!next) return;
     event.preventDefault();
     next.focus();

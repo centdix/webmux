@@ -53,7 +53,7 @@ export class BunLifecycleHookRunner implements LifecycleHookRunner {
   }
 
   private async buildCommand(cwd: string, command: string): Promise<string[]> {
-    if (await this.checkDirenv() && await Bun.file(join(cwd, ".envrc")).exists()) {
+    if ((await this.checkDirenv()) && (await Bun.file(join(cwd, ".envrc")).exists())) {
       await runQuiet(["direnv", "allow"], cwd);
       return ["direnv", "exec", cwd, "bash", "-c", command];
     }
@@ -88,7 +88,9 @@ export class BunLifecycleHookRunner implements LifecycleHookRunner {
     if (exitCode === 0) {
       log.info(`[hook] ${input.name} ok exit=0 ms=${ms} cwd=${input.cwd}`);
     } else {
-      log.error(`[hook] ${input.name} FAILED exit=${exitCode} ms=${ms} cwd=${input.cwd} stderr=${JSON.stringify(stderr.trim().slice(-500))}`);
+      log.error(
+        `[hook] ${input.name} FAILED exit=${exitCode} ms=${ms} cwd=${input.cwd} stderr=${JSON.stringify(stderr.trim().slice(-500))}`,
+      );
       throw new Error(buildErrorMessage(input.name, exitCode, stdout, stderr));
     }
   }

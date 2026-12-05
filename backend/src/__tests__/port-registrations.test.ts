@@ -25,12 +25,14 @@ function makeEntry(overrides: Partial<PortRegistration> = {}): PortRegistration 
 
 describe("pickFreePort", () => {
   it("returns the lowest port that is neither taken nor bound", () => {
-    expect(pickFreePort({
-      start: 4100,
-      end: 4110,
-      taken: new Set([4100]),
-      canBind: (port) => port !== 4101,
-    })).toBe(4102);
+    expect(
+      pickFreePort({
+        start: 4100,
+        end: 4110,
+        taken: new Set([4100]),
+        canBind: (port) => port !== 4101,
+      }),
+    ).toBe(4102);
   });
 
   it("returns null when the range is exhausted", () => {
@@ -57,10 +59,7 @@ describe("bumpRunning / expireRegistrations", () => {
   });
 
   it("drops registrations idle past the TTL", () => {
-    const entries = [
-      makeEntry({ lastSeenRunningAt: 0 }),
-      makeEntry({ label: "api", lastSeenRunningAt: 1 }),
-    ];
+    const entries = [makeEntry({ lastSeenRunningAt: 0 }), makeEntry({ label: "api", lastSeenRunningAt: 1 })];
     expect(expireRegistrations(entries, PORT_REGISTRATION_TTL_MS + 1).map((entry) => entry.label)).toEqual(["api"]);
   });
 

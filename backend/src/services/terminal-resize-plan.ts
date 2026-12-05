@@ -8,10 +8,7 @@ export interface TerminalAttachState {
   attachId: string | null;
 }
 
-export type TerminalResizePlan =
-  | { kind: "attach" }
-  | { kind: "defer" }
-  | { kind: "resize"; attachId: string };
+export type TerminalResizePlan = { kind: "attach" } | { kind: "defer" } | { kind: "resize"; attachId: string };
 
 /** Route a terminal WS resize: the first one attaches at the client's size, one that
  *  arrives while that attach is still resolving is kept for when it finishes (dropping it

@@ -42,7 +42,8 @@
     pendingAutoCreate = enabled;
     autoCreateSaving = true;
     toggleError = null;
-    projectApi(project).setLinearAutoCreate({ body: { enabled } })
+    projectApi(project)
+      .setLinearAutoCreate({ body: { enabled } })
       .then((result) => {
         configs.update(project, (c) => ({ ...c, linearAutoCreateWorktrees: result.enabled }));
       })
@@ -57,7 +58,8 @@
     pendingAutoRemove = enabled;
     autoRemoveSaving = true;
     toggleError = null;
-    projectApi(project).setAutoRemoveOnMerge({ body: { enabled } })
+    projectApi(project)
+      .setAutoRemoveOnMerge({ body: { enabled } })
       .then((result) => {
         configs.update(project, (c) => ({ ...c, autoRemoveOnMerge: result.enabled }));
       })

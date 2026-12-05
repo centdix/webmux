@@ -108,9 +108,10 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
 
   state.inFlight = true;
   try {
-    const outcome: OneshotOutcome = sessionGone || finishedStatus === null
-      ? { kind: "sessionClosed" }
-      : { kind: "agentFinished", agentStatus: finishedStatus, prOpened: await hasOpenedPr(worktree, deps) };
+    const outcome: OneshotOutcome =
+      sessionGone || finishedStatus === null
+        ? { kind: "sessionClosed" }
+        : { kind: "agentFinished", agentStatus: finishedStatus, prOpened: await hasOpenedPr(worktree, deps) };
 
     // Disarm (recording the outcome) before closing, so the watcher doesn't
     // re-trigger on the next poll and clients see the outcome while the session
@@ -150,10 +151,7 @@ export async function runOneshotWatch(deps: OneshotWatcherDependencies): Promise
 /** Start periodic polling for armed oneshot worktrees. Returns a cleanup function. */
 export function startOneshotWatcher(deps: OneshotWatcherDependencies): () => void {
   log.info("[oneshot-watcher] monitor started");
-  return startSerializedInterval(
-    () => runOneshotWatch(deps),
-    deps.pollIntervalMs ?? POLL_INTERVAL_MS,
-  );
+  return startSerializedInterval(() => runOneshotWatch(deps), deps.pollIntervalMs ?? POLL_INTERVAL_MS);
 }
 
 /** Test/reset helper — clears the per-branch idle timer state. */

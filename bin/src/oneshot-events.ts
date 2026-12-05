@@ -20,9 +20,22 @@ export interface OneshotPr {
 
 export type OneshotEvent =
   | { type: "started"; worktree: string; branch: string; resumed: boolean }
-  | { type: "message"; role: AgentsUiConversationMessage["role"]; kind: NonNullable<AgentsUiConversationMessage["kind"]>; text: string }
+  | {
+      type: "message";
+      role: AgentsUiConversationMessage["role"];
+      kind: NonNullable<AgentsUiConversationMessage["kind"]>;
+      text: string;
+    }
   | { type: "pr"; number: number; url: string; state: "opened" | "merged" }
-  | { type: "outcome"; kind: OneshotEndKind; prOpened: boolean; prs: OneshotPr[]; exitCode: ExitCode; agentStatus?: OneshotEnd["agentStatus"]; message?: string };
+  | {
+      type: "outcome";
+      kind: OneshotEndKind;
+      prOpened: boolean;
+      prs: OneshotPr[];
+      exitCode: ExitCode;
+      agentStatus?: OneshotEnd["agentStatus"];
+      message?: string;
+    };
 
 /** The end and exit code for the outcome decided by the server-side oneshot watcher. */
 export function endFromOutcome(outcome: OneshotOutcome): OneshotEnd {
@@ -41,15 +54,18 @@ export function endFromOutcome(outcome: OneshotOutcome): OneshotEnd {
   }
 }
 
-export function buildOutcomeEvent(end: OneshotEnd, prs: readonly OneshotPr[]): Extract<OneshotEvent, { type: "outcome" }> {
+export function buildOutcomeEvent(
+  end: OneshotEnd,
+  prs: readonly OneshotPr[],
+): Extract<OneshotEvent, { type: "outcome" }> {
   return {
     type: "outcome",
     kind: end.kind,
     prOpened: end.prOpened ?? prs.length > 0,
     prs: [...prs],
     exitCode: end.exitCode,
-    ...end.agentStatus ? { agentStatus: end.agentStatus } : {},
-    ...end.message ? { message: end.message } : {},
+    ...(end.agentStatus ? { agentStatus: end.agentStatus } : {}),
+    ...(end.message ? { message: end.message } : {}),
   };
 }
 

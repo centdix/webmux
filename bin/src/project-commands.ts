@@ -7,9 +7,7 @@ import { formatJson, formatTable } from "./output";
 import { CommandUsageError, serverOrigin, withServerConnection } from "./shared";
 
 export type ParsedProjectCommand =
-  | { subcommand: "ls" }
-  | { subcommand: "add"; path: string }
-  | { subcommand: "rm"; prefix: string };
+  { subcommand: "ls" } | { subcommand: "add"; path: string } | { subcommand: "rm"; prefix: string };
 
 export function parseProjectArgs(args: string[]): ParsedProjectCommand | null {
   const parsed = parseCommandArgs("project", args);
@@ -30,7 +28,10 @@ export function parseProjectArgs(args: string[]): ParsedProjectCommand | null {
 export const PROJECT_COLUMNS = ["prefix", "name", "path", "active"] as const;
 
 export function formatProjectTable(projects: ProjectSummary[]): string[] {
-  return formatTable(PROJECT_COLUMNS, projects.map((project) => [project.prefix, project.name, project.path, project.active]));
+  return formatTable(
+    PROJECT_COLUMNS,
+    projects.map((project) => [project.prefix, project.name, project.path, project.active]),
+  );
 }
 
 interface ProjectOutput {
@@ -39,7 +40,11 @@ interface ProjectOutput {
   stderr: (line: string) => void;
 }
 
-async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: number, { json, stdout, stderr }: ProjectOutput): Promise<number> {
+async function runParsedProjectCommand(
+  parsed: ParsedProjectCommand,
+  port: number,
+  { json, stdout, stderr }: ProjectOutput,
+): Promise<number> {
   const api = createHubApi({ origin: serverOrigin(port) });
   if (parsed.subcommand === "ls") {
     const { projects } = await withServerConnection(port, () => api.fetchProjects());
@@ -54,7 +59,9 @@ async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: numbe
 
   if (parsed.subcommand === "add") {
     const absolute = resolve(process.cwd(), parsed.path);
-    const { project, createdConfig, configPath } = await withServerConnection(port, () => api.addProject({ body: { path: absolute } }));
+    const { project, createdConfig, configPath } = await withServerConnection(port, () =>
+      api.addProject({ body: { path: absolute } }),
+    );
     if (json) {
       stdout(formatJson({ ...project, createdConfig, configPath }));
       return 0;
@@ -69,7 +76,11 @@ async function runParsedProjectCommand(parsed: ParsedProjectCommand, port: numbe
   return 0;
 }
 
-export async function runProjectCommand(args: string[], port: number, output: Partial<ProjectOutput> = {}): Promise<number> {
+export async function runProjectCommand(
+  args: string[],
+  port: number,
+  output: Partial<ProjectOutput> = {},
+): Promise<number> {
   const { json = false, stdout = console.log, stderr = console.error } = output;
   try {
     const parsed = parseProjectArgs(args);

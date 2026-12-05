@@ -3,7 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectApi, ProjectWorktreeSnapshot } from "@webmux/api-contract";
-import { CommandUsageError, ConflictError, findWorktree, findWorktreeOrNull, formatServerError, NotFoundError, resolveServedProjectPrefix, ServerUnreachableError, toServerError, waitForWorktree } from "./shared";
+import {
+  CommandUsageError,
+  ConflictError,
+  findWorktree,
+  findWorktreeOrNull,
+  formatServerError,
+  NotFoundError,
+  resolveServedProjectPrefix,
+  ServerUnreachableError,
+  toServerError,
+  waitForWorktree,
+} from "./shared";
 
 describe("formatServerError", () => {
   test("passes HTTP errors through untouched", () => {
@@ -19,19 +30,24 @@ describe("formatServerError", () => {
   test("translates Bun's ConnectionRefused errors", () => {
     // Bun throws this (code ConnectionRefused) when nothing is listening on the
     // port — e.g. `webmux oneshot` with no `webmux serve`.
-    const err = Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), { code: "ConnectionRefused" });
-    expect(formatServerError(err, 5111)).toBe(
-      "Could not connect to webmux server on port 5111. Is it running?",
-    );
+    const err = Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), {
+      code: "ConnectionRefused",
+    });
+    expect(formatServerError(err, 5111)).toBe("Could not connect to webmux server on port 5111. Is it running?");
   });
 
   test("translates what fetch really throws for a refused connection", async () => {
-    const error = await fetch("http://127.0.0.1:1/").then(() => null, (e: unknown) => e);
+    const error = await fetch("http://127.0.0.1:1/").then(
+      () => null,
+      (e: unknown) => e,
+    );
     expect(formatServerError(error, 1)).toBe("Could not connect to webmux server on port 1. Is it running?");
   });
 
   test("does not mistake a branch name containing 'fetch' for a connection failure", () => {
-    expect(formatServerError(new Error("Worktree not found: fix/prefetch-cache"), 5111)).toBe("Worktree not found: fix/prefetch-cache");
+    expect(formatServerError(new Error("Worktree not found: fix/prefetch-cache"), 5111)).toBe(
+      "Worktree not found: fix/prefetch-cache",
+    );
   });
 
   test("leaves unrelated errors untouched", () => {
@@ -43,7 +59,8 @@ describe("toServerError", () => {
   test("turns a connection failure into a ServerUnreachableError naming the port", () => {
     const error = toServerError(new TypeError("fetch failed"), 5112);
     expect(error).toBeInstanceOf(ServerUnreachableError);
-    if (error instanceof Error) expect(error.message).toBe("Could not connect to webmux server on port 5112. Is it running?");
+    if (error instanceof Error)
+      expect(error.message).toBe("Could not connect to webmux server on port 5112. Is it running?");
   });
 
   test("leaves every other error untouched", () => {
@@ -122,7 +139,10 @@ describe("findWorktree", () => {
   });
 
   test("prefers an id over a branch of the same name", async () => {
-    const tricky = apiOf([{ id: "wt_1", branch: "x" }, { id: "x", branch: "y" }]);
+    const tricky = apiOf([
+      { id: "wt_1", branch: "x" },
+      { id: "x", branch: "y" },
+    ]);
     expect((await findWorktree(tricky, "x")).branch).toBe("y");
   });
 

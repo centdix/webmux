@@ -16,12 +16,17 @@ describe("withFileLock", () => {
   it("runs holders one at a time and releases the file", async () => {
     const path = join(dir, "nested", "a.lock");
     const events: string[] = [];
-    const holder = (id: string) => withFileLock(path, async () => {
-      events.push(`start ${id}`);
-      await Bun.sleep(30);
-      events.push(`end ${id}`);
-      return id;
-    }, { timeoutMs: 5_000, pollMs: 5 });
+    const holder = (id: string) =>
+      withFileLock(
+        path,
+        async () => {
+          events.push(`start ${id}`);
+          await Bun.sleep(30);
+          events.push(`end ${id}`);
+          return id;
+        },
+        { timeoutMs: 5_000, pollMs: 5 },
+      );
     expect(await Promise.all([holder("a"), holder("b")])).toEqual(["a", "b"]);
     expect(events).toEqual(["start a", "end a", "start b", "end b"]);
     expect(await Bun.file(path).exists()).toBe(false);
@@ -29,7 +34,15 @@ describe("withFileLock", () => {
 
   it("releases the lock when the holder throws", async () => {
     const path = join(dir, "b.lock");
-    await expect(withFileLock(path, async () => { throw new Error("boom"); }, { timeoutMs: 1_000 })).rejects.toThrow("boom");
+    await expect(
+      withFileLock(
+        path,
+        async () => {
+          throw new Error("boom");
+        },
+        { timeoutMs: 1_000 },
+      ),
+    ).rejects.toThrow("boom");
     expect(await withFileLock(path, async () => "next", { timeoutMs: 1_000 })).toBe("next");
   });
 
@@ -46,7 +59,8 @@ describe("withFileLock", () => {
   it("times out while a live process holds the lock", async () => {
     const path = join(dir, "d.lock");
     await writeFile(path, String(process.pid));
-    await expect(withFileLock(path, async () => "never", { timeoutMs: 50, pollMs: 5 }))
-      .rejects.toThrow(`held by pid ${process.pid}`);
+    await expect(withFileLock(path, async () => "never", { timeoutMs: 50, pollMs: 5 })).rejects.toThrow(
+      `held by pid ${process.pid}`,
+    );
   });
 });

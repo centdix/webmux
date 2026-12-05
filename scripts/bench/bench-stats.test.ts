@@ -37,7 +37,13 @@ describe("/proc stat parsing", () => {
 
 describe("descendants", () => {
   it("walks the whole tree under the root", () => {
-    const parents = new Map([[2, 1], [3, 2], [4, 2], [5, 9], [6, 4]]);
+    const parents = new Map([
+      [2, 1],
+      [3, 2],
+      [4, 2],
+      [5, 9],
+      [6, 4],
+    ]);
     expect(descendants(1, parents).sort()).toEqual([1, 2, 3, 4, 6]);
   });
 });

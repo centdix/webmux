@@ -107,11 +107,15 @@ export async function createWorktreeTab(project: string, worktreeId: string): Pr
 }
 
 export function selectWorktreeTab(project: string, worktreeId: string, tabId: string): Promise<void> {
-  return projectApi(project).selectWorktreeTab({ params: { id: worktreeId, tabId } }).then(() => undefined);
+  return projectApi(project)
+    .selectWorktreeTab({ params: { id: worktreeId, tabId } })
+    .then(() => undefined);
 }
 
 export function deleteWorktreeTab(project: string, worktreeId: string, tabId: string): Promise<void> {
-  return projectApi(project).deleteWorktreeTab({ params: { id: worktreeId, tabId } }).then(() => undefined);
+  return projectApi(project)
+    .deleteWorktreeTab({ params: { id: worktreeId, tabId } })
+    .then(() => undefined);
 }
 
 export async function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {
@@ -119,9 +123,15 @@ export async function fetchWorktreeArtifacts(project: string, worktreeId: string
   return response.artifacts;
 }
 
-export async function fetchWorktreeArtifactContent(project: string, worktreeId: string, artifactId: string): Promise<ArtifactContent> {
-  const path = withWorktreeId(projectApiPaths.fetchWorktreeArtifactContent, worktreeId)
-    .replace(":artifactId", encodeURIComponent(artifactId));
+export async function fetchWorktreeArtifactContent(
+  project: string,
+  worktreeId: string,
+  artifactId: string,
+): Promise<ArtifactContent> {
+  const path = withWorktreeId(projectApiPaths.fetchWorktreeArtifactContent, worktreeId).replace(
+    ":artifactId",
+    encodeURIComponent(artifactId),
+  );
   const res = await fetch(`${projectApiBasePath(project)}${path}`);
   if (!res.ok) {
     const data: { error?: string } = await res.json().catch(() => ({}));
@@ -144,7 +154,11 @@ export async function fetchAllProjectWorktrees(focus?: string): Promise<ProjectW
   }));
 }
 
-export async function setWorktreeLabel(project: string, worktreeId: string, label: string | null): Promise<string | null> {
+export async function setWorktreeLabel(
+  project: string,
+  worktreeId: string,
+  label: string | null,
+): Promise<string | null> {
   const response = await projectApi(project).setWorktreeLabel({
     params: { id: worktreeId },
     body: { label },
@@ -164,13 +178,19 @@ export async function setWorktreeProfile(
   return { profile: response.profile, restarted: response.restarted };
 }
 
-export function attachWorktreeConversation(project: string, worktreeId: string): Promise<AgentsUiWorktreeConversationResponse> {
+export function attachWorktreeConversation(
+  project: string,
+  worktreeId: string,
+): Promise<AgentsUiWorktreeConversationResponse> {
   return projectApi(project).attachAgentsWorktreeConversation({
     params: { id: worktreeId },
   });
 }
 
-export function fetchWorktreeConversationHistory(project: string, worktreeId: string): Promise<AgentsUiWorktreeConversationResponse> {
+export function fetchWorktreeConversationHistory(
+  project: string,
+  worktreeId: string,
+): Promise<AgentsUiWorktreeConversationResponse> {
   return projectApi(project).fetchAgentsWorktreeConversationHistory({
     params: { id: worktreeId },
   });
@@ -194,9 +214,11 @@ export function interruptWorktreeConversation(project: string, worktreeId: strin
 }
 
 export function refreshWorktreeAgentTerminal(project: string, worktreeId: string): Promise<void> {
-  return projectApi(project).refreshWorktreeAgentTerminal({
-    params: { id: worktreeId },
-  }).then(() => undefined);
+  return projectApi(project)
+    .refreshWorktreeAgentTerminal({
+      params: { id: worktreeId },
+    })
+    .then(() => undefined);
 }
 
 function withWorktreeId(path: string, worktreeId: string): string {
@@ -314,19 +336,25 @@ export function subscribeNotifications(
   es.addEventListener("initial", (e: MessageEvent) => {
     try {
       onInitial?.(AppNotificationSchema.parse(JSON.parse(e.data)));
-    } catch { /* ignore malformed SSE data */ }
+    } catch {
+      /* ignore malformed SSE data */
+    }
   });
 
   es.addEventListener("notification", (e: MessageEvent) => {
     try {
       onNotification(AppNotificationSchema.parse(JSON.parse(e.data)));
-    } catch { /* ignore malformed SSE data */ }
+    } catch {
+      /* ignore malformed SSE data */
+    }
   });
 
   es.addEventListener("dismiss", (e: MessageEvent) => {
     try {
       onDismiss(NotificationDismissalSchema.parse(JSON.parse(e.data)));
-    } catch { /* ignore malformed SSE data */ }
+    } catch {
+      /* ignore malformed SSE data */
+    }
   });
 
   return () => es.close();
@@ -342,10 +370,13 @@ export async function uploadFiles(project: string, worktreeId: string, files: Fi
   for (const file of files) {
     form.append("files", file);
   }
-  const res = await fetch(`${projectApiBasePath(project)}${withWorktreeId(projectApiPaths.uploadWorktreeFiles, worktreeId)}`, {
-    method: "POST",
-    body: form,
-  });
+  const res = await fetch(
+    `${projectApiBasePath(project)}${withWorktreeId(projectApiPaths.uploadWorktreeFiles, worktreeId)}`,
+    {
+      method: "POST",
+      body: form,
+    },
+  );
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data as FileUploadResult;

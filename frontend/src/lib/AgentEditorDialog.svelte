@@ -83,7 +83,12 @@
 </script>
 
 <BaseDialog {onclose} wide>
-  <form onsubmit={(event) => { event.preventDefault(); void handleSubmit(); }}>
+  <form
+    onsubmit={(event) => {
+      event.preventDefault();
+      void handleSubmit();
+    }}
+  >
     <h2 class="text-base mb-4">{title}</h2>
 
     <div class="mb-4">
@@ -103,9 +108,8 @@
         id="agent-start-command"
         rows="4"
         class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y font-mono"
-        placeholder={"e.g. pi --append-system-prompt \"${SYSTEM_PROMPT}\" \"${PROMPT}\""}
-        bind:value={startCommand}
-      ></textarea>
+        placeholder={'e.g. pi --append-system-prompt "${SYSTEM_PROMPT}" "${PROMPT}"'}
+        bind:value={startCommand}></textarea>
     </div>
 
     <div class="mb-4">
@@ -116,7 +120,7 @@
         id="agent-resume-command"
         type="text"
         class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent font-mono"
-        placeholder={"e.g. pi -c --append-system-prompt \"${SYSTEM_PROMPT}\""}
+        placeholder={'e.g. pi -c --append-system-prompt "${SYSTEM_PROMPT}"'}
         bind:value={resumeCommand}
       />
     </div>
@@ -133,7 +137,8 @@
         bind:value={sandboxInstall}
       />
       <p class="mt-1 text-[11px] text-muted">
-        Runs in Docker sandboxes before the agent starts, on every launch. npm and bun install into a volume shared by all sandboxes.
+        Runs in Docker sandboxes before the agent starts, on every launch. npm and bun install into a volume shared by
+        all sandboxes.
       </p>
     </div>
 
@@ -144,9 +149,7 @@
           <span class="rounded-full border border-edge px-1.5 py-0.5">{placeholder}</span>
         {/each}
       </div>
-      <p class="mt-2 text-[11px] text-muted">
-        webmux exports placeholder values safely before running your command.
-      </p>
+      <p class="mt-2 text-[11px] text-muted">webmux exports placeholder values safely before running your command.</p>
     </div>
 
     {#if validation}
@@ -171,7 +174,13 @@
     <div class="flex justify-end gap-2">
       <Btn type="button" onclick={onclose}>Cancel</Btn>
       {#if onvalidate}
-        <Btn type="button" onclick={() => { void handleValidate(); }} disabled={!canSave || validating || saving}>
+        <Btn
+          type="button"
+          onclick={() => {
+            void handleValidate();
+          }}
+          disabled={!canSave || validating || saving}
+        >
           {validating ? "Testing..." : "Test"}
         </Btn>
       {/if}

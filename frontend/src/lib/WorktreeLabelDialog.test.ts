@@ -5,12 +5,14 @@ import WorktreeLabelDialog from "./WorktreeLabelDialog.svelte";
 const originalDialogShowModal = HTMLDialogElement.prototype.showModal;
 const originalDialogClose = HTMLDialogElement.prototype.close;
 
-function renderDialog(overrides: {
-  initialLabel?: string | null;
-  onconfirm?: (label: string) => void;
-  onclear?: () => void;
-  oncancel?: () => void;
-} = {}): void {
+function renderDialog(
+  overrides: {
+    initialLabel?: string | null;
+    onconfirm?: (label: string) => void;
+    onclear?: () => void;
+    oncancel?: () => void;
+  } = {},
+): void {
   render(WorktreeLabelDialog, {
     props: {
       branch: "feature/search",

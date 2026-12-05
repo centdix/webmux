@@ -104,12 +104,14 @@ let spawnTmuxProcess: SpawnTmuxProcess = defaultSpawnTmuxProcess;
 let sleep: Sleep = defaultSleep;
 let spawnSyncCommand: SpawnSyncCommand = defaultSpawnSyncCommand;
 
-export function setTerminalAdapterDependenciesForTests(deps: {
-  spawnPtyProcess?: SpawnPtyProcess;
-  spawnTmuxProcess?: SpawnTmuxProcess;
-  sleep?: Sleep;
-  spawnSyncCommand?: SpawnSyncCommand;
-} = {}): void {
+export function setTerminalAdapterDependenciesForTests(
+  deps: {
+    spawnPtyProcess?: SpawnPtyProcess;
+    spawnTmuxProcess?: SpawnTmuxProcess;
+    sleep?: Sleep;
+    spawnSyncCommand?: SpawnSyncCommand;
+  } = {},
+): void {
   spawnPtyProcess = deps.spawnPtyProcess ?? defaultSpawnPtyProcess;
   spawnTmuxProcess = deps.spawnTmuxProcess ?? defaultSpawnTmuxProcess;
   sleep = deps.sleep ?? defaultSleep;
@@ -178,10 +180,10 @@ async function tmuxExec(
 /** Kill any orphaned wm-dash-* tmux sessions left from previous server runs. */
 export function cleanupStaleSessions(): void {
   try {
-    const result = spawnSyncCommand(
-      ["tmux", "list-sessions", "-F", "#{session_name}"],
-      { stdout: "pipe", stderr: "pipe" }
-    );
+    const result = spawnSyncCommand(["tmux", "list-sessions", "-F", "#{session_name}"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     if (result.exitCode !== 0) return;
     const lines = textDecoder.decode(result.stdout).trim().split("\n");
     for (const name of lines) {
@@ -207,7 +209,7 @@ export async function attach(
   target: TerminalAttachTarget,
   cols: number,
   rows: number,
-  initialPane?: number
+  initialPane?: number,
 ): Promise<void> {
   log.debug(`[term] attach(${attachId}) cols=${cols} rows=${rows} existing=${sessions.has(attachId)}`);
   if (sessions.has(attachId)) {
@@ -317,13 +319,18 @@ export function resize(attachId: string, cols: number, rows: number): void {
 }
 
 export function getScrollback(attachId: string): string {
-  return sessions.get(attachId)?.scrollback.map((chunk) => chunk.text).join("") ?? "";
+  return (
+    sessions
+      .get(attachId)
+      ?.scrollback.map((chunk) => chunk.text)
+      .join("") ?? ""
+  );
 }
 
 export function setCallbacks(
   attachId: string,
   onData: (data: string) => void,
-  onExit: (exitCode: number) => void
+  onExit: (exitCode: number) => void,
 ): void {
   const session = sessions.get(attachId);
   if (session) {
@@ -369,7 +376,10 @@ export async function sendPrompt(
   if (preamble) {
     const preambleResult = await tmuxExec(["tmux", "send-keys", "-t", paneTarget, "-l", "--", preamble]);
     if (preambleResult.exitCode !== 0) {
-      return { ok: false, error: `send-keys preamble failed${preambleResult.stderr ? `: ${preambleResult.stderr}` : ""}` };
+      return {
+        ok: false,
+        error: `send-keys preamble failed${preambleResult.stderr ? `: ${preambleResult.stderr}` : ""}`,
+      };
     }
   }
 

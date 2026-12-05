@@ -262,7 +262,9 @@ async function ensureGeneratedArtifactsIgnored(gitDir: string): Promise<void> {
   }
 
   const lines = existing.split(/\r?\n/).map((line) => line.trim());
-  const missing = Object.values(AGENT_ADAPTERS).flatMap((adapter) => adapter.generatedArtifactExcludes).filter((entry) => !lines.includes(entry));
+  const missing = Object.values(AGENT_ADAPTERS)
+    .flatMap((adapter) => adapter.generatedArtifactExcludes)
+    .filter((entry) => !lines.includes(entry));
   if (missing.length === 0) return;
 
   await mkdir(dirname(excludePath), { recursive: true });

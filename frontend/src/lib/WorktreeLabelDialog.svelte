@@ -34,7 +34,12 @@
 </script>
 
 <BaseDialog onclose={oncancel}>
-  <form onsubmit={(event: SubmitEvent) => { event.preventDefault(); if (canSave) onconfirm(normalizedLabel); }}>
+  <form
+    onsubmit={(event: SubmitEvent) => {
+      event.preventDefault();
+      if (canSave) onconfirm(normalizedLabel);
+    }}
+  >
     <h2 class="text-base mb-4">Workspace label</h2>
     <div class="mb-4">
       <label class="block text-[11px] text-muted mb-1" for="worktree-label-input">Label</label>

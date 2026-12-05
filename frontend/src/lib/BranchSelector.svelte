@@ -41,9 +41,7 @@
   let autoFocused = $state(false);
 
   let filteredBranches = $derived(
-    searchQuery.trim()
-      ? branches.filter((branch) => searchMatch(searchQuery, branch.name))
-      : branches,
+    searchQuery.trim() ? branches.filter((branch) => searchMatch(searchQuery, branch.name)) : branches,
   );
 
   $effect(() => {

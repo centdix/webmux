@@ -30,8 +30,7 @@ export interface RegisteredPortStatus extends RegisteredPort {
 }
 
 export type RegisterPortResult =
-  | { ok: true; data: RegisteredPort }
-  | { ok: false; reason: "conflict" | "exhausted"; error: string };
+  { ok: true; data: RegisteredPort } | { ok: false; reason: "conflict" | "exhausted"; error: string };
 
 export interface PortRegistrationServiceDependencies {
   registry: PortRegistry;
@@ -67,7 +66,7 @@ export class PortRegistrationService {
     const keep = existing?.keep === true || options.keep === true;
     if (existing && (requestedPort === undefined || requestedPort === existing.port)) {
       if (keep !== existing.keep) {
-        this.deps.registry.replaceAll(entries.map((entry) => entry === existing ? { ...entry, keep } : entry));
+        this.deps.registry.replaceAll(entries.map((entry) => (entry === existing ? { ...entry, keep } : entry)));
       }
       return { ok: true, data: { label: existing.label, port: existing.port, keep } };
     }
@@ -78,7 +77,11 @@ export class PortRegistrationService {
       const holder = others.find((entry) => entry.port === requestedPort);
       if (holder) {
         const owner = holder.projectDir === key.projectDir && holder.worktreeId === key.worktreeId ? "this" : "another";
-        return { ok: false, reason: "conflict", error: `Port ${requestedPort} is already registered as "${holder.label}" by ${owner} worktree` };
+        return {
+          ok: false,
+          reason: "conflict",
+          error: `Port ${requestedPort} is already registered as "${holder.label}" by ${owner} worktree`,
+        };
       }
       port = requestedPort;
     } else {
@@ -116,25 +119,30 @@ export class PortRegistrationService {
   }
 
   list(projectDir: string, worktreeId: string): RegisteredPort[] {
-    return this.deps.registry.list()
+    return this.deps.registry
+      .list()
       .filter((entry) => entry.projectDir === projectDir && entry.worktreeId === worktreeId)
       .map((entry) => ({ label: entry.label, port: entry.port, keep: entry.keep }));
   }
 
   async listWithStatus(projectDir: string, worktreeId: string): Promise<RegisteredPortStatus[]> {
-    return Promise.all(this.list(projectDir, worktreeId).map(async (entry) => ({
-      ...entry,
-      running: await this.deps.portProbe.isListening(entry.port),
-    })));
+    return Promise.all(
+      this.list(projectDir, worktreeId).map(async (entry) => ({
+        ...entry,
+        running: await this.deps.portProbe.isListening(entry.port),
+      })),
+    );
   }
 
   /** Bump every registration that is listening and drop those idle past the TTL. */
   async sweep(): Promise<void> {
     const ports = [...new Set(this.deps.registry.list().map((entry) => entry.port))];
     const running = new Set<number>();
-    await Promise.all(ports.map(async (port) => {
-      if (await this.deps.portProbe.isListening(port)) running.add(port);
-    }));
+    await Promise.all(
+      ports.map(async (port) => {
+        if (await this.deps.portProbe.isListening(port)) running.add(port);
+      }),
+    );
 
     // Re-read after the probes so a registration made meanwhile isn't lost.
     const entries = this.deps.registry.list();

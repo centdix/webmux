@@ -68,14 +68,16 @@ function createDeferred<T>(): Deferred<T> {
   };
 }
 
-function createDeps(input: {
-  issues?: LinearIssue[] | (() => LinearIssue[]);
-  existingBranches?: string[];
-  fetchResult?: FetchIssuesResult;
-  onFetch?: (options: { maxAgeMs?: number } | undefined) => void;
-  runOneshotForIssue?: (issueId: string) => Promise<{ branch: string }>;
-  onOneshotPickedUp?: (input: { issue: LinearIssue; branch: string }) => Promise<void>;
-} = {}): {
+function createDeps(
+  input: {
+    issues?: LinearIssue[] | (() => LinearIssue[]);
+    existingBranches?: string[];
+    fetchResult?: FetchIssuesResult;
+    onFetch?: (options: { maxAgeMs?: number } | undefined) => void;
+    runOneshotForIssue?: (issueId: string) => Promise<{ branch: string }>;
+    onOneshotPickedUp?: (input: { issue: LinearIssue; branch: string }) => Promise<void>;
+  } = {},
+): {
   deps: LinearAutoCreateDependencies;
   created: CreateLifecycleWorktreeInput[];
   fetchOptions: Array<{ maxAgeMs?: number } | undefined>;
@@ -114,10 +116,12 @@ function createDeps(input: {
       fetchIssues: async (options) => {
         fetchOptions.push(options);
         input.onFetch?.(options);
-        return input.fetchResult ?? {
-          ok: true,
-          data: typeof issues === "function" ? issues() : issues,
-        };
+        return (
+          input.fetchResult ?? {
+            ok: true,
+            data: typeof issues === "function" ? issues() : issues,
+          }
+        );
       },
       ...(input.runOneshotForIssue ? { runOneshotForIssue: input.runOneshotForIssue } : {}),
       ...(input.onOneshotPickedUp ? { onOneshotPickedUp: input.onOneshotPickedUp } : {}),
@@ -156,23 +160,42 @@ describe("filterAutoCreateIssues", () => {
 
 describe("watchTeamKeys filter", () => {
   it("keeps every team when watchTeamKeys is undefined or empty", () => {
-    const eng = createIssue({ id: "eng", identifier: "ENG-1", branchName: "eng-1", team: { name: "Engineering", key: "ENG" } });
+    const eng = createIssue({
+      id: "eng",
+      identifier: "ENG-1",
+      branchName: "eng-1",
+      team: { name: "Engineering", key: "ENG" },
+    });
     const ops = createIssue({ id: "ops", identifier: "OPS-1", branchName: "ops-1", team: { name: "Ops", key: "OPS" } });
     expect(filterAutoCreateIssues([eng, ops], []).map((i) => i.identifier)).toEqual(["ENG-1", "OPS-1"]);
     expect(filterAutoCreateIssues([eng, ops], [], []).map((i) => i.identifier)).toEqual(["ENG-1", "OPS-1"]);
   });
 
   it("drops issues whose team key is not in the (uppercase, normalized) allowlist", () => {
-    const eng = createIssue({ id: "eng", identifier: "ENG-1", branchName: "eng-1", team: { name: "Engineering", key: "ENG" } });
+    const eng = createIssue({
+      id: "eng",
+      identifier: "ENG-1",
+      branchName: "eng-1",
+      team: { name: "Engineering", key: "ENG" },
+    });
     const ops = createIssue({ id: "ops", identifier: "OPS-1", branchName: "ops-1", team: { name: "Ops", key: "OPS" } });
-    const design = createIssue({ id: "des", identifier: "DES-1", branchName: "des-1", team: { name: "Design", key: "DES" } });
-    expect(filterAutoCreateIssues([eng, ops, design], [], ["ENG", "OPS"]).map((i) => i.identifier))
-      .toEqual(["ENG-1", "OPS-1"]);
+    const design = createIssue({
+      id: "des",
+      identifier: "DES-1",
+      branchName: "des-1",
+      team: { name: "Design", key: "DES" },
+    });
+    expect(filterAutoCreateIssues([eng, ops, design], [], ["ENG", "OPS"]).map((i) => i.identifier)).toEqual([
+      "ENG-1",
+      "OPS-1",
+    ]);
   });
 
   it("applies the same filter to the oneshot variant", () => {
     const ops = createIssue({
-      id: "ops", identifier: "OPS-1", branchName: "ops-1",
+      id: "ops",
+      identifier: "OPS-1",
+      branchName: "ops-1",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
       team: { name: "Ops", key: "OPS" },
     });
@@ -184,8 +207,18 @@ describe("watchTeamKeys filter", () => {
 describe("filterAutoOneshotIssues", () => {
   it("matches the webmux_oneshot label case-insensitively", () => {
     const issues = [
-      createIssue({ id: "a", identifier: "ENG-1", branchName: "eng-1", labels: [{ name: "webmux_oneshot", color: "#fff" }] }),
-      createIssue({ id: "b", identifier: "ENG-2", branchName: "eng-2", labels: [{ name: "WEBMUX_ONESHOT", color: "#fff" }] }),
+      createIssue({
+        id: "a",
+        identifier: "ENG-1",
+        branchName: "eng-1",
+        labels: [{ name: "webmux_oneshot", color: "#fff" }],
+      }),
+      createIssue({
+        id: "b",
+        identifier: "ENG-2",
+        branchName: "eng-2",
+        labels: [{ name: "WEBMUX_ONESHOT", color: "#fff" }],
+      }),
       createIssue({ id: "c", identifier: "ENG-3", branchName: "eng-3", labels: [{ name: "webmux", color: "#fff" }] }),
     ];
     const matches = filterAutoOneshotIssues(issues, []);
@@ -195,7 +228,9 @@ describe("filterAutoOneshotIssues", () => {
   it("excludes issues that already have a worktree", () => {
     const issues = [
       createIssue({
-        id: "a", identifier: "ENG-1", branchName: "eng-1",
+        id: "a",
+        identifier: "ENG-1",
+        branchName: "eng-1",
         labels: [{ name: "webmux_oneshot", color: "#fff" }],
       }),
     ];
@@ -205,8 +240,13 @@ describe("filterAutoOneshotIssues", () => {
   it("routes issues tagged with both webmux and webmux_oneshot to the oneshot filter only", () => {
     const issues = [
       createIssue({
-        id: "a", identifier: "ENG-1", branchName: "eng-1",
-        labels: [{ name: "webmux", color: "#fff" }, { name: "webmux_oneshot", color: "#fff" }],
+        id: "a",
+        identifier: "ENG-1",
+        branchName: "eng-1",
+        labels: [
+          { name: "webmux", color: "#fff" },
+          { name: "webmux_oneshot", color: "#fff" },
+        ],
       }),
     ];
     expect(filterAutoOneshotIssues(issues, []).map((i) => i.identifier)).toEqual(["ENG-1"]);
@@ -341,11 +381,15 @@ describe("runLinearAutoCreateOnce", () => {
 
   it("calls runOneshotForIssue for webmux_oneshot-labeled issues and skips webmux create for them", async () => {
     const oneshotIssue = createIssue({
-      id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-oneshot",
+      id: "issue-oneshot",
+      identifier: "ENG-200",
+      branchName: "eng-200-oneshot",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
     });
     const createIssue1 = createIssue({
-      id: "issue-create", identifier: "ENG-201", branchName: "eng-201-create",
+      id: "issue-create",
+      identifier: "ENG-201",
+      branchName: "eng-201-create",
       labels: [{ name: "webmux", color: "#fff" }],
     });
     const triggered: string[] = [];
@@ -385,7 +429,9 @@ describe("runLinearAutoCreateOnce", () => {
     // branch instead of `issue.branchName`. The pickup-comment contract
     // requires the *actual* working branch.
     const oneshotIssue = createIssue({
-      id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-original",
+      id: "issue-oneshot",
+      identifier: "ENG-200",
+      branchName: "eng-200-original",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
     });
     const pickups: Array<{ identifier: string; branch: string }> = [];
@@ -399,14 +445,14 @@ describe("runLinearAutoCreateOnce", () => {
 
     await runLinearAutoCreateOnce(deps);
 
-    expect(pickups).toEqual([
-      { identifier: "ENG-200", branch: "eng-200-linked-pr-branch" },
-    ]);
+    expect(pickups).toEqual([{ identifier: "ENG-200", branch: "eng-200-linked-pr-branch" }]);
   });
 
   it("does not notify onOneshotPickedUp when the oneshot launch itself fails", async () => {
     const oneshotIssue = createIssue({
-      id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-oneshot",
+      id: "issue-oneshot",
+      identifier: "ENG-200",
+      branchName: "eng-200-oneshot",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
     });
     const pickups: string[] = [];
@@ -421,7 +467,9 @@ describe("runLinearAutoCreateOnce", () => {
       claimedIssues: new Map<string, string>(),
       failedIssueIds: new Set<string>(),
       fetchIssues: async () => ({ ok: true, data: [oneshotIssue] }),
-      runOneshotForIssue: async () => { throw new Error("server unreachable"); },
+      runOneshotForIssue: async () => {
+        throw new Error("server unreachable");
+      },
       onOneshotPickedUp: async ({ issue: picked }) => {
         pickups.push(picked.identifier);
       },
@@ -434,7 +482,9 @@ describe("runLinearAutoCreateOnce", () => {
 
   it("swallows onOneshotPickedUp failures so the pickup still completes", async () => {
     const oneshotIssue = createIssue({
-      id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-oneshot",
+      id: "issue-oneshot",
+      identifier: "ENG-200",
+      branchName: "eng-200-oneshot",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
     });
     const oneshotCalls: string[] = [];
@@ -458,7 +508,9 @@ describe("runLinearAutoCreateOnce", () => {
 
   it("skips webmux_oneshot issues when no runOneshotForIssue dep is provided", async () => {
     const oneshotIssue = createIssue({
-      id: "issue-oneshot", identifier: "ENG-200", branchName: "eng-200-oneshot",
+      id: "issue-oneshot",
+      identifier: "ENG-200",
+      branchName: "eng-200-oneshot",
       labels: [{ name: "webmux_oneshot", color: "#fff" }],
     });
     const { deps, created } = createDeps({ issues: [oneshotIssue] });

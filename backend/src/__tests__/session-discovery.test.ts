@@ -3,11 +3,7 @@ import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opencodeSessionsPath } from "../agents/opencode";
-import {
-  captureNewSessionId,
-  FileSessionDiscovery,
-  type SessionDiscoveryGateway,
-} from "../adapters/session-discovery";
+import { captureNewSessionId, FileSessionDiscovery, type SessionDiscoveryGateway } from "../adapters/session-discovery";
 
 /** Returns a fresh list of ids on each call, simulating a session file appearing late. */
 function scriptedDiscovery(sequence: string[][]): SessionDiscoveryGateway {
@@ -72,8 +68,11 @@ describe("FileSessionDiscovery opencode sessions", () => {
       "",
     ]);
 
-    expect(await new FileSessionDiscovery().listSessionIds("opencode", worktreePath))
-      .toEqual(["ses_newest", "ses_middle", "ses_older"]);
+    expect(await new FileSessionDiscovery().listSessionIds("opencode", worktreePath)).toEqual([
+      "ses_newest",
+      "ses_middle",
+      "ses_older",
+    ]);
   });
 
   it("skips malformed lines and reports nothing when no session was recorded", async () => {

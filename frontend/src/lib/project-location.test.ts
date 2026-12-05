@@ -79,7 +79,10 @@ describe("pickInitialProject", () => {
 
 describe("pickInitialSelection", () => {
   it("prefers the hash branch when the hash targets this project", () => {
-    expect(pickInitialSelection({ project: "alpha", branch: "feat/x" }, "alpha", "wt-main")).toEqual({ project: "alpha", branch: "feat/x" });
+    expect(pickInitialSelection({ project: "alpha", branch: "feat/x" }, "alpha", "wt-main")).toEqual({
+      project: "alpha",
+      branch: "feat/x",
+    });
   });
 
   it("uses the saved worktree when the hash targets another project or has no branch", () => {

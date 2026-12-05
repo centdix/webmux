@@ -1,11 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { ProjectsRegistry } from "../adapters/projects-registry";
 import type { ProjectEntry } from "../domain/projects";
-import {
-  ProjectManager,
-  type ManagedProject,
-  type ProjectLoopController,
-} from "../services/project-manager";
+import { ProjectManager, type ManagedProject, type ProjectLoopController } from "../services/project-manager";
 import { NotificationHub, type NotificationHubEvent } from "../services/notification-hub-service";
 import { NotificationService } from "../services/notification-service";
 
@@ -219,7 +215,12 @@ describe("ProjectManager", () => {
       },
     });
     const project = manager.add("/repo/alpha");
-    project.runtime.runtimeNotifications.notify({ worktreeId: "wt-main", branch: "main", type: "agent_stopped", message: "stopped" });
+    project.runtime.runtimeNotifications.notify({
+      worktreeId: "wt-main",
+      branch: "main",
+      type: "agent_stopped",
+      message: "stopped",
+    });
     const events: NotificationHubEvent[] = [];
     hub.subscribe((event) => events.push(event));
 

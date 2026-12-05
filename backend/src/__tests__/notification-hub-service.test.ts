@@ -81,9 +81,7 @@ describe("NotificationHub", () => {
     agentStopped(previous, "main");
     agentStopped(replacement, "main");
 
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([
-      ["notification", "webmux", 1],
-    ]);
+    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([["notification", "webmux", 1]]);
   });
 
   it("drops a client when it unsubscribes", () => {

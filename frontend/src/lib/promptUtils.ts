@@ -1,7 +1,5 @@
 function stripAnsi(input: string): string {
-  return input
-    .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\x1B[@-_]/g, "");
+  return input.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1B[@-_]/g, "");
 }
 
 export function normalizeTextForPrompt(input: string, maxChars = 30000): string {

@@ -14,12 +14,32 @@ import {
 } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseCommandArgs, parseEnvOverrides, parseNoArgCommand, requireSubcommand, type ParsedCommandArgs, type WorktreeCommandName } from "./commands";
+import {
+  parseCommandArgs,
+  parseEnvOverrides,
+  parseNoArgCommand,
+  requireSubcommand,
+  type ParsedCommandArgs,
+  type WorktreeCommandName,
+} from "./commands";
 import { reportError } from "./errors";
 import { formatCommandHelp } from "./help";
 import { formatJson, formatRow, formatTable, infoSink, type Cell } from "./output";
 import { isInteractive as isStdinInteractive, readProcessStdin, resolveStdinValues, type StdinReader } from "./stdin";
-import { CommandUsageError, findWorktree, findWorktreeById, formatServerError, isConnectionError, NotFoundError, resolveServedProjectPrefix, run, serverOrigin, waitForWorktree, watchWorktreeCreation, withServerConnection } from "./shared";
+import {
+  CommandUsageError,
+  findWorktree,
+  findWorktreeById,
+  formatServerError,
+  isConnectionError,
+  NotFoundError,
+  resolveServedProjectPrefix,
+  run,
+  serverOrigin,
+  waitForWorktree,
+  watchWorktreeCreation,
+  withServerConnection,
+} from "./shared";
 import type { AgentId } from "../../backend/src/domain/config";
 import { isValidWorktreeName } from "../../backend/src/domain/policies";
 import { isValidPortLabel } from "../../backend/src/domain/port-registrations";
@@ -136,7 +156,8 @@ function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeT
   if (!target) {
     throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <worktree>");
   }
-  if (target.kind === "branch" && !isValidWorktreeName(target.name)) throw new CommandUsageError("Invalid worktree name");
+  if (target.kind === "branch" && !isValidWorktreeName(target.name))
+    throw new CommandUsageError("Invalid worktree name");
   return target;
 }
 
@@ -209,7 +230,11 @@ export type ParsedArtifactCommand =
   | { action: "remove"; target: WorktreeTarget; arg: string };
 
 /** `<path>` is resolved against `cwd` (the caller's shell directory) so the server gets an absolute path. */
-export function parseArtifactCommandArgs(args: string[], defaultTarget: WorktreeTarget | null, cwd: string): ParsedArtifactCommand | null {
+export function parseArtifactCommandArgs(
+  args: string[],
+  defaultTarget: WorktreeTarget | null,
+  cwd: string,
+): ParsedArtifactCommand | null {
   const parsed = parseCommandArgs("artifact", args);
   if (!parsed) return null;
   const subcommand = requireSubcommand("artifact", parsed);
@@ -235,7 +260,11 @@ export function parseArtifactCommandArgs(args: string[], defaultTarget: Worktree
 }
 
 /** Finds the artifact `rm <arg>` refers to: by id or by path (realpath, as the server stores it). Both matching different artifacts is ambiguous. */
-export function findArtifactByIdOrPath<T extends { id: string; path: string }>(artifacts: T[], arg: string, cwd: string): T | undefined {
+export function findArtifactByIdOrPath<T extends { id: string; path: string }>(
+  artifacts: T[],
+  arg: string,
+  cwd: string,
+): T | undefined {
   const byId = artifacts.find((artifact) => artifact.id === arg);
   const resolved = resolve(cwd, arg);
   let real = resolved;
@@ -251,7 +280,9 @@ export function findArtifactByIdOrPath<T extends { id: string; path: string }>(a
   }
   const byPath = artifacts.find((artifact) => artifact.path === real);
   if (byId && byPath && byId.id !== byPath.id) {
-    throw new CommandUsageError(`Ambiguous: "${arg}" is artifact ${byId.id} and the path of artifact ${byPath.id}; pass the id or ./${arg}`);
+    throw new CommandUsageError(
+      `Ambiguous: "${arg}" is artifact ${byId.id} and the path of artifact ${byPath.id}; pass the id or ./${arg}`,
+    );
   }
   return byId ?? byPath;
 }
@@ -277,7 +308,10 @@ function requireBranch(branch: string | undefined): string {
   return branch;
 }
 
-function parseBranchCommand(args: string[], command: BranchSubcommand): { branch: string; options: ParsedCommandArgs } | null {
+function parseBranchCommand(
+  args: string[],
+  command: BranchSubcommand,
+): { branch: string; options: ParsedCommandArgs } | null {
   const options = parseCommandArgs(command, args);
   if (!options) return null;
   return { branch: parseWorktreeArgument(options), options };
@@ -341,7 +375,11 @@ export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   if (!parsed) return null;
 
   const branch = parseWorktreeArgument(parsed);
-  return { branch, text: requireText("prompt", singleText(parsed, "prompt")), preamble: singleText(parsed, "preamble") };
+  return {
+    branch,
+    text: requireText("prompt", singleText(parsed, "prompt")),
+    preamble: singleText(parsed, "preamble"),
+  };
 }
 
 export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
@@ -388,12 +426,21 @@ function defaultSwitchToTmuxWindow({ session, windowTarget }: TmuxTarget): void 
 }
 
 function matchesListSearch(worktree: ProjectWorktreeSnapshot, query: string): boolean {
-  const searchText = [worktree.label ?? "", worktree.branch, worktree.baseBranch ?? "", worktree.profile ?? "", worktree.agentName ?? ""].join(" ");
+  const searchText = [
+    worktree.label ?? "",
+    worktree.branch,
+    worktree.baseBranch ?? "",
+    worktree.profile ?? "",
+    worktree.agentName ?? "",
+  ].join(" ");
   return query.length === 0 || searchText.toLowerCase().includes(query.toLowerCase());
 }
 
 /** The worktrees `list` shows: every one, archived included, that matches the search. */
-export function selectWorktrees(worktrees: ProjectWorktreeSnapshot[], options: ParsedListCommand): ProjectWorktreeSnapshot[] {
+export function selectWorktrees(
+  worktrees: ProjectWorktreeSnapshot[],
+  options: ParsedListCommand,
+): ProjectWorktreeSnapshot[] {
   const query = options.search.trim();
   return worktrees.filter((worktree) => matchesListSearch(worktree, query));
 }
@@ -408,7 +455,16 @@ export function listNotices(totalCount: number, shownCount: number, options: Par
 export const WORKTREE_COLUMNS = ["branch", "id", "label", "status", "mux", "archived", "profile", "agentName"] as const;
 
 function worktreeCells(worktree: ProjectWorktreeSnapshot): Cell[] {
-  return [worktree.branch, worktree.id, worktree.label, worktree.status, worktree.mux, worktree.archived, worktree.profile, worktree.agentName];
+  return [
+    worktree.branch,
+    worktree.id,
+    worktree.label,
+    worktree.status,
+    worktree.mux,
+    worktree.archived,
+    worktree.profile,
+    worktree.agentName,
+  ];
 }
 
 export function formatWorktreeTable(worktrees: ProjectWorktreeSnapshot[]): string[] {
@@ -453,11 +509,22 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
     ["dirty", details.dirty],
     ["unpushed", details.unpushed],
     ["archived", details.archived],
-    ["oneshotOutcome", outcome?.kind, ...outcome?.kind === "agentFinished" ? [outcome.agentStatus, outcome.prOpened] : []],
+    [
+      "oneshotOutcome",
+      outcome?.kind,
+      ...(outcome?.kind === "agentFinished" ? [outcome.agentStatus, outcome.prOpened] : []),
+    ],
     ...details.prs.map((pr) => ["prs", pr.number, pr.state, pr.url]),
     ...details.services.map((service) => ["services", service.name, service.port, service.running]),
     ...details.ports.map((entry) => ["ports", entry.label, entry.port, entry.keep, entry.running]),
-    ...details.artifacts.map((artifact) => ["artifacts", artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists]),
+    ...details.artifacts.map((artifact) => [
+      "artifacts",
+      artifact.id,
+      artifact.kind,
+      artifact.title,
+      artifact.path,
+      artifact.exists,
+    ]),
   ];
   return rows.map(formatRow);
 }
@@ -465,24 +532,33 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
 export const PORT_COLUMNS = ["label", "port", "keep", "running"] as const;
 
 export function formatPortTable(ports: WorktreePortListResponse["ports"]): string[] {
-  return formatTable(PORT_COLUMNS, ports.map((entry) => [entry.label, entry.port, entry.keep, entry.running]));
+  return formatTable(
+    PORT_COLUMNS,
+    ports.map((entry) => [entry.label, entry.port, entry.keep, entry.running]),
+  );
 }
 
 export const ARTIFACT_COLUMNS = ["id", "kind", "title", "path", "exists"] as const;
 
 export function formatArtifactTable(artifacts: WorktreeArtifact[]): string[] {
-  return formatTable(ARTIFACT_COLUMNS, artifacts.map((artifact) => [artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists]));
+  return formatTable(
+    ARTIFACT_COLUMNS,
+    artifacts.map((artifact) => [artifact.id, artifact.kind, artifact.title, artifact.path, artifact.exists]),
+  );
 }
 
 /** Every served project with its filtered worktrees. A project whose listing failed carries the error. */
 async function listAllProjects(port: number, options: ParsedListCommand): Promise<ProjectWorktreeListing[]> {
   const origin = serverOrigin(port);
   const { projects } = await withServerConnection(port, () => createHubApi({ origin }).fetchProjects());
-  const listings = await Promise.allSettled(projects.map((project) => createProjectApi(project.prefix, { origin }).fetchWorktrees()));
+  const listings = await Promise.allSettled(
+    projects.map((project) => createProjectApi(project.prefix, { origin }).fetchWorktrees()),
+  );
   return projects.map((project: ProjectSummary, index): ProjectWorktreeListing => {
     const base = { prefix: project.prefix, name: project.name, path: project.path };
     const listing = listings[index];
-    if (listing.status === "rejected") return { ...base, worktrees: [], error: formatServerError(listing.reason, port) };
+    if (listing.status === "rejected")
+      return { ...base, worktrees: [], error: formatServerError(listing.reason, port) };
     return { ...base, worktrees: selectWorktrees(listing.value.worktrees, options) };
   });
 }
@@ -504,8 +580,10 @@ export async function runWorktreeCommand(
     );
     return await withServerConnection(context.port, () => fn(api));
   };
-  const withWorktree = <T>(branch: string, fn: (api: ProjectApi, worktree: ProjectWorktreeSnapshot) => Promise<T>): Promise<T> =>
-    withProjectApi(async (api) => fn(api, await findWorktree(api, branch)));
+  const withWorktree = <T>(
+    branch: string,
+    fn: (api: ProjectApi, worktree: ProjectWorktreeSnapshot) => Promise<T>,
+  ): Promise<T> => withProjectApi(async (api) => fn(api, await findWorktree(api, branch)));
   const resolveTargetId = async (api: ProjectApi, target: WorktreeTarget): Promise<string> =>
     target.kind === "id" ? target.id : (await findWorktree(api, target.name)).id;
   const readStdin = deps.readStdin ?? readProcessStdin;
@@ -525,36 +603,38 @@ export async function runWorktreeCommand(
         parsed.input.prompt = (await resolveStdinValues({ prompt: parsed.input.prompt }, readStdin)).prompt;
       }
       if (parsed.input.fromLinear) info(`Resolving Linear issue ${parsed.input.fromLinear.issueId}...`);
-      const created = await withProjectApi(async (api): Promise<{ ids: string[]; branches: string[]; tmux: TmuxTarget | null }> => {
-        const worktreeId = crypto.randomUUID();
-        try {
-          const result = await watchWorktreeCreation(
-            api,
-            worktreeId,
-            api.createWorktree({ body: { ...parsed.input, worktreeId } }),
-            (phase) => info(PHASE_LABELS[phase]),
-            deps.creationPollIntervalMs,
-          );
-          return {
-            ids: result.worktrees.map((worktree) => worktree.worktreeId),
-            branches: result.worktrees.map(({ branch }) => branch),
-            tmux: result.worktrees[0].tmux,
-          };
-        } catch (error) {
-          // A creation outlasting the server's idle timeout drops the request while the server keeps creating:
-          // follow it through the project snapshot instead of reporting a failure.
-          if (!(error instanceof Error && isConnectionError(error))) throw error;
-          info("Lost the connection to the server; waiting for the worktree to finish creating...");
-          const worktree = await waitForWorktree(
-            api,
-            worktreeId,
-            ({ worktree }) => worktree && worktree.creation === null && worktree.mux ? worktree : null,
-            { intervalMs: deps.creationPollIntervalMs ?? 1000, timeoutMs: CREATION_FOLLOW_TIMEOUT_MS },
-          );
-          if (!worktree) throw error;
-          return { ids: [worktree.id], branches: [worktree.branch], tmux: null };
-        }
-      });
+      const created = await withProjectApi(
+        async (api): Promise<{ ids: string[]; branches: string[]; tmux: TmuxTarget | null }> => {
+          const worktreeId = crypto.randomUUID();
+          try {
+            const result = await watchWorktreeCreation(
+              api,
+              worktreeId,
+              api.createWorktree({ body: { ...parsed.input, worktreeId } }),
+              (phase) => info(PHASE_LABELS[phase]),
+              deps.creationPollIntervalMs,
+            );
+            return {
+              ids: result.worktrees.map((worktree) => worktree.worktreeId),
+              branches: result.worktrees.map(({ branch }) => branch),
+              tmux: result.worktrees[0].tmux,
+            };
+          } catch (error) {
+            // A creation outlasting the server's idle timeout drops the request while the server keeps creating:
+            // follow it through the project snapshot instead of reporting a failure.
+            if (!(error instanceof Error && isConnectionError(error))) throw error;
+            info("Lost the connection to the server; waiting for the worktree to finish creating...");
+            const worktree = await waitForWorktree(
+              api,
+              worktreeId,
+              ({ worktree }) => (worktree && worktree.creation === null && worktree.mux ? worktree : null),
+              { intervalMs: deps.creationPollIntervalMs ?? 1000, timeoutMs: CREATION_FOLLOW_TIMEOUT_MS },
+            );
+            if (!worktree) throw error;
+            return { ids: [worktree.id], branches: [worktree.branch], tmux: null };
+          }
+        },
+      );
       if (json) {
         const { worktrees } = await withProjectApi((api) => api.fetchWorktrees());
         printJson({ worktrees: created.ids.flatMap((id) => worktrees.filter((worktree) => worktree.id === id)) });
@@ -612,20 +692,22 @@ export async function runWorktreeCommand(
         throw new CommandUsageError("prune asks for confirmation, which needs a terminal; pass --yes to skip it");
       }
 
-      const { preview, result } = await withProjectApi(async (api): Promise<{ preview: PruneWorktreesResponse; result: PruneWorktreesResponse | null }> => {
-        const preview = await api.pruneWorktrees({ body: { dryRun: true } });
-        if (!json) for (const { branch, reason } of preview.skipped) stdout(`Skipped ${branch}: ${reason}`);
-        if (preview.branches.length === 0) {
-          if (!json) stdout("No closed worktrees to prune.");
-          return { preview, result: null };
-        }
-        if (dryRun) return { preview, result: null };
-        if (!yes && !await confirmPrune(preview.branches.length)) {
-          info("Aborted.");
-          return { preview, result: null };
-        }
-        return { preview, result: await api.pruneWorktrees({ body: { branches: preview.branches } }) };
-      });
+      const { preview, result } = await withProjectApi(
+        async (api): Promise<{ preview: PruneWorktreesResponse; result: PruneWorktreesResponse | null }> => {
+          const preview = await api.pruneWorktrees({ body: { dryRun: true } });
+          if (!json) for (const { branch, reason } of preview.skipped) stdout(`Skipped ${branch}: ${reason}`);
+          if (preview.branches.length === 0) {
+            if (!json) stdout("No closed worktrees to prune.");
+            return { preview, result: null };
+          }
+          if (dryRun) return { preview, result: null };
+          if (!yes && !(await confirmPrune(preview.branches.length))) {
+            info("Aborted.");
+            return { preview, result: null };
+          }
+          return { preview, result: await api.pruneWorktrees({ body: { branches: preview.branches } }) };
+        },
+      );
       if (dryRun) {
         if (json) {
           printJson({ removed: preview.branches, skipped: preview.skipped, failed: preview.failed });
@@ -636,7 +718,11 @@ export async function runWorktreeCommand(
         return preview.failed.length > 0 ? 1 : 0;
       }
       if (json) {
-        printJson({ removed: result?.branches ?? [], skipped: [...preview.skipped, ...(result?.skipped ?? [])], failed: result?.failed ?? [] });
+        printJson({
+          removed: result?.branches ?? [],
+          skipped: [...preview.skipped, ...(result?.skipped ?? [])],
+          failed: result?.failed ?? [],
+        });
         return result && result.failed.length > 0 ? 1 : 0;
       }
       if (!result) return 0;
@@ -644,7 +730,9 @@ export async function runWorktreeCommand(
       for (const { branch, reason } of result.skipped) stdout(`Skipped ${branch}: ${reason}`);
       for (const { branch, error } of result.failed) stderr(`Failed to prune ${branch}: ${error}`);
       if (result.branches.length > 0) {
-        stdout(`Pruned ${result.branches.length} worktree${result.branches.length === 1 ? "" : "s"}: ${result.branches.join(", ")}`);
+        stdout(
+          `Pruned ${result.branches.length} worktree${result.branches.length === 1 ? "" : "s"}: ${result.branches.join(", ")}`,
+        );
       } else if (result.skipped.length === 0 && result.failed.length === 0) {
         stdout("No closed worktrees to prune.");
       }
@@ -658,7 +746,10 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      const { prompt, preamble } = await resolveStdinValues({ prompt: parsed.text, preamble: parsed.preamble }, readStdin);
+      const { prompt, preamble } = await resolveStdinValues(
+        { prompt: parsed.text, preamble: parsed.preamble },
+        readStdin,
+      );
       const text = requireText("prompt", prompt);
       const id = await withWorktree(parsed.branch, async (api, { id }) => {
         await api.sendWorktreePrompt({
@@ -762,7 +853,12 @@ export async function runWorktreeCommand(
         api.setWorktreeLabel({ params: { id }, body: { label } }),
       );
       if (json) printJson({ label: result.label });
-      else stdout(result.label ? `Labeled worktree ${parsed.branch} as "${result.label}"` : `Cleared label for ${parsed.branch}`);
+      else
+        stdout(
+          result.label
+            ? `Labeled worktree ${parsed.branch} as "${result.label}"`
+            : `Cleared label for ${parsed.branch}`,
+        );
       return 0;
     }
 
@@ -778,7 +874,10 @@ export async function runWorktreeCommand(
       case "show": {
         const details = await withWorktree(branch, async (api, worktree): Promise<WorktreeDetails> => {
           const params = { id: worktree.id };
-          const [{ ports }, { artifacts }] = await Promise.all([api.fetchWorktreePorts({ params }), api.fetchWorktreeArtifacts({ params })]);
+          const [{ ports }, { artifacts }] = await Promise.all([
+            api.fetchWorktreePorts({ params }),
+            api.fetchWorktreeArtifacts({ params }),
+          ]);
           return { ...worktree, ports, artifacts };
         });
         if (json) printJson(details);
@@ -808,11 +907,17 @@ export async function runWorktreeCommand(
       case "remove": {
         const keepBranch = options.flag("keep-branch");
         const { id, branchDeleted } = await withWorktree(branch, async (api, { id }) => {
-          const { branchDeleted } = await api.removeWorktree({ params: { id }, body: { force: options.flag("force"), keepBranch } });
+          const { branchDeleted } = await api.removeWorktree({
+            params: { id },
+            body: { force: options.flag("force"), keepBranch },
+          });
           return { id, branchDeleted };
         });
         if (json) printJson({ removed: id, branchDeleted });
-        else stdout(`Removed worktree ${branch}${branchDeleted ? " and deleted its branch" : keepBranch ? " and kept its branch" : ""}`);
+        else
+          stdout(
+            `Removed worktree ${branch}${branchDeleted ? " and deleted its branch" : keepBranch ? " and kept its branch" : ""}`,
+          );
         return 0;
       }
     }

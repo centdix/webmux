@@ -34,7 +34,6 @@ Track dev server ports across worktrees. Servers started with `PORT=$(webmux por
 
 ### Docker Sandbox Mode
 
-
 Run agents in Docker containers, so an agent's mistakes stay away from your machine. A profile needs only `runtime: docker`:
 
 ```yaml
@@ -53,7 +52,7 @@ webmux does the rest:
 
 A custom `image` only needs `sh`, `awk`/`find`/`stat` (busybox is fine), `useradd` (or busybox `adduser`), git, and Node/npm. Node/npm is used to install agents and the `bun` that runs the in-container `webmux` CLI.
 
-Containers use host networking (`--network host`): a dev server in the container listens directly on the host, and the `webmux` CLI is mounted into the container so agents can run `webmux port get <label>` there too. On macOS this needs Docker Desktop 4.34 or later with *Settings → Resources → Network → Enable host networking* turned on (signed in; not compatible with Enhanced Container Isolation), or OrbStack, which supports it natively. webmux can't detect the setting, so it logs a reminder when it launches a container on macOS.
+Containers use host networking (`--network host`): a dev server in the container listens directly on the host, and the `webmux` CLI is mounted into the container so agents can run `webmux port get <label>` there too. On macOS this needs Docker Desktop 4.34 or later with _Settings → Resources → Network → Enable host networking_ turned on (signed in; not compatible with Enhanced Container Isolation), or OrbStack, which supports it natively. webmux can't detect the setting, so it logs a reminder when it launches a container on macOS.
 
 ### Linear Integration
 
@@ -68,7 +67,7 @@ See your assigned Linear issues alongside your worktrees. Webmux matches branche
 
 Each issue is processed once while it stays in Todo + labeled. Remove the label and re-add it to retrigger.
 
-When the auto-create watcher picks up a `webmux_oneshot` issue, it posts a structured comment on the Linear issue (prefix `` **Webmux pickup — branch `<branch>`** ``) so external automation can track when the autonomous run starts. (Regular `webmux` pickups are user-driven and skip the comment.)
+When the auto-create watcher picks up a `webmux_oneshot` issue, it posts a structured comment on the Linear issue (prefix ``**Webmux pickup — branch `<branch>`**``) so external automation can track when the autonomous run starts. (Regular `webmux` pickups are user-driven and skip the comment.)
 
 The watcher polls every 60 seconds by default. Override with `LINEAR_AUTO_CREATE_POLL_INTERVAL_MS` (milliseconds) in `~/.config/webmux/.env`.
 
@@ -143,14 +142,14 @@ Projects added with `webmux project add` are remembered in `~/.webmux/projects.j
 
 ## Prerequisites
 
-| Tool | Purpose |
-|------|---------|
-| [**bun**](https://bun.sh) | Runtime |
-| **python3** | Per-worktree hook/event helper runtime |
-| **tmux** | Terminal multiplexer |
-| **git** | Worktree management |
-| **gh** | PR and CI status (optional) |
-| **docker** | Sandbox profile only (optional) |
+| Tool                      | Purpose                                |
+| ------------------------- | -------------------------------------- |
+| [**bun**](https://bun.sh) | Runtime                                |
+| **python3**               | Per-worktree hook/event helper runtime |
+| **tmux**                  | Terminal multiplexer                   |
+| **git**                   | Worktree management                    |
+| **gh**                    | PR and CI status (optional)            |
+| **docker**                | Sandbox profile only (optional)        |
 
 `webmux serve` and `webmux service install` check these at startup; see [Quick Start](#quick-start).
 
@@ -234,38 +233,38 @@ For fresh agents using a host profile, webmux automatically includes capture com
 <details>
 <summary><strong>.webmux.yaml full schema</strong></summary>
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `name` | string | no | Project name shown in sidebar and browser tab |
-| `workspace.mainBranch` | string | no | Base branch used for new worktrees |
-| `workspace.worktreeRoot` | string | no | Relative or absolute directory for managed worktrees |
-| `workspace.defaultAgent` | string | no | Default agent for new worktrees: `claude`, `codex`, `opencode`, or `pi` |
-| `workspace.ide` | string | no | Editor used by the "Open in..." button: `cursor` or `vscode` (default: `cursor`) |
-| `workspace.autoPull.enabled` | boolean | no | Periodically fetch and fast-forward merge the main branch (default: `false`) |
-| `workspace.autoPull.intervalSeconds` | number | no | Seconds between auto-pull attempts (default: `300`, minimum: `30`) |
-| `profiles.<name>.runtime` | string | yes | `host` or `docker` |
-| `profiles.<name>.yolo` | boolean | no | Enables `--dangerously-skip-permissions` for Claude, `--yolo` for Codex, `--auto` for opencode (pi has no permission prompts, so it ignores it) |
-| `profiles.<name>.panes[]` | array | yes | Pane layout for that profile |
-| `profiles.<name>.panes[].kind` | string | yes | `agent`, `shell`, or `command` |
-| `profiles.<name>.panes[].command` | string | yes (for `command`) | Startup command run inside the pane |
-| `profiles.<name>.panes[].workingDir` | string | no | Directory to `cd` into before running a command pane startup command |
-| `profiles.default.systemPrompt` | string | no | Agent system prompt; `${VAR}` placeholders expanded at runtime |
-| `profiles.default.envPassthrough` | string[] | no | Env vars passed to the agent process |
-| `profiles.sandbox.image` | string | no | Docker image for containers (default: webmux's image, built locally) |
-| `profiles.sandbox.systemPrompt` | string | no | Agent system prompt for sandbox |
-| `profiles.sandbox.envPassthrough` | string[] | no | Host env vars forwarded into the container |
-| `profiles.sandbox.mounts[].hostPath` | string | yes | Host path to mount (`~` expands to `$HOME`) |
-| `profiles.sandbox.mounts[].guestPath` | string | no | Container mount path (defaults to `hostPath`) |
-| `profiles.sandbox.mounts[].writable` | boolean | no | `true` for read-write; omit or `false` for read-only |
-| `integrations.github.autoRemoveOnMerge` | boolean | no | Automatically remove worktrees when their PR is merged (default: `false`) |
-| `integrations.github.linkedRepos[].repo` | string | yes | GitHub repo slug (e.g. `org/repo`) |
-| `integrations.github.linkedRepos[].alias` | string | no | Short label for the UI |
-| `startupEnvs.<KEY>` | string or boolean | no | Extra env vars materialized into worktree runtime env |
-| `auto_name.provider` | string | yes | CLI used to name branches when the branch field is left empty: `claude` or `codex`. Without it, auto-naming is off |
-| `auto_name.model` | string | no | Model passed to the provider CLI (default: `claude-haiku-4-5-20251001` for `claude`, the CLI's default for `codex`) |
-| `auto_name.system_prompt` | string | no | System prompt sent to the auto-name model |
-| `lifecycleHooks.postCreate` | string | no | Shell command run after a managed worktree is created and its runtime env is materialized, but before the tmux session/panes are started |
-| `lifecycleHooks.preRemove` | string | no | Shell command run before a managed worktree is removed |
+| Parameter                                 | Type              | Required            | Description                                                                                                                                     |
+| ----------------------------------------- | ----------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                    | string            | no                  | Project name shown in sidebar and browser tab                                                                                                   |
+| `workspace.mainBranch`                    | string            | no                  | Base branch used for new worktrees                                                                                                              |
+| `workspace.worktreeRoot`                  | string            | no                  | Relative or absolute directory for managed worktrees                                                                                            |
+| `workspace.defaultAgent`                  | string            | no                  | Default agent for new worktrees: `claude`, `codex`, `opencode`, or `pi`                                                                         |
+| `workspace.ide`                           | string            | no                  | Editor used by the "Open in..." button: `cursor` or `vscode` (default: `cursor`)                                                                |
+| `workspace.autoPull.enabled`              | boolean           | no                  | Periodically fetch and fast-forward merge the main branch (default: `false`)                                                                    |
+| `workspace.autoPull.intervalSeconds`      | number            | no                  | Seconds between auto-pull attempts (default: `300`, minimum: `30`)                                                                              |
+| `profiles.<name>.runtime`                 | string            | yes                 | `host` or `docker`                                                                                                                              |
+| `profiles.<name>.yolo`                    | boolean           | no                  | Enables `--dangerously-skip-permissions` for Claude, `--yolo` for Codex, `--auto` for opencode (pi has no permission prompts, so it ignores it) |
+| `profiles.<name>.panes[]`                 | array             | yes                 | Pane layout for that profile                                                                                                                    |
+| `profiles.<name>.panes[].kind`            | string            | yes                 | `agent`, `shell`, or `command`                                                                                                                  |
+| `profiles.<name>.panes[].command`         | string            | yes (for `command`) | Startup command run inside the pane                                                                                                             |
+| `profiles.<name>.panes[].workingDir`      | string            | no                  | Directory to `cd` into before running a command pane startup command                                                                            |
+| `profiles.default.systemPrompt`           | string            | no                  | Agent system prompt; `${VAR}` placeholders expanded at runtime                                                                                  |
+| `profiles.default.envPassthrough`         | string[]          | no                  | Env vars passed to the agent process                                                                                                            |
+| `profiles.sandbox.image`                  | string            | no                  | Docker image for containers (default: webmux's image, built locally)                                                                            |
+| `profiles.sandbox.systemPrompt`           | string            | no                  | Agent system prompt for sandbox                                                                                                                 |
+| `profiles.sandbox.envPassthrough`         | string[]          | no                  | Host env vars forwarded into the container                                                                                                      |
+| `profiles.sandbox.mounts[].hostPath`      | string            | yes                 | Host path to mount (`~` expands to `$HOME`)                                                                                                     |
+| `profiles.sandbox.mounts[].guestPath`     | string            | no                  | Container mount path (defaults to `hostPath`)                                                                                                   |
+| `profiles.sandbox.mounts[].writable`      | boolean           | no                  | `true` for read-write; omit or `false` for read-only                                                                                            |
+| `integrations.github.autoRemoveOnMerge`   | boolean           | no                  | Automatically remove worktrees when their PR is merged (default: `false`)                                                                       |
+| `integrations.github.linkedRepos[].repo`  | string            | yes                 | GitHub repo slug (e.g. `org/repo`)                                                                                                              |
+| `integrations.github.linkedRepos[].alias` | string            | no                  | Short label for the UI                                                                                                                          |
+| `startupEnvs.<KEY>`                       | string or boolean | no                  | Extra env vars materialized into worktree runtime env                                                                                           |
+| `auto_name.provider`                      | string            | yes                 | CLI used to name branches when the branch field is left empty: `claude` or `codex`. Without it, auto-naming is off                              |
+| `auto_name.model`                         | string            | no                  | Model passed to the provider CLI (default: `claude-haiku-4-5-20251001` for `claude`, the CLI's default for `codex`)                             |
+| `auto_name.system_prompt`                 | string            | no                  | System prompt sent to the auto-name model                                                                                                       |
+| `lifecycleHooks.postCreate`               | string            | no                  | Shell command run after a managed worktree is created and its runtime env is materialized, but before the tmux session/panes are started        |
+| `lifecycleHooks.preRemove`                | string            | no                  | Shell command run before a managed worktree is removed                                                                                          |
 
 </details>
 
@@ -281,8 +280,8 @@ agents:
   gemini-cli:
     label: Gemini CLI
     startCommand: gemini --prompt "${PROMPT}"
-    resumeCommand: gemini --resume latest   # optional
-    sandboxInstall: command -v gemini >/dev/null || npm i -g @google/gemini-cli   # optional, Docker sandboxes only
+    resumeCommand: gemini --resume latest # optional
+    sandboxInstall: command -v gemini >/dev/null || npm i -g @google/gemini-cli # optional, Docker sandboxes only
 ```
 
 `startCommand` and `resumeCommand` can reference `${PROMPT}`, `${SYSTEM_PROMPT}`, `${WORKTREE_PATH}`, `${REPO_PATH}`, `${BRANCH}`, and `${PROFILE}`. Without a `resumeCommand`, reopening a worktree restarts the agent fresh. An `agents:` section in `.webmux.yaml` or `.webmux.local.yaml` is ignored — move it to the global file. Worktrees started on a former project-local custom agent fail to open with `Unknown agent` until you recreate that agent globally under the same id.
@@ -354,21 +353,21 @@ webmux serve | service | update | completion
 
 Add `--json` to any command to get one JSON object on stdout; errors are `{"error":{"code","message"}}`. `oneshot --json` streams one NDJSON event per line instead.
 
-| Exit code | Meaning |
-|-----------|---------|
-| `0` | success |
-| `1` | command failed |
-| `2` | usage error |
-| `3` | not found |
-| `4` | conflict or refusal (e.g. dirty worktree without `--force`) |
-| `5` | webmux server unreachable |
+| Exit code | Meaning                                                           |
+| --------- | ----------------------------------------------------------------- |
+| `0`       | success                                                           |
+| `1`       | command failed                                                    |
+| `2`       | usage error                                                       |
+| `3`       | not found                                                         |
+| `4`       | conflict or refusal (e.g. dirty worktree without `--force`)       |
+| `5`       | webmux server unreachable                                         |
 | `10`-`12` | `oneshot` only: no PR opened, user took over, session ended early |
-| `130` | interrupted |
+| `130`     | interrupted                                                       |
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
-|----------|--------|
+| Shortcut      | Action                     |
+| ------------- | -------------------------- |
 | `Cmd+Up/Down` | Navigate between worktrees |
-| `Cmd+K` | Create new worktree |
-| `Cmd+D` | Remove selected worktree |
+| `Cmd+K`       | Create new worktree        |
+| `Cmd+D`       | Remove selected worktree   |

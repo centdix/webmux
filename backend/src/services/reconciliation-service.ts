@@ -13,7 +13,14 @@ import {
 } from "../adapters/tmux";
 import { readWorktreeMeta, readWorktreePrs } from "../adapters/fs";
 import type { AgentId } from "../domain/config";
-import type { OneshotMeta, OneshotOutcome, PrEntry, ServiceRuntimeState, WorktreeSource, WorktreeTab } from "../domain/model";
+import type {
+  OneshotMeta,
+  OneshotOutcome,
+  PrEntry,
+  ServiceRuntimeState,
+  WorktreeSource,
+  WorktreeTab,
+} from "../domain/model";
 import { mapWithConcurrency } from "../lib/async";
 import type { RegisteredPort } from "./port-registration-service";
 import { ProjectRuntime } from "./project-runtime";
@@ -24,13 +31,15 @@ async function buildServiceStates(
   repoRoot: string,
   worktreeId: string,
 ): Promise<ServiceRuntimeState[]> {
-  const registered = await Promise.all(deps.portRegistrations.list(repoRoot, worktreeId).map(async (entry) => ({
-    name: entry.label,
-    port: entry.port,
-    running: await deps.portProbe.isListening(entry.port),
-    // No server-side URL: the dashboard links to its own hostname, which also works remotely.
-    url: null,
-  })));
+  const registered = await Promise.all(
+    deps.portRegistrations.list(repoRoot, worktreeId).map(async (entry) => ({
+      name: entry.label,
+      port: entry.port,
+      running: await deps.portProbe.isListening(entry.port),
+      // No server-side URL: the dashboard links to its own hostname, which also works remotely.
+      url: null,
+    })),
+  );
   return registered.filter((service) => service.running);
 }
 
@@ -137,9 +146,7 @@ export class ReconciliationService {
 
     const seenWorktreeIds = new Set<string>();
 
-    const candidateEntries = worktrees.filter((entry) =>
-      !entry.bare && resolve(entry.path) !== normalizedRepoRoot
-    );
+    const candidateEntries = worktrees.filter((entry) => !entry.bare && resolve(entry.path) !== normalizedRepoRoot);
     const reconciledStates = await mapWithConcurrency(candidateEntries, this.concurrency, async (entry) => {
       const gitDir = await this.deps.git.resolveWorktreeGitDir(entry.path);
       const meta = await readWorktreeMeta(gitDir);
@@ -178,9 +185,7 @@ export class ReconciliationService {
           main: window,
           parking: parkingWindow,
         },
-        services: meta
-          ? await buildServiceStates(this.deps, normalizedRepoRoot, meta.worktreeId)
-          : [],
+        services: meta ? await buildServiceStates(this.deps, normalizedRepoRoot, meta.worktreeId) : [],
         prs: await readWorktreePrs(gitDir),
       } satisfies ReconciledWorktreeState;
     });
@@ -272,13 +277,12 @@ export class ReconciliationService {
       window.role = role;
     }
 
-    const expectedName = role === "parking"
-      ? buildWorktreeParkingWindowName(state.branch)
-      : buildWorktreeWindowName(state.branch);
+    const expectedName =
+      role === "parking" ? buildWorktreeParkingWindowName(state.branch) : buildWorktreeWindowName(state.branch);
     if (window.windowName === expectedName) return;
 
-    const squatter = windows.find((other) =>
-      other !== window && other.sessionName === sessionName && other.windowName === expectedName
+    const squatter = windows.find(
+      (other) => other !== window && other.sessionName === sessionName && other.windowName === expectedName,
     );
     if (squatter) {
       // Git forbids two worktrees on one branch, so a live worktree can never legitimately hold

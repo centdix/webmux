@@ -26,19 +26,8 @@ export interface TmuxWindowSummary {
 }
 
 interface TmuxCommandMethods<R> {
-  createWindow(opts: {
-    sessionName: string;
-    windowName: string;
-    cwd: string;
-    command?: string;
-  }): R;
-  splitWindow(opts: {
-    target: string;
-    split: PaneSplit;
-    sizePct?: number;
-    cwd: string;
-    command?: string;
-  }): R;
+  createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): R;
+  splitWindow(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string; command?: string }): R;
   setWindowOption(sessionName: string, windowName: string, option: string, value: string): R;
   setPaneOption(target: string, option: string, value: string): R;
   runCommand(target: string, command: string): R;
@@ -107,9 +96,9 @@ export function chooseUtf8Locale(available: string[]): string {
   const byLower = new Map(trimmed.map((entry) => [entry.toLowerCase(), entry]));
   const preferred = ["c.utf-8", "c.utf8", "en_us.utf-8", "en_us.utf8"];
   return (
-    preferred.map((key) => byLower.get(key)).find((entry): entry is string => Boolean(entry))
-    ?? trimmed.find((entry) => /\.utf-?8$/i.test(entry))
-    ?? "C.UTF-8"
+    preferred.map((key) => byLower.get(key)).find((entry): entry is string => Boolean(entry)) ??
+    trimmed.find((entry) => /\.utf-?8$/i.test(entry)) ??
+    "C.UTF-8"
   );
 }
 
@@ -180,14 +169,14 @@ const serializeTmuxCreate = createKeyedSerializer();
 
 /** Whether tmux failed because no server is running (so there are no sessions or windows). */
 export function isTmuxNoServerError(message: string): boolean {
-  return message.includes("no server running")
-    || (message.includes("error connecting to") && message.includes("No such file or directory"));
+  return (
+    message.includes("no server running") ||
+    (message.includes("error connecting to") && message.includes("No such file or directory"))
+  );
 }
 
 function isIgnorableKillWindowError(stderr: string): boolean {
-  return stderr.includes("can't find window")
-    || stderr.includes("can't find session")
-    || isTmuxNoServerError(stderr);
+  return stderr.includes("can't find window") || stderr.includes("can't find session") || isTmuxNoServerError(stderr);
 }
 
 export function sanitizeTmuxNameSegment(value: string, maxLength = 24): string {
@@ -218,7 +207,10 @@ export function buildWorktreeWindowName(branch: string): string {
 }
 
 /** Where the agent window of the worktree on `branch` lives, as webmux names it when it opens the worktree. */
-export function buildWorktreeTmuxTarget(projectRoot: string, branch: string): { session: string; windowTarget: string } {
+export function buildWorktreeTmuxTarget(
+  projectRoot: string,
+  branch: string,
+): { session: string; windowTarget: string } {
   const session = buildProjectSessionName(projectRoot);
   return { session, windowTarget: buildExactWindowTarget(session, buildWorktreeWindowName(branch)) };
 }
@@ -265,24 +257,13 @@ class TmuxBatchCommands<R> implements TmuxCommandMethods<R> {
     return this.runCommands(commands.map(({ args, action }) => ({ args: args.map(escapeTrailingSemicolon), action })));
   }
 
-  createWindow(opts: {
-    sessionName: string;
-    windowName: string;
-    cwd: string;
-    command?: string;
-  }): R {
+  createWindow(opts: { sessionName: string; windowName: string; cwd: string; command?: string }): R {
     const args = ["new-window", "-d", "-t", opts.sessionName, "-n", opts.windowName, "-c", opts.cwd];
     if (opts.command) args.push(opts.command);
     return this.run({ args, action: `create tmux window ${opts.sessionName}:${opts.windowName}` });
   }
 
-  splitWindow(opts: {
-    target: string;
-    split: PaneSplit;
-    sizePct?: number;
-    cwd: string;
-    command?: string;
-  }): R {
+  splitWindow(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string; command?: string }): R {
     const args = ["split-window", "-t", opts.target, opts.split === "right" ? "-h" : "-v", "-c", opts.cwd];
     if (opts.sizePct !== undefined) args.push("-l", `${opts.sizePct}%`);
     if (opts.command) args.push(opts.command);
@@ -333,7 +314,20 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
       const check = await runTmux(["has-session", "-t", sessionName]);
       if (check.exitCode !== 0) {
         await assertTmuxOk(
-          ["new-session", "-d", "-s", sessionName, "-c", cwd, ";", "set-option", "-t", sessionName, "destroy-unattached", "off"],
+          [
+            "new-session",
+            "-d",
+            "-s",
+            sessionName,
+            "-c",
+            cwd,
+            ";",
+            "set-option",
+            "-t",
+            sessionName,
+            "destroy-unattached",
+            "off",
+          ],
           `create tmux session ${sessionName}`,
         );
         await this.scrubLeakedGlobalEnv();
@@ -414,21 +408,48 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
     command: string;
     worktreeId: string;
   }): Promise<string> {
-    return await serializeTmuxCreate(`window:${buildExactWindowTarget(opts.sessionName, opts.parkingWindow)}`, async () => {
-      if (!(await this.hasWindow(opts.sessionName, opts.parkingWindow))) {
-        const paneId = await assertTmuxOk(
-          ["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", opts.sessionName, "-n", opts.parkingWindow, "-c", opts.cwd, opts.command],
-          `create parking window ${opts.sessionName}:${opts.parkingWindow}`,
+    return await serializeTmuxCreate(
+      `window:${buildExactWindowTarget(opts.sessionName, opts.parkingWindow)}`,
+      async () => {
+        if (!(await this.hasWindow(opts.sessionName, opts.parkingWindow))) {
+          const paneId = await assertTmuxOk(
+            [
+              "new-window",
+              "-d",
+              "-P",
+              "-F",
+              "#{pane_id}",
+              "-t",
+              opts.sessionName,
+              "-n",
+              opts.parkingWindow,
+              "-c",
+              opts.cwd,
+              opts.command,
+            ],
+            `create parking window ${opts.sessionName}:${opts.parkingWindow}`,
+          );
+          await this.setWindowOption(opts.sessionName, opts.parkingWindow, WM_WORKTREE_ID_OPTION, opts.worktreeId);
+          await this.setWindowOption(opts.sessionName, opts.parkingWindow, WM_WINDOW_ROLE_OPTION, "parking");
+          return paneId;
+        }
+        return await assertTmuxOk(
+          [
+            "split-window",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            `${opts.sessionName}:${opts.parkingWindow}`,
+            "-c",
+            opts.cwd,
+            opts.command,
+          ],
+          `create parked pane in ${opts.sessionName}:${opts.parkingWindow}`,
         );
-        await this.setWindowOption(opts.sessionName, opts.parkingWindow, WM_WORKTREE_ID_OPTION, opts.worktreeId);
-        await this.setWindowOption(opts.sessionName, opts.parkingWindow, WM_WINDOW_ROLE_OPTION, "parking");
-        return paneId;
-      }
-      return await assertTmuxOk(
-        ["split-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${opts.sessionName}:${opts.parkingWindow}`, "-c", opts.cwd, opts.command],
-        `create parked pane in ${opts.sessionName}:${opts.parkingWindow}`,
-      );
-    });
+      },
+    );
   }
 
   async swapPanes(source: string, destination: string): Promise<void> {
@@ -437,17 +458,26 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
 
   async killPane(target: string): Promise<void> {
     const result = await runTmux(["kill-pane", "-t", target]);
-    if (result.exitCode !== 0 && !result.stderr.includes("can't find pane") && !isIgnorableKillWindowError(result.stderr)) {
+    if (
+      result.exitCode !== 0 &&
+      !result.stderr.includes("can't find pane") &&
+      !isIgnorableKillWindowError(result.stderr)
+    ) {
       throw new Error(`kill tmux pane ${target} failed: ${result.stderr}`);
     }
   }
 
   async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
     const commands: string[][] = [];
-    build(new TmuxBatchCommands((queued) => {
-      commands.push(...queued.map(({ args }) => args));
-    }));
+    build(
+      new TmuxBatchCommands((queued) => {
+        commands.push(...queued.map(({ args }) => args));
+      }),
+    );
     if (commands.length === 0) return;
-    await assertTmuxOk(commands.flatMap((args, i) => (i === 0 ? args : [";", ...args])), "run tmux command batch");
+    await assertTmuxOk(
+      commands.flatMap((args, i) => (i === 0 ? args : [";", ...args])),
+      "run tmux command batch",
+    );
   }
 }

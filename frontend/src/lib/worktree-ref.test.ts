@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  notificationKey,
-  parseWorktreeKey,
-  sameWorktree,
-  worktreeKey,
-} from "./worktree-ref";
+import { notificationKey, parseWorktreeKey, sameWorktree, worktreeKey } from "./worktree-ref";
 
 describe("worktreeKey", () => {
   it("round-trips project and worktree id", () => {

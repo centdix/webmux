@@ -37,12 +37,17 @@ describe("AutoNameService", () => {
     expect(branch).toBe("fix-login-flow");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual([
-      "claude", "-p",
-      "--system-prompt", "Generate a branch name",
-      "--output-format", "text",
+      "claude",
+      "-p",
+      "--system-prompt",
+      "Generate a branch name",
+      "--output-format",
+      "text",
       "--no-session-persistence",
-      "--model", "claude-haiku-4-5-20251001",
-      "--effort", "low",
+      "--model",
+      "claude-haiku-4-5-20251001",
+      "--effort",
+      "low",
       "Here is the task description: Fix the login flow. You MUST return the branch name only, no other text or comments. Be fast, make it simple, and concise.",
     ]);
   });
@@ -51,10 +56,7 @@ describe("AutoNameService", () => {
     const { calls, spawnImpl } = fakeSpawn("add-search");
     const service = new AutoNameService({ spawnImpl });
 
-    await service.generateBranchName(
-      { provider: "claude", model: "haiku" },
-      "Add search",
-    );
+    await service.generateBranchName({ provider: "claude", model: "haiku" }, "Add search");
 
     expect(calls[0]).toContain("--model");
     expect(calls[0]).toContain("haiku");
@@ -64,10 +66,7 @@ describe("AutoNameService", () => {
     const { calls, spawnImpl } = fakeSpawn("add-search");
     const service = new AutoNameService({ spawnImpl });
 
-    await service.generateBranchName(
-      { provider: "claude" },
-      "Add search",
-    );
+    await service.generateBranchName({ provider: "claude" }, "Add search");
 
     expect(calls[0]).toContain("--model");
     expect(calls[0]).toContain("claude-haiku-4-5-20251001");
@@ -86,7 +85,8 @@ describe("AutoNameService", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual([
       "codex",
-      "-c", 'developer_instructions="Generate a branch name"',
+      "-c",
+      'developer_instructions="Generate a branch name"',
       "exec",
       "--ephemeral",
       "Here is the task description: Improve search ranking. You MUST return the branch name only, no other text or comments. Be fast, make it simple, and concise.",
@@ -97,10 +97,7 @@ describe("AutoNameService", () => {
     const { calls, spawnImpl } = fakeSpawn("add-bulk-actions");
     const service = new AutoNameService({ spawnImpl });
 
-    await service.generateBranchName(
-      { provider: "codex", model: "gpt-4.1" },
-      "Add bulk actions",
-    );
+    await service.generateBranchName({ provider: "codex", model: "gpt-4.1" }, "Add bulk actions");
 
     expect(calls[0]).toContain("-m");
     expect(calls[0]).toContain("gpt-4.1");
@@ -116,10 +113,7 @@ describe("AutoNameService", () => {
       },
     });
 
-    await service.generateBranchName(
-      { provider: "claude" },
-      "Test timeout wiring",
-    );
+    await service.generateBranchName({ provider: "claude" }, "Test timeout wiring");
 
     expect(timeouts).toEqual([1234]);
   });
@@ -128,10 +122,7 @@ describe("AutoNameService", () => {
     const { calls, spawnImpl } = fakeSpawn("add-bulk-actions");
     const service = new AutoNameService({ spawnImpl });
 
-    await service.generateBranchName(
-      { provider: "codex" },
-      "Add bulk actions",
-    );
+    await service.generateBranchName({ provider: "codex" }, "Add bulk actions");
 
     expect(calls[0]).not.toContain("-m");
   });
@@ -150,40 +141,36 @@ describe("AutoNameService", () => {
     const { spawnImpl } = fakeSpawn('```\n"Fix-Login-Flow"\n```');
     const service = new AutoNameService({ spawnImpl });
 
-    const branch = await service.generateBranchName(
-      { provider: "claude" },
-      "Fix login",
-    );
+    const branch = await service.generateBranchName({ provider: "claude" }, "Fix login");
 
     expect(branch).toBe("fix-login-flow");
   });
 
   it("throws when CLI is not found", async () => {
     const service = new AutoNameService({
-      spawnImpl: async () => { throw new Error("ENOENT"); },
+      spawnImpl: async () => {
+        throw new Error("ENOENT");
+      },
     });
 
-    await expect(
-      service.generateBranchName({ provider: "claude" }, "Fix bug"),
-    ).rejects.toThrow("'claude' CLI not found");
+    await expect(service.generateBranchName({ provider: "claude" }, "Fix bug")).rejects.toThrow(
+      "'claude' CLI not found",
+    );
   });
 
   it("throws on non-zero exit code", async () => {
     const { spawnImpl } = fakeSpawn("", 1, "authentication required");
     const service = new AutoNameService({ spawnImpl });
 
-    await expect(
-      service.generateBranchName({ provider: "codex" }, "Fix bug"),
-    ).rejects.toThrow(/codex failed \(command: .*\): authentication required/);
+    await expect(service.generateBranchName({ provider: "codex" }, "Fix bug")).rejects.toThrow(
+      /codex failed \(command: .*\): authentication required/,
+    );
   });
 
   it("returns a change-prefixed fallback branch when the real spawn path times out", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "webmux-auto-name-"));
     const claudePath = join(tempDir, "claude");
-    await Bun.write(
-      claudePath,
-      "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n",
-    );
+    await Bun.write(claudePath, "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n");
     await chmod(claudePath, 0o755);
 
     const originalPath = Bun.env.PATH;
@@ -195,10 +182,7 @@ describe("AutoNameService", () => {
     try {
       const startedAt = Date.now();
       const branch = await Promise.race([
-        new AutoNameService({ timeoutMs }).generateBranchName(
-          { provider: "claude" },
-          "Fix bug",
-        ),
+        new AutoNameService({ timeoutMs }).generateBranchName({ provider: "claude" }, "Fix bug"),
         Bun.sleep(deadlineMs).then(() => {
           throw new Error("timed out waiting for auto-name timeout fallback");
         }),
@@ -217,19 +201,16 @@ describe("AutoNameService", () => {
     const { spawnImpl } = fakeSpawn("");
     const service = new AutoNameService({ spawnImpl });
 
-    await expect(
-      service.generateBranchName({ provider: "claude" }, "Fix bug"),
-    ).rejects.toThrow("claude returned empty output");
+    await expect(service.generateBranchName({ provider: "claude" }, "Fix bug")).rejects.toThrow(
+      "claude returned empty output",
+    );
   });
 
   it("truncates branch names longer than 40 characters", async () => {
     const { spawnImpl } = fakeSpawn("this-is-a-very-long-branch-name-that-exceeds-the-forty-character-limit");
     const service = new AutoNameService({ spawnImpl });
 
-    const branch = await service.generateBranchName(
-      { provider: "claude" },
-      "A very long task description",
-    );
+    const branch = await service.generateBranchName({ provider: "claude" }, "A very long task description");
 
     expect(branch.length).toBeLessThanOrEqual(40);
     expect(branch).toBe("this-is-a-very-long-branch-name-that-exc");
@@ -240,10 +221,7 @@ describe("AutoNameService", () => {
     const { spawnImpl } = fakeSpawn("add-feature-to-handle-user-authentication-flow");
     const service = new AutoNameService({ spawnImpl });
 
-    const branch = await service.generateBranchName(
-      { provider: "claude" },
-      "Some task",
-    );
+    const branch = await service.generateBranchName({ provider: "claude" }, "Some task");
 
     expect(branch.length).toBeLessThanOrEqual(40);
     expect(branch).not.toMatch(/-$/);
@@ -266,10 +244,7 @@ describe("AutoNameService", () => {
     const { calls, spawnImpl } = fakeSpawn("fix-bug");
     const service = new AutoNameService({ spawnImpl });
 
-    await service.generateBranchName(
-      { provider: "codex", systemPrompt: 'Use "kebab-case"\nNo prefixes' },
-      "Fix bug",
-    );
+    await service.generateBranchName({ provider: "codex", systemPrompt: 'Use "kebab-case"\nNo prefixes' }, "Fix bug");
 
     const cIdx = calls[0].indexOf("-c");
     expect(calls[0][cIdx + 1]).toBe('developer_instructions="Use \\"kebab-case\\"\\nNo prefixes"');

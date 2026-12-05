@@ -17,11 +17,13 @@ Create a draft pull request with a clear title and explicit description of chang
 ## PR Title Format
 
 Follow conventional commit format for the PR title:
+
 ```
 <type>: <description>
 ```
 
 ### Types
+
 - `feat`: New feature or capability
 - `fix`: Bug fix
 - `refactor`: Code restructuring
@@ -30,6 +32,7 @@ Follow conventional commit format for the PR title:
 - `perf`: Performance improvements
 
 ### Title Rules
+
 - Keep under 70 characters
 - Use lowercase, imperative mood
 - No period at the end
@@ -40,18 +43,22 @@ The body MUST be explicit about what changed. Structure:
 
 ```markdown
 ## Summary
+
 <Clear description of what this PR does and why>
 
 ## Changes
+
 - <Specific change 1>
 - <Specific change 2>
 - <Specific change 3>
 
 ## Test plan
+
 - [ ] <How to verify change 1>
 - [ ] <How to verify change 2>
 
 ---
+
 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 

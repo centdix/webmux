@@ -51,8 +51,12 @@ describe("ProjectWorktreeSnapshotSchema", () => {
   it("carries the oneshot run outcome, defaulting to none for older servers", () => {
     expect(ProjectWorktreeSnapshotSchema.parse(worktree).oneshotOutcome).toBeNull();
     const outcome = { kind: "agentFinished", agentStatus: "idle", prOpened: true };
-    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, oneshotOutcome: outcome }).oneshotOutcome).toEqual(outcome);
-    expect(ProjectWorktreeSnapshotSchema.safeParse({ ...worktree, oneshotOutcome: { kind: "done" } }).success).toBe(false);
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, oneshotOutcome: outcome }).oneshotOutcome).toEqual(
+      outcome,
+    );
+    expect(ProjectWorktreeSnapshotSchema.safeParse({ ...worktree, oneshotOutcome: { kind: "done" } }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -116,7 +120,9 @@ describe("CreateWorktreeResponseSchema", () => {
     expect(CreateWorktreeResponseSchema.parse(response)).toEqual(response);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [] }).success).toBe(false);
     expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ branch: "a" }] }).success).toBe(false);
-    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ worktreeId: "wt", branch: "a" }] }).success).toBe(false);
+    expect(CreateWorktreeResponseSchema.safeParse({ worktrees: [{ worktreeId: "wt", branch: "a" }] }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -129,7 +135,10 @@ describe("tmux targets", () => {
 
 describe("worktree artifact schemas", () => {
   it("requires a non-empty path and an optional title on register", () => {
-    expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md", title: "Plan" })).toEqual({ path: "/a/plan.md", title: "Plan" });
+    expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md", title: "Plan" })).toEqual({
+      path: "/a/plan.md",
+      title: "Plan",
+    });
     expect(RegisterWorktreeArtifactRequestSchema.parse({ path: "/a/plan.md" })).toEqual({ path: "/a/plan.md" });
     expect(RegisterWorktreeArtifactRequestSchema.safeParse({ path: "" }).success).toBe(false);
     expect(RegisterWorktreeArtifactRequestSchema.safeParse({ title: "x" }).success).toBe(false);
@@ -156,12 +165,18 @@ describe("worktree artifact schemas", () => {
 describe("RemoveWorktreeSchema", () => {
   it("accepts an empty body and the force and keepBranch options", () => {
     expect(RemoveWorktreeRequestSchema.parse({})).toEqual({});
-    expect(RemoveWorktreeRequestSchema.parse({ force: true, keepBranch: true })).toEqual({ force: true, keepBranch: true });
+    expect(RemoveWorktreeRequestSchema.parse({ force: true, keepBranch: true })).toEqual({
+      force: true,
+      keepBranch: true,
+    });
     expect(RemoveWorktreeRequestSchema.safeParse({ force: "yes" }).success).toBe(false);
   });
 
   it("reports whether the branch was deleted", () => {
-    expect(RemoveWorktreeResponseSchema.parse({ ok: true, branchDeleted: false })).toEqual({ ok: true, branchDeleted: false });
+    expect(RemoveWorktreeResponseSchema.parse({ ok: true, branchDeleted: false })).toEqual({
+      ok: true,
+      branchDeleted: false,
+    });
     expect(RemoveWorktreeResponseSchema.safeParse({ ok: true }).success).toBe(false);
   });
 });

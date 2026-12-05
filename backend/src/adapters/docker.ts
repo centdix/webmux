@@ -20,8 +20,11 @@ const DOCKER_IMAGE_PREPARE_TIMEOUT_MS = 10 * 60_000;
 const SANDBOX_READY_TIMEOUT_MS = 30_000;
 const EXISTING_CONTAINER_READY_TIMEOUT_MS = 5_000;
 /** Longest a launch holds its branch lock: image prep, run, then readiness. */
-const LAUNCH_LOCK_TIMEOUT_MS = DOCKER_IMAGE_PREPARE_TIMEOUT_MS + DOCKER_RUN_TIMEOUT_MS
-  + SANDBOX_READY_TIMEOUT_MS + EXISTING_CONTAINER_READY_TIMEOUT_MS;
+const LAUNCH_LOCK_TIMEOUT_MS =
+  DOCKER_IMAGE_PREPARE_TIMEOUT_MS +
+  DOCKER_RUN_TIMEOUT_MS +
+  SANDBOX_READY_TIMEOUT_MS +
+  EXISTING_CONTAINER_READY_TIMEOUT_MS;
 const DOCKER_KILL_GRACE_MS = 5_000;
 
 /** Home directory of the `webmux` user the injected entrypoint creates. */
@@ -46,7 +49,12 @@ export function hostSandboxUser(): SandboxUser {
 
 /** Check if a path (file or directory) exists on the host. */
 async function pathExists(p: string): Promise<boolean> {
-  try { await stat(p); return true; } catch { return false; }
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -290,18 +298,26 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
   const { home, credentials, webmuxCli } = ctx;
 
   const args: string[] = [
-    "docker", "run", "-d",
-    "--name", ctx.name,
-    "-w", wtDir,
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    ctx.name,
+    "-w",
+    wtDir,
     // Share the host network: dev servers bind host ports directly, and the
     // webmux server is reachable on localhost (CLI and control URL).
-    "--network", "host",
+    "--network",
+    "host",
     // Start as root with webmux's entrypoint, which creates the `webmux` user
     // with the host UID/GID; panes then `docker exec` as that user.
     // `--user 0:0` overrides a non-root `USER` in the image.
-    "--user", "0:0",
-    "--entrypoint", CONTAINER_ENTRYPOINT,
-    "-v", `${ctx.entrypointPath}:${CONTAINER_ENTRYPOINT}:ro`,
+    "--user",
+    "0:0",
+    "--entrypoint",
+    CONTAINER_ENTRYPOINT,
+    "-v",
+    `${ctx.entrypointPath}:${CONTAINER_ENTRYPOINT}:ro`,
   ];
   const env: Record<string, string> = {};
   const pushSecretEnv = (key: string, value: string): void => {
@@ -315,8 +331,17 @@ export function buildDockerRunArgs(opts: LaunchContainerOpts, ctx: DockerRunCont
 
   // Core env vars — defined first so passthrough cannot override them.
   const reservedKeys = new Set([
-    "HOME", "TERM", "IS_SANDBOX", "SSH_AUTH_SOCK", "WEBMUX_UID", "WEBMUX_GID", "GH_TOKEN",
-    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+    "HOME",
+    "TERM",
+    "IS_SANDBOX",
+    "SSH_AUTH_SOCK",
+    "WEBMUX_UID",
+    "WEBMUX_GID",
+    "GH_TOKEN",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
   ]);
   args.push("-e", `HOME=${SANDBOX_HOME}`);
   args.push("-e", `WEBMUX_UID=${ctx.user.uid}`);
@@ -467,7 +492,9 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
   const { protectedGitPaths, gitShadows } = await prepareGitHardening(opts.mainRepoDir, opts.wtDir, name);
   const agentSpecs = Object.values(AGENT_ADAPTERS).map((adapter) => adapter.sandbox);
   const existingPaths = new Set(
-    agentHomeMountPaths(agentSpecs).map((path) => join(home, path)).filter((path) => existsSync(path)),
+    agentHomeMountPaths(agentSpecs)
+      .map((path) => join(home, path))
+      .filter((path) => existsSync(path)),
   );
   const run = buildDockerRunArgs(opts, {
     name,
@@ -485,16 +512,20 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
   });
 
   if (process.platform === "darwin") {
-    log.warn("[docker] sandbox containers use host networking; on macOS enable it in Docker Desktop >= 4.34 (Settings > Resources > Network > Enable host networking) or use OrbStack");
+    log.warn(
+      "[docker] sandbox containers use host networking; on macOS enable it in Docker Desktop >= 4.34 (Settings > Resources > Network > Enable host networking) or use OrbStack",
+    );
   }
   log.info(`[docker] launching container: ${name}`);
   const result = await runCommand(run.argv, { timeoutMs: DOCKER_RUN_TIMEOUT_MS, env: run.env });
   if (result.exitCode !== 0) {
     // Clean up any stopped container docker may have left behind.
     await forceRemoveContainer(name);
-    throw new Error(result.exitCode === "timeout"
-      ? `docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`
-      : `docker run failed (exit ${result.exitCode}): ${result.stderr}`);
+    throw new Error(
+      result.exitCode === "timeout"
+        ? `docker run timed out after ${DOCKER_RUN_TIMEOUT_MS / 1000}s`
+        : `docker run failed (exit ${result.exitCode}): ${result.stderr}`,
+    );
   }
   const containerId = result.stdout;
 
@@ -512,10 +543,7 @@ async function launchContainerLocked(opts: LaunchContainerOpts): Promise<string>
 
 /** GitHub token by precedence: `GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth token`.
  *  Empty values count as unset. */
-export function pickGhToken(
-  env: Record<string, string | undefined>,
-  ghAuthToken: string | null,
-): string | null {
+export function pickGhToken(env: Record<string, string | undefined>, ghAuthToken: string | null): string | null {
   return env.GH_TOKEN || env.GITHUB_TOKEN || ghAuthToken || null;
 }
 
@@ -571,14 +599,17 @@ export function sandboxCommonDirLinks(gitDirEntries: readonly string[]): string[
 }
 
 function quoteGitConfigValue(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 /** The private common dir's config. It includes the host config, so the
  *  sandbox reads its current values, and git appends the sandbox's own writes
  *  after the include, where they win. The repository format keys are copied:
  *  git reads them without following includes. */
-export function buildSandboxCommonConfig(hostConfigPath: string, formatEntries: ReadonlyArray<[string, string]>): string {
+export function buildSandboxCommonConfig(
+  hostConfigPath: string,
+  formatEntries: ReadonlyArray<[string, string]>,
+): string {
   const sections = new Map<string, string[]>();
   for (const [key, value] of formatEntries) {
     const dot = key.indexOf(".");
@@ -594,10 +625,13 @@ export function buildSandboxCommonConfig(hostConfigPath: string, formatEntries: 
 
 /** Parse `git config --get-regexp` output into key/value pairs. */
 export function parseGitConfigEntries(output: string): Array<[string, string]> {
-  return output.split("\n").filter((line) => line.length > 0).map((line) => {
-    const space = line.indexOf(" ");
-    return space < 0 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
-  });
+  return output
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const space = line.indexOf(" ");
+      return space < 0 ? [line, ""] : [line.slice(0, space), line.slice(space + 1)];
+    });
 }
 
 /**
@@ -626,7 +660,10 @@ export async function prepareSandboxCommonDir(mainRepoDir: string, shadowDir: st
     ["git", "config", "--file", hostConfig, "--get-regexp", "^(core\\.repositoryformatversion|extensions\\..*)$"],
     mainRepoDir,
   );
-  await Bun.write(join(commonDir, "config"), buildSandboxCommonConfig(hostConfig, parseGitConfigEntries(formatOutput ?? "")));
+  await Bun.write(
+    join(commonDir, "config"),
+    buildSandboxCommonConfig(hostConfig, parseGitConfigEntries(formatOutput ?? "")),
+  );
   await Bun.write(join(shadowDir, "commondir"), `${commonDir}\n`);
 }
 
@@ -642,9 +679,7 @@ export function buildProtectedGitPaths(
     join(mainRepoDir, ".git", "config"),
     join(mainRepoDir, ".git", "hooks"),
     join(wtDir, ".git"),
-    ...(worktreeAdminDir
-      ? ["gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file))
-      : []),
+    ...(worktreeAdminDir ? ["gitdir", "config.worktree"].map((file) => join(worktreeAdminDir, file)) : []),
   ];
   return candidates.filter(exists);
 }
@@ -656,7 +691,8 @@ async function readCommandOutput(argv: string[], cwd: string): Promise<string | 
   try {
     const result = await runCommand(argv, { timeoutMs: GH_AUTH_TOKEN_TIMEOUT_MS, cwd });
     const value = result.stdout.trim();
-    if (result.exitCode !== 0) log.debug(`[docker] ${argv.join(" ")} failed (${result.exitCode}): ${result.stderr.trim()}`);
+    if (result.exitCode !== 0)
+      log.debug(`[docker] ${argv.join(" ")} failed (${result.exitCode}): ${result.stderr.trim()}`);
     return result.exitCode === 0 && value ? value : null;
   } catch (error) {
     log.debug(`[docker] ${argv[0]} unavailable: ${error instanceof Error ? error.message : String(error)}`);
@@ -681,7 +717,10 @@ async function resolveSandboxCredentials(repoDir: string): Promise<SandboxCreden
     readCommandOutput(["git", "config", "--get", "user.email"], repoDir),
   ]);
   const ghToken = pickGhToken(Bun.env, ghAuthToken);
-  if (!ghToken) log.info("[docker] no GitHub token found (GH_TOKEN, GITHUB_TOKEN, `gh auth token`); GitHub auth unavailable in the sandbox");
+  if (!ghToken)
+    log.info(
+      "[docker] no GitHub token found (GH_TOKEN, GITHUB_TOKEN, `gh auth token`); GitHub auth unavailable in the sandbox",
+    );
   return {
     ghToken,
     gitIdentity: name && email ? { name, email } : null,
@@ -705,14 +744,18 @@ async function prepareGitHardening(
   let isDir = false;
   try {
     isDir = (await stat(gitDir)).isDirectory();
-  } catch { /* handled below */ }
+  } catch {
+    /* handled below */
+  }
   if (!isDir) {
     log.warn(`[docker] ${gitDir} is not a directory; git hooks/config stay writable in the sandbox`);
     return { protectedGitPaths: [], gitShadows: [] };
   }
   // Mounted read-only, so it must exist: docker would create it as root.
   await mkdir(join(gitDir, "hooks"), { recursive: true });
-  const gitfile = await Bun.file(join(wtDir, ".git")).text().catch(() => "");
+  const gitfile = await Bun.file(join(wtDir, ".git"))
+    .text()
+    .catch(() => "");
   const gitdir = /^gitdir:\s*(.+)$/m.exec(gitfile)?.[1]?.trim();
   // The gitdir may be relative (`worktree.useRelativePaths`).
   const adminDir = gitdir ? resolve(wtDir, gitdir) : null;
@@ -789,7 +832,9 @@ async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: stri
 }
 
 async function imageExists(image: string): Promise<boolean> {
-  const inspect = await runCommand(["docker", "image", "inspect", "--format", "{{.Id}}", image], { timeoutMs: DOCKER_RUN_TIMEOUT_MS });
+  const inspect = await runCommand(["docker", "image", "inspect", "--format", "{{.Id}}", image], {
+    timeoutMs: DOCKER_RUN_TIMEOUT_MS,
+  });
   return inspect.exitCode === 0;
 }
 
@@ -806,7 +851,9 @@ async function prepareImage(label: string, argv: string[], stdin?: string): Prom
     throw new Error(`${label} timed out after ${DOCKER_IMAGE_PREPARE_TIMEOUT_MS / 60_000} min`);
   }
   if (result.exitCode !== 0) {
-    throw new Error(`${label} failed (exit ${result.exitCode}): ${result.stderr.trim().split("\n").slice(-20).join("\n")}`);
+    throw new Error(
+      `${label} failed (exit ${result.exitCode}): ${result.stderr.trim().split("\n").slice(-20).join("\n")}`,
+    );
   }
   log.info(`[docker] ${label}: done`);
 }
@@ -833,7 +880,11 @@ async function prepareSandboxImage(image: string, configured: string | undefined
   if (configured) {
     await prepareImage(`pulling image ${image}`, ["docker", "pull", image]);
   } else {
-    await prepareImage(`building default image ${image}`, ["docker", "build", "-t", image, "-"], DEFAULT_SANDBOX_DOCKERFILE);
+    await prepareImage(
+      `building default image ${image}`,
+      ["docker", "build", "-t", image, "-"],
+      DEFAULT_SANDBOX_DOCKERFILE,
+    );
   }
   return image;
 }
@@ -843,10 +894,9 @@ async function prepareSandboxImage(image: string, configured: string | undefined
 async function isSandboxReady(name: string, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const probe = await runCommand(
-      ["docker", "exec", name, "test", "-f", CONTAINER_READY_MARKER],
-      { timeoutMs: Math.max(1000, deadline - Date.now()) },
-    );
+    const probe = await runCommand(["docker", "exec", name, "test", "-f", CONTAINER_READY_MARKER], {
+      timeoutMs: Math.max(1000, deadline - Date.now()),
+    });
     if (probe.exitCode === 0) return true;
     if (probe.stderr.includes("is not running")) return false;
     await Bun.sleep(200);
@@ -867,7 +917,7 @@ export async function writeSandboxEntrypoint(): Promise<string> {
   const dir = join(webmuxRuntimeStateDir(), "docker");
   const path = join(dir, "entrypoint.sh");
   const content = buildSandboxEntrypoint();
-  if (await Bun.file(path).exists() && await Bun.file(path).text() === content) return path;
+  if ((await Bun.file(path).exists()) && (await Bun.file(path).text()) === content) return path;
   // Write then rename: a container still reading the old script keeps its inode.
   // Unique per call: concurrent launches in one process must not share it.
   const tmpPath = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -907,10 +957,10 @@ async function prepareWebmuxCliMounts(): Promise<WebmuxCliMounts | null> {
 export async function findContainer(branch: string): Promise<string | null> {
   const sanitised = sanitiseBranchForName(branch);
   const prefix = `wm-${sanitised}-`;
-  const proc = Bun.spawn(
-    ["docker", "ps", "--filter", `name=${prefix}`, "--format", "{{.Names}}"],
-    { stdout: "pipe", stderr: "pipe" },
-  );
+  const proc = Bun.spawn(["docker", "ps", "--filter", `name=${prefix}`, "--format", "{{.Names}}"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
@@ -927,7 +977,7 @@ export async function findContainer(branch: string): Promise<string | null> {
     .trim()
     .split("\n")
     .filter(Boolean)
-    .filter(n => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
+    .filter((n) => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
 
   // docker ps lists containers newest-first; return the first match.
   return names.at(0) ?? null;
@@ -940,10 +990,10 @@ export async function findContainer(branch: string): Promise<string | null> {
 export async function removeContainer(branch: string): Promise<void> {
   const sanitised = sanitiseBranchForName(branch);
   const prefix = `wm-${sanitised}-`;
-  const listProc = Bun.spawn(
-    ["docker", "ps", "-a", "--filter", `name=${prefix}`, "--format", "{{.Names}}"],
-    { stdout: "pipe", stderr: "pipe" },
-  );
+  const listProc = Bun.spawn(["docker", "ps", "-a", "--filter", `name=${prefix}`, "--format", "{{.Names}}"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [listExit, listOut, listErr] = await Promise.all([
     listProc.exited,
     new Response(listProc.stdout).text(),
@@ -959,16 +1009,13 @@ export async function removeContainer(branch: string): Promise<void> {
     .trim()
     .split("\n")
     .filter(Boolean)
-    .filter(n => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
+    .filter((n) => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
 
   await Promise.all(
     names.map(async (cname) => {
       log.info(`[docker] removing container: ${cname}`);
       const rmProc = Bun.spawn(["docker", "rm", "-f", cname], { stdout: "ignore", stderr: "pipe" });
-      const [rmExit, rmErr] = await Promise.all([
-        rmProc.exited,
-        new Response(rmProc.stderr).text(),
-      ]);
+      const [rmExit, rmErr] = await Promise.all([rmProc.exited, new Response(rmProc.stderr).text()]);
       if (rmExit !== 0) {
         log.error(`[docker] failed to remove container ${cname}: ${rmErr}`);
         return;

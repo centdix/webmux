@@ -42,7 +42,10 @@ describe("ProjectActionsMenu", () => {
 
   it("mentions Cmd+K on the + button only where there is a keyboard", () => {
     renderMenu();
-    expect(screen.getByRole("button", { name: "New worktree in app" })).toHaveAttribute("title", "New worktree (Cmd+K)");
+    expect(screen.getByRole("button", { name: "New worktree in app" })).toHaveAttribute(
+      "title",
+      "New worktree (Cmd+K)",
+    );
     cleanup();
 
     renderMenu({ showShortcuts: false });

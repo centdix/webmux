@@ -25,11 +25,7 @@
 
   let filtered = $derived(
     query
-      ? issues.filter(
-          (i) =>
-            searchMatch(query, i.title) ||
-            (i.description ? searchMatch(query, i.description) : false),
-        )
+      ? issues.filter((i) => searchMatch(query, i.title) || (i.description ? searchMatch(query, i.description) : false))
       : issues,
   );
   let countLabel = $derived(
@@ -59,9 +55,7 @@
       </p>
     {:else if availability === "ready"}
       {#if issues.length === 0}
-        <p class="m-0 px-4 pb-3 text-xs text-muted">
-          No assigned Linear issues right now.
-        </p>
+        <p class="m-0 px-4 pb-3 text-xs text-muted">No assigned Linear issues right now.</p>
       {:else}
         <div class="px-2 pb-1">
           <input
@@ -77,7 +71,12 @@
             <li
               class="mb-1 p-2 rounded-md border border-transparent hover:bg-hover text-[12px] cursor-pointer"
               onclick={() => onselect(issue)}
-              onkeydown={(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onselect(issue); } }}
+              onkeydown={(e: KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onselect(issue);
+                }
+              }}
               role="button"
               tabindex="0"
             >
@@ -93,8 +92,8 @@
                   rel="noopener noreferrer"
                   class="font-mono text-[11px] text-accent no-underline hover:underline"
                   onclick={(e: MouseEvent) => e.stopPropagation()}
-                  onkeydown={(e: KeyboardEvent) => e.stopPropagation()}
-                >{issue.identifier}</a>
+                  onkeydown={(e: KeyboardEvent) => e.stopPropagation()}>{issue.identifier}</a
+                >
                 <span class="text-[10px] text-muted">{issue.priorityLabel}</span>
               </div>
               <p class="truncate text-primary mb-1 m-0">{issue.title}</p>
@@ -103,11 +102,14 @@
               {/if}
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[10px] text-muted truncate">
-                  {issue.team.key}{#if issue.project} · {issue.project}{/if}
+                  {issue.team.key}{#if issue.project}
+                    · {issue.project}{/if}
                 </span>
                 <span
                   onclick={(e: MouseEvent) => e.stopPropagation()}
-                  onkeydown={(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
+                  onkeydown={(e: KeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+                  }}
                   role="none"
                 >
                   <Btn small variant="accent-outline" onclick={() => onassign(issue)}>Implement</Btn>
@@ -118,9 +120,7 @@
         </ul>
       {/if}
     {:else}
-      <p class="m-0 px-4 pb-3 text-xs text-muted">
-        Linear integration is disabled in this project.
-      </p>
+      <p class="m-0 px-4 pb-3 text-xs text-muted">Linear integration is disabled in this project.</p>
     {/if}
   {/if}
 </div>

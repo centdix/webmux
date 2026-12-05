@@ -156,12 +156,7 @@
 
   <div class="flex justify-end gap-2">
     <Btn type="button" onclick={onclose}>Cancel</Btn>
-    <Btn
-      variant="cta"
-      small
-      disabled={noneSelected || sending}
-      onclick={handleSend}
-    >
+    <Btn variant="cta" small disabled={noneSelected || sending} onclick={handleSend}>
       {sending ? "Sending..." : `Send ${selected.size} to agent`}
     </Btn>
   </div>

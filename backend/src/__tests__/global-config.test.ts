@@ -23,16 +23,19 @@ describe("global config custom agents", () => {
 
   it("reads valid agents and drops incomplete ones", async () => {
     const path = await configPath();
-    await Bun.write(path, [
-      "agents:",
-      "  gemini:",
-      "    label: Gemini CLI",
-      "    startCommand: gemini --prompt \"${PROMPT}\"",
-      "    resumeCommand: gemini resume --last",
-      "  broken:",
-      "    label: Broken",
-      "",
-    ].join("\n"));
+    await Bun.write(
+      path,
+      [
+        "agents:",
+        "  gemini:",
+        "    label: Gemini CLI",
+        '    startCommand: gemini --prompt "${PROMPT}"',
+        "    resumeCommand: gemini resume --last",
+        "  broken:",
+        "    label: Broken",
+        "",
+      ].join("\n"),
+    );
 
     expect(loadGlobalCustomAgents(path)).toEqual({
       gemini: {
@@ -45,8 +48,9 @@ describe("global config custom agents", () => {
 
   it("writes agents (creating the directory) and keeps other top-level keys", async () => {
     const path = await configPath();
-    expect(await writeGlobalCustomAgent(path, "gemini", { label: "Gemini CLI", startCommand: "gemini" }))
-      .toEqual({ gemini: { label: "Gemini CLI", startCommand: "gemini" } });
+    expect(await writeGlobalCustomAgent(path, "gemini", { label: "Gemini CLI", startCommand: "gemini" })).toEqual({
+      gemini: { label: "Gemini CLI", startCommand: "gemini" },
+    });
     expect(loadGlobalCustomAgents(path)).toEqual({ gemini: { label: "Gemini CLI", startCommand: "gemini" } });
 
     await Bun.write(path, `other: kept\n${await Bun.file(path).text()}`);

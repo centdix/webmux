@@ -1,6 +1,12 @@
 import { dirname, resolve } from "node:path";
 import { realpathSync } from "node:fs";
-import { createHubApi, type PendingWorktreeCreation, type ProjectApi, type ProjectWorktreeSnapshot, type WorktreeCreationPhase } from "@webmux/api-contract";
+import {
+  createHubApi,
+  type PendingWorktreeCreation,
+  type ProjectApi,
+  type ProjectWorktreeSnapshot,
+  type WorktreeCreationPhase,
+} from "@webmux/api-contract";
 import { run } from "../../backend/src/lib/shell";
 import { CommandUsageError } from "./commands";
 import { ConflictError, isConnectionError, NotFoundError, ServerUnreachableError } from "./errors";
@@ -22,7 +28,9 @@ export { ConflictError, isConnectionError, NotFoundError, ServerUnreachableError
  */
 export function formatServerError(error: unknown, port: number): string {
   if (error instanceof Error) {
-    return isConnectionError(error) ? `Could not connect to webmux server on port ${port}. Is it running?` : error.message;
+    return isConnectionError(error)
+      ? `Could not connect to webmux server on port ${port}. Is it running?`
+      : error.message;
   }
   return String(error);
 }
@@ -102,7 +110,10 @@ export async function resolveServedProjectPrefix(port: number, projectDir: strin
   return match.prefix;
 }
 
-async function fetchWorktreesWhere(api: ProjectApi, predicate: (worktree: ProjectWorktreeSnapshot) => boolean): Promise<ProjectWorktreeSnapshot[]> {
+async function fetchWorktreesWhere(
+  api: ProjectApi,
+  predicate: (worktree: ProjectWorktreeSnapshot) => boolean,
+): Promise<ProjectWorktreeSnapshot[]> {
   const { worktrees } = await api.fetchWorktrees();
   return worktrees.filter(predicate);
 }
@@ -114,7 +125,9 @@ export async function findWorktreeOrNull(api: ProjectApi, ref: string): Promise<
   const byId = matches.find((worktree) => worktree.id === ref);
   if (byId) return byId;
   if (matches.length > 1) {
-    throw new ConflictError(`Several worktrees match "${ref}": ${matches.map((worktree) => worktree.id).join(", ")}. Pass a worktree id.`);
+    throw new ConflictError(
+      `Several worktrees match "${ref}": ${matches.map((worktree) => worktree.id).join(", ")}. Pass a worktree id.`,
+    );
   }
   return matches[0] ?? null;
 }
@@ -193,14 +206,19 @@ export async function watchWorktreeCreation<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const seen = new Set<WorktreeCreationPhase>();
-  void waitForWorktree(api, worktreeId, ({ worktree, pending }) => {
-    const phase = worktree?.creation?.phase ?? pending?.phase;
-    if (phase && !seen.has(phase)) {
-      seen.add(phase);
-      onPhase(phase);
-    }
-    return null;
-  }, { intervalMs, signal: controller.signal, delayFirstPoll: true });
+  void waitForWorktree(
+    api,
+    worktreeId,
+    ({ worktree, pending }) => {
+      const phase = worktree?.creation?.phase ?? pending?.phase;
+      if (phase && !seen.has(phase)) {
+        seen.add(phase);
+        onPhase(phase);
+      }
+      return null;
+    },
+    { intervalMs, signal: controller.signal, delayFirstPoll: true },
+  );
   try {
     return await request;
   } finally {

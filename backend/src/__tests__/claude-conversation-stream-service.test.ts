@@ -1,9 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type {
-  ClaudeCliGateway,
-  ClaudeCliRunCallbacks,
-  ClaudeCliRunHandle,
-} from "../adapters/claude-cli";
+import type { ClaudeCliGateway, ClaudeCliRunCallbacks, ClaudeCliRunHandle } from "../adapters/claude-cli";
 import type { AgentsUiConversationEvent } from "../domain/agents-ui";
 import { AgentsConversationStreamSession } from "../services/agents-ui-stream-service";
 import { ClaudeConversationStreamService } from "../services/claude-conversation-stream-service";
@@ -45,14 +41,16 @@ describe("ClaudeConversationStreamService", () => {
     const session = makeSession(events);
     service.subscribe("session-1", session);
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Ship it",
-      sessionId: "session-1",
-      permissionMode: "bypassPermissions",
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Ship it",
+        sessionId: "session-1",
+        permissionMode: "bypassPermissions",
+      }),
+    ).toEqual({ ok: true });
     expect(claude.params).toMatchObject({
       cwd: "/tmp/worktree",
       prompt: "Ship it",
@@ -137,13 +135,15 @@ describe("ClaudeConversationStreamService", () => {
     const claude = new FakeClaudeCliGateway();
     const service = new ClaudeConversationStreamService({ claude });
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Continue",
-      resumeSessionId: "session-1",
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Continue",
+        resumeSessionId: "session-1",
+      }),
+    ).toEqual({ ok: true });
     expect(claude.params).toMatchObject({
       resumeSessionId: "session-1",
     });
@@ -161,13 +161,15 @@ describe("ClaudeConversationStreamService", () => {
     const events: AgentsUiConversationEvent[] = [];
     service.subscribe("session-1", makeSession(events));
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Ship it",
-      sessionId: "session-1",
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Ship it",
+        sessionId: "session-1",
+      }),
+    ).toEqual({ ok: true });
 
     claude.callbacks?.onAssistantDelta?.("Partial response", { itemId: "msg_1:0" });
     claude.callbacks?.onError?.("API key is invalid");
@@ -204,13 +206,15 @@ describe("ClaudeConversationStreamService", () => {
     const claude = new FakeClaudeCliGateway();
     const service = new ClaudeConversationStreamService({ claude });
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Ship it",
-      sessionId: "session-1",
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Ship it",
+        sessionId: "session-1",
+      }),
+    ).toEqual({ ok: true });
 
     claude.callbacks?.onAssistantDelta?.("Hello", { itemId: "msg_1:0" });
     claude.callbacks?.onMessage?.({
@@ -224,11 +228,7 @@ describe("ClaudeConversationStreamService", () => {
     const events: AgentsUiConversationEvent[] = [];
     service.subscribe("session-1", makeSession(events, 3));
 
-    expect(events.map((event) => event.type)).toEqual([
-      "conversationStatus",
-      "messageUpsert",
-      "messageUpsert",
-    ]);
+    expect(events.map((event) => event.type)).toEqual(["conversationStatus", "messageUpsert", "messageUpsert"]);
     expect(events[1]).toMatchObject({
       type: "messageUpsert",
       message: {
@@ -251,13 +251,15 @@ describe("ClaudeConversationStreamService", () => {
     const claude = new FakeClaudeCliGateway();
     const service = new ClaudeConversationStreamService({ claude });
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Ship it",
-      sessionId: "session-1",
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Ship it",
+        sessionId: "session-1",
+      }),
+    ).toEqual({ ok: true });
 
     claude.callbacks?.onAssistantDelta?.("Done", { itemId: "msg_1:0" });
     claude.callbacks?.onMessage?.({
@@ -272,11 +274,7 @@ describe("ClaudeConversationStreamService", () => {
     const events: AgentsUiConversationEvent[] = [];
     service.subscribe("session-1", makeSession(events, 2));
 
-    expect(events.map((event) => event.type)).toEqual([
-      "messageUpsert",
-      "messageUpsert",
-      "conversationStatus",
-    ]);
+    expect(events.map((event) => event.type)).toEqual(["messageUpsert", "messageUpsert", "conversationStatus"]);
     expect(events[1]).toMatchObject({
       type: "messageUpsert",
       message: {
@@ -298,16 +296,18 @@ describe("ClaudeConversationStreamService", () => {
     const service = new ClaudeConversationStreamService({ claude });
     let settled = 0;
 
-    expect(service.startRun({
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-1",
-      cwd: "/tmp/worktree",
-      prompt: "Ship it",
-      sessionId: "session-1",
-      onRunSettled: () => {
-        settled += 1;
-      },
-    })).toEqual({ ok: true });
+    expect(
+      service.startRun({
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-1",
+        cwd: "/tmp/worktree",
+        prompt: "Ship it",
+        sessionId: "session-1",
+        onRunSettled: () => {
+          settled += 1;
+        },
+      }),
+    ).toEqual({ ok: true });
     expect(settled).toBe(0);
 
     claude.callbacks?.onComplete?.("session-1");

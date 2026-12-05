@@ -26,9 +26,7 @@ describe("buildProjectSnapshot", () => {
       sessionName: "wm-project-12345678",
       paneCount: 2,
     });
-    runtime.setServices("wt_search", [
-      { name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" },
-    ]);
+    runtime.setServices("wt_search", [{ name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" }]);
     runtime.setPrs("wt_search", [
       {
         repo: "org/repo",
@@ -63,7 +61,10 @@ describe("buildProjectSnapshot", () => {
     );
 
     const notifications = new NotificationService("webmux");
-    notifications.recordEvent({ worktreeId: "wt_search", type: "pr_opened", url: "https://github.com/org/repo/pull/123" }, "feature/search");
+    notifications.recordEvent(
+      { worktreeId: "wt_search", type: "pr_opened", url: "https://github.com/org/repo/pull/123" },
+      "feature/search",
+    );
 
     const snapshot = buildProjectSnapshot({
       projectName: "Project",
@@ -93,7 +94,7 @@ describe("buildProjectSnapshot", () => {
               },
             }
           : null,
-      findAgentLabel: (agentId) => agentId === "claude" ? "Claude" : agentId,
+      findAgentLabel: (agentId) => (agentId === "claude" ? "Claude" : agentId),
       now: () => new Date("2026-03-06T10:05:00.000Z"),
     });
 
@@ -120,9 +121,7 @@ describe("buildProjectSnapshot", () => {
         paneCount: 2,
         status: "creating",
         elapsed: "5m",
-        services: [
-          { name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" },
-        ],
+        services: [{ name: "frontend", port: 3010, running: true, url: "http://127.0.0.1:3010" }],
         prs: [
           {
             repo: "org/repo",
@@ -230,7 +229,7 @@ describe("buildProjectSnapshot", () => {
               },
             }
           : null,
-      findAgentLabel: (agentId) => agentId === "codex" ? "Codex" : agentId,
+      findAgentLabel: (agentId) => (agentId === "codex" ? "Codex" : agentId),
     });
 
     expect(snapshot.worktrees).toEqual([
@@ -287,12 +286,22 @@ describe("buildProjectSnapshot", () => {
     } satisfies CreatingWorktreeState;
     const runtime = new ProjectRuntime();
     const build = (): WorktreeSnapshot[] =>
-      buildProjectSnapshot({ projectName: "Project", mainBranch: "main", runtime, notifications: [], creatingWorktrees: [creating] })
-        .worktrees;
+      buildProjectSnapshot({
+        projectName: "Project",
+        mainBranch: "main",
+        runtime,
+        notifications: [],
+        creatingWorktrees: [creating],
+      }).worktrees;
 
     expect(build().map((worktree) => worktree.id)).toEqual(["wt_pending"]);
 
-    runtime.upsertWorktree({ worktreeId: "wt_pending", branch: "feature/pending", path: creating.path, runtime: "host" });
+    runtime.upsertWorktree({
+      worktreeId: "wt_pending",
+      branch: "feature/pending",
+      path: creating.path,
+      runtime: "host",
+    });
     const merged = build();
 
     expect(merged.map((worktree) => worktree.id)).toEqual(["wt_pending"]);
@@ -318,20 +327,42 @@ describe("buildProjectSnapshot", () => {
 
     expect(snapshot.worktrees).toEqual([]);
     expect(snapshot.pendingCreations).toEqual([
-      { id: "wt_naming", profile: "default", agentName: "claude", agentLabel: "Claude Code", phase: "naming_branch", source: "ui" },
+      {
+        id: "wt_naming",
+        profile: "default",
+        agentName: "claude",
+        agentLabel: "Claude Code",
+        phase: "naming_branch",
+        source: "ui",
+      },
     ]);
   });
 
   it("has no pending creations when none were given", () => {
-    const snapshot = buildProjectSnapshot({ projectName: "Project", mainBranch: "main", runtime: new ProjectRuntime(), notifications: [] });
+    const snapshot = buildProjectSnapshot({
+      projectName: "Project",
+      mainBranch: "main",
+      runtime: new ProjectRuntime(),
+      notifications: [],
+    });
 
     expect(snapshot.pendingCreations).toEqual([]);
   });
 
   it("merges a creating worktree into the runtime row with its id, even after a rename", () => {
     const runtime = new ProjectRuntime();
-    runtime.upsertWorktree({ worktreeId: "wt_pending", branch: "feature/renamed", path: "/repo/__worktrees/a", runtime: "host" });
-    runtime.upsertWorktree({ worktreeId: "wt_other", branch: "feature/pending", path: "/repo/__worktrees/b", runtime: "host" });
+    runtime.upsertWorktree({
+      worktreeId: "wt_pending",
+      branch: "feature/renamed",
+      path: "/repo/__worktrees/a",
+      runtime: "host",
+    });
+    runtime.upsertWorktree({
+      worktreeId: "wt_other",
+      branch: "feature/pending",
+      path: "/repo/__worktrees/b",
+      runtime: "host",
+    });
 
     const snapshot = buildProjectSnapshot({
       projectName: "Project",
@@ -453,7 +484,7 @@ describe("buildProjectSnapshot", () => {
           source: "ui",
         },
       ],
-      findAgentLabel: (agentId) => agentId === "claude" ? "Claude" : agentId,
+      findAgentLabel: (agentId) => (agentId === "claude" ? "Claude" : agentId),
     });
 
     expect(snapshot.worktrees.map((worktree) => worktree.branch)).toEqual([

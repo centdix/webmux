@@ -20,10 +20,7 @@
         {#if typeof startupEnvs[key] === "boolean"}
           <div class="mb-3">
             <label class="flex items-center gap-2 text-xs text-muted cursor-pointer">
-              <Toggle
-                aria-label={key}
-                bind:checked={() => envValues[key] as boolean, (v) => envValues[key] = v}
-              />
+              <Toggle aria-label={key} bind:checked={() => envValues[key] as boolean, (v) => (envValues[key] = v)} />
               {key}
             </label>
           </div>
@@ -34,7 +31,7 @@
               id="wt-env-{key}"
               type="text"
               class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-              bind:value={() => envValues[key], (v) => envValues[key] = v}
+              bind:value={() => envValues[key], (v) => (envValues[key] = v)}
             />
           </div>
         {/if}

@@ -1,8 +1,4 @@
-import type {
-  ClaudeCliGateway,
-  ClaudeCliRunHandle,
-  ClaudeCliStreamMessage,
-} from "../adapters/claude-cli";
+import type { ClaudeCliGateway, ClaudeCliRunHandle, ClaudeCliStreamMessage } from "../adapters/claude-cli";
 import type { AgentsUiConversationMessageDraft } from "./agents-ui-stream-service";
 import {
   AgentsConversationStreamSession,
@@ -82,28 +78,31 @@ export class ClaudeConversationStreamService {
     this.runs.set(input.conversationId, run);
 
     try {
-      const handle = this.deps.claude.sendMessage({
-        cwd: input.cwd,
-        prompt: input.prompt,
-        ...(input.env ? { env: input.env } : {}),
-        ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
-        ...(input.resumeSessionId ? { resumeSessionId: input.resumeSessionId } : {}),
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
-      }, {
-        onAssistantDelta: (delta, event) => {
-          this.notifyDelta(run, event.itemId, delta);
+      const handle = this.deps.claude.sendMessage(
+        {
+          cwd: input.cwd,
+          prompt: input.prompt,
+          ...(input.env ? { env: input.env } : {}),
+          ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+          ...(input.resumeSessionId ? { resumeSessionId: input.resumeSessionId } : {}),
+          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+          ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
         },
-        onComplete: () => {
-          this.finishRun(run, "completed");
+        {
+          onAssistantDelta: (delta, event) => {
+            this.notifyDelta(run, event.itemId, delta);
+          },
+          onComplete: () => {
+            this.finishRun(run, "completed");
+          },
+          onError: (message) => {
+            this.failRun(run, message);
+          },
+          onMessage: (message) => {
+            this.notifyMessage(run, message);
+          },
         },
-        onError: (message) => {
-          this.failRun(run, message);
-        },
-        onMessage: (message) => {
-          this.notifyMessage(run, message);
-        },
-      });
+      );
       run.handle = handle;
       this.notifyStatus(run, true);
       this.notifyUserMessage(run, input.prompt);
@@ -155,11 +154,14 @@ export class ClaudeConversationStreamService {
         });
       }
       for (const [id, message] of run.liveMessages) {
-        session.handleLiveMessageUpsert({
-          type: "messageUpsert",
-          conversationId,
-          message,
-        }, id);
+        session.handleLiveMessageUpsert(
+          {
+            type: "messageUpsert",
+            conversationId,
+            message,
+          },
+          id,
+        );
       }
       if (run.completed) {
         session.handleConversationStatus({
@@ -273,11 +275,7 @@ export class ClaudeConversationStreamService {
     }
   }
 
-  private broadcastUpsert(
-    run: ActiveClaudeRun,
-    message: AgentsUiConversationMessageDraft,
-    orderKey: string,
-  ): void {
+  private broadcastUpsert(run: ActiveClaudeRun, message: AgentsUiConversationMessageDraft, orderKey: string): void {
     const event: AgentsUiConversationMessageUpsertLivePayload = {
       type: "messageUpsert",
       conversationId: run.conversationId,

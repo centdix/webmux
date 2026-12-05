@@ -2,7 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildClaudeSessionFromText, ClaudeCliClient, encodeClaudeProjectDir, parseClaudeStreamLine } from "../adapters/claude-cli";
+import {
+  buildClaudeSessionFromText,
+  ClaudeCliClient,
+  encodeClaudeProjectDir,
+  parseClaudeStreamLine,
+} from "../adapters/claude-cli";
 
 describe("claude-cli adapter", () => {
   it("encodes Claude project directories from cwd", () => {
@@ -10,18 +15,22 @@ describe("claude-cli adapter", () => {
   });
 
   it("parses text deltas from Claude stream-json output", () => {
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "stream_event",
-      session_id: "session-1",
-      event: {
-        type: "content_block_delta",
-        index: 2,
-        delta: {
-          type: "text_delta",
-          text: "hello",
-        },
-      },
-    }))).toEqual({
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "stream_event",
+          session_id: "session-1",
+          event: {
+            type: "content_block_delta",
+            index: 2,
+            delta: {
+              type: "text_delta",
+              text: "hello",
+            },
+          },
+        }),
+      ),
+    ).toEqual({
       sessionId: "session-1",
       messageStart: null,
       blockStart: null,
@@ -36,33 +45,45 @@ describe("claude-cli adapter", () => {
   });
 
   it("surfaces message_start and content_block_start so the client can key blocks", () => {
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "stream_event",
-      session_id: "session-1",
-      event: { type: "message_start", message: { id: "msg_AAA", role: "assistant" } },
-    }))?.messageStart).toEqual({ messageId: "msg_AAA" });
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "stream_event",
+          session_id: "session-1",
+          event: { type: "message_start", message: { id: "msg_AAA", role: "assistant" } },
+        }),
+      )?.messageStart,
+    ).toEqual({ messageId: "msg_AAA" });
 
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "stream_event",
-      session_id: "session-1",
-      event: { type: "content_block_start", index: 3, content_block: { type: "text", text: "" } },
-    }))?.blockStart).toEqual({ index: 3 });
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "stream_event",
+          session_id: "session-1",
+          event: { type: "content_block_start", index: 3, content_block: { type: "text", text: "" } },
+        }),
+      )?.blockStart,
+    ).toEqual({ index: 3 });
   });
 
   it("parses finalized text and tool blocks from Claude stream-json output", () => {
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "assistant",
-      session_id: "session-1",
-      uuid: "assistant-1",
-      message: {
-        id: "msg_AAA",
-        role: "assistant",
-        content: [
-          { type: "text", text: "Reading the file." },
-          { type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "/tmp/foo.txt" } },
-        ],
-      },
-    }))?.blocks).toEqual([
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "assistant",
+          session_id: "session-1",
+          uuid: "assistant-1",
+          message: {
+            id: "msg_AAA",
+            role: "assistant",
+            content: [
+              { type: "text", text: "Reading the file." },
+              { type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "/tmp/foo.txt" } },
+            ],
+          },
+        }),
+      )?.blocks,
+    ).toEqual([
       {
         messageId: "msg_AAA",
         role: "assistant",
@@ -81,18 +102,20 @@ describe("claude-cli adapter", () => {
       },
     ]);
 
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "user",
-      session_id: "session-1",
-      uuid: "tool-result-1",
-      timestamp: "2026-04-14T15:00:02.000Z",
-      message: {
-        role: "user",
-        content: [
-          { type: "tool_result", tool_use_id: "tool-1", content: "hello world" },
-        ],
-      },
-    }))?.blocks).toEqual([
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "user",
+          session_id: "session-1",
+          uuid: "tool-result-1",
+          timestamp: "2026-04-14T15:00:02.000Z",
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "tool-1", content: "hello world" }],
+          },
+        }),
+      )?.blocks,
+    ).toEqual([
       {
         messageId: null,
         role: "user",
@@ -105,12 +128,16 @@ describe("claude-cli adapter", () => {
   });
 
   it("parses errored result lines without completing the session", () => {
-    expect(parseClaudeStreamLine(JSON.stringify({
-      type: "result",
-      session_id: "session-1",
-      is_error: true,
-      result: "API key is invalid",
-    }))).toEqual({
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "result",
+          session_id: "session-1",
+          is_error: true,
+          result: "API key is invalid",
+        }),
+      ),
+    ).toEqual({
       sessionId: "session-1",
       messageStart: null,
       blockStart: null,
@@ -232,9 +259,7 @@ describe("claude-cli adapter", () => {
             id: "msg_A",
             role: "assistant",
             stop_reason: "tool_use",
-            content: [
-              { type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "/tmp/foo.txt" } },
-            ],
+            content: [{ type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "/tmp/foo.txt" } }],
           },
         }),
         JSON.stringify({
@@ -243,9 +268,7 @@ describe("claude-cli adapter", () => {
           timestamp: "2026-04-14T15:00:02.000Z",
           message: {
             role: "user",
-            content: [
-              { type: "tool_result", tool_use_id: "tool-1", content: "hello world" },
-            ],
+            content: [{ type: "tool_result", tool_use_id: "tool-1", content: "hello world" }],
           },
         }),
         JSON.stringify({

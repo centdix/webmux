@@ -210,7 +210,9 @@
               files = [new File([blob], name, { type: blob.type })];
             }
           }
-        } catch { /* ignore fetch/decode errors for browser drags */ }
+        } catch {
+          /* ignore fetch/decode errors for browser drags */
+        }
       }
     }
 
@@ -454,7 +456,9 @@
   ondrop={handleDrop}
 >
   {#if agentTerminalStale}
-    <div class="absolute left-3 right-3 top-3 z-20 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-surface/95 px-4 py-3 text-sm text-primary shadow-lg">
+    <div
+      class="absolute left-3 right-3 top-3 z-20 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-surface/95 px-4 py-3 text-sm text-primary shadow-lg"
+    >
       <span class="min-w-0 truncate">Terminal stale</span>
       {#if onrefreshagentterminal}
         <button
@@ -471,7 +475,9 @@
   {/if}
 
   {#if isDraggingOver}
-    <div class="absolute inset-0 z-10 flex items-center justify-center bg-black/50 border-2 border-dashed border-[var(--color-accent)] rounded pointer-events-none">
+    <div
+      class="absolute inset-0 z-10 flex items-center justify-center bg-black/50 border-2 border-dashed border-[var(--color-accent)] rounded pointer-events-none"
+    >
       <span class="text-white text-sm font-medium">Drop image(s) to upload</span>
     </div>
   {/if}

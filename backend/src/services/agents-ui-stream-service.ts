@@ -50,11 +50,13 @@ function readNotificationStatusType(notification: CodexAppServerNotification): s
 }
 
 function isTerminalThreadStatus(statusType: string | null): boolean {
-  return statusType === "idle"
-    || statusType === "completed"
-    || statusType === "interrupted"
-    || statusType === "failed"
-    || statusType === "systemError";
+  return (
+    statusType === "idle" ||
+    statusType === "completed" ||
+    statusType === "interrupted" ||
+    statusType === "failed" ||
+    statusType === "systemError"
+  );
 }
 
 function readNumber(raw: unknown): number | null {
@@ -138,9 +140,7 @@ export function buildAgentsUiMessageUpsertEvents(
   if (!item) return [];
 
   const createdAt = toIsoTimestampMs(
-    notification.method === "item/started"
-      ? readNumber(params.startedAtMs)
-      : readNumber(params.completedAtMs),
+    notification.method === "item/started" ? readNumber(params.startedAtMs) : readNumber(params.completedAtMs),
   );
 
   return buildCodexItemConversationMessages({
@@ -161,10 +161,11 @@ export function buildAgentsUiConversationStatusEvent(
   notification: CodexAppServerNotification,
 ): AgentsUiConversationStatusPayload | null {
   if (
-    notification.method !== "turn/started"
-    && notification.method !== "turn/completed"
-    && notification.method !== "thread/status/changed"
-  ) return null;
+    notification.method !== "turn/started" &&
+    notification.method !== "turn/completed" &&
+    notification.method !== "thread/status/changed"
+  )
+    return null;
 
   const params = readNotificationParams(notification.params);
   if (!params) return null;
@@ -262,10 +263,7 @@ export class AgentsConversationStreamSession {
     });
   }
 
-  handleLiveMessageUpsert(
-    event: AgentsUiConversationMessageUpsertLivePayload,
-    orderKey = event.message.id,
-  ): void {
+  handleLiveMessageUpsert(event: AgentsUiConversationMessageUpsertLivePayload, orderKey = event.message.id): void {
     if (this.closed || event.conversationId !== this.conversationId) return;
     const order = this.reserveOrder(orderKey, 1);
     this.itemOrders.set(event.message.id, order);

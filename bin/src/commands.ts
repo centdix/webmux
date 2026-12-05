@@ -54,7 +54,12 @@ const branchUsage = (name: string): Pick<CommandSpec, "usage" | "completion"> =>
   completion: { kind: "branch" },
 });
 
-const worktreeFlag: FlagSpec = { name: "worktree", short: "w", value: "<worktree>", help: "Target worktree, a branch name or worktree id (defaults to the current one)" };
+const worktreeFlag: FlagSpec = {
+  name: "worktree",
+  short: "w",
+  value: "<worktree>",
+  help: "Target worktree, a branch name or worktree id (defaults to the current one)",
+};
 
 /** Accepted by every command that declares a `json` output, and before any command. */
 export const JSON_FLAG: FlagSpec = { name: "json", help: "Print one JSON object on stdout, errors included" };
@@ -65,7 +70,11 @@ const focusFlags = (defaultFocus: boolean, what: string): FlagSpec[] => [
   { name: "no-focus", help: `Stay in the current tmux window${defaultFocus ? "" : " (default)"}` },
 ];
 
-const yesFlag: FlagSpec = { name: "yes", short: "y", help: ["Skip the confirmation prompt. Without a TTY or with --json,", "the command stops unless --yes is passed."] };
+const yesFlag: FlagSpec = {
+  name: "yes",
+  short: "y",
+  help: ["Skip the confirmation prompt. Without a TTY or with --json,", "the command stops unless --yes is passed."],
+};
 
 const appFlag: FlagSpec = { name: "app", help: "Open dashboard in browser app mode (minimal window)" };
 const debugFlag: FlagSpec = { name: "debug", help: "Show debug-level logs" };
@@ -101,12 +110,18 @@ export const COMMANDS = [
     name: "serve",
     summary: "Start the dashboard server (--app opens in app mode)",
     usage: ["webmux serve [--server N] [--app] [--debug]"],
-    flags: [{ name: "server", value: "N", help: "Port to listen on (default: $WEBMUX_PORT, else 5111)" }, appFlag, debugFlag],
+    flags: [
+      { name: "server", value: "N", help: "Port to listen on (default: $WEBMUX_PORT, else 5111)" },
+      appFlag,
+      debugFlag,
+    ],
   },
   {
     name: "service",
     summary: "Manage webmux as a system service",
-    usage: ["webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes]"],
+    usage: [
+      "webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes]",
+    ],
     description: [
       "webmux runs as a single multi-project service per machine. Install it once;",
       "add more projects from the dashboard or with `webmux project add`.",
@@ -117,10 +132,34 @@ export const COMMANDS = [
     ],
     subcommands: serviceActions,
     flags: [
-      { name: "server", value: "N", help: ["Pin the service to a port (default: 5111). On", "reinstall without --server the existing port is kept."] },
-      { name: "yes", short: "y", help: ["Skip the confirmation prompt. In a non-interactive", "shell, install and uninstall stop unless --yes is passed."] },
-      { name: "env", value: "KEY=VALUE", help: ["Bake an environment variable into the unit (repeatable).", "PORT, WEBMUX_PORT, WEBMUX_PROJECT_DIR and PATH are rejected."] },
-      { name: "no-auto-env", help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"] },
+      {
+        name: "server",
+        value: "N",
+        help: [
+          "Pin the service to a port (default: 5111). On",
+          "reinstall without --server the existing port is kept.",
+        ],
+      },
+      {
+        name: "yes",
+        short: "y",
+        help: [
+          "Skip the confirmation prompt. In a non-interactive",
+          "shell, install and uninstall stop unless --yes is passed.",
+        ],
+      },
+      {
+        name: "env",
+        value: "KEY=VALUE",
+        help: [
+          "Bake an environment variable into the unit (repeatable).",
+          "PORT, WEBMUX_PORT, WEBMUX_PROJECT_DIR and PATH are rejected.",
+        ],
+      },
+      {
+        name: "no-auto-env",
+        help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"],
+      },
     ],
     exitCodes: [
       { code: 1, meaning: "status: the service is not loaded or not running (Linux: not active)" },
@@ -134,13 +173,23 @@ export const COMMANDS = [
     name: "update",
     summary: "Pull and rebuild the webmux checkout",
     usage: ["webmux update"],
-    description: ["Pulls the webmux git checkout the CLI runs from (fast-forward only), runs bun install and bun run build, then regenerates and restarts every installed webmux service. Refuses to run when the checkout has uncommitted changes."],
-    exitCodes: [{ code: 1, meaning: "the checkout is not a git repo or has uncommitted changes, the update or rebuild failed, or the refresh of an installed service failed" }],
+    description: [
+      "Pulls the webmux git checkout the CLI runs from (fast-forward only), runs bun install and bun run build, then regenerates and restarts every installed webmux service. Refuses to run when the checkout has uncommitted changes.",
+    ],
+    exitCodes: [
+      {
+        code: 1,
+        meaning:
+          "the checkout is not a git repo or has uncommitted changes, the update or rebuild failed, or the refresh of an installed service failed",
+      },
+    ],
   },
   {
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
-    usage: ["webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]"],
+    usage: [
+      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]",
+    ],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
@@ -148,7 +197,11 @@ export const COMMANDS = [
       { name: "agent", value: "<id>", help: "Agent id to launch (repeatable)" },
       { name: "prompt", value: "<text>", help: "Initial agent prompt (- reads stdin)" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
-      { name: "from-linear", value: "ID", help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"] },
+      {
+        name: "from-linear",
+        value: "ID",
+        help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"],
+      },
       ...focusFlags(false, "the new worktree's tmux window"),
     ],
     json: "{ worktrees: Snapshot[] }, the created worktrees; creation phases go to stderr",
@@ -171,13 +224,17 @@ export const COMMANDS = [
       "Opening the worktree in the browser and interacting with it disarms the watcher.",
       "One oneshot runs one agent, so --agent takes a single id.",
       "With --json, stdout is NDJSON, one event per line, human messages go to stderr:",
-      "  {\"type\":\"started\",\"worktree\":<id>,\"branch\":...,\"resumed\":true|false}",
-      "  {\"type\":\"message\",\"role\":...,\"kind\":...,\"text\":...}   each completed message",
-      "  {\"type\":\"pr\",\"number\":...,\"url\":...,\"state\":\"opened\"|\"merged\"}",
-      "  {\"type\":\"outcome\",\"kind\":...,\"prOpened\":...,\"prs\":[...],\"exitCode\":...}   always last",
+      '  {"type":"started","worktree":<id>,"branch":...,"resumed":true|false}',
+      '  {"type":"message","role":...,"kind":...,"text":...}   each completed message',
+      '  {"type":"pr","number":...,"url":...,"state":"opened"|"merged"}',
+      '  {"type":"outcome","kind":...,"prOpened":...,"prs":[...],"exitCode":...}   always last',
     ],
     flags: [
-      { name: "prompt", value: "<text|->", help: "Agent prompt (required; - reads stdin; sent as a follow-up when resuming)" },
+      {
+        name: "prompt",
+        value: "<text|->",
+        help: "Agent prompt (required; - reads stdin; sent as a follow-up when resuming)",
+      },
       { name: "agent", value: "<id>", help: "Agent id to launch (a single one)" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
@@ -242,7 +299,12 @@ export const COMMANDS = [
     json: "Snapshot, after opening",
     completion: { kind: "branch" },
   },
-  { name: "close", summary: "Close a worktree session without removing it", ...branchUsage("close"), json: "Snapshot, after closing" },
+  {
+    name: "close",
+    summary: "Close a worktree session without removing it",
+    ...branchUsage("close"),
+    json: "Snapshot, after closing",
+  },
   {
     name: "label",
     summary: "Set or clear a workspace label",
@@ -294,7 +356,7 @@ export const COMMANDS = [
       "while something listens on it, and released after 5 minutes idle (unless",
       "kept) or when the worktree is removed.",
       "",
-      "\"ls\" prints a header line, then one tab-separated line per port with the",
+      '"ls" prints a header line, then one tab-separated line per port with the',
       "columns label, port, keep, running.",
     ],
     subcommands: portSubcommands,
@@ -321,7 +383,7 @@ export const COMMANDS = [
     description: [
       "Registering the same path again updates the existing artifact.",
       "",
-      "\"ls\" prints a header line, then one tab-separated line per artifact with the",
+      '"ls" prints a header line, then one tab-separated line per artifact with the',
       "columns id, kind, title, path, exists.",
     ],
     subcommands: artifactSubcommands,
@@ -337,10 +399,7 @@ export const COMMANDS = [
     summary: "Remove all closed (not open) worktrees in the current project",
     usage: ["webmux prune [--dry-run] [--yes]"],
     description: ["Worktrees with uncommitted changes or unpushed commits are skipped."],
-    flags: [
-      { name: "dry-run", help: "List what would be removed without removing or asking" },
-      yesFlag,
-    ],
+    flags: [{ name: "dry-run", help: "List what would be removed without removing or asking" }, yesFlag],
     exitCodes: [{ code: 1, meaning: "a worktree failed to prune" }],
     json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }; with --dry-run, removed lists what would be removed",
   },
@@ -355,7 +414,7 @@ export const COMMANDS = [
       "overwrites an existing config. These commands talk to the live webmux server",
       "for this directory (or the server on --server when given).",
       "",
-      "\"ls\" prints a header line, then one tab-separated line per project with the",
+      '"ls" prints a header line, then one tab-separated line per project with the',
       "columns prefix, name, path, active.",
     ],
     subcommands: projectSubcommands,
@@ -378,7 +437,10 @@ export const COMMANDS = [
     completion: {
       kind: "choices",
       label: "shell",
-      choices: [{ name: "bash", help: "Bash completion script" }, { name: "zsh", help: "Zsh completion script" }],
+      choices: [
+        { name: "bash", help: "Bash completion script" },
+        { name: "zsh", help: "Zsh completion script" },
+      ],
     },
   },
   {
@@ -393,7 +455,15 @@ export const COMMANDS = [
 export type CommandName = (typeof COMMANDS)[number]["name"];
 
 /** Commands with their own entry point; every other command is handled by `worktree-commands.ts`. */
-export const STANDALONE_COMMANDS = ["serve", "service", "update", "oneshot", "project", "completion", "help"] as const satisfies readonly CommandName[];
+export const STANDALONE_COMMANDS = [
+  "serve",
+  "service",
+  "update",
+  "oneshot",
+  "project",
+  "completion",
+  "help",
+] as const satisfies readonly CommandName[];
 
 export type WorktreeCommandName = Exclude<CommandName, (typeof STANDALONE_COMMANDS)[number]>;
 
@@ -405,7 +475,14 @@ const HELP_FLAG: FlagSpec = { name: "help", short: "h", help: "Show this help me
 
 /** Global options, accepted before the command (and after `serve`). */
 export const ROOT_FLAGS: FlagSpec[] = [
-  { name: "server", value: "N", help: ["Port of the webmux server (default: $WEBMUX_PORT, else 5111).", "Without --server, CLI commands target the live server for this project."] },
+  {
+    name: "server",
+    value: "N",
+    help: [
+      "Port of the webmux server (default: $WEBMUX_PORT, else 5111).",
+      "Without --server, CLI commands target the live server for this project.",
+    ],
+  },
   // Deprecated alias of --server, only honored for `serve` (installed service units still run `serve --port N`).
   { name: "port", value: "N", hidden: true, help: "Deprecated alias of --server (serve only)" },
   { name: "json", help: ["Print one JSON object on stdout, errors included.", "Also accepted after the command."] },
@@ -441,7 +518,9 @@ export function supportsJson(name: CommandName): boolean {
 export function commandWantsJson(name: CommandName, args: string[]): boolean {
   const flags = commandFlags(getCommandSpec(name));
   if (!flags.some((flag) => flag.name === JSON_FLAG.name)) return false;
-  return tokenizeArgs(args, flags).some((token) => token.kind === "option" && token.name === JSON_FLAG.name && args[token.index] === "--json");
+  return tokenizeArgs(args, flags).some(
+    (token) => token.kind === "option" && token.name === JSON_FLAG.name && args[token.index] === "--json",
+  );
 }
 
 /** The first usage line without its inline description, printed after a usage error; the root synopsis for null. */
@@ -469,9 +548,9 @@ export function parseNoArgCommand(name: CommandName, args: string[]): ParsedComm
 }
 
 /** Commands whose first argument is a worktree branch (completed from `git worktree list`). */
-export const BRANCH_COMMANDS: readonly string[] = COMMANDS
-  .filter((command: CommandSpec) => command.completion?.kind === "branch")
-  .map((command) => command.name);
+export const BRANCH_COMMANDS: readonly string[] = COMMANDS.filter(
+  (command: CommandSpec) => command.completion?.kind === "branch",
+).map((command) => command.name);
 
 // ── Help ───────────────────────────────────────────────────────────────────
 
@@ -497,7 +576,10 @@ export function formatFlagRows(flags: FlagSpec[], minWidth: number): string[] {
 }
 
 export function formatExitCodeRows(entries: readonly ExitCodeEntry[]): string[] {
-  return formatRows(entries.map(({ code, meaning }) => ({ label: String(code), help: meaning })), 6);
+  return formatRows(
+    entries.map(({ code, meaning }) => ({ label: String(code), help: meaning })),
+    6,
+  );
 }
 
 export function getCommandUsage(name: CommandName): string {
@@ -506,14 +588,25 @@ export function getCommandUsage(name: CommandName): string {
   const lines = ["Usage:", ...usage.map((line) => `  ${line}`)];
   if (spec.description) lines.push("", ...spec.description);
   if (spec.subcommands) {
-    lines.push("", "Subcommands:", ...formatRows(spec.subcommands.map((subcommand) => ({ label: subcommand.name, help: subcommand.help })), 25));
+    lines.push(
+      "",
+      "Subcommands:",
+      ...formatRows(
+        spec.subcommands.map((subcommand) => ({ label: subcommand.name, help: subcommand.help })),
+        25,
+      ),
+    );
   }
   const flags = commandFlags(spec);
   if (flags.length > 0 || usage.length > 1) {
     lines.push("", "Options:", ...formatFlagRows([...flags, { ...HELP_FLAG, short: undefined }], 25));
   }
   if (spec.json) {
-    lines.push("", "JSON output (--json):", ...(typeof spec.json === "string" ? [spec.json] : spec.json).map((line) => `  ${line}`));
+    lines.push(
+      "",
+      "JSON output (--json):",
+      ...(typeof spec.json === "string" ? [spec.json] : spec.json).map((line) => `  ${line}`),
+    );
   }
   if (spec.exitCodes) {
     lines.push("", "Exit codes (see webmux --help for the shared ones):", ...formatExitCodeRows(spec.exitCodes));
@@ -537,8 +630,7 @@ export function parseEnvOverrides(values: string[]): Record<string, string> {
 }
 
 export type ArgToken =
-  | { kind: "option"; name: string; value: string | undefined }
-  | { kind: "positional"; value: string };
+  { kind: "option"; name: string; value: string | undefined } | { kind: "positional"; value: string };
 
 export interface ParsedCommandArgs {
   /** Options and positionals in command-line order, for rules that depend on it. */
@@ -554,10 +646,12 @@ export interface ParsedCommandArgs {
 
 /** Raw `util.parseArgs` tokens. Lenient mode so a value may start with a dash and errors keep the CLI's wording. */
 export function tokenizeArgs(args: string[], flags: FlagSpec[]) {
-  const options = Object.fromEntries(flags.map((flag) => [
-    flag.name,
-    { type: flag.value ? "string" as const : "boolean" as const, ...(flag.short ? { short: flag.short } : {}) },
-  ]));
+  const options = Object.fromEntries(
+    flags.map((flag) => [
+      flag.name,
+      { type: flag.value ? ("string" as const) : ("boolean" as const), ...(flag.short ? { short: flag.short } : {}) },
+    ]),
+  );
   return parseArgs({ args, options, strict: false, allowPositionals: true, tokens: true }).tokens;
 }
 
@@ -595,11 +689,11 @@ export function parseCommandArgs(name: CommandName, args: string[]): ParsedComma
   }
   const values = (flagName: string): string[] => {
     if (!known.has(flagName)) throw new Error(`webmux ${name} has no --${flagName} flag`);
-    return tokens.flatMap((token) => token.kind === "option" && token.name === flagName ? [token.value ?? ""] : []);
+    return tokens.flatMap((token) => (token.kind === "option" && token.name === flagName ? [token.value ?? ""] : []));
   };
   return {
     tokens,
-    positionals: tokens.flatMap((token) => token.kind === "positional" ? [token.value] : []),
+    positionals: tokens.flatMap((token) => (token.kind === "positional" ? [token.value] : [])),
     flag: (flagName) => values(flagName).length > 0,
     string: (flagName) => values(flagName).at(-1),
     strings: values,

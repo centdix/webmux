@@ -173,11 +173,13 @@ describe("parsePrStatusBatch — stale-entry refresh", () => {
         },
       },
     });
-    expect(parsePrStatusBatch(json)).toEqual(new Map([
-      [1, { state: "open", isDraft: true }],
-      [2, { state: "open", isDraft: false }],
-      [3, { state: "merged", isDraft: false }],
-    ]));
+    expect(parsePrStatusBatch(json)).toEqual(
+      new Map([
+        [1, { state: "open", isDraft: true }],
+        [2, { state: "open", isDraft: false }],
+        [3, { state: "merged", isDraft: false }],
+      ]),
+    );
   });
 
   it("omits PRs the response could not resolve", () => {
@@ -256,7 +258,12 @@ describe("summarizeChecks — cancelled/superseded runs", () => {
   it("treats a still-running check as pending despite the zero completedAt sentinel", () => {
     const checks = [
       checkRun({ conclusion: "CANCELLED", completedAt: "2026-07-23T09:32:58Z" }),
-      checkRun({ status: "IN_PROGRESS", conclusion: "", startedAt: "2026-07-23T09:35:00Z", completedAt: "0001-01-01T00:00:00Z" }),
+      checkRun({
+        status: "IN_PROGRESS",
+        conclusion: "",
+        startedAt: "2026-07-23T09:35:00Z",
+        completedAt: "0001-01-01T00:00:00Z",
+      }),
     ];
     expect(summarizeChecks(checks)).toBe("pending");
   });

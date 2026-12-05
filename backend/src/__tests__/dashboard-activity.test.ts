@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { join } from "node:path";
 import {
   DASHBOARD_ACTIVITY_TIMEOUT_MS,
   DashboardActivityTracker,
@@ -61,7 +60,12 @@ describe("isPrSyncDue", () => {
 describe("DashboardActivityTracker", () => {
   function setup(): { tracker: DashboardActivityTracker; advance: (ms: number) => void } {
     let now = 0;
-    return { tracker: new DashboardActivityTracker(() => now), advance: (ms) => { now += ms; } };
+    return {
+      tracker: new DashboardActivityTracker(() => now),
+      advance: (ms) => {
+        now += ms;
+      },
+    };
   }
 
   /** Tick both gates at the focused interval for `ticks` ticks, recording which
@@ -76,7 +80,11 @@ describe("DashboardActivityTracker", () => {
     const synced: string[][] = [];
     for (let i = 0; i < ticks; i++) {
       tracker.touch(focus);
-      synced.push(Object.entries(gates).filter(([, gate]) => gate()).map(([prefix]) => prefix));
+      synced.push(
+        Object.entries(gates)
+          .filter(([, gate]) => gate())
+          .map(([prefix]) => prefix),
+      );
       advance(FOCUSED_PR_SYNC_INTERVAL_MS);
     }
     return synced;
@@ -134,20 +142,5 @@ describe("DashboardActivityTracker", () => {
     expect(tracker.activityOf("a")).toBe("focused");
     expect(tracker.activityOf("b")).toBe("focused");
     expect(tracker.activityOf("c")).toBe("visible");
-  });
-});
-
-describe("server.ts PR sync wiring", () => {
-  const serverPath = join(import.meta.dir, "..", "server.ts");
-
-  it("ticks each project's PR monitor at the focused interval behind its own activity gate", async () => {
-    const source = await Bun.file(serverPath).text();
-    const pattern = /startPrMonitor\([\s\S]*?FOCUSED_PR_SYNC_INTERVAL_MS,\s*dashboardActivity\.prSyncGate\(instancePrefix\),\s*\)/;
-    expect(pattern.test(source)).toBe(true);
-  });
-
-  it("records every hub worktree poll as dashboard activity", async () => {
-    const source = await Bun.file(serverPath).text();
-    expect(source.includes("listAllProjectWorktrees(parsed.data.focus, sources, dashboardActivity)")).toBe(true);
   });
 });

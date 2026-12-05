@@ -52,13 +52,15 @@ describe("worktree conversation helpers", () => {
       activeTurnId: "turn-1",
     };
 
-    expect(applyConversationStatus(conversation, {
-      type: "conversationStatus",
-      revision: 4,
-      conversationId: "thread-1",
-      running: false,
-      activeTurnId: null,
-    })).toEqual({
+    expect(
+      applyConversationStatus(conversation, {
+        type: "conversationStatus",
+        revision: 4,
+        conversationId: "thread-1",
+        running: false,
+        activeTurnId: null,
+      }),
+    ).toEqual({
       ...conversation,
       running: false,
       activeTurnId: null,
@@ -340,22 +342,26 @@ describe("worktree conversation helpers", () => {
   });
 
   it("keeps a repeated optimistic prompt when only an older matching server message exists", () => {
-    const current = markConversationTurnStarted({
-      ...makeConversation(),
-      messages: [
-        ...makeConversation().messages,
-        {
-          id: "user-ship-old",
-          turnId: "turn-old",
-          order: 1,
-          role: "user",
-          kind: "text",
-          text: "Ship it",
-          status: "completed",
-          createdAt: "2026-05-28T12:00:00.000Z",
-        },
-      ],
-    }, "turn-new", "Ship it");
+    const current = markConversationTurnStarted(
+      {
+        ...makeConversation(),
+        messages: [
+          ...makeConversation().messages,
+          {
+            id: "user-ship-old",
+            turnId: "turn-old",
+            order: 1,
+            role: "user",
+            kind: "text",
+            text: "Ship it",
+            status: "completed",
+            createdAt: "2026-05-28T12:00:00.000Z",
+          },
+        ],
+      },
+      "turn-new",
+      "Ship it",
+    );
 
     const merged = mergeConversationSnapshot(current, {
       ...makeConversation(),
@@ -421,19 +427,22 @@ describe("worktree conversation helpers", () => {
     // Deltas and the finalized block now share the stable `${messageId}:${index}`
     // id, so the upsert replaces the streaming placeholder in place — no
     // text-overlap heuristics, no duplicate container.
-    const current = applyConversationMessageDelta({
-      ...makeConversation(),
-      provider: "claudeCode",
-      conversationId: "session-1",
-    }, {
-      type: "messageDelta",
-      revision: 1,
-      conversationId: "session-1",
-      turnId: "claude-turn:turn-2",
-      itemId: "msg_2:0",
-      order: 1,
-      delta: "Still working",
-    });
+    const current = applyConversationMessageDelta(
+      {
+        ...makeConversation(),
+        provider: "claudeCode",
+        conversationId: "session-1",
+      },
+      {
+        type: "messageDelta",
+        revision: 1,
+        conversationId: "session-1",
+        turnId: "claude-turn:turn-2",
+        itemId: "msg_2:0",
+        order: 1,
+        delta: "Still working",
+      },
+    );
 
     const updated = applyConversationMessageUpsert(current, {
       type: "messageUpsert",

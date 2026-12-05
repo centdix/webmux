@@ -44,7 +44,10 @@
 
   let badge = $derived(
     artifacts.length > 0
-      ? { text: artifacts.length > 9 ? "9+" : String(artifacts.length), class: "bg-surface border border-edge text-primary" }
+      ? {
+          text: artifacts.length > 9 ? "9+" : String(artifacts.length),
+          class: "bg-surface border border-edge text-primary",
+        }
       : null,
   );
 </script>
@@ -92,7 +95,9 @@
                 <span class="shrink-0 text-[9px] px-1 rounded border border-warning/40 text-warning">missing</span>
               {/if}
             </span>
-            <span class="text-[10px] text-muted font-mono truncate">{artifactDisplayPath(artifact.path, worktreeDir)}</span>
+            <span class="text-[10px] text-muted font-mono truncate"
+              >{artifactDisplayPath(artifact.path, worktreeDir)}</span
+            >
           </button>
         </li>
       {/each}

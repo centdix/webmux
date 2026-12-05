@@ -7,7 +7,15 @@ import { dismissNotification } from "./api";
 import { NotificationCenter } from "./notifications.svelte";
 
 function notification(project: string, id: number, branch = "main"): AppNotification {
-  return { id, project, worktreeId: `wt-${branch}`, branch, type: "agent_stopped", message: `${project} #${id}`, timestamp: 1 };
+  return {
+    id,
+    project,
+    worktreeId: `wt-${branch}`,
+    branch,
+    type: "agent_stopped",
+    message: `${project} #${id}`,
+    timestamp: 1,
+  };
 }
 
 const originalNotification = globalThis.Notification;
@@ -19,7 +27,11 @@ describe("NotificationCenter", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    Object.defineProperty(globalThis, "Notification", { configurable: true, writable: true, value: originalNotification });
+    Object.defineProperty(globalThis, "Notification", {
+      configurable: true,
+      writable: true,
+      value: originalNotification,
+    });
   });
 
   it("keeps two projects' notifications with the same id apart", () => {

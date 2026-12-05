@@ -123,10 +123,15 @@ describe("worktreeRoute", () => {
 describe("paramsRoute", () => {
   it("calls the handler with every parsed param", async () => {
     const calls: Array<{ id: string; tabId: string }> = [];
-    const res = await paramsRoute("POST", "/api/worktrees/:id/tabs/:tabId/select", WorktreeTabParamsSchema, async (params) => {
-      calls.push(params);
-      return new Response("ok");
-    })(makeRequest({ id: "wt", tabId: "2" }));
+    const res = await paramsRoute(
+      "POST",
+      "/api/worktrees/:id/tabs/:tabId/select",
+      WorktreeTabParamsSchema,
+      async (params) => {
+        calls.push(params);
+        return new Response("ok");
+      },
+    )(makeRequest({ id: "wt", tabId: "2" }));
 
     expect(calls).toEqual([{ id: "wt", tabId: "2" }]);
     expect(await res.text()).toBe("ok");
@@ -134,10 +139,15 @@ describe("paramsRoute", () => {
 
   it("returns a 400 for invalid params without calling the handler", async () => {
     let called = false;
-    const res = await paramsRoute("POST", "/api/worktrees/:id/tabs/:tabId/select", WorktreeTabParamsSchema, async () => {
-      called = true;
-      return new Response("ok");
-    })(makeRequest({ id: "wt" }));
+    const res = await paramsRoute(
+      "POST",
+      "/api/worktrees/:id/tabs/:tabId/select",
+      WorktreeTabParamsSchema,
+      async () => {
+        called = true;
+        return new Response("ok");
+      },
+    )(makeRequest({ id: "wt" }));
 
     expect(res.status).toBe(400);
     expect(called).toBe(false);
