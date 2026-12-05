@@ -135,9 +135,8 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
       GET: route("GET", hubApiPaths.fetchAllProjectWorktrees, (req) => apiListAllProjectWorktrees(deps, req)),
     },
     [hubApiPaths.removeProject]: {
-      DELETE: route("DELETE", hubApiPaths.removeProject, (req) =>
-        apiRemoveProject(deps, decodeURIComponent(req.params.prefix)),
-      ),
+      // Bun already percent-decodes route params.
+      DELETE: route("DELETE", hubApiPaths.removeProject, (req) => apiRemoveProject(deps, req.params.prefix)),
     },
     [hubApiPaths.streamNotifications]: {
       GET: () => deps.state.notificationHub.stream(),

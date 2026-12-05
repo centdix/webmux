@@ -135,6 +135,13 @@ describe("hub project routes", () => {
     expect(reloads).toBe(2);
     expect(missing.status).toBe(404);
   });
+
+  it("404s an unknown prefix containing an encoded %", async () => {
+    const res = await fetch(url("/api/projects/a%25b"), { method: "DELETE" });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Project not found" });
+  });
 });
 
 describe("hub custom agent routes", () => {
