@@ -125,6 +125,10 @@ function extractGroupedSessionName(args: string[]): string {
   return name;
 }
 
+function containsSubsequence(args: string[], expected: string[]): boolean {
+  return args.some((_, i) => expected.every((arg, j) => args[i + j] === arg));
+}
+
 describe("terminal adapter", () => {
   beforeEach(() => {
     setFakeDependencies();
@@ -209,10 +213,9 @@ describe("terminal adapter", () => {
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-feature/search" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachArgs);
-    const attachCommand = attachArgs.join(" ");
 
-    expect(attachCommand).toContain(`set-option -t ${groupedSessionName} status off`);
-    expect(attachCommand).not.toContain("set-option -t owner status off");
+    expect(containsSubsequence(attachArgs, [";", "set-option", "-t", groupedSessionName, "status", "off", ";"])).toBe(true);
+    expect(containsSubsequence(attachArgs, ["set-option", "-t", "owner", "status"])).toBe(false);
   });
 
   it("selects the window by exact name so a vanished window never falls back to a prefix match", async () => {
@@ -227,10 +230,48 @@ describe("terminal adapter", () => {
 
     await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
     const groupedSessionName = extractGroupedSessionName(attachArgs);
-    const attachCommand = attachArgs.join(" ");
 
-    expect(attachCommand).toContain(`select-window -t ${groupedSessionName}:=wm-b5ui`);
-    expect(attachCommand).toContain(`select-pane -t ${groupedSessionName}:=wm-b5ui.0`);
+    expect(containsSubsequence(attachArgs, [";", "select-window", "-t", `${groupedSessionName}:=wm-b5ui`, ";"])).toBe(true);
+    expect(containsSubsequence(attachArgs, [";", "select-pane", "-t", `${groupedSessionName}:=wm-b5ui.0`, ";"])).toBe(true);
+  });
+
+  it("makes the attached window follow the client size even if a past resize-window left it manual", async () => {
+    let attachArgs: string[] = [];
+    setFakeDependencies({
+      spawnPtyProcess: (args) => {
+        attachArgs = args;
+        return createFakePtyProcess(1000, () => {});
+      },
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-b5ui" }, 80, 24);
+    const windowTarget = `${extractGroupedSessionName(attachArgs)}:=wm-b5ui`;
+
+    expect(
+      containsSubsequence(attachArgs, [
+        ";", "select-window", "-t", windowTarget,
+        ";", "set-option", "-w", "-t", windowTarget, "window-size", "latest", ";",
+      ]),
+    ).toBe(true);
+  });
+
+  it("unzooms the selected window without quoting its name into a tmux command string", async () => {
+    let attachArgs: string[] = [];
+    setFakeDependencies({
+      spawnPtyProcess: (args) => {
+        attachArgs = args;
+        return createFakePtyProcess(1000, () => {});
+      },
+    });
+
+    await attach("attach-a", { ownerSessionName: "owner", windowName: "wm-it's" }, 80, 24);
+    const windowTarget = `${extractGroupedSessionName(attachArgs)}:=wm-it's`;
+
+    expect(
+      containsSubsequence(attachArgs, [
+        ";", "if-shell", "-F", "-t", windowTarget, "#{window_zoomed_flag}", "resize-pane -Z", ";",
+      ]),
+    ).toBe(true);
   });
 
   it("sends ctrl-c to the target pane when interrupting a prompt", async () => {

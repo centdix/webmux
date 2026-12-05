@@ -83,6 +83,8 @@ describe("buildNativeTerminalLaunch", () => {
     expect(launch.data.shellCommand).toContain("grouped_window_target=\"$g_name:=$window_name\"");
     expect(launch.data.shellCommand).toContain("wm-project-12345678");
     expect(launch.data.shellCommand).toContain("attach-session -t \"$g_name\"");
+    expect(launch.data.shellCommand).toContain("set-option -w -t \"$grouped_window_target\" window-size latest");
+    expect(launch.data.shellCommand).not.toContain("set-option -t \"$owner_session_name\"");
   });
 
   it("returns not_found when the worktree does not exist", () => {

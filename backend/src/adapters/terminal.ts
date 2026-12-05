@@ -137,14 +137,16 @@ function buildAttachArgs(opts: AttachArgsOptions): string[] {
   // at the first failing command and exits non-zero, so a failed setup never attaches.
   const commands = [
     ["new-session", "-d", "-s", opts.gName, "-t", opts.ownerSessionName],
-    ["set-option", "-t", opts.ownerSessionName, "window-size", "latest"],
     ["set-option", "-t", opts.gName, "mouse", "on"],
     ["set-option", "-t", opts.gName, "set-clipboard", "on"],
     // The dashboard shows windows in its own UI; the tmux status bar only takes a row
     ["set-option", "-t", opts.gName, "status", "off"],
     ["select-window", "-t", windowTarget],
-    // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions)
-    ["if-shell", "-F", "-t", windowTarget, "#{window_zoomed_flag}", `resize-pane -Z -t '${windowTarget}'`],
+    // A past `resize-window` leaves the window `manual`, which would ignore PTY resizes
+    ["set-option", "-w", "-t", windowTarget, "window-size", "latest"],
+    // Unzoom if a previous session left a pane zoomed (zoom state is shared across grouped sessions).
+    // No -t: the window is current, and quoting its name into the command string breaks on `'`.
+    ["if-shell", "-F", "-t", windowTarget, "#{window_zoomed_flag}", "resize-pane -Z"],
     ["select-pane", "-t", paneTarget],
     // On mobile, zoom the selected pane to fill the window
     ...(opts.initialPane !== undefined ? [["resize-pane", "-Z", "-t", paneTarget]] : []),
