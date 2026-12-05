@@ -902,23 +902,6 @@ describe("createLinearAutoCreateToggle", () => {
     return { toggle, claimedIssues, failedIssueIds, monitors };
   }
 
-  it("runs a single monitor however often it is enabled, and stops it when disabled", () => {
-    const { toggle, monitors } = createToggle(false);
-
-    toggle.resume();
-    expect(monitors.running).toBe(0);
-
-    toggle.setEnabled(true);
-    toggle.setEnabled(true);
-    toggle.resume();
-    expect(toggle.isEnabled()).toBe(true);
-    expect(monitors).toEqual({ started: 1, running: 1 });
-
-    toggle.setEnabled(false);
-    expect(toggle.isEnabled()).toBe(false);
-    expect(monitors.running).toBe(0);
-  });
-
   it("resets only this project's claims and failures when enabled", () => {
     const { toggle, claimedIssues, failedIssueIds } = createToggle(false);
 

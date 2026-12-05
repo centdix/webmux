@@ -2,6 +2,7 @@ import { readWorktreePrs } from "../adapters/fs";
 import { buildProjectSessionName } from "../adapters/tmux";
 import { isIsolatedDev } from "../adapters/webmux-paths";
 import { log } from "../lib/log";
+import { createMonitorToggle } from "../lib/monitor-toggle";
 import type { TmuxTarget } from "@webmux/api-contract";
 import type { ProjectContext } from "../project-context";
 import { runAutoRemove, type AutoRemoveDependencies } from "./auto-remove-service";
@@ -34,6 +35,7 @@ export interface ProjectBackgroundService {
   /** Enabling resets the failed-issue state and starts the Linear monitor; disabling stops it. */
   setLinearAutoCreateEnabled: (enabled: boolean) => void;
   isAutoRemoveOnMergeEnabled: () => boolean;
+  /** Enabling starts the auto-remove sweep; disabling stops it. */
   setAutoRemoveOnMergeEnabled: (enabled: boolean) => void;
 }
 
@@ -126,8 +128,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
     listWorktreeGitDirs,
   } = deps;
   const { linkedRepos } = config.integrations.github;
-  let autoRemoveOnMergeEnabled = config.integrations.github.autoRemoveOnMerge;
-  /** Null while stopped. The Linear monitor follows its own toggle, so it is not in this list. */
+  /** Null while stopped. The Linear and auto-remove monitors follow their own toggles, so they are not in this list. */
   let stopLoops: Array<() => void> | null = null;
   const linearAutoCreateState = {
     claimedIssues: deps.linearClaimedIssues,
@@ -160,6 +161,11 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
     guards: deps.busyGuards,
     getBranchPrStates: () => fetchBranchPrStates(linkedRepos, projectDir, prSyncState),
   };
+  // Auto-remove is headless maintenance: it must run even when the dashboard is
+  // closed, so it gets its own ungated sweep instead of riding the display sync.
+  const autoRemove = createMonitorToggle(config.integrations.github.autoRemoveOnMerge, () =>
+    startAutoRemoveMonitor(() => runAutoRemove(autoRemoveDeps)),
+  );
 
   function startSessionRestore(): () => void {
     return startSessionsWithRestore({
@@ -202,12 +208,8 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
         FOCUSED_PR_SYNC_INTERVAL_MS,
         deps.dashboardActivity.prSyncGate(deps.prefix),
       ),
-      // Auto-remove is headless maintenance: it must run even when the dashboard is
-      // closed, so it gets its own ungated sweep instead of riding the display sync.
-      startAutoRemoveMonitor(async () => {
-        if (autoRemoveOnMergeEnabled) await runAutoRemove(autoRemoveDeps);
-      }),
     ];
+    autoRemove.resume();
     linearAutoCreate.resume();
     loops.push(
       startOneshotWatcher({
@@ -237,6 +239,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
   function stop(): void {
     for (const stopLoop of stopLoops ?? []) stopLoop();
     stopLoops = null;
+    autoRemove.stop();
     // stop runs when the project is removed: free its claims for others.
     linearAutoCreate.stop();
   }
@@ -246,9 +249,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
     stop,
     isLinearAutoCreateEnabled: linearAutoCreate.isEnabled,
     setLinearAutoCreateEnabled: linearAutoCreate.setEnabled,
-    isAutoRemoveOnMergeEnabled: () => autoRemoveOnMergeEnabled,
-    setAutoRemoveOnMergeEnabled: (enabled) => {
-      autoRemoveOnMergeEnabled = enabled;
-    },
+    isAutoRemoveOnMergeEnabled: autoRemove.isEnabled,
+    setAutoRemoveOnMergeEnabled: autoRemove.setEnabled,
   };
 }

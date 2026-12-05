@@ -1,5 +1,6 @@
 import { startSerializedInterval, type SerializedIntervalDependencies } from "../lib/async";
 import { log } from "../lib/log";
+import { createMonitorToggle, type MonitorToggle } from "../lib/monitor-toggle";
 import { branchMatchesIssue, fetchAssignedIssues, type LinearIssue } from "./linear-service";
 import type { CreateLifecycleWorktreeInput } from "./lifecycle-service";
 import type { GitGateway } from "../adapters/git";
@@ -303,12 +304,9 @@ export function startLinearAutoCreateMonitor(
 }
 
 /** A project's Linear auto-create switch and the monitor it drives. */
-export interface LinearAutoCreateToggle {
-  isEnabled(): boolean;
+export interface LinearAutoCreateToggle extends MonitorToggle {
   /** Enabling resets the project's auto-create state and starts the monitor; disabling stops it. */
   setEnabled(enabled: boolean): void;
-  /** Start the monitor if enabled. Safe to call while it runs: there is never more than one. */
-  resume(): void;
   /** Stop the monitor and release the project's claims for other projects. */
   stop(): void;
 }
@@ -319,33 +317,17 @@ export function createLinearAutoCreateToggle(input: {
   /** Starts the monitor and returns its stop function. */
   startMonitor: () => () => void;
 }): LinearAutoCreateToggle {
-  let enabled = input.enabled;
-  let stopMonitor: (() => void) | null = null;
-
-  function resume(): void {
-    if (!enabled || stopMonitor) return;
-    stopMonitor = input.startMonitor();
-  }
-
-  function pause(): void {
-    stopMonitor?.();
-    stopMonitor = null;
-  }
+  const toggle = createMonitorToggle(input.enabled, input.startMonitor);
 
   return {
-    isEnabled: () => enabled,
+    isEnabled: toggle.isEnabled,
     setEnabled: (next) => {
-      enabled = next;
-      if (next) {
-        resetLinearAutoCreateState(input.state);
-        resume();
-      } else {
-        pause();
-      }
+      if (next) resetLinearAutoCreateState(input.state);
+      toggle.setEnabled(next);
     },
-    resume,
+    resume: toggle.resume,
     stop: () => {
-      pause();
+      toggle.stop();
       releaseLinearIssueClaims(input.state.claimedIssues, input.state.projectRoot);
     },
   };
