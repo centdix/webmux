@@ -45,6 +45,15 @@ describe("catching", () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "boom" });
   });
+
+  it("maps an error thrown before the handler's first await to a 500", async () => {
+    const res = await catching("POST /api/agents", (): Promise<Response> => {
+      throw new Error("sync boom");
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "sync boom" });
+  });
 });
 
 describe("routeLabel", () => {
