@@ -1,0 +1,3 @@
+#!/bin/sh
+# Format staged files and stage them again, so `bun fmt --check` in CI passes.
+exec bun fmt --staged

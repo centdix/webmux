@@ -30,6 +30,7 @@
   "dependencies": {},
   "scripts": {
     "dev": "bash dev.sh",
+    "prepare": "git config core.hooksPath .githooks || true",
     "start": "bun bin/webmux.js",
     "bench:terminal": "bun scripts/bench/terminal-ws-bench.ts",
     "check:bin": "bun check --no-script -p bin",
