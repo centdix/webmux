@@ -21,7 +21,7 @@ describe("server.ts disarm-on-interaction wiring", () => {
 
   const serverPath = join(import.meta.dir, "..", "server.ts");
 
-  it.each(expected)("server.ts contains a disarmOneshotIfArmed(..., \"%s\") call", async (reason) => {
+  it.each(expected)('server.ts contains a disarmOneshotIfArmed(..., "%s") call', async (reason) => {
     const source = await Bun.file(serverPath).text();
     const pattern = new RegExp(`disarmOneshotIfArmed\\([^)]*"${reason}"`);
     expect(source).toMatch(pattern);
@@ -29,7 +29,8 @@ describe("server.ts disarm-on-interaction wiring", () => {
 
   it("marks Codex app-server interrupts as terminal-stale after success", async () => {
     const source = await Bun.file(serverPath).text();
-    const pattern = /if \(chatSupport\.data\.provider === "codex"\) \{[\s\S]*?interruptWorktreeConversation\(resolved\.worktree\)[\s\S]*?if \(!interruptResult\.ok\)[\s\S]*?setAgentTerminalStale\(resolved\.worktree, true\)[\s\S]*?jsonResponse\(interruptResult\.data\)/;
+    const pattern =
+      /if \(chatSupport\.data\.provider === "codex"\) \{[\s\S]*?interruptWorktreeConversation\(resolved\.worktree\)[\s\S]*?if \(!interruptResult\.ok\)[\s\S]*?setAgentTerminalStale\(resolved\.worktree, true\)[\s\S]*?jsonResponse\(interruptResult\.data\)/;
     expect(source).toMatch(pattern);
   });
 });
@@ -42,14 +43,20 @@ describe("server.ts terminal WebSocket attaches by id", () => {
 
   it("upgrades the terminal and agents WebSockets with the worktree id from the route", async () => {
     const source = await Bun.file(serverPath).text();
-    expect(source).toMatch(/\[projectApiPaths\.streamTerminal\]: \(req, server\) => \{\s*const parsed = parseParams\(req\.params, WorktreeIdParamsSchema\);[\s\S]*?data: \{ kind: "terminal", prefix: instancePrefix, worktreeId,/);
-    expect(source).toMatch(/\[projectApiPaths\.streamAgentsWorktreeConversation\]: \(req, server\) => \{\s*const parsed = parseParams\(req\.params, WorktreeIdParamsSchema\);[\s\S]*?data: \{ kind: "agents", prefix: instancePrefix, worktreeId,/);
+    expect(source).toMatch(
+      /\[projectApiPaths\.streamTerminal\]: \(req, server\) => \{\s*const parsed = parseParams\(req\.params, WorktreeIdParamsSchema\);[\s\S]*?data: \{\s*kind: "terminal",\s*prefix: instancePrefix,\s*worktreeId,/,
+    );
+    expect(source).toMatch(
+      /\[projectApiPaths\.streamAgentsWorktreeConversation\]: \(req, server\) => \{\s*const parsed = parseParams\(req\.params, WorktreeIdParamsSchema\);[\s\S]*?data: \{\s*kind: "agents",\s*prefix: instancePrefix,\s*worktreeId,/,
+    );
   });
 
   it("resolves the terminal attach target through the idle route resolver", async () => {
     const source = await Bun.file(serverPath).text();
     expect(source).toMatch(/const terminalWorktree = await resolveTerminalWorktree\(worktreeId\)/);
-    expect(source).toMatch(/async function resolveTerminalWorktree\(worktreeId: string\): Promise<\{[^}]*\}> \{\s*let state = await resolveIdleRouteWorktree\(worktreeId\);/);
+    expect(source).toMatch(
+      /async function resolveTerminalWorktree\(worktreeId: string\): Promise<\{[^}]*\}> \{\s*let state = await resolveIdleRouteWorktree\(worktreeId\);/,
+    );
   });
 });
 
@@ -67,9 +74,11 @@ describe("server.ts id routes resolve the worktree first", () => {
 
   it.each(expected)("%s resolves the id and requires an idle worktree first", async (fn) => {
     const source = await Bun.file(serverPath).text();
-    expect(source).toMatch(new RegExp(
-      `async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{\\s*const \\{ worktreeId, branch \\} = await resolveIdleRouteWorktree\\(id\\);`,
-    ));
+    expect(source).toMatch(
+      new RegExp(
+        `async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{\\s*const \\{ worktreeId, branch \\} = await resolveIdleRouteWorktree\\(id\\);`,
+      ),
+    );
   });
 
   it.each([
@@ -83,9 +92,11 @@ describe("server.ts id routes resolve the worktree first", () => {
   ])("%s resolves the id, then guards through %s", async (fn, guard) => {
     const source = await Bun.file(serverPath).text();
     const escapedGuard = guard.replace(/[.(]/g, "\\$&");
-    expect(source).toMatch(new RegExp(
-      `async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{\\s*const \\{ worktreeId, branch \\} = await resolveRouteWorktree\\(id\\);[\\s\\S]*?${escapedGuard}`,
-    ));
+    expect(source).toMatch(
+      new RegExp(
+        `async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{\\s*const \\{ worktreeId, branch \\} = await resolveRouteWorktree\\(id\\);[\\s\\S]*?${escapedGuard}`,
+      ),
+    );
   });
 
   it.each([
@@ -97,7 +108,11 @@ describe("server.ts id routes resolve the worktree first", () => {
     "apiInterruptAgentsWorktree",
   ])("%s resolves the id", async (fn) => {
     const source = await Bun.file(serverPath).text();
-    expect(source).toMatch(new RegExp(`async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{[\\s\\S]*?await resolveRouteWorktree\\(id\\)`));
+    expect(source).toMatch(
+      new RegExp(
+        `async function ${fn}\\(id: string[^)]*\\): Promise<Response> \\{[\\s\\S]*?await resolveRouteWorktree\\(id\\)`,
+      ),
+    );
   });
 });
 
