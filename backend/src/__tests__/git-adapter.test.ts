@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -603,9 +603,20 @@ describe("BunGitGateway async contract", () => {
 
     // Bun's first spawn in a process does one-time setup that delays the first timer.
     await gateway.currentBranch(repoRoot);
+    // A fast git command can exit before a 0ms timer fires, so delay every spawned git.
+    // A spawnSync implementation bypasses this wrapper and still blocks the timer.
+    const realSpawn = Bun.spawn;
+    // Bun.spawn's generic overloads accept no plain function, hence the cast.
+    const delayedSpawn = (cmd: string[], options?: Parameters<typeof realSpawn>[1]) =>
+      realSpawn(["sh", "-c", 'sleep 0.05; exec "$@"', "sh", ...cmd], options);
+    const spawnSpy = spyOn(Bun, "spawn").mockImplementation(delayedSpawn as typeof Bun.spawn);
     const blocking: string[] = [];
-    for (const [name, call] of calls) {
-      if (!(await timerFiresDuring(call))) blocking.push(name);
+    try {
+      for (const [name, call] of calls) {
+        if (!(await timerFiresDuring(call))) blocking.push(name);
+      }
+    } finally {
+      spawnSpy.mockRestore();
     }
     expect(blocking).toEqual([]);
   });

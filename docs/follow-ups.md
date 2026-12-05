@@ -19,7 +19,7 @@ _Points relevés pendant le découpage de `server.ts` (#165 à #172) et les corr
 ## Tests instables
 
 - ~~**`file-lock.test.ts` › « runs holders one at a time and releases the file »**~~ : corrigé (#175), le test vérifie l'absence de chevauchement au lieu de l'ordre.
-- **`git-adapter.test.ts` › « keeps the event loop free for every read and checkout-moving git command »** : course entre un `setTimeout(0)` et une commande git rapide. Il échoue régulièrement en CI : sur #169 et #171 (`listLiveWorktrees`), puis le 5 décembre sur #175 et sur `main` après #174 (`resolveWorktreeGitDir` et `listLiveWorktrees`), alors qu'aucune de ces PR ne touche au git. Il casse le CI de `main` sans raison. Piste : ralentir la commande de façon déterministe, comme le fait le test voisin avec un hook `post-checkout`, ou supprimer le test s'il ne protège rien de visible.
+- ~~**`git-adapter.test.ts` › « keeps the event loop free for every read and checkout-moving git command »**~~ : corrigé, le test retarde chaque git lancé de 50 ms pour que le timer ait toujours le temps de partir.
 
 ## Petites dettes
 
