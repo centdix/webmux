@@ -3,6 +3,8 @@ import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
 import { readWorktreeMeta } from "../adapters/fs";
 import { resolveWorktreeGitDir } from "../adapters/git";
+import { isTmuxNoServerError, type TmuxGateway, type TmuxWindowSummary } from "../adapters/tmux";
+import { findWindow } from "./worktree-identity";
 import type { ProjectRuntime } from "./project-runtime";
 import type { LifecycleService } from "./lifecycle-service";
 import type { ManagedWorktreeRuntimeState, OneshotMeta, OneshotOutcome, PrEntry, WorktreeMeta } from "../domain/model";
@@ -17,6 +19,10 @@ export interface OneshotWatcherDependencies {
   /** Only the methods the watcher actually uses — narrowed so tests can mock
    *  precisely instead of casting through `unknown as LifecycleService`. */
   lifecycleService: Pick<LifecycleService, "closeWorktree" | "disarmOneshot">;
+  /** Read live each tick: the runtime's session state is only as fresh as the last reconcile. */
+  tmux: Pick<TmuxGateway, "listWindows">;
+  /** The project's tmux session. */
+  sessionName: string;
   /** Force a PR sync for the worktree and return its PRs, to catch a PR the agent
    *  just opened. Defaults to the PRs already on the runtime state. */
   refreshPrs?: (worktree: ManagedWorktreeRuntimeState) => Promise<PrEntry[]>;
@@ -69,7 +75,23 @@ async function hasOpenedPr(worktree: ManagedWorktreeRuntimeState, deps: OneshotW
   }
 }
 
-async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: OneshotWatcherDependencies): Promise<void> {
+/** The tmux windows, or null when tmux could not be read. No tmux server means no windows. */
+async function listLiveWindows(tmux: OneshotWatcherDependencies["tmux"]): Promise<TmuxWindowSummary[] | null> {
+  try {
+    return await tmux.listWindows();
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (isTmuxNoServerError(msg)) return [];
+    log.warn(`[oneshot-watcher] listing tmux windows failed — ${msg}`);
+    return null;
+  }
+}
+
+async function processWorktree(
+  worktree: ManagedWorktreeRuntimeState,
+  sessionExists: boolean,
+  deps: OneshotWatcherDependencies,
+): Promise<void> {
   const { worktreeId, branch } = worktree;
   const agentLifecycle = worktree.agent.lifecycle;
   const readMeta = deps.readWorktreeMeta ?? readWorktreeMetaAtPath;
@@ -93,11 +115,11 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
   // session. Treat it like `idle` (needs the grace window) — a real terminal
   // close stays `closed` past the grace; a cold-start resolves to running/idle
   // before the grace expires. A session that vanished while the agent still
-  // reads as running gets the grace too, to ride out reconcile gaps. A run whose
+  // reads as running gets the grace too, to ride out a window being recreated. A run whose
   // session is gone when it ends reports `sessionClosed`, whatever the agent status.
   const isTerminal = agentLifecycle === "stopped" || agentLifecycle === "error";
   const finishedStatus = isTerminal || agentLifecycle === "idle" || agentLifecycle === "closed" ? agentLifecycle : null;
-  const sessionGone = !worktree.session.exists;
+  const sessionGone = !sessionExists;
   if (finishedStatus === null && !sessionGone) {
     state.idleSinceMs = null;
     return;
@@ -140,18 +162,42 @@ async function processWorktree(worktree: ManagedWorktreeRuntimeState, deps: Ones
 export async function runOneshotWatch(deps: OneshotWatcherDependencies): Promise<void> {
   // Intentionally NOT gated on dashboard activity: a CLI-only or label-triggered
   // oneshot run produces no browser hits, but is exactly the case we need to act on.
-  // A run is armed on a oneshot-created worktree, or on any worktree reopened in
-  // oneshot mode (its source stays "ui"); the meta read confirms it.
-  for (const wt of deps.projectRuntime.listWorktrees()) {
-    if (wt.source !== "oneshot" && wt.oneshot === null) continue;
-    await processWorktree(wt, deps);
+  // Every arming path (create, reopen in oneshot mode, Linear auto-create)
+  // reconciles the meta into the runtime and every disarm mirrors there, so the
+  // runtime alone tells which runs are armed: with none, the tick does no I/O.
+  // The meta read confirms an armed run.
+  const candidates = deps.projectRuntime.listWorktrees().filter((wt) => wt.oneshot !== null);
+  if (candidates.length === 0) return;
+  // A window closed by hand fires no agent event, so no reconcile may follow:
+  // check tmux itself, falling back to the runtime state when tmux can't be read.
+  const windows = await listLiveWindows(deps.tmux);
+  for (const wt of candidates) {
+    const sessionExists = windows
+      ? findWindow(windows, deps.sessionName, wt.worktreeId, wt.branch) !== null
+      : wt.session.exists;
+    await processWorktree(wt, sessionExists, deps);
   }
 }
 
-/** Start periodic polling for armed oneshot worktrees. Returns a cleanup function. */
-export function startOneshotWatcher(deps: OneshotWatcherDependencies): () => void {
+/** Start periodic polling for armed oneshot worktrees. Returns a cleanup function.
+ *  The runtime is empty until a first reconcile, so the watcher runs one itself:
+ *  a run armed before a server restart is picked up without waiting for a read. */
+export function startOneshotWatcher(deps: OneshotWatcherDependencies & { reconcile: () => Promise<void> }): () => void {
   log.info("[oneshot-watcher] monitor started");
-  return startSerializedInterval(() => runOneshotWatch(deps), deps.pollIntervalMs ?? POLL_INTERVAL_MS);
+  let reconciled = false;
+  return startSerializedInterval(async () => {
+    if (!reconciled) {
+      try {
+        await deps.reconcile();
+        reconciled = true;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log.warn(`[oneshot-watcher] startup reconcile failed — ${msg}`);
+        return;
+      }
+    }
+    await runOneshotWatch(deps);
+  }, deps.pollIntervalMs ?? POLL_INTERVAL_MS);
 }
 
 /** Test/reset helper — clears the per-branch idle timer state. */

@@ -213,6 +213,9 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
       startOneshotWatcher({
         projectRuntime,
         lifecycleService,
+        tmux,
+        sessionName: buildProjectSessionName(projectDir),
+        reconcile: () => reconciliationService.reconcile(projectDir),
         refreshPrs: async (worktree) => {
           await syncPrStatus(listWorktreeGitDirs, linkedRepos, projectDir, prSyncState);
           const prs = await readWorktreePrs(await git.resolveWorktreeGitDir(worktree.path));
