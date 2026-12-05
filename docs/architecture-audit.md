@@ -93,5 +93,5 @@ _Revu le 5 décembre 2026 à partir des notes de Bun 1.4 à 1.4.5 et de la doc a
 1. ~~Versionner `bun.lock` et ajouter `bun run test` au CI~~ : fait (#160).
 2. ~~Retirer les `spawnSync` du chemin terminal, et passer la réconciliation à un seul `git status --porcelain=v2 --branch`~~ : fait (#161, #162).
 3. ~~Découper `server.ts`~~ : fait (#165 à #172, voir [le plan](server-split-plan.md) et [les follow-ups](follow-ups.md)).
-4. Pousser l'état par SSE : c'est le vrai gain de performance.
+4. Pousser l'état par SSE : c'est le vrai gain de performance. Voir [le plan](sse-plan.md).
 5. Monter les versions majeures : ~~Vite 8, le plugin Svelte 7, Vitest 5~~ (#163) et ~~xterm 6~~ (#164) sont faits. Restent zod 4 (qui touche tout le contrat) et TypeScript 7. Le spike Bun seul attend la release après 1.4.5.
