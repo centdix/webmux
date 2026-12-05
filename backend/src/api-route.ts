@@ -17,6 +17,30 @@ export type RouteHandler = (
 type RouteEntry = RouteHandler | { [method: string]: RouteHandler };
 export type ProjectRoutes = Record<string, RouteEntry>;
 
+/** Merge route tables. Method maps on the same path combine; a path+method
+ *  defined twice, or a bare handler (e.g. a WebSocket upgrade) sharing its path,
+ *  throws so a clash fails at startup instead of silently shadowing a route. */
+export function mergeRoutes(...tables: ProjectRoutes[]): ProjectRoutes {
+  const merged: ProjectRoutes = {};
+  for (const table of tables) {
+    for (const [path, entry] of Object.entries(table)) {
+      const existing = merged[path];
+      if (existing === undefined) {
+        merged[path] = entry;
+        continue;
+      }
+      if (typeof existing === "function" || typeof entry === "function") {
+        throw new Error(`Duplicate route: ${path}`);
+      }
+      for (const method of Object.keys(entry)) {
+        if (method in existing) throw new Error(`Duplicate route: ${method} ${path}`);
+      }
+      merged[path] = { ...existing, ...entry };
+    }
+  }
+  return merged;
+}
+
 /** Log label for an API route: `METHOD /path` with the given params filled in. */
 export function routeLabel(method: string, path: string, params: Record<string, string> = {}): string {
   return `${method} ${path.replace(/:(\w+)/g, (placeholder: string, key: string) => params[key] ?? placeholder)}`;
