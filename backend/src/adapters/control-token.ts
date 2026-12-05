@@ -22,3 +22,9 @@ export async function loadControlToken(): Promise<string> {
   cachedToken = controlToken;
   return controlToken;
 }
+
+export async function hasValidControlToken(req: Request): Promise<boolean> {
+  const authHeader = req.headers.get("Authorization");
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  return token === (await loadControlToken());
+}

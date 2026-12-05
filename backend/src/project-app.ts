@@ -7,7 +7,6 @@ import {
   AvailableBranchesQuerySchema,
   CreateWorktreeRequestSchema,
   NotificationIdParamsSchema,
-  type OneshotConfig,
   OpenWorktreeRequestSchema,
   PruneWorktreesRequestSchema,
   PullMainRequestSchema,
@@ -20,7 +19,6 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
-  type TmuxTarget,
   WorktreeIdParamsSchema,
   WorktreeArtifactParamsSchema,
   WorktreePortParamsSchema,
@@ -41,82 +39,41 @@ import {
   sendPrompt as sendTerminalPrompt,
   type TerminalAttachTarget,
 } from "./adapters/terminal";
-import { loadControlToken } from "./adapters/control-token";
-import { buildProjectSessionName, buildWorktreeTmuxTarget } from "./adapters/tmux";
-import { readWorktreeMeta, readWorktreePrs, writeWorktreeMeta } from "./adapters/fs";
-import { ClaudeCliClient } from "./adapters/claude-cli";
-import { CodexAppServerClient, type CodexAppServerNotification } from "./adapters/codex-app-server";
+import { hasValidControlToken } from "./adapters/control-token";
+import { buildWorktreeTmuxTarget } from "./adapters/tmux";
+import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
+import type { CodexAppServerNotification } from "./adapters/codex-app-server";
 import {
   getDefaultProfileName,
   persistLocalGitHubConfig,
   persistLocalLinearConfig,
-  projectRoot,
   type ProjectConfig,
 } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
 import { catching, paramsRoute, route, routeLabel, worktreeRoute, type ProjectRoutes } from "./api-route";
-import { isRecord } from "./lib/type-guards";
 import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
-import { type DashboardActivityTracker, FOCUSED_PR_SYNC_INTERVAL_MS } from "./services/dashboard-activity";
-import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
-import { resolveAgentChatSupport, resolveAgentTerminalSubmitDelayMs } from "./services/agent-chat-service";
+import { resolveAgentTerminalSubmitDelayMs } from "./services/agent-chat-service";
 import { getAgentDefinition, listAgentSummaries } from "./services/agent-registry";
-import {
-  branchMatchesIssue,
-  buildLinearIssuesResponse,
-  buildLinearPickupMarkdown,
-  createIssueComment,
-  fetchAssignedIssues,
-} from "./services/linear-service";
+import { buildLinearIssuesResponse, fetchAssignedIssues } from "./services/linear-service";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps, applyFromLinearSeed } from "./services/linear-seed-service";
-import { buildCreateWorktreeTargets, LifecycleError, resolveSelectedAgentIds } from "./services/lifecycle-service";
+import { buildCreateWorktreeTargets, resolveSelectedAgentIds } from "./services/lifecycle-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "./services/native-terminal-service";
-import {
-  createPrSyncState,
-  fetchBranchPrStates,
-  linkOpenedPr,
-  startAutoRemoveMonitor,
-  startPrMonitor,
-  syncPrStatus,
-} from "./services/pr-service";
-import {
-  startLinearAutoCreateMonitor,
-  releaseLinearIssueClaims,
-  resetLinearAutoCreateState,
-  LINEAR_AUTO_CREATE_POLL_INTERVAL_MS,
-} from "./services/linear-auto-create-service";
-import { startOneshotWatcher } from "./services/oneshot-watcher-service";
-import { runAutoRemove, type AutoRemoveDependencies } from "./services/auto-remove-service";
-import { pullMainBranch, forcePullMainBranch, startAutoPullMonitor } from "./services/auto-pull-service";
-import {
-  readOpenSessionsSnapshot,
-  restoreOpenSessions,
-  type RestoreSessionsResult,
-  startSessionSnapshotMonitor,
-  startSessionsWithRestore,
-} from "./services/session-restore-service";
-import { isIsolatedDev } from "./adapters/webmux-paths";
+import { linkOpenedPr, syncPrStatus } from "./services/pr-service";
+import { disarmOneshotIfArmed, normalizeOneshotConfig } from "./services/oneshot-watcher-service";
+import { pullMainBranch, forcePullMainBranch } from "./services/auto-pull-service";
+import { createProjectBackgroundService } from "./services/project-background-service";
 import { AgentsConversationStreamSession, readAgentsNotificationThreadId } from "./services/agents-ui-stream-service";
 import { classifyAgentsTerminalWorktreeError } from "./services/agents-ui-action-service";
-import { buildProjectSnapshot } from "./services/snapshot-service";
-import { hubReconcileOptions } from "./services/all-projects-worktrees-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
-import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
-import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
 import { planTerminalResize } from "./services/terminal-resize-plan";
-import { ClaudeConversationService, isPendingClaudeConversationId } from "./services/claude-conversation-service";
+import { isPendingClaudeConversationId } from "./services/claude-conversation-service";
 import {
   buildClaudeStreamingLaunchContext,
   type ClaudeStreamingLaunchContext,
 } from "./services/claude-streaming-launch-service";
-import { ClaudeConversationStreamService } from "./services/claude-conversation-stream-service";
-import {
-  WorktreeConversationService,
-  resolveCodexAppServerLaunchContext,
-} from "./services/worktree-conversation-service";
 import { parseRuntimeEvent } from "./domain/events";
 import type { AgentsUiConversationMessage, AgentsUiWorktreeConversationResponse } from "./domain/agents-ui";
-import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
+import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { isValidBranchName } from "./domain/policies";
 import type { WebmuxRuntime } from "./runtime";
 import {
@@ -132,7 +89,6 @@ import {
   registerWorktreePort,
   type WorktreePortApiDeps,
 } from "./services/worktree-port-api";
-import type { PortRegistrationService } from "./services/port-registration-service";
 import {
   parseWsMessage,
   sendAgentsWs,
@@ -141,6 +97,20 @@ import {
   type TerminalWsData,
   type WsHandlers,
 } from "./sockets/protocol";
+import {
+  createProjectContext,
+  ensureCreateTargetNotBusy,
+  getWorktreeGitDirs,
+  openGuardedWorktree,
+  readProjectSnapshot,
+  findAgentsWorktree,
+  resolveIdleRouteWorktree,
+  resolveRouteWorktree,
+  resolveTerminalWorktree,
+  resolveWorktreeAgentChatSupport,
+  withClaudeLiveConversation,
+  type ProjectAppDeps,
+} from "./project-context";
 
 /** Everything a single project exposes: its (unprefixed) route map, WebSocket
  *  handlers, and the light background-loop controls. Built by `createProjectApp`
@@ -155,181 +125,29 @@ export interface ProjectApp {
   stopLight(): void;
 }
 
-/** Process-wide services every served project shares: the requested server
- *  port, the port registry, the dashboard activity tracker and the Linear
- *  issue claims. */
-export interface ProjectAppDeps {
-  port: number;
-  portRegistrationService: PortRegistrationService;
-  dashboardActivity: DashboardActivityTracker;
-  linearClaimedIssues: Map<string, string>;
-}
-
 export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string, deps: ProjectAppDeps): ProjectApp {
-  const { port: PORT, portRegistrationService, dashboardActivity, linearClaimedIssues } = deps;
-  const PROJECT_DIR = runtime.projectDir;
-  const config: ProjectConfig = runtime.config;
-  const customAgents = runtime.customAgents;
-  const git = runtime.git;
-  const archiveStateService = runtime.archiveStateService;
-  const prSyncState = createPrSyncState();
-  const tmux = runtime.tmux;
-  const projectRuntime = runtime.projectRuntime;
-  const worktreeCreationTracker = runtime.worktreeCreationTracker;
-  const runtimeNotifications = runtime.runtimeNotifications;
-  const reconciliationService = runtime.reconciliationService;
-  const codexAppServerClient = new CodexAppServerClient({
-    clientName: "webmux-agents",
-    clientVersion: "0.0.0",
+  const ctx = createProjectContext(runtime, instancePrefix, deps);
+  const background = createProjectBackgroundService({
+    ...ctx,
+    listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),
+    openWorktree: (worktreeId, branch) => openGuardedWorktree(ctx, worktreeId, branch),
   });
-  const claudeCliClient = new ClaudeCliClient();
-  const worktreeConversationService = new WorktreeConversationService({
-    appServer: codexAppServerClient,
+  const {
+    projectDir: PROJECT_DIR,
+    config,
+    customAgents,
     git,
-    resolveLaunchContext: ({ worktree, meta }) =>
-      resolveCodexAppServerLaunchContext({
-        worktree,
-        meta,
-        profile: config.profiles[meta.profile],
-      }),
-  });
-  const claudeConversationService = new ClaudeConversationService({
-    claude: claudeCliClient,
-    git,
-  });
-  const claudeConversationStreamService = new ClaudeConversationStreamService({
-    claude: claudeCliClient,
-  });
-  const busyGuards = new WorktreeBusyGuards((worktreeId) => worktreeCreationTracker.has(worktreeId));
-  const lifecycleService = runtime.lifecycleService;
-  let linearAutoCreateEnabled = config.integrations.linear.autoCreateWorktrees;
-  let stopLinearAutoCreate: (() => void) | null = null;
-  const linearAutoCreateState = {
-    claimedIssues: linearClaimedIssues,
-    failedIssueIds: new Set<string>(),
-    projectRoot: PROJECT_DIR,
-  };
-  let autoRemoveOnMergeEnabled = config.integrations.github.autoRemoveOnMerge;
-  let stopPrMonitor: (() => void) | null = null;
-  let stopAutoRemoveMonitor: (() => void) | null = null;
-  let stopOneshotWatcher: (() => void) | null = null;
-  let stopAutoPullMonitor: (() => void) | null = null;
-  let stopSessionSnapshot: (() => void) | null = null;
-
-  /** Create a worktree in oneshot mode for the given Linear issue and arm the
-   *  server-side watcher to close the session when done. Returns the resolved
-   *  working branch — the seed may pick `pr.branch ?? issue.branchName`, so the
-   *  caller (e.g. the pickup-comment poster) must use this value, not `issue.branchName`. */
-  async function runOneshotForIssue(issueId: string): Promise<{ branch: string }> {
-    const seed = await buildSeedFromLinear({ issueId }, defaultSeedFromLinearDeps);
-    if (!seed.ok) {
-      throw new Error(`Linear seed failed for ${issueId}: ${seed.error}`);
-    }
-
-    const branch = seed.data.branch;
-    if (!branch) {
-      throw new Error(`Linear seed for ${issueId} did not resolve to a branch`);
-    }
-    const mode = seed.data.source !== "none" ? "existing" : "new";
-    const prompt = seed.data.conversationMarkdown.trim();
-
-    await lifecycleService.createWorktree({
-      mode,
-      branch,
-      ...(prompt ? { prompt } : {}),
-      source: "oneshot",
-      oneshot: { autoCloseOnDone: true },
-    });
-    return { branch };
-  }
-
-  /** Safe to call multiple times — the guard prevents duplicate monitors. */
-  function startLinearAutoCreate(): void {
-    if (stopLinearAutoCreate) return;
-    const watchTeamKeys = config.integrations.linear.watchTeams;
-    const pollIntervalMsEnv = parseInt(Bun.env.LINEAR_AUTO_CREATE_POLL_INTERVAL_MS ?? "", 10);
-    const pollIntervalMs =
-      Number.isFinite(pollIntervalMsEnv) && pollIntervalMsEnv > 0
-        ? pollIntervalMsEnv
-        : LINEAR_AUTO_CREATE_POLL_INTERVAL_MS;
-    stopLinearAutoCreate = startLinearAutoCreateMonitor(
-      {
-        lifecycleService,
-        git,
-        ...linearAutoCreateState,
-        runOneshotForIssue,
-        onOneshotPickedUp: postLinearOneshotPickupComment,
-        ...(watchTeamKeys && watchTeamKeys.length > 0 ? { watchTeamKeys } : {}),
-      },
-      { pollIntervalMs },
-    );
-  }
-
-  /** Post the structured pickup comment on the Linear issue when the auto-create watcher
-   *  picks up a `webmux_oneshot` issue, so external automation can see the autonomous run
-   *  started. `branch` is the *actual* working branch (which can differ from
-   *  `issue.branchName` — see `runOneshotForIssue`). Failures are logged and swallowed —
-   *  pickup itself must not depend on this. Markdown is built by the pure
-   *  `buildLinearPickupMarkdown` in `linear-service.ts` so the grep-able prefix has a
-   *  unit-test contract. */
-  async function postLinearOneshotPickupComment(input: {
-    issue: { id: string; identifier: string };
-    branch: string;
-  }): Promise<void> {
-    const body = buildLinearPickupMarkdown({
-      branch: input.branch,
-      pickedUpAt: new Date(),
-    });
-    const result = await createIssueComment({ issueId: input.issue.id, body });
-    if (!result.ok) {
-      log.warn(`[linear-auto-create] failed to post pickup comment for ${input.issue.identifier}: ${result.error}`);
-      return;
-    }
-    log.info(`[linear-auto-create] posted pickup comment for ${input.issue.identifier}: ${result.data.url}`);
-  }
-
-  /** Map the wire-side `OneshotConfig` (all-optional fields) to the persisted
-   *  `OneshotMeta` shape (autoCloseOnDone has a definite boolean). Default is
-   *  `true` — callers must opt out explicitly. */
-  function normalizeOneshotConfig(input: OneshotConfig | undefined): OneshotMeta | undefined {
-    if (!input) return undefined;
-    return { autoCloseOnDone: input.autoCloseOnDone ?? true };
-  }
-
-  /** Clear the worktree's oneshot watch state, if armed, recording the run's
-   *  outcome as `userTookOver`. Called from every user-interaction endpoint so any
-   *  browser action ("the human took over") short-circuits the server-side
-   *  auto-close. Also updates the in-memory runtime state so the next snapshot
-   *  carries the outcome without waiting for a reconciliation pass — the CLI
-   *  exits on it. */
-  async function disarmOneshotIfArmed(worktreeId: string, reason: string): Promise<void> {
-    try {
-      const outcome = { kind: "userTookOver" } as const;
-      const disarmed = await lifecycleService.disarmOneshot(worktreeId, outcome);
-      if (!disarmed) return;
-      log.info(`[oneshot-watcher] ${worktreeId}: disarmed by ${reason}`);
-      if (projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, null, outcome);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      log.warn(`[oneshot-watcher] disarm failed for ${worktreeId} (${reason}): ${msg}`);
-    }
-  }
-
-  function stopLinearAutoCreateMonitor(): void {
-    if (stopLinearAutoCreate) {
-      stopLinearAutoCreate();
-      stopLinearAutoCreate = null;
-    }
-  }
-
-  const autoRemoveDeps: AutoRemoveDependencies = {
+    projectRuntime,
+    worktreeCreationTracker,
+    runtimeNotifications,
+    reconciliationService,
     lifecycleService,
-    git,
-    projectRoot: PROJECT_DIR,
-    notifications: runtimeNotifications,
-    guards: busyGuards,
-    getBranchPrStates: () => fetchBranchPrStates(config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState),
-  };
+    busyGuards,
+    codexAppServerClient,
+    worktreeConversationService,
+    claudeConversationService,
+    claudeConversationStreamService,
+  } = ctx;
 
   function getFrontendConfig(): {
     name: string;
@@ -368,8 +186,8 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
         alias: lr.alias,
         ...(lr.dir ? { dir: resolve(PROJECT_DIR, lr.dir) } : {}),
       })),
-      linearAutoCreateWorktrees: linearAutoCreateEnabled,
-      autoRemoveOnMerge: autoRemoveOnMergeEnabled,
+      linearAutoCreateWorktrees: background.isLinearAutoCreateEnabled(),
+      autoRemoveOnMerge: background.isAutoRemoveOnMergeEnabled(),
       projectDir: PROJECT_DIR,
       mainBranch: config.workspace.mainBranch,
       ide: config.workspace.ide,
@@ -377,56 +195,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   type ParamsRequest = Request & { params: Record<string, string> };
-
-  const routeWorktreeResolverDeps = {
-    runtime: projectRuntime,
-    reconcile: () => reconciliationService.reconcile(PROJECT_DIR, { force: true }),
-    guards: busyGuards,
-  };
-
-  /** A route's worktree, checked against the runtime. */
-  async function resolveRouteWorktree(worktreeId: string): Promise<ManagedWorktreeRuntimeState> {
-    return await resolveRouteWorktreeWith(worktreeId, routeWorktreeResolverDeps, { requireIdle: false });
-  }
-
-  /** Like `resolveRouteWorktree`, and also 409 while the worktree is being created, removed, or has its tabs updated. */
-  async function resolveIdleRouteWorktree(worktreeId: string): Promise<ManagedWorktreeRuntimeState> {
-    return await resolveRouteWorktreeWith(worktreeId, routeWorktreeResolverDeps, { requireIdle: true });
-  }
-
-  /** A create request names its target branch: 409 while another creation targets it, or while the
-   *  worktree currently on it is busy. */
-  function ensureCreateTargetNotBusy(branch: string): void {
-    if (worktreeCreationTracker.hasBranch(branch)) {
-      throw new LifecycleError(`Worktree is being created: ${branch}`, 409);
-    }
-    const existing = projectRuntime.getWorktreeByBranch(branch);
-    if (existing) busyGuards.ensureNotBusy(existing.worktreeId, branch);
-  }
-
-  async function resolveTerminalWorktree(worktreeId: string): Promise<{
-    worktreeId: string;
-    attachTarget: TerminalAttachTarget;
-    agentName: WorktreeSnapshot["agentName"];
-  }> {
-    let state = await resolveIdleRouteWorktree(worktreeId);
-    if (!state.session.exists || !state.session.sessionName) {
-      await reconciliationService.reconcile(PROJECT_DIR);
-      state = await resolveIdleRouteWorktree(worktreeId);
-    }
-    if (!state.session.exists || !state.session.sessionName) {
-      throw new Error(`No open tmux window found for worktree: ${state.branch}`);
-    }
-
-    return {
-      worktreeId: state.worktreeId,
-      attachTarget: {
-        ownerSessionName: state.session.sessionName,
-        windowName: state.session.windowName,
-      },
-      agentName: state.agentName,
-    };
-  }
 
   async function resolveAgentsTerminalWorktree(worktreeId: string): Promise<
     | {
@@ -444,7 +212,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     try {
       return {
         ok: true,
-        data: await resolveTerminalWorktree(worktreeId),
+        data: await resolveTerminalWorktree(ctx, worktreeId),
       };
     } catch (error) {
       const classified = classifyAgentsTerminalWorktreeError(error);
@@ -457,13 +225,13 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiGetNativeTerminalLaunch(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     await reconciliationService.reconcile(PROJECT_DIR);
     const launch = buildNativeTerminalLaunch({
       branch,
       state: projectRuntime.getWorktree(worktreeId),
       tmuxCommand: buildNativeTerminalTmuxCommand(Bun.env),
-      sessionPrefix: `wm-native-${PORT}-`,
+      sessionPrefix: `wm-native-${ctx.requestedPort}-`,
     });
     if (!launch.ok) {
       return errorResponse(launch.message, launch.reason === "not_found" ? 404 : 409);
@@ -483,24 +251,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     return null;
   }
 
-  async function hasValidControlToken(req: Request): Promise<boolean> {
-    const authHeader = req.headers.get("Authorization");
-    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-    return token === (await loadControlToken());
-  }
-
-  // --- Process helpers ---
-
-  async function getWorktreeGitDirs(): Promise<Map<string, string>> {
-    const gitDirs = new Map<string, string>();
-    const projectRoot = resolve(PROJECT_DIR);
-    for (const entry of await git.listLiveWorktrees(projectRoot)) {
-      if (entry.bare || resolve(entry.path) === projectRoot || !entry.branch) continue;
-      gitDirs.set(entry.branch, await git.resolveWorktreeGitDir(entry.path));
-    }
-    return gitDirs;
-  }
-
   function makeCallbacks(ws: { send: (data: string) => void; readyState: number }): {
     onData: (data: string) => void;
     onExit: (exitCode: number) => void;
@@ -515,91 +265,14 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     };
   }
 
-  async function readProjectSnapshot(reconcileOptions: ReconcileOptions = {}): Promise<ProjectSnapshot> {
-    const linearApiKey = Bun.env.LINEAR_API_KEY;
-    const linearIssuesPromise =
-      config.integrations.linear.enabled && linearApiKey?.trim()
-        ? fetchAssignedIssues()
-        : Promise.resolve({ ok: true as const, data: [] });
-    await reconciliationService.reconcile(PROJECT_DIR, reconcileOptions);
-    const archiveState = await archiveStateService.prune(
-      projectRuntime.listWorktrees().map((worktree) => worktree.path),
-    );
-    const linearResult = await linearIssuesPromise;
-    const archivedPaths = buildArchivedWorktreePathSet(archiveState);
-    const linearIssues = linearResult.ok ? linearResult.data : [];
-    return buildProjectSnapshot({
-      projectName: config.name,
-      mainBranch: config.workspace.mainBranch,
-      runtime: projectRuntime,
-      creatingWorktrees: worktreeCreationTracker.list(),
-      pendingCreations: worktreeCreationTracker.listPending(),
-      notifications: runtimeNotifications.list(),
-      isArchived: (path) => archivedPaths.has(normalizeArchivePath(path)),
-      findLinearIssue: (branch) => {
-        const match = linearIssues.find((issue) => branchMatchesIssue(branch, issue.branchName));
-        return match
-          ? {
-              identifier: match.identifier,
-              url: match.url,
-              state: match.state,
-            }
-          : null;
-      },
-      findAgentLabel: (agentId) => {
-        if (!agentId) return null;
-        return getAgentDefinition(customAgents.list(), agentId)?.label ?? agentId;
-      },
-    });
-  }
-
   // --- API handler functions (thin I/O layer, testable by injecting deps) ---
 
   async function apiGetProject(): Promise<Response> {
-    return jsonResponse(await readProjectSnapshot());
+    return jsonResponse(await readProjectSnapshot(ctx));
   }
 
   async function apiGetWorktrees(): Promise<Response> {
     return jsonResponse({ worktrees: (await readWorktrees()).worktrees });
-  }
-
-  function findSnapshotWorktree(snapshot: ProjectSnapshot, worktreeId: string): WorktreeSnapshot | null {
-    return snapshot.worktrees.find((worktree) => worktree.id === worktreeId) ?? null;
-  }
-
-  async function resolveAgentsWorktree(worktreeId: string): Promise<
-    | {
-        ok: true;
-        worktree: WorktreeSnapshot;
-      }
-    | {
-        ok: false;
-        response: Response;
-      }
-  > {
-    const snapshot = await readProjectSnapshot();
-    const worktree = findSnapshotWorktree(snapshot, worktreeId);
-    if (!worktree) {
-      log.warn(`[api:404] agents worktree not found: ${worktreeId}`);
-      return {
-        ok: false,
-        response: errorResponse(`Worktree not found: ${worktreeId}`, 404),
-      };
-    }
-
-    return {
-      ok: true,
-      worktree,
-    };
-  }
-
-  function resolveWorktreeAgentChatSupport(worktree: WorktreeSnapshot, action: "chat" | "interrupt") {
-    return resolveAgentChatSupport({
-      agentId: worktree.agentName,
-      agentLabel: worktree.agentLabel,
-      agent: worktree.agentName ? getAgentDefinition(customAgents.list(), worktree.agentName) : null,
-      action,
-    });
   }
 
   function resolveWorktreeTerminalSubmitDelayMs(agentName: WorktreeSnapshot["agentName"]): number {
@@ -607,24 +280,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       agentId: agentName,
       agent: agentName ? getAgentDefinition(customAgents.list(), agentName) : null,
     });
-  }
-
-  function withClaudeLiveConversation(
-    response: AgentsUiWorktreeConversationResponse,
-  ): AgentsUiWorktreeConversationResponse {
-    if (response.conversation.provider !== "claudeCode") return response;
-
-    const activeTurnId = claudeConversationStreamService.activeTurnId(response.conversation.conversationId);
-    if (!activeTurnId) return response;
-
-    return {
-      ...response,
-      conversation: {
-        ...response.conversation,
-        running: true,
-        activeTurnId,
-      },
-    };
   }
 
   async function setAgentTerminalStale(worktree: WorktreeSnapshot, stale: boolean): Promise<void> {
@@ -750,80 +405,85 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     });
   }
 
-  async function apiAttachAgentsWorktree(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
-    const resolved = await resolveAgentsWorktree(worktreeId);
-    if (!resolved.ok) return resolved.response;
+  function agentsWorktreeNotFoundMessage(worktreeId: string): string {
+    return `Worktree not found: ${worktreeId}`;
+  }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
+  function agentsWorktreeNotFound(worktreeId: string): Response {
+    return errorResponse(agentsWorktreeNotFoundMessage(worktreeId), 404);
+  }
+
+  async function apiAttachAgentsWorktree(id: string): Promise<Response> {
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
+
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.attachWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.attachWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.attachWorktreeConversation(worktree)
+        : await worktreeConversationService.attachWorktreeConversation(worktree);
     return result.ok
-      ? jsonResponse(withClaudeLiveConversation(result.data))
+      ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
       : errorResponse(result.error, result.status);
   }
 
   async function apiGetAgentsWorktreeHistory(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
-    const resolved = await resolveAgentsWorktree(worktreeId);
-    if (!resolved.ok) return resolved.response;
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
 
-    const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.readWorktreeConversation(worktree)
+        : await worktreeConversationService.readWorktreeConversation(worktree);
     return result.ok
-      ? jsonResponse(withClaudeLiveConversation(result.data))
+      ? jsonResponse(withClaudeLiveConversation(ctx, result.data))
       : errorResponse(result.error, result.status);
   }
 
   async function apiSendAgentsWorktreeMessage(id: string, req: Request): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
-    await disarmOneshotIfArmed(worktreeId, "agents-send-message");
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
     const parsed = await parseJsonBody(req, AgentsSendMessageRequestSchema);
     if (!parsed.ok) return parsed.response;
 
-    const resolved = await resolveAgentsWorktree(worktreeId);
-    if (!resolved.ok) return resolved.response;
-    if (!resolved.worktree.mux) {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
+    if (!worktree.mux) {
       return errorResponse("Open this worktree in the main dashboard before sending messages here", 409);
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     if (chatSupport.data.provider === "codex") {
-      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(
-        resolved.worktree,
-        parsed.data.text,
-      );
+      const sendResult = await worktreeConversationService.sendWorktreeConversationMessage(worktree, parsed.data.text);
       if (!sendResult.ok) {
         return errorResponse(sendResult.error, sendResult.status);
       }
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse(sendResult.data);
     }
 
-    const conversationResult = await claudeConversationService.readWorktreeConversation(resolved.worktree);
+    const conversationResult = await claudeConversationService.readWorktreeConversation(worktree);
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
 
     const streamingResponse = await sendClaudeStreamingMessage({
-      worktree: resolved.worktree,
+      worktree: worktree,
       text: parsed.data.text,
       conversationId: conversationResult.data.conversation.conversationId,
     });
@@ -853,29 +513,29 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiInterruptAgentsWorktree(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
-    await disarmOneshotIfArmed(worktreeId, "agents-interrupt");
-    const resolved = await resolveAgentsWorktree(worktreeId);
-    if (!resolved.ok) return resolved.response;
-    if (!resolved.worktree.mux) {
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    await disarmOneshotIfArmed(ctx, worktreeId, "agents-interrupt");
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) return agentsWorktreeNotFound(worktreeId);
+    if (!worktree.mux) {
       return errorResponse("Open this worktree in the main dashboard before interrupting it here", 409);
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "interrupt");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "interrupt");
     if (!chatSupport.ok) {
       return errorResponse(chatSupport.error, chatSupport.status);
     }
 
     if (chatSupport.data.provider === "codex") {
-      const interruptResult = await worktreeConversationService.interruptWorktreeConversation(resolved.worktree);
+      const interruptResult = await worktreeConversationService.interruptWorktreeConversation(worktree);
       if (!interruptResult.ok) {
         return errorResponse(interruptResult.error, interruptResult.status);
       }
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse(interruptResult.data);
     }
 
-    const conversationResult = await claudeConversationService.readWorktreeConversation(resolved.worktree);
+    const conversationResult = await claudeConversationService.readWorktreeConversation(worktree);
     if (!conversationResult.ok) {
       return errorResponse(conversationResult.error, conversationResult.status);
     }
@@ -883,7 +543,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       conversationResult.data.conversation.conversationId,
     );
     if (activeClaudeInterrupt.ok) {
-      await setAgentTerminalStale(resolved.worktree, true);
+      await setAgentTerminalStale(worktree, true);
       return jsonResponse({
         conversationId: conversationResult.data.conversation.conversationId,
         turnId: activeClaudeInterrupt.turnId,
@@ -908,7 +568,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiRefreshWorktreeAgentTerminal(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     return busyGuards.withMutatingTab(worktreeId, branch, async () => {
       await lifecycleService.refreshAgentTerminal(worktreeId);
       return jsonResponse({ ok: true });
@@ -927,19 +587,19 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   > {
     let worktreeId: string;
     try {
-      ({ worktreeId } = await resolveRouteWorktree(id));
+      ({ worktreeId } = await resolveRouteWorktree(ctx, id));
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
-    const resolved = await resolveAgentsWorktree(worktreeId);
-    if (!resolved.ok) {
+    const worktree = await findAgentsWorktree(ctx, worktreeId);
+    if (!worktree) {
       return {
         ok: false,
-        message: await readErrorMessage(resolved.response),
+        message: agentsWorktreeNotFoundMessage(worktreeId),
       };
     }
 
-    const chatSupport = resolveWorktreeAgentChatSupport(resolved.worktree, "chat");
+    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
     if (!chatSupport.ok) {
       return {
         ok: false,
@@ -949,28 +609,11 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
     const result =
       chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(resolved.worktree)
-        : await worktreeConversationService.readWorktreeConversation(resolved.worktree);
+        ? await claudeConversationService.readWorktreeConversation(worktree)
+        : await worktreeConversationService.readWorktreeConversation(worktree);
     return result.ok
-      ? { ok: true, data: withClaudeLiveConversation(result.data) }
+      ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
       : { ok: false, message: result.error };
-  }
-
-  async function readErrorMessage(response: Response): Promise<string> {
-    const contentType = response.headers.get("Content-Type") ?? "";
-    if (contentType.includes("application/json")) {
-      try {
-        const body: unknown = await response.json();
-        if (isRecord(body) && typeof body.error === "string" && body.error.length > 0) {
-          return body.error;
-        }
-      } catch {
-        // Ignore parse failures and fall through to raw text.
-      }
-    }
-
-    const text = await response.text();
-    return text.length > 0 ? text : `HTTP ${response.status}`;
   }
 
   function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {
@@ -1080,9 +723,11 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     if (event.type === "pr_opened" && event.url) {
       const { linkedRepos } = config.integrations.github;
       if (await linkOpenedPr(await git.resolveWorktreeGitDir(worktree.path), event.url, linkedRepos)) {
-        void syncPrStatus(getWorktreeGitDirs, linkedRepos, PROJECT_DIR, prSyncState).catch((err: unknown) => {
-          log.error(`[pr] sync after pr_opened failed: ${err}`);
-        });
+        void syncPrStatus(() => getWorktreeGitDirs(ctx), linkedRepos, PROJECT_DIR, ctx.prSyncState).catch(
+          (err: unknown) => {
+            log.error(`[pr] sync after pr_opened failed: ${err}`);
+          },
+        );
       }
     }
 
@@ -1163,7 +808,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
         selectedAgents.map((agent) => ({ agent })),
       ).map((target) => target.branch);
       for (const targetBranch of targetBranches) {
-        ensureCreateTargetNotBusy(targetBranch);
+        ensureCreateTargetNotBusy(ctx, targetBranch);
       }
 
       if (baseBranch && targetBranches.some((targetBranch) => targetBranch === baseBranch)) {
@@ -1203,7 +848,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiDeleteWorktree(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     const parsed = await parseOptionalJsonBody(req, RemoveWorktreeRequestSchema);
     if (!parsed.ok) return parsed.response;
     const { force = false, keepBranch = false } = parsed.data;
@@ -1217,7 +862,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiOpenWorktree(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, OpenWorktreeRequestSchema);
     if (!parsed.ok) return parsed.response;
     const prompt = parsed.data.prompt?.trim() ? parsed.data.prompt.trim() : undefined;
@@ -1228,27 +873,11 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     // Intentionally NOT disarming here: opening a closed session is "let me peek
     // at the agent's progress", not "I'm taking over". The actual interaction
     // (terminal input, chat send, upload, etc.) is what fires disarm.
-    const tmuxTarget = await openGuardedWorktree(worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
+    const tmuxTarget = await openGuardedWorktree(ctx, worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
     // Drop the previous run's outcome before answering, so a resumed run is not
     // reported as already finished by a snapshot read before the next reconcile.
     if (oneshot && projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, oneshot, null);
     return jsonResponse({ ok: true, tmux: tmuxTarget });
-  }
-
-  /** Open a worktree, 409 while it is busy; returns where its window is. */
-  async function openGuardedWorktree(
-    worktreeId: string,
-    branch: string,
-    options: { prompt?: string; oneshot?: OneshotMeta } = {},
-  ): Promise<TmuxTarget> {
-    return await busyGuards.withMutatingTab(worktreeId, branch, async () => {
-      const startedAt = Date.now();
-      const result = await lifecycleService.openWorktree(worktreeId, options);
-      log.info(
-        `[worktree:open] done branch=${result.branch} worktreeId=${result.worktreeId} ms=${Date.now() - startedAt}`,
-      );
-      return buildWorktreeTmuxTarget(PROJECT_DIR, result.branch);
-    });
   }
 
   async function apiPruneWorktrees(req: Request): Promise<Response> {
@@ -1271,48 +900,32 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     return jsonResponse({ branches: result.removedBranches, skipped: result.skipped, failed: result.failed });
   }
 
-  async function restoreSavedSessions(isStopped: () => boolean): Promise<RestoreSessionsResult> {
-    return await restoreOpenSessions({
-      readSavedBranches: async () =>
-        (await readOpenSessionsSnapshot(await git.resolveWorktreeGitDir(PROJECT_DIR))).branches,
-      tmux,
-      sessionName: buildProjectSessionName(PROJECT_DIR),
-      reconcile: () => reconciliationService.reconcile(PROJECT_DIR, { force: true }),
-      findWorktree: (branch) => {
-        const state = projectRuntime.getWorktreeByBranch(branch);
-        return state ? { worktreeId: state.worktreeId } : null;
-      },
-      openWorktree: openGuardedWorktree,
-      isStopped,
-    });
-  }
-
   async function apiCloseWorktree(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     log.info(`[worktree:close] branch=${branch}`);
     const startedAt = Date.now();
-    await disarmOneshotIfArmed(worktreeId, "close-worktree");
+    await disarmOneshotIfArmed(ctx, worktreeId, "close-worktree");
     await lifecycleService.closeWorktree(worktreeId);
     log.info(`[worktree:close] done branch=${branch} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true });
   }
 
   async function apiSetWorktreeArchived(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, SetWorktreeArchivedRequestSchema);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
     log.info(`[worktree:archive] branch=${branch} archived=${body.archived}`);
     const startedAt = Date.now();
-    await disarmOneshotIfArmed(worktreeId, "archive-worktree");
+    await disarmOneshotIfArmed(ctx, worktreeId, "archive-worktree");
     await lifecycleService.setWorktreeArchived(worktreeId, body.archived);
     log.info(`[worktree:archive] done branch=${branch} archived=${body.archived} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true, archived: body.archived });
   }
 
   async function apiCreateWorktreeTab(id: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     return busyGuards.withMutatingTab(worktreeId, branch, async () => {
       log.info(`[worktree:tab:create] branch=${branch}`);
       const result = await lifecycleService.createWorktreeTab(worktreeId);
@@ -1321,7 +934,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiSelectWorktreeTab(id: string, tabId: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     return busyGuards.withMutatingTab(worktreeId, branch, async () => {
       log.info(`[worktree:tab:select] branch=${branch} tab=${tabId}`);
       await lifecycleService.selectWorktreeTab(worktreeId, tabId);
@@ -1330,7 +943,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiDeleteWorktreeTab(id: string, tabId: string): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     return busyGuards.withMutatingTab(worktreeId, branch, async () => {
       log.info(`[worktree:tab:delete] branch=${branch} tab=${tabId}`);
       await lifecycleService.deleteWorktreeTab(worktreeId, tabId);
@@ -1339,7 +952,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiSetWorktreeLabel(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, SetWorktreeLabelRequestSchema);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -1354,7 +967,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiSetWorktreeProfile(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveIdleRouteWorktree(id);
+    const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, SetWorktreeProfileRequestSchema);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -1369,15 +982,15 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiSendPrompt(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, SendWorktreePromptRequestSchema);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const text = body.text;
     const preamble = body.preamble;
     log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
-    await disarmOneshotIfArmed(worktreeId, "send-prompt");
-    const terminalWorktree = await resolveTerminalWorktree(worktreeId);
+    await disarmOneshotIfArmed(ctx, worktreeId, "send-prompt");
+    const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
     const submitDelayMs = resolveWorktreeTerminalSubmitDelayMs(terminalWorktree.agentName);
     const result = await sendTerminalPrompt(
       terminalWorktree.worktreeId,
@@ -1396,19 +1009,12 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    linearAutoCreateEnabled = body.enabled;
-    if (linearAutoCreateEnabled) {
-      resetLinearAutoCreateState(linearAutoCreateState);
-      startLinearAutoCreate();
-      log.info("[config] Linear auto-create worktrees enabled");
-    } else {
-      stopLinearAutoCreateMonitor();
-      log.info("[config] Linear auto-create worktrees disabled");
-    }
+    background.setLinearAutoCreateEnabled(body.enabled);
+    log.info(`[config] Linear auto-create worktrees ${body.enabled ? "enabled" : "disabled"}`);
 
-    await persistLocalLinearConfig(PROJECT_DIR, { autoCreateWorktrees: linearAutoCreateEnabled });
+    await persistLocalLinearConfig(PROJECT_DIR, { autoCreateWorktrees: body.enabled });
 
-    return jsonResponse({ ok: true, enabled: linearAutoCreateEnabled });
+    return jsonResponse({ ok: true, enabled: body.enabled });
   }
 
   async function apiSetAutoRemoveOnMerge(req: Request): Promise<Response> {
@@ -1416,12 +1022,12 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
 
-    autoRemoveOnMergeEnabled = body.enabled;
-    log.info(`[config] Auto-remove on merge ${autoRemoveOnMergeEnabled ? "enabled" : "disabled"}`);
+    background.setAutoRemoveOnMergeEnabled(body.enabled);
+    log.info(`[config] Auto-remove on merge ${body.enabled ? "enabled" : "disabled"}`);
 
-    await persistLocalGitHubConfig(PROJECT_DIR, { autoRemoveOnMerge: autoRemoveOnMergeEnabled });
+    await persistLocalGitHubConfig(PROJECT_DIR, { autoRemoveOnMerge: body.enabled });
 
-    return jsonResponse({ ok: true, enabled: autoRemoveOnMergeEnabled });
+    return jsonResponse({ ok: true, enabled: body.enabled });
   }
 
   async function apiPullMain(req: Request): Promise<Response> {
@@ -1467,23 +1073,23 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
   const worktreePortApiDeps: WorktreePortApiDeps = {
     projectDir: PROJECT_DIR,
-    portRegistrations: portRegistrationService,
+    portRegistrations: ctx.portRegistrationService,
   };
 
   async function apiListWorktreePorts(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
     return listWorktreePorts(worktreePortApiDeps, worktreeId);
   }
 
   async function apiRegisterWorktreePort(id: string, req: Request): Promise<Response> {
     const parsed = await parseJsonBody(req, RegisterWorktreePortRequestSchema);
     if (!parsed.ok) return parsed.response;
-    const { worktreeId } = await resolveRouteWorktree(id);
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
     return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
   }
 
   async function apiDeleteWorktreePort(id: string, label: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(id);
+    const { worktreeId } = await resolveRouteWorktree(ctx, id);
     return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
   }
 
@@ -1493,27 +1099,27 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   };
 
   async function apiListWorktreeArtifacts(id: string): Promise<Response> {
-    return listWorktreeArtifacts(worktreeArtifactApiDeps, await resolveRouteWorktree(id));
+    return listWorktreeArtifacts(worktreeArtifactApiDeps, await resolveRouteWorktree(ctx, id));
   }
 
   async function apiRegisterWorktreeArtifact(id: string, req: Request): Promise<Response> {
     const parsed = await parseJsonBody(req, RegisterWorktreeArtifactRequestSchema);
     if (!parsed.ok) return parsed.response;
-    return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), parsed.data);
+    return registerWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), parsed.data);
   }
 
   async function apiDeleteWorktreeArtifact(id: string, artifactId: string): Promise<Response> {
-    return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(id), artifactId);
+    return deleteWorktreeArtifact(worktreeArtifactApiDeps, await resolveIdleRouteWorktree(ctx, id), artifactId);
   }
 
   async function apiFetchWorktreeArtifactContent(id: string, artifactId: string): Promise<Response> {
-    return fetchWorktreeArtifactContent(worktreeArtifactApiDeps, await resolveRouteWorktree(id), artifactId);
+    return fetchWorktreeArtifactContent(worktreeArtifactApiDeps, await resolveRouteWorktree(ctx, id), artifactId);
   }
 
   const MAX_DIFF_BYTES = 200 * 1024;
 
   async function apiGetWorktreeDiff(id: string): Promise<Response> {
-    const state = await resolveIdleRouteWorktree(id);
+    const state = await resolveIdleRouteWorktree(ctx, id);
     const uncommitted = await git.readDiff(state.path);
     const gitStatus = await git.readStatus(state.path);
     const unpushedCommits = await git.listUnpushedCommits(state.path);
@@ -1551,8 +1157,8 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   }
 
   async function apiUploadFiles(id: string, req: Request): Promise<Response> {
-    const { worktreeId, branch } = await resolveRouteWorktree(id);
-    await disarmOneshotIfArmed(worktreeId, "upload-files");
+    const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
+    await disarmOneshotIfArmed(ctx, worktreeId, "upload-files");
 
     let formData: FormData;
     try {
@@ -1862,7 +1468,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
           // Cheap path: in-memory check first — disk read + write only when
           // actually armed. Survives a re-arm on the same WS (no stale cache).
           if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
-            void disarmOneshotIfArmed(worktreeId, "terminal-ws-input");
+            void disarmOneshotIfArmed(ctx, worktreeId, "terminal-ws-input");
           }
           write(attachId, msg.data);
           break;
@@ -1871,7 +1477,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
           const attachId = getAttachedSessionId(data, ws);
           if (!attachId) return;
           if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
-            void disarmOneshotIfArmed(worktreeId, "terminal-ws-send-keys");
+            void disarmOneshotIfArmed(ctx, worktreeId, "terminal-ws-send-keys");
           }
           await sendKeys(attachId, msg.hexBytes);
           break;
@@ -1902,7 +1508,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
               if (msg.initialPane !== undefined) {
                 log.debug(`[ws] initialPane=${msg.initialPane} worktreeId=${worktreeId}`);
               }
-              const terminalWorktree = await resolveTerminalWorktree(worktreeId);
+              const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
               const attachId = `${terminalWorktree.worktreeId}:${randomUUID()}`;
               data.attachId = attachId;
               await attach(attachId, terminalWorktree.attachTarget, msg.cols, msg.rows, msg.initialPane);
@@ -1959,84 +1565,19 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     },
   };
 
-  // Light-tier loops run for every known project (PR/CI poll, Linear
-  // auto-create, oneshot watcher, auto-pull). Heavy work is on-demand:
-  // reconciliation runs when a project is read (idle projects in the hub's
-  // cross-project listing only on a 30 s staleness window, see
-  // `hubReconcileOptions`) and terminals attach only when a client opens one.
-  function startLight(): void {
-    // Display sync (PR/CI status shown in the dashboard) is gated on dashboard
-    // activity -- fast for the project being viewed, slow for the others,
-    // off with no dashboard. It ticks at the fast interval; the gate skips.
-    stopPrMonitor = startPrMonitor(
-      getWorktreeGitDirs,
-      config.integrations.github.linkedRepos,
-      PROJECT_DIR,
-      prSyncState,
-      FOCUSED_PR_SYNC_INTERVAL_MS,
-      dashboardActivity.prSyncGate(instancePrefix),
-    );
-    // Auto-remove is headless maintenance: it must run even when the dashboard is
-    // closed, so it gets its own ungated sweep instead of riding the display sync.
-    stopAutoRemoveMonitor = startAutoRemoveMonitor(async () => {
-      if (autoRemoveOnMergeEnabled) {
-        await runAutoRemove(autoRemoveDeps);
-      }
-    });
-    if (linearAutoCreateEnabled) {
-      startLinearAutoCreate();
-    }
-    stopOneshotWatcher = startOneshotWatcher({
-      projectRuntime,
-      lifecycleService,
-      refreshPrs: async (worktree) => {
-        await syncPrStatus(getWorktreeGitDirs, config.integrations.github.linkedRepos, PROJECT_DIR, prSyncState);
-        const prs = await readWorktreePrs(await git.resolveWorktreeGitDir(worktree.path));
-        if (projectRuntime.getWorktree(worktree.worktreeId)) projectRuntime.setPrs(worktree.worktreeId, prs);
-        return prs;
-      },
-    });
-    if (config.workspace.autoPull.enabled) {
-      stopAutoPullMonitor = startAutoPullMonitor(
-        { git, projectRoot: PROJECT_DIR, mainBranch: config.workspace.mainBranch },
-        config.workspace.autoPull.intervalSeconds * 1000,
-      );
-    }
-    // An isolated dev server shares the repo's saved sessions but runs its own tmux
-    // socket: restoring there would launch a second agent in every live worktree,
-    // and saving there would overwrite the real server's snapshot.
-    if (!isIsolatedDev()) {
-      stopSessionSnapshot = startSessionsWithRestore({
-        restore: restoreSavedSessions,
-        startSnapshotMonitor: (allowEmpty) =>
-          startSessionSnapshotMonitor({ git, tmux, projectRoot: PROJECT_DIR, allowEmpty }),
-        label: PROJECT_DIR,
-      });
-    }
-  }
-
-  function stopLight(): void {
-    stopPrMonitor?.();
-    stopPrMonitor = null;
-    stopAutoRemoveMonitor?.();
-    stopAutoRemoveMonitor = null;
-    stopLinearAutoCreateMonitor();
-    // stopLight runs when the project is removed: free its claims for others.
-    releaseLinearIssueClaims(linearClaimedIssues, PROJECT_DIR);
-    stopOneshotWatcher?.();
-    stopOneshotWatcher = null;
-    stopAutoPullMonitor?.();
-    stopAutoPullMonitor = null;
-    stopSessionSnapshot?.();
-    stopSessionSnapshot = null;
-  }
-
   async function readWorktrees(
     reconcileOptions: ReconcileOptions = {},
   ): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
-    const snapshot = await readProjectSnapshot(reconcileOptions);
+    const snapshot = await readProjectSnapshot(ctx, reconcileOptions);
     return { worktrees: snapshot.worktrees, pendingCreations: snapshot.pendingCreations };
   }
 
-  return { prefix: instancePrefix, routes, wsHandlers, readWorktrees, startLight, stopLight };
+  return {
+    prefix: instancePrefix,
+    routes,
+    wsHandlers,
+    readWorktrees,
+    startLight: background.start,
+    stopLight: background.stop,
+  };
 }

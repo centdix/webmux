@@ -126,7 +126,7 @@ const manager = new ProjectManager({
     }),
   createLoops: (project): ProjectLoopController => {
     const app = createProjectApp(project.runtime, project.prefix, {
-      port: PORT,
+      requestedPort: PORT,
       portRegistrationService: state.portRegistrationService,
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,

@@ -1,11 +1,11 @@
-import { describeOneshotOutcome } from "@webmux/api-contract";
+import { describeOneshotOutcome, type OneshotConfig } from "@webmux/api-contract";
 import { startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
 import { readWorktreeMeta } from "../adapters/fs";
 import { resolveWorktreeGitDir } from "../adapters/git";
 import type { ProjectRuntime } from "./project-runtime";
 import type { LifecycleService } from "./lifecycle-service";
-import type { ManagedWorktreeRuntimeState, OneshotOutcome, PrEntry, WorktreeMeta } from "../domain/model";
+import type { ManagedWorktreeRuntimeState, OneshotMeta, OneshotOutcome, PrEntry, WorktreeMeta } from "../domain/model";
 
 const POLL_INTERVAL_MS = 3_000;
 /** Idle/stopped/error can be transient (agent between tool calls). Wait this long
@@ -157,4 +157,35 @@ export function startOneshotWatcher(deps: OneshotWatcherDependencies): () => voi
 /** Test/reset helper — clears the per-branch idle timer state. */
 export function resetOneshotWatcherState(): void {
   states.clear();
+}
+
+/** Map the wire-side `OneshotConfig` (all-optional fields) to the persisted
+ *  `OneshotMeta` shape (autoCloseOnDone has a definite boolean). Default is
+ *  `true` — callers must opt out explicitly. */
+export function normalizeOneshotConfig(input: OneshotConfig | undefined): OneshotMeta | undefined {
+  if (!input) return undefined;
+  return { autoCloseOnDone: input.autoCloseOnDone ?? true };
+}
+
+/** Clear the worktree's oneshot watch state, if armed, recording the run's
+ *  outcome as `userTookOver`. Called from every user-interaction endpoint so any
+ *  browser action ("the human took over") short-circuits the server-side
+ *  auto-close. Also updates the in-memory runtime state so the next snapshot
+ *  carries the outcome without waiting for a reconciliation pass — the CLI
+ *  exits on it. */
+export async function disarmOneshotIfArmed(
+  deps: Pick<OneshotWatcherDependencies, "projectRuntime" | "lifecycleService">,
+  worktreeId: string,
+  reason: string,
+): Promise<void> {
+  try {
+    const outcome = { kind: "userTookOver" } as const;
+    const disarmed = await deps.lifecycleService.disarmOneshot(worktreeId, outcome);
+    if (!disarmed) return;
+    log.info(`[oneshot-watcher] ${worktreeId}: disarmed by ${reason}`);
+    if (deps.projectRuntime.getWorktree(worktreeId)) deps.projectRuntime.setOneshot(worktreeId, null, outcome);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    log.warn(`[oneshot-watcher] disarm failed for ${worktreeId} (${reason}): ${msg}`);
+  }
 }
