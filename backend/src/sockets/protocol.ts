@@ -1,24 +1,34 @@
 import type { ServerWebSocket } from "bun";
 import type { AgentsUiConversationEvent } from "../domain/agents-ui";
 import { isRecord, isStringArray } from "../lib/type-guards";
-import type { TerminalSize } from "../services/terminal-resize-plan";
 
 // --- WebSocket protocol data ---
+export interface TerminalSize {
+  cols: number;
+  rows: number;
+}
+
+export interface TerminalAttaching {
+  phase: "attaching";
+  /** Latest size a client reported while its attach was still resolving. */
+  pendingSize: TerminalSize | null;
+}
+
+/** A terminal socket attaches on the client's first resize, which reports its real size. */
+export type TerminalAttachState = { phase: "detached" } | TerminalAttaching | { phase: "attached"; attachId: string };
+
 export interface TerminalWsData {
   kind: "terminal";
   prefix: string;
   worktreeId: string;
-  attachId: string | null;
-  attached: boolean;
-  /** Latest size a client reported while its attach was still resolving. */
-  pendingSize: TerminalSize | null;
+  attach: TerminalAttachState;
 }
 
 export interface AgentsWsData {
   kind: "agents";
   prefix: string;
   worktreeId: string;
-  conversationId: string | null;
+  /** Stops the socket's conversation stream; null once stopped. */
   unsubscribe: (() => void) | null;
 }
 
@@ -109,6 +119,11 @@ export interface SocketHandlers<TData> {
   open(ws: WsClient, data: TData): void;
   message(ws: WsClient, data: TData, message: string | Buffer): void | Promise<void>;
   close(data: TData, code: number, reason: string): void | Promise<void>;
+}
+
+/** Close a socket whose setup failed. 1011 = Internal Error; Bun caps the reason at 123 bytes. */
+export function closeWithInternalError(ws: Pick<WsClient, "close">, message: string): void {
+  ws.close(1011, message.slice(0, 123));
 }
 
 /** Dispatch each WebSocket event to the handlers of its `ws.data.kind`. */

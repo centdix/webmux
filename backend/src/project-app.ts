@@ -24,6 +24,7 @@ import {
   WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
 import { log } from "./lib/log";
+import * as terminalAdapter from "./adapters/terminal";
 import { interruptPrompt, sendPrompt as sendTerminalPrompt, type TerminalAttachTarget } from "./adapters/terminal";
 import { hasValidControlToken } from "./adapters/control-token";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
@@ -72,7 +73,7 @@ import {
   type WorktreePortApiDeps,
 } from "./services/worktree-port-api";
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
-import { createAgentsSocket } from "./sockets/agents-socket";
+import { createAgentsSocket, loadAgentsConversation } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import {
   agentsWorktreeNotFoundMessage,
@@ -1056,8 +1057,22 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
   // --- Server ---
 
-  const terminalSocket = createTerminalSocket(ctx);
-  const agentsSocket = createAgentsSocket(ctx);
+  const terminalSocket = createTerminalSocket({
+    prefix: instancePrefix,
+    terminal: terminalAdapter,
+    resolveTerminalWorktree: (worktreeId) => resolveTerminalWorktree(ctx, worktreeId),
+    disarmOneshot: (worktreeId, reason) => {
+      // Cheap path: in-memory check first — disk read + write only when
+      // actually armed. Survives a re-arm on the same WS (no stale cache).
+      if (projectRuntime.getWorktree(worktreeId)?.oneshot) void disarmOneshotIfArmed(ctx, worktreeId, reason);
+    },
+  });
+  const agentsSocket = createAgentsSocket({
+    prefix: instancePrefix,
+    loadConversation: (worktreeId) => loadAgentsConversation(ctx, worktreeId),
+    codexNotifications: ctx.codexAppServerClient,
+    claudeStream: claudeConversationStreamService,
+  });
 
   const routes: ProjectRoutes = {
     [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,

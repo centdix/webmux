@@ -1,7 +1,5 @@
-import { WorktreeIdParamsSchema } from "@webmux/api-contract";
-import type { CodexAppServerNotification } from "../adapters/codex-app-server";
+import type { CodexAppServerClient, CodexAppServerNotification } from "../adapters/codex-app-server";
 import type { RouteHandler } from "../api-route";
-import { parseParams } from "../api-validation";
 import type { AgentsUiConversationMessage, AgentsUiWorktreeConversationResponse } from "../domain/agents-ui";
 import { log } from "../lib/log";
 import {
@@ -12,155 +10,129 @@ import {
   withClaudeLiveConversation,
   type ProjectContext,
 } from "../project-context";
-import { AgentsConversationStreamSession, readAgentsNotificationThreadId } from "../services/agents-ui-stream-service";
-import { sendAgentsWs, type AgentsWsData, type SocketHandlers } from "./protocol";
+import { AgentsConversationStreamSession } from "../services/agents-ui-stream-service";
+import type { ClaudeConversationStreamService } from "../services/claude-conversation-stream-service";
+import {
+  closeWithInternalError,
+  sendAgentsWs,
+  type AgentsWsData,
+  type SocketHandlers,
+  type WsClient,
+} from "./protocol";
+import { worktreeSocketUpgrade } from "./upgrade";
+
+export type AgentsConversationLoadResult =
+  { ok: true; data: AgentsUiWorktreeConversationResponse } | { ok: false; message: string };
+
+export interface AgentsSocketDeps {
+  prefix: string;
+  loadConversation(worktreeId: string): Promise<AgentsConversationLoadResult>;
+  codexNotifications: Pick<CodexAppServerClient, "onNotification">;
+  claudeStream: Pick<ClaudeConversationStreamService, "subscribe">;
+}
 
 export interface AgentsSocket {
   upgrade: RouteHandler;
   handlers: SocketHandlers<AgentsWsData>;
 }
 
-export function createAgentsSocket(ctx: ProjectContext): AgentsSocket {
-  const {
-    codexAppServerClient,
-    worktreeConversationService,
-    claudeConversationService,
-    claudeConversationStreamService,
-  } = ctx;
-
-  async function loadAgentsConversationInitialState(id: string): Promise<
-    | {
-        ok: true;
-        data: AgentsUiWorktreeConversationResponse;
-      }
-    | {
-        ok: false;
-        message: string;
-      }
-  > {
-    let worktreeId: string;
-    try {
-      ({ worktreeId } = await resolveRouteWorktree(ctx, id));
-    } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : String(error) };
-    }
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) {
-      return {
-        ok: false,
-        message: agentsWorktreeNotFoundMessage(worktreeId),
-      };
-    }
-
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-    if (!chatSupport.ok) {
-      return {
-        ok: false,
-        message: chatSupport.error,
-      };
-    }
-
-    const result =
-      chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(worktree)
-        : await worktreeConversationService.readWorktreeConversation(worktree);
-    return result.ok
-      ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
-      : { ok: false, message: result.error };
+/** The worktree's conversation as the agents socket starts it: history plus any live Claude turn. */
+export async function loadAgentsConversation(ctx: ProjectContext, id: string): Promise<AgentsConversationLoadResult> {
+  let worktreeId: string;
+  try {
+    ({ worktreeId } = await resolveRouteWorktree(ctx, id));
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }
+  const worktree = await findAgentsWorktree(ctx, worktreeId);
+  if (!worktree) return { ok: false, message: agentsWorktreeNotFoundMessage(worktreeId) };
 
-  function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {
-    return messages.reduce((order, message) => Math.max(order, message.order + 1), 0);
-  }
+  const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
+  if (!chatSupport.ok) return { ok: false, message: chatSupport.error };
 
-  async function openAgentsSocket(
-    ws: { readyState: number; send: (data: string) => void; close: (code?: number, reason?: string) => void },
-    data: AgentsWsData,
-  ): Promise<void> {
-    let bufferingNotifications = true;
-    let socketClosed = false;
-    let streamSession: AgentsConversationStreamSession | null = null;
-    const bufferedNotifications: CodexAppServerNotification[] = [];
-    let unsubscribeClaudeStream: (() => void) | null = null;
-    const unsubscribeNotifications = codexAppServerClient.onNotification((notification) => {
-      if (bufferingNotifications || !streamSession) {
-        bufferedNotifications.push(notification);
-        return;
-      }
+  const result =
+    chatSupport.data.provider === "claude"
+      ? await ctx.claudeConversationService.readWorktreeConversation(worktree)
+      : await ctx.worktreeConversationService.readWorktreeConversation(worktree);
+  return result.ok
+    ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
+    : { ok: false, message: result.error };
+}
 
-      const notificationThreadId = readAgentsNotificationThreadId(notification);
-      if (!notificationThreadId || notificationThreadId !== data.conversationId) return;
-      streamSession.handleNotification(notification);
-      data.conversationId = streamSession.currentConversationId();
+function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {
+  return messages.reduce((order, message) => Math.max(order, message.order + 1), 0);
+}
+
+export function createAgentsSocket(deps: AgentsSocketDeps): AgentsSocket {
+  async function open(ws: WsClient, data: AgentsWsData): Promise<void> {
+    // Codex notifications are buffered from the start, so none sent while the history loads is lost.
+    const buffered: CodexAppServerNotification[] = [];
+    let session: AgentsConversationStreamSession | null = null;
+    const stopCodex = deps.codexNotifications.onNotification((notification) => {
+      if (session) session.handleNotification(notification);
+      else buffered.push(notification);
     });
+    let closed = false;
     data.unsubscribe = () => {
-      socketClosed = true;
-      streamSession?.close();
-      unsubscribeNotifications();
-      unsubscribeClaudeStream?.();
+      closed = true;
+      stopCodex();
     };
 
-    const initialState = await loadAgentsConversationInitialState(data.worktreeId);
-    if (socketClosed) return;
+    const initialState = await deps.loadConversation(data.worktreeId);
+    if (closed) return;
     if (!initialState.ok) {
-      unsubscribeNotifications();
+      stopCodex();
+      data.unsubscribe = null;
       sendAgentsWs(ws, { type: "error", message: initialState.message });
-      ws.close(1011, initialState.message.slice(0, 123));
+      closeWithInternalError(ws, initialState.message);
       return;
     }
 
-    streamSession = new AgentsConversationStreamSession({
-      conversationId: initialState.data.conversation.conversationId,
-      nextOrder: nextConversationMessageOrder(initialState.data.conversation.messages),
+    const { conversation } = initialState.data;
+    const streamSession = new AgentsConversationStreamSession({
+      conversationId: conversation.conversationId,
+      nextOrder: nextConversationMessageOrder(conversation.messages),
       send: (event) => sendAgentsWs(ws, event),
     });
-    data.conversationId = streamSession.currentConversationId();
-    if (initialState.data.conversation.provider === "claudeCode") {
-      unsubscribeNotifications();
-      unsubscribeClaudeStream = claudeConversationStreamService.subscribe(
-        initialState.data.conversation.conversationId,
-        streamSession,
-      );
+
+    if (conversation.provider === "claudeCode") {
+      stopCodex();
+      const stopClaude = deps.claudeStream.subscribe(conversation.conversationId, streamSession);
+      data.unsubscribe = () => {
+        streamSession.close();
+        stopClaude();
+      };
       return;
     }
 
-    if (initialState.data.conversation.provider !== "codexAppServer") {
-      unsubscribeNotifications();
-      data.unsubscribe = null;
-      return;
-    }
-
-    bufferingNotifications = false;
-
-    for (const notification of bufferedNotifications) {
-      streamSession.handleNotification(notification);
-      data.conversationId = streamSession.currentConversationId();
-    }
+    for (const notification of buffered) streamSession.handleNotification(notification);
+    buffered.length = 0;
+    session = streamSession;
+    data.unsubscribe = () => {
+      streamSession.close();
+      stopCodex();
+    };
   }
 
   return {
-    upgrade: (req, server) => {
-      const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-      if (!parsed.ok) return parsed.response;
-      const worktreeId = parsed.data.id;
-      return server.upgrade(req, {
-        data: { kind: "agents", prefix: ctx.prefix, worktreeId, conversationId: null, unsubscribe: null },
-      })
-        ? undefined
-        : new Response("WebSocket upgrade failed", { status: 400 });
-    },
+    upgrade: worktreeSocketUpgrade((worktreeId) => ({
+      kind: "agents",
+      prefix: deps.prefix,
+      worktreeId,
+      unsubscribe: null,
+    })),
 
     handlers: {
-      open(ws, data) {
+      open(ws, data): void {
         log.debug(`[ws:agents] open worktreeId=${data.worktreeId}`);
-        void openAgentsSocket(ws, data);
+        void open(ws, data);
       },
 
-      message(_ws, data) {
+      message(_ws, data): void {
         log.debug(`[ws:agents] ignoring inbound message worktreeId=${data.worktreeId}`);
       },
 
-      close(data, code, reason) {
+      close(data, code, reason): void {
         log.debug(`[ws:agents] close worktreeId=${data.worktreeId} code=${code} reason=${reason}`);
         data.unsubscribe?.();
         data.unsubscribe = null;

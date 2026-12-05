@@ -204,7 +204,7 @@ export function buildAgentsUiConversationStatusEvent(
 
 export class AgentsConversationStreamSession {
   private revision = 0;
-  private conversationId: string;
+  private readonly conversationId: string;
   private closed = false;
   private nextLiveOrder: number;
   private readonly itemOrders = new Map<string, number>();
@@ -218,10 +218,6 @@ export class AgentsConversationStreamSession {
   ) {
     this.conversationId = deps.conversationId;
     this.nextLiveOrder = deps.nextOrder;
-  }
-
-  currentConversationId(): string {
-    return this.conversationId;
   }
 
   close(): void {

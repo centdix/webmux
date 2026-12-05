@@ -10,7 +10,7 @@ import {
   setCallbacks,
   setTerminalAdapterDependenciesForTests,
 } from "../adapters/terminal";
-import type { TerminalSize } from "../services/terminal-resize-plan";
+import type { TerminalSize } from "../sockets/protocol";
 
 interface DeferredNumber {
   promise: Promise<number>;
