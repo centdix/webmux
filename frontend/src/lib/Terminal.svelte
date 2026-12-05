@@ -39,11 +39,12 @@
   let resizeObs: ResizeObserver;
   let resizeTimer: ReturnType<typeof setTimeout>;
   let xtermEl: HTMLElement | null = null;
-  let viewportEl: HTMLElement | null = null;
+  let screenEl: HTMLElement | null = null;
   let manualTouchCleanup: (() => void) | null = null;
   let lastTouchX = 0;
   let lastTouchY = 0;
   let touchScrollLocked = false;
+  let touchScrollRemainder = 0;
   let destroyed = false;
   let canRetryVisibleClose = true;
   let isDraggingOver = $state(false);
@@ -66,7 +67,7 @@
   }
 
   function shouldUseManualTouchScroll(): boolean {
-    return isMobile && !!viewportEl && term.modes.mouseTrackingMode !== "none";
+    return isMobile && !!screenEl && term.modes.mouseTrackingMode !== "none";
   }
 
   function handleManualTouchStart(event: TouchEvent): void {
@@ -76,11 +77,12 @@
     lastTouchX = touch.pageX;
     lastTouchY = touch.pageY;
     touchScrollLocked = false;
+    touchScrollRemainder = 0;
   }
 
   function handleManualTouchMove(event: TouchEvent): void {
     const touch = event.touches[0];
-    if (!shouldUseManualTouchScroll() || !viewportEl || !touch) return;
+    if (!shouldUseManualTouchScroll() || !screenEl || !touch) return;
 
     const deltaX = lastTouchX - touch.pageX;
     const deltaY = lastTouchY - touch.pageY;
@@ -93,19 +95,18 @@
     }
     if (deltaY === 0) return;
 
-    const canScrollViewport = viewportEl.scrollHeight > viewportEl.clientHeight;
-    if (!canScrollViewport) {
-      dispatchSyntheticWheel(deltaY, touch);
-      event.preventDefault();
-      return;
+    // One wheel line per cell height of travel: xterm 6 damps small pixel wheel deltas as trackpad input.
+    const cellHeight = screenEl.clientHeight / term.rows;
+    touchScrollRemainder += deltaY;
+    if (Math.abs(touchScrollRemainder) >= cellHeight) {
+      dispatchSyntheticWheel(Math.sign(touchScrollRemainder), touch);
+      touchScrollRemainder %= cellHeight;
     }
-
-    viewportEl.scrollTop += deltaY;
     // Keep the swipe owned by the terminal so the app shell never steals it at the top/bottom edge.
     event.preventDefault();
   }
 
-  function dispatchSyntheticWheel(deltaY: number, touch: Touch): void {
+  function dispatchSyntheticWheel(lines: number, touch: Touch): void {
     if (!xtermEl) return;
 
     const wheelEvent = new WheelEvent("wheel", {
@@ -113,19 +114,19 @@
       cancelable: true,
       clientX: touch.clientX,
       clientY: touch.clientY,
-      deltaMode: WheelEvent.DOM_DELTA_PIXEL,
-      deltaY,
+      deltaMode: WheelEvent.DOM_DELTA_LINE,
+      deltaY: lines,
     });
     xtermEl.dispatchEvent(wheelEvent);
   }
 
   function attachManualTouchScroll(): void {
     const nextXtermEl = containerEl.querySelector(".xterm");
-    const nextViewportEl = containerEl.querySelector(".xterm-viewport");
-    if (!(nextXtermEl instanceof HTMLElement) || !(nextViewportEl instanceof HTMLElement)) return;
+    const nextScreenEl = containerEl.querySelector(".xterm-screen");
+    if (!(nextXtermEl instanceof HTMLElement) || !(nextScreenEl instanceof HTMLElement)) return;
 
     xtermEl = nextXtermEl;
-    viewportEl = nextViewportEl;
+    screenEl = nextScreenEl;
     nextXtermEl.addEventListener("touchstart", handleManualTouchStart, { passive: true });
     nextXtermEl.addEventListener("touchmove", handleManualTouchMove, { passive: false });
     nextXtermEl.addEventListener("touchend", handleTouchGestureEnd);
@@ -136,7 +137,7 @@
       nextXtermEl.removeEventListener("touchend", handleTouchGestureEnd);
       nextXtermEl.removeEventListener("touchcancel", handleTouchGestureEnd);
       xtermEl = null;
-      viewportEl = null;
+      screenEl = null;
     };
   }
 

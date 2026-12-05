@@ -67,10 +67,6 @@ dialog textarea:focus {
   width: 100%;
 }
 
-.xterm .xterm-viewport {
-  overscroll-behavior-y: contain;
-}
-
 /* Mobile layout */
 @media (max-width: 768px) {
   /* Prevent overscroll/bounce on iOS */

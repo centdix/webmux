@@ -49,9 +49,9 @@ const { MockFitAddon, MockTerminal, MockWebSocket } = vi.hoisted(() => {
     open(container: HTMLElement): void {
       const xterm = document.createElement("div");
       xterm.className = "xterm";
-      const viewport = document.createElement("div");
-      viewport.className = "xterm-viewport";
-      xterm.appendChild(viewport);
+      const screen = document.createElement("div");
+      screen.className = "xterm-screen";
+      xterm.appendChild(screen);
       container.appendChild(xterm);
     }
 

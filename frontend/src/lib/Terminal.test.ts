@@ -19,7 +19,7 @@ const { MockFitAddon, MockTerminal } = vi.hoisted(() => {
     options: { theme?: unknown } = {};
     cols = 80;
     rows = 24;
-    modes = { mouseTrackingMode: "none" };
+    modes: { mouseTrackingMode: string } = { mouseTrackingMode: "none" };
     parser = { registerOscHandler: vi.fn(() => true) };
     loadAddon = vi.fn();
     onSelectionChange = vi.fn();
@@ -37,9 +37,9 @@ const { MockFitAddon, MockTerminal } = vi.hoisted(() => {
     open(container: HTMLElement): void {
       const xterm = document.createElement("div");
       xterm.className = "xterm";
-      const viewport = document.createElement("div");
-      viewport.className = "xterm-viewport";
-      xterm.appendChild(viewport);
+      const screen = document.createElement("div");
+      screen.className = "xterm-screen";
+      xterm.appendChild(screen);
       container.appendChild(xterm);
     }
 
@@ -272,5 +272,35 @@ describe("Terminal uploads", () => {
     });
 
     await vi.waitFor(() => expect(uploadFiles).toHaveBeenCalledWith("myproject", "wt-upload", [expect.any(File)]));
+  });
+});
+
+describe("Terminal touch scroll", () => {
+  beforeEach(() => {
+    MockTerminal.instances = [];
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket;
+    globalThis.ResizeObserver = MockResizeObserver as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("sends one wheel line per cell height of swipe while the app tracks the mouse", async () => {
+    const { container } = render(Terminal, { props: { project: "myproject", worktreeId: "wt-touch", isMobile: true, terminalTheme: getTheme("github-dark").terminal } });
+    MockTerminal.instances[0]!.modes.mouseTrackingMode = "vt200";
+    const xterm = container.querySelector<HTMLElement>(".xterm")!;
+    Object.defineProperty(container.querySelector(".xterm-screen"), "clientHeight", { value: 240 });
+    const wheels: WheelEvent[] = [];
+    xterm.addEventListener("wheel", (e) => wheels.push(e));
+    const at = (pageY: number) => ({ touches: [{ pageX: 50, pageY, clientX: 50, clientY: pageY }] });
+
+    await fireEvent.touchStart(xterm, at(100));
+    await fireEvent.touchMove(xterm, at(96));
+    expect(wheels).toHaveLength(0);
+    await fireEvent.touchMove(xterm, at(90));
+    await fireEvent.touchMove(xterm, at(110));
+
+    expect(wheels.map((e) => [e.deltaY, e.deltaMode])).toEqual([[1, WheelEvent.DOM_DELTA_LINE], [-1, WheelEvent.DOM_DELTA_LINE]]);
   });
 });
