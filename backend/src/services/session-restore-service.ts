@@ -49,68 +49,136 @@ export function buildOpenSessionsState(branches: string[], savedAt: Date): OpenS
   };
 }
 
+/** What a project's open set depends on in tmux: the names of its session's windows,
+ *  in any order. While it is unchanged the snapshot needs no rewrite: webmux renames
+ *  a worktree's window when its branch changes (reconcile) and kills it when the
+ *  worktree is removed, so either changes the signature. */
+export function sessionWindowSignature(windows: TmuxWindowSummary[], sessionName: string): string {
+  return windows
+    .filter((window) => window.sessionName === sessionName)
+    .map((window) => window.windowName)
+    .sort()
+    .join("\n");
+}
+
 export const DEFAULT_SESSION_SNAPSHOT_INTERVAL_MS = 30_000;
 
 export interface SessionSnapshotDependencies {
   git: Pick<GitGateway, "listLiveWorktrees" | "resolveWorktreeGitDir">;
-  tmux: Pick<TmuxGateway, "listWindows">;
+  /** Every tmux window, listed once for all projects. */
+  windows: TmuxWindowSummary[];
   projectRoot: string;
   now?: () => Date;
   writeState?: (gitDir: string, state: OpenSessionsState) => Promise<void>;
   /** Whether an empty open set may overwrite the snapshot (only after a successful restore). */
   allowEmpty?: boolean;
+  /** Checked right before writing: false once the project stopped saving. */
+  isActive?: () => boolean;
 }
 
 /** Persist the currently-open worktree sessions, re-opened when the project next starts.
  *
- *  Returns the branches written, or null when nothing was written.
- *
- *  Nothing is written when tmux can't be listed (e.g. tmux died): that would
- *  clobber the very data the restore needs. An empty open set is only written
- *  with `allowEmpty`, i.e. once a restore has succeeded, so sessions closed on
- *  purpose stay closed; otherwise the last non-empty snapshot is kept. */
+ *  Returns the branches written, or null when nothing was written. An empty open
+ *  set is only written with `allowEmpty`, i.e. once a restore has succeeded, so
+ *  sessions closed on purpose stay closed; otherwise the last non-empty snapshot is kept. */
 export async function saveOpenSessionsSnapshot(deps: SessionSnapshotDependencies): Promise<string[] | null> {
   const projectRoot = resolve(deps.projectRoot);
   const sessionName = buildProjectSessionName(projectRoot);
+  const hasSessionWindows = deps.windows.some((window) => window.sessionName === sessionName);
 
-  let windows: TmuxWindowSummary[];
-  try {
-    windows = await deps.tmux.listWindows();
-  } catch {
-    return null;
-  }
-
-  const worktrees = await deps.git.listLiveWorktrees(projectRoot);
-  const branches = computeOpenBranches({ worktrees, windows, sessionName, projectDir: projectRoot });
+  const worktrees = hasSessionWindows ? await deps.git.listLiveWorktrees(projectRoot) : [];
+  const branches = computeOpenBranches({ worktrees, windows: deps.windows, sessionName, projectDir: projectRoot });
   if (branches.length === 0 && !deps.allowEmpty) return null;
 
   const now = deps.now ?? ((): Date => new Date());
   const writeState = deps.writeState ?? writeOpenSessionsState;
   const gitDir = await deps.git.resolveWorktreeGitDir(projectRoot);
+  if (deps.isActive && !deps.isActive()) return null;
   await writeState(gitDir, buildOpenSessionsState(branches, now()));
   return branches;
 }
 
-/** Start periodically saving the open worktree sessions. Returns a cleanup
- *  function that stops the monitor. */
-export function startSessionSnapshotMonitor(
-  deps: SessionSnapshotDependencies,
-  intervalMs: number = DEFAULT_SESSION_SNAPSHOT_INTERVAL_MS,
-): () => void {
-  log.info(`[session-snapshot] monitor started (interval: ${intervalMs}ms)`);
+export interface SessionSnapshotProject {
+  git: Pick<GitGateway, "listLiveWorktrees" | "resolveWorktreeGitDir">;
+  projectRoot: string;
+  allowEmpty: boolean;
+}
 
-  const run = async (): Promise<void> => {
+/** The server-wide saver of every project's open sessions. */
+export interface SessionSnapshotLoop {
+  /** Start saving a project's open sessions. Returns the function that stops it. */
+  register: (project: SessionSnapshotProject) => () => void;
+  /** Save every registered project whose session windows changed since it was last saved. */
+  tick: () => Promise<void>;
+}
+
+export interface SessionSnapshotLoopDependencies {
+  tmux: Pick<TmuxGateway, "listWindows">;
+  now?: () => Date;
+  writeState?: (gitDir: string, state: OpenSessionsState) => Promise<void>;
+}
+
+/** Lists tmux once per tick for all registered projects. Nothing is written when
+ *  tmux can't be listed (e.g. tmux died): that would clobber the very data the
+ *  restore needs. */
+export function createSessionSnapshotLoop(deps: SessionSnapshotLoopDependencies): SessionSnapshotLoop {
+  const projects = new Set<SessionSnapshotProject & { sessionName: string; lastSignature: string | null }>();
+
+  const tick = async (): Promise<void> => {
+    if (projects.size === 0) return;
+    let windows: TmuxWindowSummary[];
     try {
-      const branches = await saveOpenSessionsSnapshot(deps);
-      if (branches) {
-        log.debug(`[session-snapshot] saved ${branches.length} open session(s): ${branches.join(", ")}`);
+      windows = await deps.tmux.listWindows();
+    } catch {
+      return;
+    }
+
+    for (const project of [...projects]) {
+      const signature = sessionWindowSignature(windows, project.sessionName);
+      if (!projects.has(project) || signature === project.lastSignature) continue;
+      try {
+        const branches = await saveOpenSessionsSnapshot({
+          git: project.git,
+          projectRoot: project.projectRoot,
+          allowEmpty: project.allowEmpty,
+          windows,
+          ...(deps.now ? { now: deps.now } : {}),
+          ...(deps.writeState ? { writeState: deps.writeState } : {}),
+          isActive: () => projects.has(project),
+        });
+        project.lastSignature = signature;
+        if (branches) {
+          log.debug(
+            `[session-snapshot] project=${project.projectRoot} saved ${branches.length} open session(s): ${branches.join(", ")}`,
+          );
+        }
+      } catch (error) {
+        log.warn(
+          `[session-snapshot] project=${project.projectRoot} save failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
-    } catch (error) {
-      log.warn(`[session-snapshot] save failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
-  return startSerializedInterval(run, intervalMs);
+  return {
+    register: (project) => {
+      const entry = { ...project, sessionName: buildProjectSessionName(project.projectRoot), lastSignature: null };
+      projects.add(entry);
+      return (): void => {
+        projects.delete(entry);
+      };
+    },
+    tick,
+  };
+}
+
+/** Run the loop every `intervalMs`. Returns the function that stops it. */
+export function startSessionSnapshotLoop(
+  loop: Pick<SessionSnapshotLoop, "tick">,
+  intervalMs: number = DEFAULT_SESSION_SNAPSHOT_INTERVAL_MS,
+): () => void {
+  log.info(`[session-snapshot] loop started (interval: ${intervalMs}ms)`);
+  return startSerializedInterval(loop.tick, intervalMs);
 }
 
 /** Read the saved open-sessions snapshot for a project. */
