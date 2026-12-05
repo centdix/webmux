@@ -81,8 +81,8 @@ describe("route", () => {
 });
 
 describe("worktreeRoute", () => {
-  it("calls the handler with the decoded worktree id and request", async () => {
-    const req = makeRequest({ id: "feature%2Fsearch" });
+  it("calls the handler with the worktree id and request", async () => {
+    const req = makeRequest({ id: "feature/search" });
     const calls: Array<[string, BunRequest]> = [];
     const res = await worktreeRoute("POST", "/api/worktrees/:id/open", async (id, r) => {
       calls.push([id, r]);
@@ -100,7 +100,7 @@ describe("worktreeRoute", () => {
       return new Response("ok");
     });
 
-    for (const params of [{ id: "" }, { id: "%E0%A4%A" }]) {
+    for (const params of [{ id: "" }]) {
       const res = await handler(makeRequest(params));
       const expected = expectParseFailure(params, WorktreeIdParamsSchema);
       expect(res.status).toBe(400);
@@ -108,6 +108,29 @@ describe("worktreeRoute", () => {
       expect(await res.json()).toEqual(await expected.json());
     }
     expect(called).toBe(false);
+  });
+
+  it("passes ids with an encoded % through Bun's routing decoded exactly once", async () => {
+    const ids: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      routes: {
+        "/api/worktrees/:id": worktreeRoute("GET", "/api/worktrees/:id", async (id) => {
+          ids.push(id);
+          return new Response("ok");
+        }),
+      },
+    });
+    try {
+      for (const encoded of ["a%2525b", "100%25"]) {
+        const res = await fetch(`http://localhost:${server.port}/api/worktrees/${encoded}`);
+        expect(res.status).toBe(200);
+      }
+    } finally {
+      server.stop(true);
+    }
+
+    expect(ids).toEqual(["a%25b", "100%"]);
   });
 
   it("maps a thrown LifecycleError to its status", async () => {

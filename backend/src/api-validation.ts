@@ -45,20 +45,6 @@ function parseWithSchema<TSchema extends z.ZodTypeAny>(
   };
 }
 
-function decodeParams(params: Record<string, string>): RouteStep<Record<string, string>> {
-  try {
-    return {
-      ok: true,
-      data: Object.fromEntries(Object.entries(params).map(([key, value]) => [key, decodeURIComponent(value)])),
-    };
-  } catch {
-    return {
-      ok: false,
-      response: errorResponse("Invalid path parameters: malformed encoding", 400),
-    };
-  }
-}
-
 export async function parseJsonBody<TSchema extends z.ZodTypeAny>(
   req: Request,
   schema: TSchema,
@@ -95,11 +81,10 @@ export function parseQuery<TSchema extends z.ZodTypeAny>(req: Request, schema: T
   return parseWithSchema(schema, readSearchParams(new URL(req.url)), "Invalid query");
 }
 
+/** Validate route params. Bun has already percent-decoded them. */
 export function parseParams<TSchema extends z.ZodTypeAny>(
   params: Record<string, string>,
   schema: TSchema,
 ): RouteStep<z.infer<TSchema>> {
-  const decoded = decodeParams(params);
-  if (!decoded.ok) return decoded;
-  return parseWithSchema(schema, decoded.data, "Invalid path parameters");
+  return parseWithSchema(schema, params, "Invalid path parameters");
 }

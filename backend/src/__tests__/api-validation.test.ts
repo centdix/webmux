@@ -9,13 +9,10 @@ import { z } from "zod";
 import { parseParams } from "../api-validation";
 
 describe("parseParams", () => {
-  it("decodes encoded path params before validation", () => {
-    const parsed = parseParams({ id: "wt%3A1%2Fa" }, WorktreeIdParamsSchema);
-
-    expect(parsed).toEqual({
-      ok: true,
-      data: { id: "wt:1/a" },
-    });
+  it("validates params as given, since Bun has already decoded them", () => {
+    expect(parseParams({ id: "wt:1/a" }, WorktreeIdParamsSchema)).toEqual({ ok: true, data: { id: "wt:1/a" } });
+    expect(parseParams({ id: "a%25b" }, WorktreeIdParamsSchema)).toEqual({ ok: true, data: { id: "a%25b" } });
+    expect(parseParams({ id: "100%" }, WorktreeIdParamsSchema)).toEqual({ ok: true, data: { id: "100%" } });
   });
 
   it("parses numeric route params through the shared contract schemas", () => {
@@ -29,18 +26,6 @@ describe("parseParams", () => {
     expect(run).toEqual({
       ok: true,
       data: { runId: 317 },
-    });
-  });
-
-  it("returns a 400 response for malformed path encoding", async () => {
-    const parsed = parseParams({ id: "%E0%A4%A" }, WorktreeIdParamsSchema);
-
-    expect(parsed.ok).toBe(false);
-    if (parsed.ok) throw new Error("Expected malformed path parameters to fail");
-
-    expect(parsed.response.status).toBe(400);
-    expect(await parsed.response.json()).toEqual({
-      error: "Invalid path parameters: malformed encoding",
     });
   });
 
