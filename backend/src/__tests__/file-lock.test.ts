@@ -15,20 +15,22 @@ afterEach(async () => {
 describe("withFileLock", () => {
   it("runs holders one at a time and releases the file", async () => {
     const path = join(dir, "nested", "a.lock");
-    const events: string[] = [];
+    let inside = 0;
+    let maxInside = 0;
     const holder = (id: string) =>
       withFileLock(
         path,
         async () => {
-          events.push(`start ${id}`);
+          inside++;
+          maxInside = Math.max(maxInside, inside);
           await Bun.sleep(30);
-          events.push(`end ${id}`);
+          inside--;
           return id;
         },
         { timeoutMs: 5_000, pollMs: 5 },
       );
-    expect(await Promise.all([holder("a"), holder("b")])).toEqual(["a", "b"]);
-    expect(events).toEqual(["start a", "end a", "start b", "end b"]);
+    expect(await Promise.all([holder("a"), holder("b"), holder("c")])).toEqual(["a", "b", "c"]);
+    expect(maxInside).toBe(1);
     expect(await Bun.file(path).exists()).toBe(false);
   });
 
