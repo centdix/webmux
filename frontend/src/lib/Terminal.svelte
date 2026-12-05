@@ -380,6 +380,12 @@
         return false;
       }
 
+      // xterm turns Ctrl+V into ^V and cancels the keydown, so the browser never
+      // fires a paste event; let it through so pasted images and text reach handlePaste.
+      if (!IS_MAC && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "v" || e.key === "V")) {
+        return false;
+      }
+
       const mod = e.metaKey || e.ctrlKey;
       if (mod && (e.key === "c" || e.key === "C")) {
         if (term.hasSelection()) {

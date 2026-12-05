@@ -310,6 +310,15 @@ describe("Terminal input", () => {
     expect(terminal.input).toHaveBeenCalledWith(expect.stringMatching(/^\x1b(b|\[1;5D)$/));
   });
 
+  it("leaves Ctrl+V to the browser outside macOS so the paste event fires", () => {
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-paste", terminalTheme: getTheme("github-dark").terminal },
+    });
+    const handler = MockTerminal.instances[0]!.attachCustomKeyEventHandler.mock.calls[0]![0];
+
+    expect(handler(new KeyboardEvent("keydown", { key: "v", ctrlKey: true }))).toBe(false);
+  });
+
   it("turns a vertical swipe into a wheel event while the app tracks the mouse", () => {
     const { container } = render(Terminal, {
       props: {
