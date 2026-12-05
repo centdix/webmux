@@ -6,6 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { terminalSocketUrl, uploadFiles } from "./api";
   import { copyToClipboard } from "./clipboard";
+  import { altArrowSequence } from "./terminal-keys";
   import { loadWebglRenderer } from "./terminal-webgl";
   import "@xterm/xterm/css/xterm.css";
 
@@ -31,6 +32,7 @@
 
   const DISCONNECTED_NOTICE = "\r\n\x1b[90m[Disconnected]\x1b[0m";
   const RECONNECTED_NOTICE = "\r\n\x1b[32m[Reconnected]\x1b[0m";
+  const IS_MAC = /^Mac/.test(navigator.platform);
   let containerEl: HTMLDivElement;
   let term!: Terminal;
   let termReady = false;
@@ -39,7 +41,6 @@
   let resizeObs: ResizeObserver;
   let resizeTimer: ReturnType<typeof setTimeout>;
   let xtermEl: HTMLElement | null = null;
-  let viewportEl: HTMLElement | null = null;
   let manualTouchCleanup: (() => void) | null = null;
   let lastTouchX = 0;
   let lastTouchY = 0;
@@ -66,7 +67,7 @@
   }
 
   function shouldUseManualTouchScroll(): boolean {
-    return isMobile && !!viewportEl && term.modes.mouseTrackingMode !== "none";
+    return isMobile && !!xtermEl && term.modes.mouseTrackingMode !== "none";
   }
 
   function handleManualTouchStart(event: TouchEvent): void {
@@ -80,7 +81,7 @@
 
   function handleManualTouchMove(event: TouchEvent): void {
     const touch = event.touches[0];
-    if (!shouldUseManualTouchScroll() || !viewportEl || !touch) return;
+    if (!shouldUseManualTouchScroll() || !touch) return;
 
     const deltaX = lastTouchX - touch.pageX;
     const deltaY = lastTouchY - touch.pageY;
@@ -93,14 +94,9 @@
     }
     if (deltaY === 0) return;
 
-    const canScrollViewport = viewportEl.scrollHeight > viewportEl.clientHeight;
-    if (!canScrollViewport) {
-      dispatchSyntheticWheel(deltaY, touch);
-      event.preventDefault();
-      return;
-    }
-
-    viewportEl.scrollTop += deltaY;
+    // xterm.js 6 no longer scrolls a native viewport, so the swipe is always handed to
+    // the app as a wheel, like a real wheel is while mouse tracking is on.
+    dispatchSyntheticWheel(deltaY, touch);
     // Keep the swipe owned by the terminal so the app shell never steals it at the top/bottom edge.
     event.preventDefault();
   }
@@ -121,11 +117,9 @@
 
   function attachManualTouchScroll(): void {
     const nextXtermEl = containerEl.querySelector(".xterm");
-    const nextViewportEl = containerEl.querySelector(".xterm-viewport");
-    if (!(nextXtermEl instanceof HTMLElement) || !(nextViewportEl instanceof HTMLElement)) return;
+    if (!(nextXtermEl instanceof HTMLElement)) return;
 
     xtermEl = nextXtermEl;
-    viewportEl = nextViewportEl;
     nextXtermEl.addEventListener("touchstart", handleManualTouchStart, { passive: true });
     nextXtermEl.addEventListener("touchmove", handleManualTouchMove, { passive: false });
     nextXtermEl.addEventListener("touchend", handleTouchGestureEnd);
@@ -136,7 +130,6 @@
       nextXtermEl.removeEventListener("touchend", handleTouchGestureEnd);
       nextXtermEl.removeEventListener("touchcancel", handleTouchGestureEnd);
       xtermEl = null;
-      viewportEl = null;
     };
   }
 
@@ -380,6 +373,12 @@
       }
 
       if (e.type !== "keydown") return true;
+
+      const altArrow = altArrowSequence(e, IS_MAC);
+      if (altArrow) {
+        term.input(altArrow);
+        return false;
+      }
 
       const mod = e.metaKey || e.ctrlKey;
       if (mod && (e.key === "c" || e.key === "C")) {
