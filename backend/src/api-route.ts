@@ -46,9 +46,12 @@ export function routeLabel(method: string, path: string, params: Record<string, 
   return `${method} ${path.replace(/:(\w+)/g, (placeholder: string, key: string) => String(params[key] ?? placeholder))}`;
 }
 
-/** Wrap an async API handler to catch and log unhandled errors. */
-export function catching(label: string, fn: () => Promise<Response>): Promise<Response> {
-  return fn().catch((err: unknown) => {
+/** Wrap an async API handler to catch and log unhandled errors, including
+ *  ones thrown synchronously before its first await. */
+export async function catching(label: string, fn: () => Promise<Response>): Promise<Response> {
+  try {
+    return await fn();
+  } catch (err: unknown) {
     if (err instanceof LifecycleError) {
       log.warn(`[api:${err.status}] ${label}: ${err.message}`);
       return errorResponse(err.message, err.status);
@@ -57,7 +60,7 @@ export function catching(label: string, fn: () => Promise<Response>): Promise<Re
     const msg = err instanceof Error ? err.message : String(err);
     log.error(`[api:error] ${label}: ${msg}`);
     return errorResponse(msg);
-  });
+  }
 }
 
 /** Route handler that runs `fn` under `catching`, labelled `METHOD path`. */
