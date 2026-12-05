@@ -63,6 +63,7 @@ import {
   type ProjectConfig,
 } from "./adapters/config";
 import { jsonResponse, errorResponse } from "./lib/http";
+import { catching, routeLabel } from "./api-route";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
 import { isRecord, isStringArray } from "./lib/type-guards";
 import { parseJsonBody, parseOptionalJsonBody, parseParams, parseQuery } from "./api-validation";
@@ -515,25 +516,6 @@ function sendAgentsWs(ws: { readyState: number; send: (data: string) => void }, 
   if (ws.readyState <= 1) {
     ws.send(JSON.stringify(msg));
   }
-}
-
-/** Log label for a project route: `METHOD /path` with the given params filled in. */
-function routeLabel(method: string, path: string, params: Record<string, string> = {}): string {
-  return `${method} ${path.replace(/:(\w+)/g, (placeholder: string, key: string) => params[key] ?? placeholder)}`;
-}
-
-/** Wrap an async API handler to catch and log unhandled errors. */
-function catching(label: string, fn: () => Promise<Response>): Promise<Response> {
-  return fn().catch((err: unknown) => {
-    if (err instanceof LifecycleError) {
-      log.warn(`[api:${err.status}] ${label}: ${err.message}`);
-      return errorResponse(err.message, err.status);
-    }
-
-    const msg = err instanceof Error ? err.message : String(err);
-    log.error(`[api:error] ${label}: ${msg}`);
-    return errorResponse(msg);
-  });
 }
 
 const routeWorktreeResolverDeps = {
@@ -2284,15 +2266,6 @@ let manager: ProjectManager;
 let server: Server<WsData>;
 let BOUND_PORT = 0;
 
-async function catchingRoute(label: string, fn: () => Promise<Response>): Promise<Response> {
-  try {
-    return await fn();
-  } catch (err: unknown) {
-    log.error(`[api] ${label} failed: ${err instanceof Error ? err.message : String(err)}`);
-    return errorResponse("Internal error", 500);
-  }
-}
-
 function parseAgentIdParam(params: Record<string, string>):
   | { ok: true; data: string }
   | { ok: false; response: Response } {
@@ -2427,34 +2400,34 @@ function buildServeRoutes(): ProjectRoutes {
   const hubRoutes: ProjectRoutes = {
     [hubApiPaths.fetchProjects]: {
       GET: () => apiListProjects(),
-      POST: (req) => catchingRoute("POST /api/projects", () => apiAddProject(req)),
+      POST: (req) => catching(routeLabel("POST", hubApiPaths.addProject), () => apiAddProject(req)),
     },
     [hubApiPaths.fetchAllProjectWorktrees]: {
-      GET: (req) => catchingRoute("GET /api/projects/worktrees", () => apiListAllProjectWorktrees(req)),
+      GET: (req) => catching(routeLabel("GET", hubApiPaths.fetchAllProjectWorktrees), () => apiListAllProjectWorktrees(req)),
     },
     [hubApiPaths.removeProject]: {
-      DELETE: (req) => catchingRoute("DELETE /api/projects/:prefix", () => apiRemoveProject(decodeURIComponent(req.params.prefix))),
+      DELETE: (req) => catching(routeLabel("DELETE", hubApiPaths.removeProject), () => apiRemoveProject(decodeURIComponent(req.params.prefix))),
     },
     [hubApiPaths.streamNotifications]: {
       GET: () => notificationHub.stream(),
     },
     [hubApiPaths.fetchAgents]: {
       GET: () => jsonResponse({ agents: customAgentsStore.details() }),
-      POST: (req) => catchingRoute("POST /api/agents", () => apiCreateAgent(req)),
+      POST: (req) => catching(routeLabel("POST", hubApiPaths.createAgent), () => apiCreateAgent(req)),
     },
     [hubApiPaths.validateAgent]: {
-      POST: (req) => catchingRoute("POST /api/agents/validate", () => apiValidateAgent(req)),
+      POST: (req) => catching(routeLabel("POST", hubApiPaths.validateAgent), () => apiValidateAgent(req)),
     },
     [hubApiPaths.updateAgent]: {
       PUT: (req) => {
         const parsed = parseAgentIdParam(req.params);
         if (!parsed.ok) return parsed.response;
-        return catchingRoute(`PUT /api/agents/${parsed.data}`, () => apiUpdateAgent(parsed.data, req));
+        return catching(routeLabel("PUT", hubApiPaths.updateAgent, { id: parsed.data }), () => apiUpdateAgent(parsed.data, req));
       },
       DELETE: (req) => {
         const parsed = parseAgentIdParam(req.params);
         if (!parsed.ok) return parsed.response;
-        return catchingRoute(`DELETE /api/agents/${parsed.data}`, () => apiDeleteAgent(parsed.data));
+        return catching(routeLabel("DELETE", hubApiPaths.deleteAgent, { id: parsed.data }), () => apiDeleteAgent(parsed.data));
       },
     },
   };
