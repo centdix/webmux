@@ -6,6 +6,9 @@
  *
  *   bun scripts/bench/terminal-ws-bench.ts --out /tmp/main.json
  *   bun scripts/bench/terminal-ws-bench.ts --baseline /tmp/main.json
+ *
+ * The terminal WebSocket goes through a local TCP proxy that counts bytes on the
+ * wire (frames as sent, compressed or not) and can add latency to mimic a remote link.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +34,8 @@ Options:
   --label <name>      Name shown in tables (default: git commit)
   --out <file>        Write the raw results as JSON
   --baseline <file>   Compare against a JSON written by --out
+  --latency <ms>      One-way latency added by the WebSocket proxy, each direction (default 0)
+                      Adds delay only, no bandwidth limit: durations are not slow-link numbers
   --env KEY=VALUE     Extra env for the backend, repeatable (inherited WEBMUX_* vars are dropped)
   --keep              Keep the temp dir (repo, server logs) for inspection
   -h, --help          Show this help`;
@@ -43,6 +48,7 @@ const { values: opts } = parseArgs({
     label: { type: "string" },
     out: { type: "string" },
     baseline: { type: "string" },
+    latency: { type: "string", default: "0" },
     env: { type: "string", multiple: true, default: [] },
     keep: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
@@ -208,7 +214,109 @@ function tmuxServerPid(): number | null {
   return result.exitCode === 0 && pid > 0 ? pid : null;
 }
 
+// ── Wire proxy ────────────────────────────────────────────────────────────
+
+interface WireCounter {
+  serverToClient: number;
+  clientToServer: number;
+}
+
+/** One direction of a proxied connection: queues chunks until the destination accepts them. */
+class Pipe {
+  dest: Bun.Socket<unknown> | null = null;
+  private queue: Uint8Array[] = [];
+  private ending = false;
+
+  push(chunk: Uint8Array): void {
+    this.queue.push(chunk);
+    this.flush();
+  }
+
+  flush(): void {
+    if (!this.dest) return;
+    while (this.queue.length > 0) {
+      const chunk = this.queue[0];
+      const written = this.dest.write(chunk);
+      if (written < chunk.length) {
+        this.queue[0] = chunk.subarray(Math.max(written, 0));
+        return;
+      }
+      this.queue.shift();
+    }
+    if (this.ending) this.dest.end();
+  }
+
+  /** Ends the destination once every queued chunk is written (or as soon as it connects). */
+  end(): void {
+    this.ending = true;
+    this.flush();
+  }
+}
+
+interface ProxyConn {
+  toServer: Pipe;
+  toClient: Pipe;
+}
+
+/** TCP proxy to `targetPort` that counts bytes each way and delays every chunk by `latencyMs`. */
+function startWireProxy(targetPort: number, latencyMs: number): { port: number; counter: WireCounter; stop: () => void } {
+  const counter: WireCounter = { serverToClient: 0, clientToServer: 0 };
+  const later = (fn: () => void): void => {
+    if (latencyMs > 0) setTimeout(fn, latencyMs);
+    else fn();
+  };
+  const listener = Bun.listen<ProxyConn>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(client): void {
+        const conn: ProxyConn = { toServer: new Pipe(), toClient: new Pipe() };
+        conn.toClient.dest = client;
+        client.data = conn;
+        void Bun.connect({
+          hostname: "127.0.0.1",
+          port: targetPort,
+          socket: {
+            open(upstream): void {
+              conn.toServer.dest = upstream;
+              conn.toServer.flush();
+            },
+            data(_upstream, chunk): void {
+              counter.serverToClient += chunk.length;
+              const copy = new Uint8Array(chunk);
+              later(() => conn.toClient.push(copy));
+            },
+            drain(): void {
+              conn.toServer.flush();
+            },
+            close(): void {
+              later(() => conn.toClient.end());
+            },
+            error(): void {
+              client.end();
+            },
+          },
+        }).catch(() => client.end());
+      },
+      data(client, chunk): void {
+        counter.clientToServer += chunk.length;
+        const copy = new Uint8Array(chunk);
+        later(() => client.data.toServer.push(copy));
+      },
+      drain(client): void {
+        client.data.toClient.flush();
+      },
+      close(client): void {
+        later(() => client.data.toServer.end());
+      },
+    },
+  });
+  return { port: listener.port, counter, stop: () => listener.stop(true) };
+}
+
 // ── Terminal client ───────────────────────────────────────────────────────
+
+let loggedExtensions = false;
 
 class TerminalClient {
   messages = 0;
@@ -243,6 +351,10 @@ class TerminalClient {
       ws.onopen = (): void => res();
       ws.onerror = (): void => rej(new Error(`WebSocket error on ${url}`));
     });
+    if (!loggedExtensions) {
+      console.error(`[bench] WebSocket extensions: ${ws.extensions || "(none)"}`);
+      loggedExtensions = true;
+    }
     ws.send(JSON.stringify({ type: "resize", cols: COLS, rows: ROWS }));
     await client.waitFor(() => !Number.isNaN(attachedMs) && !Number.isNaN(firstOutputMs), 15_000, "attach");
     return { client, attachedMs, firstOutputMs };
@@ -313,17 +425,29 @@ interface WorkloadSample {
   durationMs: number;
   messages: number;
   bytes: number;
+  wireBytes: number;
   replacementChars: number;
   backendCpuMs: number | null;
   tmuxCpuMs: number | null;
 }
 
-async function runWorkload(client: TerminalClient, command: string, seq: number, serverPid: number): Promise<WorkloadSample> {
+async function runWorkload(
+  client: TerminalClient,
+  command: string,
+  seq: number,
+  serverPid: number,
+  wire: WireCounter,
+): Promise<WorkloadSample> {
   const sentinel = `__WMBENCH_${seq}__`;
   const tmuxPid = hasProc ? tmuxServerPid() : null;
   const cpuBefore = hasProc ? processTreeTicks(serverPid) : null;
   const tmuxBefore = tmuxPid ? processTicks(tmuxPid) : null;
-  const before = { messages: client.messages, bytes: client.bytes, replacementChars: client.replacementChars };
+  const before = {
+    messages: client.messages,
+    bytes: client.bytes,
+    wireBytes: wire.serverToClient,
+    replacementChars: client.replacementChars,
+  };
 
   const start = performance.now();
   // The quote split keeps the echoed command line from matching the sentinel.
@@ -336,6 +460,7 @@ async function runWorkload(client: TerminalClient, command: string, seq: number,
     durationMs,
     messages: client.messages - before.messages,
     bytes: client.bytes - before.bytes,
+    wireBytes: wire.serverToClient - before.wireBytes,
     replacementChars: client.replacementChars - before.replacementChars,
     backendCpuMs: cpuBefore ? cpuMsSince(cpuBefore, processTreeTicks(serverPid)) : null,
     tmuxCpuMs: tmuxPid && tmuxBefore ? cpuMsSince(tmuxBefore, processTicks(tmuxPid)) : null,
@@ -357,6 +482,7 @@ async function main(): Promise<BenchResult> {
   for (const w of workloads) if (!WORKLOADS[w]) throw new Error(`unknown workload: ${w}`);
   const runs = Number(opts.runs);
   const warmup = Number(opts.warmup);
+  const latencyMs = Number(opts.latency);
 
   createProject();
   const port = await freePort();
@@ -372,7 +498,9 @@ async function main(): Promise<BenchResult> {
 
   await waitForServer(origin, server);
   const { prefix, worktreeId } = await createWorktree(origin);
-  const wsUrl = `ws://127.0.0.1:${port}/api/projects/${prefix}/ws/${worktreeId}`;
+  const proxy = startWireProxy(port, latencyMs);
+  cleanupTasks.push(async () => proxy.stop());
+  const wsUrl = `ws://127.0.0.1:${proxy.port}/api/projects/${prefix}/ws/${worktreeId}`;
 
   const metrics: Record<string, Metric> = {};
   const record = (name: string, unit: string, value: number | null): void => {
@@ -393,11 +521,12 @@ async function main(): Promise<BenchResult> {
       record("echo.p95", "ms", percentile(echo, 95));
     }
     for (const name of workloads) {
-      const sample = await runWorkload(client, WORKLOADS[name], ++seq, server.pid);
+      const sample = await runWorkload(client, WORKLOADS[name], ++seq, server.pid, proxy.counter);
       if (!measured) continue;
       record(`${name}.duration`, "ms", sample.durationMs);
       record(`${name}.messages`, "count", sample.messages);
       record(`${name}.bytes`, "bytes", sample.bytes);
+      record(`${name}.wire_bytes`, "bytes", sample.wireBytes);
       record(`${name}.backend_cpu`, "ms", sample.backendCpuMs);
       record(`${name}.tmux_cpu`, "ms", sample.tmuxCpuMs);
       if (name === "unicode") record("unicode.replacement_chars", "count", sample.replacementChars);
