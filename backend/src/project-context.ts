@@ -250,6 +250,10 @@ export async function readProjectSnapshot(
   });
 }
 
+export function agentsWorktreeNotFoundMessage(worktreeId: string): string {
+  return `Worktree not found: ${worktreeId}`;
+}
+
 /** The worktree's snapshot, or null (logged) when the project has no worktree with this id. */
 export async function findAgentsWorktree(ctx: ProjectContext, worktreeId: string): Promise<WorktreeSnapshot | null> {
   const snapshot = await readProjectSnapshot(ctx);
