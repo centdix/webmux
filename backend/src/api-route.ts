@@ -10,7 +10,10 @@ import type { WsData } from "./sockets/protocol";
 type ApiHandler = (req: BunRequest) => Response | Promise<Response>;
 
 // --- Per-project route types ---
-type RouteHandler = (req: BunRequest, server: Server<WsData>) => Response | Promise<Response | undefined> | undefined;
+export type RouteHandler = (
+  req: BunRequest,
+  server: Server<WsData>,
+) => Response | Promise<Response | undefined> | undefined;
 type RouteEntry = RouteHandler | { [method: string]: RouteHandler };
 export type ProjectRoutes = Record<string, RouteEntry>;
 

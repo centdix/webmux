@@ -96,3 +96,42 @@ export function sendAgentsWs(
     ws.send(JSON.stringify(msg));
   }
 }
+
+/** The part of a `ServerWebSocket` a socket protocol drives. */
+export interface WsClient {
+  readonly readyState: number;
+  send(data: string, compress?: boolean): void;
+  close(code?: number, reason?: string): void;
+}
+
+/** One socket kind's handlers, called with its narrowed `ws.data`. */
+export interface SocketHandlers<TData> {
+  open(ws: WsClient, data: TData): void;
+  message(ws: WsClient, data: TData, message: string | Buffer): void | Promise<void>;
+  close(data: TData, code: number, reason: string): void | Promise<void>;
+}
+
+/** Dispatch each WebSocket event to the handlers of its `ws.data.kind`. */
+export function composeWsHandlers(sockets: {
+  terminal: SocketHandlers<TerminalWsData>;
+  agents: SocketHandlers<AgentsWsData>;
+}): WsHandlers {
+  return {
+    open(ws) {
+      const { data } = ws;
+      return data.kind === "terminal" ? sockets.terminal.open(ws, data) : sockets.agents.open(ws, data);
+    },
+    message(ws, message) {
+      const { data } = ws;
+      return data.kind === "terminal"
+        ? sockets.terminal.message(ws, data, message)
+        : sockets.agents.message(ws, data, message);
+    },
+    close(ws, code, reason) {
+      const { data } = ws;
+      return data.kind === "terminal"
+        ? sockets.terminal.close(data, code, reason)
+        : sockets.agents.close(data, code, reason);
+    },
+  };
+}

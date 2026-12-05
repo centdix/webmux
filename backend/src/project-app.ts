@@ -19,30 +19,15 @@ import {
   SetWorktreeLabelRequestSchema,
   SetWorktreeProfileRequestSchema,
   ToggleEnabledRequestSchema,
-  WorktreeIdParamsSchema,
   WorktreeArtifactParamsSchema,
   WorktreePortParamsSchema,
   WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
 import { log } from "./lib/log";
-import {
-  attach,
-  detach,
-  interruptPrompt,
-  write,
-  resize,
-  selectPane,
-  sendKeys,
-  getScrollback,
-  setCallbacks,
-  clearCallbacks,
-  sendPrompt as sendTerminalPrompt,
-  type TerminalAttachTarget,
-} from "./adapters/terminal";
+import { interruptPrompt, sendPrompt as sendTerminalPrompt, type TerminalAttachTarget } from "./adapters/terminal";
 import { hasValidControlToken } from "./adapters/control-token";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import { readWorktreeMeta, writeWorktreeMeta } from "./adapters/fs";
-import type { CodexAppServerNotification } from "./adapters/codex-app-server";
 import {
   getDefaultProfileName,
   persistLocalGitHubConfig,
@@ -62,17 +47,14 @@ import { linkOpenedPr, syncPrStatus } from "./services/pr-service";
 import { disarmOneshotIfArmed, normalizeOneshotConfig } from "./services/oneshot-watcher-service";
 import { pullMainBranch, forcePullMainBranch } from "./services/auto-pull-service";
 import { createProjectBackgroundService } from "./services/project-background-service";
-import { AgentsConversationStreamSession, readAgentsNotificationThreadId } from "./services/agents-ui-stream-service";
 import { classifyAgentsTerminalWorktreeError } from "./services/agents-ui-action-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
-import { planTerminalResize } from "./services/terminal-resize-plan";
 import { isPendingClaudeConversationId } from "./services/claude-conversation-service";
 import {
   buildClaudeStreamingLaunchContext,
   type ClaudeStreamingLaunchContext,
 } from "./services/claude-streaming-launch-service";
 import { parseRuntimeEvent } from "./domain/events";
-import type { AgentsUiConversationMessage, AgentsUiWorktreeConversationResponse } from "./domain/agents-ui";
 import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { isValidBranchName } from "./domain/policies";
 import type { WebmuxRuntime } from "./runtime";
@@ -89,15 +71,11 @@ import {
   registerWorktreePort,
   type WorktreePortApiDeps,
 } from "./services/worktree-port-api";
+import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
+import { createAgentsSocket } from "./sockets/agents-socket";
+import { createTerminalSocket } from "./sockets/terminal-socket";
 import {
-  parseWsMessage,
-  sendAgentsWs,
-  sendWs,
-  type AgentsWsData,
-  type TerminalWsData,
-  type WsHandlers,
-} from "./sockets/protocol";
-import {
+  agentsWorktreeNotFoundMessage,
   createProjectContext,
   ensureCreateTargetNotBusy,
   getWorktreeGitDirs,
@@ -143,7 +121,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     reconciliationService,
     lifecycleService,
     busyGuards,
-    codexAppServerClient,
     worktreeConversationService,
     claudeConversationService,
     claudeConversationStreamService,
@@ -237,32 +214,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       return errorResponse(launch.message, launch.reason === "not_found" ? 404 : 409);
     }
     return jsonResponse(launch.data);
-  }
-
-  function getAttachedSessionId(
-    data: TerminalWsData,
-    ws: { readyState: number; send: (data: string) => void },
-  ): string | null {
-    if (data.attached && data.attachId) {
-      return data.attachId;
-    }
-
-    sendWs(ws, { type: "error", message: "Terminal not attached" });
-    return null;
-  }
-
-  function makeCallbacks(ws: { send: (data: string) => void; readyState: number }): {
-    onData: (data: string) => void;
-    onExit: (exitCode: number) => void;
-  } {
-    return {
-      onData: (data: string) => {
-        if (ws.readyState <= 1) sendWs(ws, { type: "output", data });
-      },
-      onExit: (exitCode: number) => {
-        if (ws.readyState <= 1) sendWs(ws, { type: "exit", exitCode });
-      },
-    };
   }
 
   // --- API handler functions (thin I/O layer, testable by injecting deps) ---
@@ -403,10 +354,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       running: true,
       streaming: true,
     });
-  }
-
-  function agentsWorktreeNotFoundMessage(worktreeId: string): string {
-    return `Worktree not found: ${worktreeId}`;
   }
 
   function agentsWorktreeNotFound(worktreeId: string): Response {
@@ -573,116 +520,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       await lifecycleService.refreshAgentTerminal(worktreeId);
       return jsonResponse({ ok: true });
     });
-  }
-
-  async function loadAgentsConversationInitialState(id: string): Promise<
-    | {
-        ok: true;
-        data: AgentsUiWorktreeConversationResponse;
-      }
-    | {
-        ok: false;
-        message: string;
-      }
-  > {
-    let worktreeId: string;
-    try {
-      ({ worktreeId } = await resolveRouteWorktree(ctx, id));
-    } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : String(error) };
-    }
-    const worktree = await findAgentsWorktree(ctx, worktreeId);
-    if (!worktree) {
-      return {
-        ok: false,
-        message: agentsWorktreeNotFoundMessage(worktreeId),
-      };
-    }
-
-    const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-    if (!chatSupport.ok) {
-      return {
-        ok: false,
-        message: chatSupport.error,
-      };
-    }
-
-    const result =
-      chatSupport.data.provider === "claude"
-        ? await claudeConversationService.readWorktreeConversation(worktree)
-        : await worktreeConversationService.readWorktreeConversation(worktree);
-    return result.ok
-      ? { ok: true, data: withClaudeLiveConversation(ctx, result.data) }
-      : { ok: false, message: result.error };
-  }
-
-  function nextConversationMessageOrder(messages: AgentsUiConversationMessage[]): number {
-    return messages.reduce((order, message) => Math.max(order, message.order + 1), 0);
-  }
-
-  async function openAgentsSocket(
-    ws: { readyState: number; send: (data: string) => void; close: (code?: number, reason?: string) => void },
-    data: AgentsWsData,
-  ): Promise<void> {
-    let bufferingNotifications = true;
-    let socketClosed = false;
-    let streamSession: AgentsConversationStreamSession | null = null;
-    const bufferedNotifications: CodexAppServerNotification[] = [];
-    let unsubscribeClaudeStream: (() => void) | null = null;
-    const unsubscribeNotifications = codexAppServerClient.onNotification((notification) => {
-      if (bufferingNotifications || !streamSession) {
-        bufferedNotifications.push(notification);
-        return;
-      }
-
-      const notificationThreadId = readAgentsNotificationThreadId(notification);
-      if (!notificationThreadId || notificationThreadId !== data.conversationId) return;
-      streamSession.handleNotification(notification);
-      data.conversationId = streamSession.currentConversationId();
-    });
-    data.unsubscribe = () => {
-      socketClosed = true;
-      streamSession?.close();
-      unsubscribeNotifications();
-      unsubscribeClaudeStream?.();
-    };
-
-    const initialState = await loadAgentsConversationInitialState(data.worktreeId);
-    if (socketClosed) return;
-    if (!initialState.ok) {
-      unsubscribeNotifications();
-      sendAgentsWs(ws, { type: "error", message: initialState.message });
-      ws.close(1011, initialState.message.slice(0, 123));
-      return;
-    }
-
-    streamSession = new AgentsConversationStreamSession({
-      conversationId: initialState.data.conversation.conversationId,
-      nextOrder: nextConversationMessageOrder(initialState.data.conversation.messages),
-      send: (event) => sendAgentsWs(ws, event),
-    });
-    data.conversationId = streamSession.currentConversationId();
-    if (initialState.data.conversation.provider === "claudeCode") {
-      unsubscribeNotifications();
-      unsubscribeClaudeStream = claudeConversationStreamService.subscribe(
-        initialState.data.conversation.conversationId,
-        streamSession,
-      );
-      return;
-    }
-
-    if (initialState.data.conversation.provider !== "codexAppServer") {
-      unsubscribeNotifications();
-      data.unsubscribe = null;
-      return;
-    }
-
-    bufferingNotifications = false;
-
-    for (const notification of bufferedNotifications) {
-      streamSession.handleNotification(notification);
-      data.conversationId = streamSession.currentConversationId();
-    }
   }
 
   async function apiRuntimeEvent(req: Request): Promise<Response> {
@@ -1219,35 +1056,13 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
 
   // --- Server ---
 
-  const routes: ProjectRoutes = {
-    [projectApiPaths.streamAgentsWorktreeConversation]: (req, server) => {
-      const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-      if (!parsed.ok) return parsed.response;
-      const worktreeId = parsed.data.id;
-      return server.upgrade(req, {
-        data: { kind: "agents", prefix: instancePrefix, worktreeId, conversationId: null, unsubscribe: null },
-      })
-        ? undefined
-        : new Response("WebSocket upgrade failed", { status: 400 });
-    },
+  const terminalSocket = createTerminalSocket(ctx);
+  const agentsSocket = createAgentsSocket(ctx);
 
-    [projectApiPaths.streamTerminal]: (req, server) => {
-      const parsed = parseParams(req.params, WorktreeIdParamsSchema);
-      if (!parsed.ok) return parsed.response;
-      const worktreeId = parsed.data.id;
-      return server.upgrade(req, {
-        data: {
-          kind: "terminal",
-          prefix: instancePrefix,
-          worktreeId,
-          attachId: null,
-          attached: false,
-          pendingSize: null,
-        },
-      })
-        ? undefined
-        : new Response("WebSocket upgrade failed", { status: 400 });
-    },
+  const routes: ProjectRoutes = {
+    [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,
+
+    [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
 
     [projectApiPaths.fetchConfig]: {
       GET: () => jsonResponse(getFrontendConfig()),
@@ -1435,136 +1250,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     },
   };
 
-  const wsHandlers: WsHandlers = {
-    open(ws) {
-      const data = ws.data;
-      if (data.kind === "terminal") {
-        log.debug(`[ws] open worktreeId=${data.worktreeId}`);
-        return;
-      }
-
-      log.debug(`[ws:agents] open worktreeId=${data.worktreeId}`);
-      void openAgentsSocket(ws, data);
-    },
-
-    async message(ws, message) {
-      const data = ws.data;
-      if (data.kind === "agents") {
-        log.debug(`[ws:agents] ignoring inbound message worktreeId=${data.worktreeId}`);
-        return;
-      }
-
-      const msg = parseWsMessage(message);
-      if (!msg) {
-        sendWs(ws, { type: "error", message: "malformed message" });
-        return;
-      }
-      const { worktreeId } = data;
-
-      switch (msg.type) {
-        case "input": {
-          const attachId = getAttachedSessionId(data, ws);
-          if (!attachId) return;
-          // Cheap path: in-memory check first — disk read + write only when
-          // actually armed. Survives a re-arm on the same WS (no stale cache).
-          if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
-            void disarmOneshotIfArmed(ctx, worktreeId, "terminal-ws-input");
-          }
-          write(attachId, msg.data);
-          break;
-        }
-        case "sendKeys": {
-          const attachId = getAttachedSessionId(data, ws);
-          if (!attachId) return;
-          if (projectRuntime.getWorktree(worktreeId)?.oneshot) {
-            void disarmOneshotIfArmed(ctx, worktreeId, "terminal-ws-send-keys");
-          }
-          await sendKeys(attachId, msg.hexBytes);
-          break;
-        }
-        case "selectPane":
-          {
-            const attachId = getAttachedSessionId(data, ws);
-            if (!attachId) return;
-            log.debug(`[ws] selectPane pane=${msg.pane} worktreeId=${worktreeId} attachId=${attachId}`);
-            await selectPane(attachId, msg.pane);
-          }
-          break;
-        case "resize": {
-          const plan = planTerminalResize(data);
-          if (plan.kind === "defer") {
-            data.pendingSize = { cols: msg.cols, rows: msg.rows };
-            break;
-          }
-          if (plan.kind === "resize") {
-            await resize(plan.attachId, msg.cols, msg.rows);
-            break;
-          }
-          {
-            // First resize = client reporting actual dimensions. Attach now.
-            data.attached = true;
-            log.debug(`[ws] first resize (attaching) worktreeId=${worktreeId} cols=${msg.cols} rows=${msg.rows}`);
-            try {
-              if (msg.initialPane !== undefined) {
-                log.debug(`[ws] initialPane=${msg.initialPane} worktreeId=${worktreeId}`);
-              }
-              const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
-              const attachId = `${terminalWorktree.worktreeId}:${randomUUID()}`;
-              data.attachId = attachId;
-              await attach(attachId, terminalWorktree.attachTarget, msg.cols, msg.rows, msg.initialPane);
-              if (ws.readyState > 1) {
-                // The client left while the attach was resolving: its close handler saw no attachId.
-                await detach(attachId);
-                break;
-              }
-              if (data.pendingSize) {
-                const { cols, rows } = data.pendingSize;
-                data.pendingSize = null;
-                await resize(attachId, cols, rows);
-              }
-              const { onData, onExit } = makeCallbacks(ws);
-              setCallbacks(attachId, onData, onExit);
-              sendWs(ws, { type: "attached" });
-              const scrollback = getScrollback(attachId);
-              log.debug(
-                `[ws] attached worktreeId=${worktreeId} attachId=${attachId} scrollback=${scrollback.length} bytes`,
-              );
-              if (scrollback.length > 0) {
-                sendWs(ws, { type: "scrollback", data: scrollback });
-              }
-            } catch (err: unknown) {
-              const errMsg = err instanceof Error ? err.message : String(err);
-              data.attached = false;
-              data.attachId = null;
-              log.error(`[ws] attach failed worktreeId=${worktreeId}: ${errMsg}`);
-              sendWs(ws, { type: "error", message: errMsg });
-              ws.close(1011, errMsg.slice(0, 123)); // 1011 = Internal Error
-            }
-          }
-          break;
-        }
-      }
-    },
-
-    async close(ws, code, reason) {
-      const data = ws.data;
-      if (data.kind === "agents") {
-        log.debug(`[ws:agents] close worktreeId=${data.worktreeId} code=${code} reason=${reason}`);
-        data.unsubscribe?.();
-        data.unsubscribe = null;
-        return;
-      }
-
-      log.debug(
-        `[ws] close code=${code} reason=${reason} attached=${data.attached} worktreeId=${data.worktreeId} attachId=${data.attachId}`,
-      );
-      if (data.attachId) {
-        clearCallbacks(data.attachId);
-        await detach(data.attachId);
-      }
-    },
-  };
-
   async function readWorktrees(
     reconcileOptions: ReconcileOptions = {},
   ): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
@@ -1575,7 +1260,7 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   return {
     prefix: instancePrefix,
     routes,
-    wsHandlers,
+    wsHandlers: composeWsHandlers({ terminal: terminalSocket.handlers, agents: agentsSocket.handlers }),
     readWorktrees,
     startLight: background.start,
     stopLight: background.stop,
