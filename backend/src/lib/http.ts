@@ -16,3 +16,12 @@ export function resultResponse<T>(
 ): Response {
   return result.ok ? jsonResponse(toBody(result.data)) : errorResponse(result.error, result.status);
 }
+
+/** Origin the client reached, honouring the X-Forwarded-* headers a TLS-terminating proxy
+ *  (tailscale serve, Caddy) adds, since the server itself only ever sees plain http. */
+export function requestOrigin(req: Request): string {
+  const url = new URL(req.url);
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  return `${proto ? `${proto}:` : url.protocol}//${host || url.host}`;
+}
