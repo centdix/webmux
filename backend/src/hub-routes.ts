@@ -10,7 +10,7 @@ import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
 import { paramsRoute, route, type ProjectRoutes } from "./api-route";
 import { parseJsonBody, parseQuery } from "./api-validation";
-import { errorResponse, jsonResponse, resultResponse } from "./lib/http";
+import { errorResponse, jsonResponse, requestOrigin, resultResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { isRecord } from "./lib/type-guards";
 import { closeProjectSockets, type ServerState } from "./server-state";
@@ -77,7 +77,7 @@ async function apiListAllProjectWorktrees(deps: HubRoutesDeps, req: Request): Pr
       },
     ];
   });
-  deps.state.dashboardActivity.recordOrigin(new URL(req.url).origin);
+  deps.state.dashboardActivity.recordOrigin(requestOrigin(req));
   const projects = await listAllProjectWorktrees(parsed.data.focus, sources, deps.state.dashboardActivity);
   for (const project of projects) {
     if (project.error !== null) {

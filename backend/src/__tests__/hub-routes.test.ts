@@ -152,6 +152,18 @@ describe("hub worktree listing", () => {
 
     expect(state.dashboardActivity.origin()).toBe("http://dash.example:8443");
   });
+
+  it("records the origin a TLS-terminating proxy forwarded", async () => {
+    await fetch(url("/api/projects/worktrees"), {
+      headers: {
+        Host: "127.0.0.1:5111",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "vps.tailnet.ts.net:8443",
+      },
+    });
+
+    expect(state.dashboardActivity.origin()).toBe("https://vps.tailnet.ts.net:8443");
+  });
 });
 
 describe("hub custom agent routes", () => {
