@@ -94,9 +94,10 @@ function notify(args, payload) {
 }
 
 export default function (pi) {
-  // Fires on every start, including resumes: the "agent is up" signal.
+  // Fires on every start, including resumes: the "agent is up" signal. Reported as "closed"
+  // (no turn yet), not "idle", which the dashboard shows as waiting for input.
   pi.on("session_start", async () => {
-    reportLifecycle(["status-changed", "--lifecycle", "idle", "--best-effort"], "idle")
+    reportLifecycle(["status-changed", "--lifecycle", "closed", "--best-effort"], "closed")
   })
   pi.on("agent_start", async () => {
     reportLifecycle(["status-changed", "--lifecycle", "running", "--best-effort"], "running")

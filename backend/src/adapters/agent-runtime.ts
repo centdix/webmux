@@ -48,7 +48,7 @@ def build_parser():
     subparsers.add_parser("agent-stopped")
 
     status_changed = subparsers.add_parser("status-changed")
-    status_changed.add_argument("--lifecycle", choices=["starting", "running", "idle", "stopped"], required=True)
+    status_changed.add_argument("--lifecycle", choices=["starting", "running", "idle", "stopped", "closed"], required=True)
     status_changed.add_argument("--best-effort", action="store_true")
 
     pr_opened = subparsers.add_parser("pr-opened")
@@ -190,7 +190,7 @@ def main():
         return 1
 
     if parsed.command == "codex-session-start":
-        send_payload(build_payload("status-changed", argparse.Namespace(lifecycle="idle"), control_env), control_env)
+        send_payload(build_payload("status-changed", argparse.Namespace(lifecycle="closed"), control_env), control_env)
         return 0
 
     if parsed.command == "codex-user-prompt-submit":

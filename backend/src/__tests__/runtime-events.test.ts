@@ -17,6 +17,14 @@ describe("parseRuntimeEvent", () => {
     });
   });
 
+  it("parses the closed lifecycle agents report when they start", () => {
+    expect(parseRuntimeEvent({ worktreeId: "wt_search", type: "agent_status_changed", lifecycle: "closed" })).toEqual({
+      worktreeId: "wt_search",
+      type: "agent_status_changed",
+      lifecycle: "closed",
+    });
+  });
+
   it("accepts events without a branch", () => {
     expect(
       parseRuntimeEvent({
@@ -66,7 +74,7 @@ describe("parseRuntimeEvent", () => {
         worktreeId: "wt_search",
         branch: "feature/search",
         type: "agent_status_changed",
-        lifecycle: "closed",
+        lifecycle: "error",
       }),
     ).toBeNull();
     expect(

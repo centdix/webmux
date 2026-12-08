@@ -11,7 +11,7 @@ export interface AgentStoppedEvent extends RuntimeEventBase {
 
 export interface AgentStatusChangedEvent extends RuntimeEventBase {
   type: "agent_status_changed";
-  lifecycle: "starting" | "running" | "idle" | "stopped";
+  lifecycle: "starting" | "running" | "idle" | "stopped" | "closed";
 }
 
 export interface PrOpenedEvent extends RuntimeEventBase {
@@ -54,7 +54,8 @@ export function parseRuntimeEvent(raw: unknown): RuntimeEvent | null {
       return event.lifecycle === "starting" ||
         event.lifecycle === "running" ||
         event.lifecycle === "idle" ||
-        event.lifecycle === "stopped"
+        event.lifecycle === "stopped" ||
+        event.lifecycle === "closed"
         ? {
             worktreeId: event.worktreeId,
             type: event.type,

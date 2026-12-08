@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opencodeSessionsPath } from "../agents/opencode";
@@ -17,6 +17,14 @@ async function writeControlEnv(agentCtlPath: string, controlUrl: string): Promis
       "",
     ].join("\n"),
   );
+}
+
+/** Replace agentctl with a script that logs its arguments, one call per line. */
+async function stubAgentCtl(agentCtlPath: string): Promise<string> {
+  const logPath = `${agentCtlPath}.calls`;
+  await Bun.write(agentCtlPath, `#!/bin/sh\necho "$*" >> '${logPath}'\n`);
+  await chmod(agentCtlPath, 0o755);
+  return logPath;
 }
 
 describe("ensureAgentRuntimeArtifacts", () => {
@@ -126,6 +134,68 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const loaded = (await import(artifacts.piExtensionPath)) as { default?: unknown };
     expect(typeof loaded.default).toBe("function");
+  });
+
+  it("reports pi's session start as closed, not as waiting for input", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
+    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
+    tempDirs.push(gitDir, worktreePath);
+
+    await ensureWorktreeStorageDirs(gitDir);
+    const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+    const logPath = await stubAgentCtl(artifacts.agentCtlPath);
+
+    const handlers = new Map<string, () => Promise<void>>();
+    const loaded = (await import(artifacts.piExtensionPath)) as {
+      default: (pi: { on: (event: string, handler: () => Promise<void>) => void }) => void;
+    };
+    loaded.default({ on: (event, handler) => handlers.set(event, handler) });
+    await handlers.get("session_start")?.();
+
+    expect(await Bun.file(logPath).text()).toBe("status-changed --lifecycle closed --best-effort\n");
+  });
+
+  it("reports opencode's start as closed, not as waiting for input", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
+    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
+    tempDirs.push(gitDir, worktreePath);
+
+    await ensureWorktreeStorageDirs(gitDir);
+    const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+    const logPath = await stubAgentCtl(artifacts.agentCtlPath);
+
+    const loaded = (await import(artifacts.opencodePluginPath)) as { WebmuxBridge: () => Promise<unknown> };
+    await loaded.WebmuxBridge();
+
+    expect(await Bun.file(logPath).text()).toBe("status-changed --lifecycle closed --best-effort\n");
+  });
+
+  it("reports Codex's session start as closed, not as waiting for input", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
+    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
+    tempDirs.push(gitDir, worktreePath);
+    let capturedPayload: unknown;
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        capturedPayload = await request.json();
+        return Response.json({ ok: true });
+      },
+    });
+
+    try {
+      await ensureWorktreeStorageDirs(gitDir);
+      const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+      await writeControlEnv(artifacts.agentCtlPath, `http://127.0.0.1:${server.port}/runtime-events`);
+
+      const process = Bun.spawn([artifacts.agentCtlPath, "codex-session-start"], { stdout: "pipe", stderr: "pipe" });
+
+      expect(await process.exited).toBe(0);
+      expect(capturedPayload).toEqual({ type: "agent_status_changed", worktreeId: "worktree-1", lifecycle: "closed" });
+    } finally {
+      server.stop(true);
+    }
   });
 
   it("detects PR creation from pi's pi-post-tool-use payloads", async () => {
