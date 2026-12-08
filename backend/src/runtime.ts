@@ -98,6 +98,7 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     portRegistrations,
     hasMergedPr: (worktreeId) =>
       projectRuntime.getWorktree(worktreeId)?.prs.some((pr) => pr.state === "merged") ?? false,
+    resetAgentLifecycle: (worktreeId) => projectRuntime.resetAgentLifecycle(worktreeId),
     hooks,
     autoName,
     onCreateProgress: (progress) => {

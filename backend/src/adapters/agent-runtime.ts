@@ -48,7 +48,7 @@ def build_parser():
     subparsers.add_parser("agent-stopped")
 
     status_changed = subparsers.add_parser("status-changed")
-    status_changed.add_argument("--lifecycle", choices=["starting", "running", "idle", "stopped", "closed"], required=True)
+    status_changed.add_argument("--lifecycle", choices=["starting", "running", "idle", "stopped"], required=True)
     status_changed.add_argument("--best-effort", action="store_true")
 
     pr_opened = subparsers.add_parser("pr-opened")
@@ -61,7 +61,6 @@ def build_parser():
     subparsers.add_parser("claude-post-tool-use")
     subparsers.add_parser("opencode-post-tool-use")
     subparsers.add_parser("pi-post-tool-use")
-    subparsers.add_parser("codex-session-start")
     subparsers.add_parser("codex-user-prompt-submit")
     subparsers.add_parser("codex-permission-request")
     subparsers.add_parser("codex-post-tool-use")
@@ -188,10 +187,6 @@ def main():
     if missing:
         print(f"missing control env keys: {', '.join(missing)}", file=sys.stderr)
         return 1
-
-    if parsed.command == "codex-session-start":
-        send_payload(build_payload("status-changed", argparse.Namespace(lifecycle="closed"), control_env), control_env)
-        return 0
 
     if parsed.command == "codex-user-prompt-submit":
         send_payload(build_payload("status-changed", argparse.Namespace(lifecycle="running"), control_env), control_env)

@@ -183,6 +183,8 @@ export interface LifecycleServiceDependencies {
   portRegistrations: { releaseWorktree(projectDir: string, worktreeId: string): void };
   /** Whether the worktree has a merged PR, which makes its commits safe to drop. */
   hasMergedPr: (worktreeId: string) => boolean;
+  /** Clears the agent status left by the worktree's previous agent before a new one launches. */
+  resetAgentLifecycle: (worktreeId: string) => void;
   hooks: LifecycleHookRunner;
   autoName: AutoNameGenerator;
   onCreateProgress?: (progress: CreateWorktreeProgress) => void | Promise<void>;
@@ -1252,6 +1254,7 @@ export class LifecycleService {
     source?: WorktreeSource;
     resumeConversationId?: string;
   }): Promise<void> {
+    this.deps.resetAgentLifecycle(input.initialized.meta.worktreeId);
     if (isDockerProfile(input.profile)) {
       const containerName = await this.deps.docker.launchContainer({
         branch: input.branch,

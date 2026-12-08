@@ -22,6 +22,7 @@ async function writeControlEnv(agentCtlPath: string, controlUrl: string): Promis
 /** Replace agentctl with a script that logs its arguments, one call per line. */
 async function stubAgentCtl(agentCtlPath: string): Promise<string> {
   const logPath = `${agentCtlPath}.calls`;
+  await Bun.write(logPath, "");
   await Bun.write(agentCtlPath, `#!/bin/sh\necho "$*" >> '${logPath}'\n`);
   await chmod(agentCtlPath, 0o755);
   return logPath;
@@ -69,7 +70,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
-        SessionStart?: Array<{ matcher?: string; hooks?: Array<{ command?: string; timeout?: number }> }>;
+        SessionStart?: unknown;
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
         PermissionRequest?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
         PreToolUse?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
@@ -78,8 +79,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
       };
     };
 
-    expect(codexHooks.hooks?.SessionStart?.[0]?.matcher).toBe("startup|resume|clear");
-    expect(codexHooks.hooks?.SessionStart?.[0]?.hooks?.[0]?.command).toContain("codex-session-start");
+    expect(codexHooks.hooks?.SessionStart).toBeUndefined();
     expect(codexHooks.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command).toContain("codex-user-prompt-submit");
     expect(codexHooks.hooks?.PermissionRequest?.[0]?.hooks?.[0]?.command).toContain("codex-permission-request");
     expect(codexHooks.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command).toContain("status-changed --lifecycle running");
@@ -136,7 +136,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(typeof loaded.default).toBe("function");
   });
 
-  it("reports pi's session start as closed, not as waiting for input", async () => {
+  it("reports nothing when pi starts, so a fresh pi does not read as waiting for input", async () => {
     const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
     tempDirs.push(gitDir, worktreePath);
@@ -152,10 +152,10 @@ describe("ensureAgentRuntimeArtifacts", () => {
     loaded.default({ on: (event, handler) => handlers.set(event, handler) });
     await handlers.get("session_start")?.();
 
-    expect(await Bun.file(logPath).text()).toBe("status-changed --lifecycle closed --best-effort\n");
+    expect(await Bun.file(logPath).text()).toBe("");
   });
 
-  it("reports opencode's start as closed, not as waiting for input", async () => {
+  it("reports nothing when opencode starts, so a fresh opencode does not read as waiting for input", async () => {
     const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
     tempDirs.push(gitDir, worktreePath);
@@ -167,35 +167,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     const loaded = (await import(artifacts.opencodePluginPath)) as { WebmuxBridge: () => Promise<unknown> };
     await loaded.WebmuxBridge();
 
-    expect(await Bun.file(logPath).text()).toBe("status-changed --lifecycle closed --best-effort\n");
-  });
-
-  it("reports Codex's session start as closed, not as waiting for input", async () => {
-    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
-    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
-    tempDirs.push(gitDir, worktreePath);
-    let capturedPayload: unknown;
-
-    const server = Bun.serve({
-      port: 0,
-      async fetch(request) {
-        capturedPayload = await request.json();
-        return Response.json({ ok: true });
-      },
-    });
-
-    try {
-      await ensureWorktreeStorageDirs(gitDir);
-      const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
-      await writeControlEnv(artifacts.agentCtlPath, `http://127.0.0.1:${server.port}/runtime-events`);
-
-      const process = Bun.spawn([artifacts.agentCtlPath, "codex-session-start"], { stdout: "pipe", stderr: "pipe" });
-
-      expect(await process.exited).toBe(0);
-      expect(capturedPayload).toEqual({ type: "agent_status_changed", worktreeId: "worktree-1", lifecycle: "closed" });
-    } finally {
-      server.stop(true);
-    }
+    expect(await Bun.file(logPath).text()).toBe("");
   });
 
   it("detects PR creation from pi's pi-post-tool-use payloads", async () => {
@@ -296,7 +268,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     }
   });
 
-  it("preserves non-webmux Codex hooks when refreshing generated hooks", async () => {
+  it("preserves non-webmux Codex hooks and drops stale generated ones when refreshing", async () => {
     const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
     tempDirs.push(gitDir, worktreePath);
@@ -309,6 +281,17 @@ describe("ensureAgentRuntimeArtifacts", () => {
       JSON.stringify(
         {
           hooks: {
+            SessionStart: [
+              {
+                matcher: "startup|resume|clear",
+                hooks: [
+                  {
+                    type: "command",
+                    command: `${join(gitDir, "webmux", "webmux-agentctl")} codex-session-start`,
+                  },
+                ],
+              },
+            ],
             UserPromptSubmit: [
               {
                 hooks: [
@@ -353,9 +336,11 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
+        SessionStart?: unknown;
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string }> }>;
       };
     };
+    expect(codexHooks.hooks?.SessionStart).toBeUndefined();
     const commands =
       codexHooks.hooks?.UserPromptSubmit?.flatMap((group) => group.hooks?.map((hook) => hook.command ?? "") ?? []) ??
       [];
