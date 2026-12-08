@@ -33,6 +33,18 @@ describe("ProjectRuntime", () => {
     expect(state.prs).toEqual([]);
   });
 
+  it("resets the agent lifecycle left by a previous agent, ignoring unknown worktrees", () => {
+    const runtime = new ProjectRuntime();
+    runtime.upsertWorktree({ worktreeId: "wt_search", branch: "feature/search", path: "/repo/search" });
+    runtime.applyEvent({ worktreeId: "wt_search", type: "runtime_error", message: "boom" });
+
+    runtime.resetAgentLifecycle("wt_search");
+    runtime.resetAgentLifecycle("wt_unknown");
+
+    expect(runtime.getWorktree("wt_search")?.agent.lifecycle).toBe("closed");
+    expect(runtime.getWorktree("wt_search")?.agent.lastError).toBeNull();
+  });
+
   it("applies runtime events to an existing worktree", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({

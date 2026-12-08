@@ -389,6 +389,7 @@ function makeLifecycleService(
     reconciliation,
     portRegistrations,
     hasMergedPr,
+    resetAgentLifecycle: (worktreeId) => runtime.resetAgentLifecycle(worktreeId),
     hooks,
     autoName,
     onCreateProgress: createCallbacks.onProgress,
@@ -1315,6 +1316,22 @@ describe("LifecycleService", () => {
     expect(agentCommand).not.toContain("--append-system-prompt");
     expect(agentCommand).not.toContain("Database:");
     expect(agentCommand).not.toContain("fix the tests");
+  });
+
+  it("resets the agent status left by the previous agent when reopening a worktree", async () => {
+    const repoRoot = await initRepo();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
+
+    await lifecycle.createWorktree({ branch: "feature-reset-status" });
+    const worktreeId = await worktreeIdOf(repoRoot, "feature-reset-status");
+    runtime.applyEvent({ type: "agent_status_changed", worktreeId, lifecycle: "running" });
+
+    await lifecycle.closeWorktree(worktreeId);
+    await lifecycle.openWorktree(worktreeId);
+
+    expect(runtime.getWorktree(worktreeId)?.agent.lifecycle).toBe("closed");
   });
 
   it("reopens a managed codex worktree with codex resume --last", async () => {

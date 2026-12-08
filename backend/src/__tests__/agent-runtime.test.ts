@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opencodeSessionsPath } from "../agents/opencode";
@@ -17,6 +17,15 @@ async function writeControlEnv(agentCtlPath: string, controlUrl: string): Promis
       "",
     ].join("\n"),
   );
+}
+
+/** Replace agentctl with a script that logs its arguments, one call per line. */
+async function stubAgentCtl(agentCtlPath: string): Promise<string> {
+  const logPath = `${agentCtlPath}.calls`;
+  await Bun.write(logPath, "");
+  await Bun.write(agentCtlPath, `#!/bin/sh\necho "$*" >> '${logPath}'\n`);
+  await chmod(agentCtlPath, 0o755);
+  return logPath;
 }
 
 describe("ensureAgentRuntimeArtifacts", () => {
@@ -61,7 +70,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
-        SessionStart?: Array<{ matcher?: string; hooks?: Array<{ command?: string; timeout?: number }> }>;
+        SessionStart?: unknown;
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
         PermissionRequest?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
         PreToolUse?: Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>;
@@ -70,8 +79,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
       };
     };
 
-    expect(codexHooks.hooks?.SessionStart?.[0]?.matcher).toBe("startup|resume|clear");
-    expect(codexHooks.hooks?.SessionStart?.[0]?.hooks?.[0]?.command).toContain("codex-session-start");
+    expect(codexHooks.hooks?.SessionStart).toBeUndefined();
     expect(codexHooks.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command).toContain("codex-user-prompt-submit");
     expect(codexHooks.hooks?.PermissionRequest?.[0]?.hooks?.[0]?.command).toContain("codex-permission-request");
     expect(codexHooks.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command).toContain("status-changed --lifecycle running");
@@ -126,6 +134,40 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const loaded = (await import(artifacts.piExtensionPath)) as { default?: unknown };
     expect(typeof loaded.default).toBe("function");
+  });
+
+  it("reports nothing when pi starts, so a fresh pi does not read as waiting for input", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
+    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
+    tempDirs.push(gitDir, worktreePath);
+
+    await ensureWorktreeStorageDirs(gitDir);
+    const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+    const logPath = await stubAgentCtl(artifacts.agentCtlPath);
+
+    const handlers = new Map<string, () => Promise<void>>();
+    const loaded = (await import(artifacts.piExtensionPath)) as {
+      default: (pi: { on: (event: string, handler: () => Promise<void>) => void }) => void;
+    };
+    loaded.default({ on: (event, handler) => handlers.set(event, handler) });
+    await handlers.get("session_start")?.();
+
+    expect(await Bun.file(logPath).text()).toBe("");
+  });
+
+  it("reports nothing when opencode starts, so a fresh opencode does not read as waiting for input", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
+    const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
+    tempDirs.push(gitDir, worktreePath);
+
+    await ensureWorktreeStorageDirs(gitDir);
+    const artifacts = await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+    const logPath = await stubAgentCtl(artifacts.agentCtlPath);
+
+    const loaded = (await import(artifacts.opencodePluginPath)) as { WebmuxBridge: () => Promise<unknown> };
+    await loaded.WebmuxBridge();
+
+    expect(await Bun.file(logPath).text()).toBe("");
   });
 
   it("detects PR creation from pi's pi-post-tool-use payloads", async () => {
@@ -226,7 +268,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     }
   });
 
-  it("preserves non-webmux Codex hooks when refreshing generated hooks", async () => {
+  it("preserves non-webmux Codex hooks and drops stale generated ones when refreshing", async () => {
     const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
     tempDirs.push(gitDir, worktreePath);
@@ -239,6 +281,17 @@ describe("ensureAgentRuntimeArtifacts", () => {
       JSON.stringify(
         {
           hooks: {
+            SessionStart: [
+              {
+                matcher: "startup|resume|clear",
+                hooks: [
+                  {
+                    type: "command",
+                    command: `${join(gitDir, "webmux", "webmux-agentctl")} codex-session-start`,
+                  },
+                ],
+              },
+            ],
             UserPromptSubmit: [
               {
                 hooks: [
@@ -283,9 +336,11 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
     const codexHooks = (await Bun.file(artifacts.codexHooksPath).json()) as {
       hooks?: {
+        SessionStart?: unknown;
         UserPromptSubmit?: Array<{ hooks?: Array<{ command?: string }> }>;
       };
     };
+    expect(codexHooks.hooks?.SessionStart).toBeUndefined();
     const commands =
       codexHooks.hooks?.UserPromptSubmit?.flatMap((group) => group.hooks?.map((hook) => hook.command ?? "") ?? []) ??
       [];

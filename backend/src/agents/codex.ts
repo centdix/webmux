@@ -66,18 +66,6 @@ function buildCodexHookSettings(input: { agentCtlPath: string }): HookConfigFile
   const statusCommand = `${quoteShell(input.agentCtlPath)} status-changed --lifecycle running --best-effort`;
   return {
     hooks: {
-      SessionStart: [
-        {
-          matcher: "startup|resume|clear",
-          hooks: [
-            {
-              type: "command",
-              command: `${quoteShell(input.agentCtlPath)} codex-session-start`,
-              timeout: 30,
-            },
-          ],
-        },
-      ],
       UserPromptSubmit: [
         {
           hooks: [
@@ -176,14 +164,20 @@ async function mergeCodexHooksFile(
     existing = {};
   }
 
+  // Webmux groups are dropped from every event, so one webmux no longer generates goes away too.
   const existingHooks = isRecord(existing.hooks) ? existing.hooks : {};
-  const mergedHooks: Record<string, unknown> = { ...existingHooks };
+  const mergedHooks: Record<string, unknown> = {};
+  for (const [eventName, eventGroups] of Object.entries(existingHooks)) {
+    if (!Array.isArray(eventGroups)) {
+      mergedHooks[eventName] = eventGroups;
+      continue;
+    }
+    const preservedGroups = eventGroups.filter((group) => !isWebmuxHookGroup(group, agentCtlPath));
+    if (preservedGroups.length > 0) mergedHooks[eventName] = preservedGroups;
+  }
   for (const [eventName, groups] of Object.entries(hookSettings)) {
-    const eventGroups = existingHooks[eventName];
-    const preservedGroups = Array.isArray(eventGroups)
-      ? eventGroups.filter((group) => !isWebmuxHookGroup(group, agentCtlPath))
-      : [];
-    mergedHooks[eventName] = [...preservedGroups, ...groups];
+    const preservedGroups = mergedHooks[eventName];
+    mergedHooks[eventName] = [...(Array.isArray(preservedGroups) ? preservedGroups : []), ...groups];
   }
 
   await Bun.write(hooksPath, JSON.stringify({ ...existing, hooks: mergedHooks }, null, 2) + "\n");

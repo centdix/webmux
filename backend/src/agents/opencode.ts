@@ -110,10 +110,6 @@ function notify(args, payload) {
 }
 
 export const WebmuxBridge = async () => {
-  // Runs once per opencode start, including \`--session\`/\`--continue\` resumes, which emit
-  // no session events until the first turn. This is the "agent is up" signal.
-  reportLifecycle(["status-changed", "--lifecycle", "idle", "--best-effort"], "idle")
-
   return {
     event: async ({ event }) => {
       const props = event.properties

@@ -198,6 +198,14 @@ export class ProjectRuntime {
     return state;
   }
 
+  /** Forget the lifecycle reported by the worktree's previous agent: a freshly launched one has no turn yet. */
+  resetAgentLifecycle(worktreeId: string): void {
+    const state = this.worktrees.get(worktreeId);
+    if (!state) return;
+    state.agent.lifecycle = "closed";
+    state.agent.lastError = null;
+  }
+
   applyEvent(event: RuntimeEvent, now?: () => Date): ManagedWorktreeRuntimeState {
     const state = this.requireWorktree(event.worktreeId);
     const timestamp = isoNow(now);
