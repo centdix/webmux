@@ -469,6 +469,11 @@
     }
   });
 
+  // Every path that selects a worktree (row, project switch, removal, hash) marks it read.
+  $effect(() => {
+    if (selection.selected) notifications.markRead(selection.selected);
+  });
+
   $effect(() => {
     const present = new Set(store.projects.flatMap((entry) => entry.worktrees.map(worktreeKey)));
     actions.pruneTerminalRevisions(present);
@@ -706,7 +711,6 @@
     if (pendingCreate && pendingCreate.project !== target.project) cancelCreateAutoSelect();
     revealWorktreeInFilters(target);
     selection.select(target);
-    notifications.markRead(target);
     if (isMobile) sidebarOpen = false;
   }
 

@@ -1020,6 +1020,34 @@ describe("App create selection", () => {
     await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
   });
 
+  it("marks read the remembered worktree a project switch reselects", async () => {
+    let onNotification: ((notification: AppNotification) => void) | undefined;
+    vi.mocked(subscribeNotifications).mockImplementation((handleNotification) => {
+      onNotification = handleNotification;
+      return () => {};
+    });
+    useThreeProjects();
+    otherProjects.list[0].worktrees = [
+      createWorktree("main", { project: "images", agent: "idle" }),
+      createWorktree("feature/img", { project: "images", agent: "done", mux: "✓" }),
+    ];
+    localStorage.setItem("wt-last-selected-worktree:images", "wt-feature/img");
+
+    renderApp();
+    await screen.findByTitle("main");
+    onNotification?.(
+      createAppNotification({ id: 1, project: "images", worktreeId: "wt-feature/img", branch: "feature/img" }),
+    );
+    const rail = screen.getByRole("navigation", { name: "Projects" });
+    expect(await within(rail).findByRole("button", { name: "images · 1 needs you" })).toBeInTheDocument();
+
+    await chooseProject("images");
+
+    await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
+    expect(rowButton("feature/img")).not.toHaveAttribute("title", expect.stringContaining("Finished, unread"));
+    expect(within(rail).getByRole("button", { name: "images" })).toBeInTheDocument();
+  });
+
   it("falls back to the first row when coming back to a project whose remembered worktree is gone", async () => {
     useThreeProjects();
     localStorage.setItem("wt-last-selected-worktree:images", "wt-feature/removed");
