@@ -63,7 +63,7 @@ import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
 import type { ReconciliationService } from "./reconciliation-service";
 import { findWindow, labelWorktreeBranch, makeUnmanagedWorktreeId, resolveWorktreeId } from "./worktree-identity";
-import { buildTmuxPaneSystemPrompt, ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "./session-service";
+import { ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "./session-service";
 import { buildWebmuxCliSystemPrompt } from "./port-prompt";
 import { ArchiveStateService } from "./archive-state-service";
 import type { ResolvedWorktreeCreationProgress, WorktreeCreationProgress } from "./worktree-creation-service";
@@ -1320,12 +1320,8 @@ export class LifecycleService {
         : undefined;
     const oneshotPrompt =
       input.launchMode === "fresh" && input.source === "oneshot" ? this.deps.config.oneshot.systemPrompt : undefined;
-    const tmuxPanePrompt =
-      input.launchMode === "fresh" && input.profile.runtime === "host"
-        ? buildTmuxPaneSystemPrompt(input.profile.panes)
-        : undefined;
     const webmuxCliPrompt = input.launchMode === "fresh" ? buildWebmuxCliSystemPrompt() : undefined;
-    const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, webmuxCliPrompt, oneshotPrompt].filter(
+    const systemPromptParts = [baseSystemPrompt, webmuxCliPrompt, oneshotPrompt].filter(
       (part): part is string => part !== undefined && part.length > 0,
     );
     return systemPromptParts.length > 0 ? systemPromptParts.join("\n\n") : undefined;

@@ -700,7 +700,7 @@ describe("LifecycleService", () => {
     expect(agentCommand).not.toContain("Database:");
   });
 
-  it("injects sibling pane capture commands into fresh host agent launches", async () => {
+  it("injects the webmux pane instructions into fresh host agent launches", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
@@ -718,7 +718,12 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
 
     expect(agentCommand).toContain(path);
-    expect(text).toContain("`shell` (shell)");
+    expect(text).toContain("webmux pane add <label> -- <command>");
+    expect(text).not.toContain("webmux-managed tmux window");
+    expect(text).not.toContain("tmux capture-pane");
+    expect(text).not.toContain("tmux split-window");
+    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
+    expect(text).toContain("webmux artifact add <path>");
   });
 
   it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {
@@ -745,10 +750,10 @@ describe("LifecycleService", () => {
     const { text } = await systemPromptOf(repoRoot, "feature/oneshot-prompt");
 
     expect(text).toContain("base profile prompt");
-    expect(text).toContain("webmux-managed tmux window");
+    expect(text).toContain("webmux pane add <label>");
     expect(text).toContain("complete the task autonomously");
-    expect(text.indexOf("base profile prompt")).toBeLessThan(text.indexOf("webmux-managed tmux window"));
-    expect(text.indexOf("webmux-managed tmux window")).toBeLessThan(text.indexOf("complete the task autonomously"));
+    expect(text.indexOf("base profile prompt")).toBeLessThan(text.indexOf("webmux pane add <label>"));
+    expect(text.indexOf("webmux pane add <label>")).toBeLessThan(text.indexOf("complete the task autonomously"));
   });
 
   it("does not append the oneshot system prompt for ui-sourced worktrees", async () => {
@@ -1900,7 +1905,7 @@ describe("LifecycleService", () => {
     expect(agentCommand).not.toContain("docker exec");
   });
 
-  it("does not inject host tmux instructions into docker agent launches", async () => {
+  it("injects the webmux pane instructions into docker agent launches", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
@@ -1932,7 +1937,10 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature-sandbox-pane-context");
 
     expect(agentCommand).toContain(path);
+    expect(text).toContain("webmux pane add <label> -- <command>");
     expect(text).not.toContain("webmux-managed tmux window");
+    expect(text).not.toContain("tmux capture-pane");
+    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
   });
 
   it("refreshes docker control env with the loopback callback when reopening", async () => {

@@ -6,15 +6,11 @@ import {
   type TmuxBatch,
   type TmuxGateway,
 } from "../adapters/tmux";
-import {
-  buildTmuxPaneSystemPrompt,
-  ensureSessionLayout,
-  isWorktreeOpen,
-  planSessionLayout,
-} from "../services/session-service";
+import { ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "../services/session-service";
 import {
   buildArtifactSystemPrompt,
   buildCliConventionsSystemPrompt,
+  buildPaneSystemPrompt,
   buildPortRegistrationSystemPrompt,
   buildWebmuxCliSystemPrompt,
 } from "../services/port-prompt";
@@ -104,67 +100,6 @@ class FakeTmuxGateway implements TmuxGateway {
   }
 }
 
-describe("buildTmuxPaneSystemPrompt", () => {
-  it("addresses each non-agent pane by label lookup rather than by index", () => {
-    const prompt = buildTmuxPaneSystemPrompt([
-      { id: "agent", kind: "agent", focus: true },
-      { id: "backend", kind: "command", command: "bun run dev" },
-      { id: "frontend", kind: "shell" },
-    ]);
-
-    expect(prompt).toContain(
-      '- `backend` (command): `pane=$(tmux list-panes -t "$TMUX_PANE" ' +
-        `-f '#{==:#{${WM_PANE_ID_OPTION}},backend}' -F '#{pane_id}') ` +
-        '&& tmux capture-pane -p -S -50 -t "${pane:?backend pane not found}"`',
-    );
-    expect(prompt).toContain(
-      '- `frontend` (shell): `pane=$(tmux list-panes -t "$TMUX_PANE" ' +
-        `-f '#{==:#{${WM_PANE_ID_OPTION}},frontend}' -F '#{pane_id}') ` +
-        '&& tmux capture-pane -p -S -50 -t "${pane:?frontend pane not found}"`',
-    );
-    // The agent's own pane is not something it should be capturing from.
-    expect(prompt).not.toContain("`agent` (agent)");
-    // Index-based targeting is the bug this replaces: a split renumbers every pane after it.
-    expect(prompt).not.toContain("#{window_name}').1");
-  });
-
-  it("never targets a capture at an unguarded label lookup", () => {
-    const prompt = buildTmuxPaneSystemPrompt([
-      { id: "agent", kind: "agent", focus: true },
-      { id: "backend", kind: "command", command: "bun run dev" },
-    ]);
-
-    // A label resolving to nothing collapses `-t "$(lookup)"` to `-t ""`, which tmux resolves to the
-    // calling pane: the agent silently captures its own output, exit code 0.
-    expect(prompt).not.toContain('-t "$(tmux list-panes');
-  });
-
-  it("documents pane creation even when the profile has no other panes", () => {
-    const prompt = buildTmuxPaneSystemPrompt([{ id: "agent", kind: "agent", focus: true }]);
-
-    // No right-hand column yet: open one horizontally off the agent's own pane.
-    expect(prompt).toContain('tmux split-window -d -h -l 35% -c "$PWD" -t "$TMUX_PANE" -P -F \'#{pane_id}\'');
-    // A column already exists: stack under its rightmost pane, leaving the agent's pane alone.
-    expect(prompt).toContain('tmux split-window -d -v -l 50% -c "$PWD" -t "$right" -P -F \'#{pane_id}\'');
-    expect(prompt).toContain(
-      'right=$(tmux list-panes -t "$TMUX_PANE" -F \'#{pane_left} #{pane_id}\' | sort -rn | head -1 | cut -d" " -f2)',
-    );
-    expect(prompt).not.toContain("can be inspected");
-  });
-
-  it("never launches a created pane's command as the pane process", () => {
-    const prompt = buildTmuxPaneSystemPrompt([{ id: "agent", kind: "agent", focus: true }]);
-
-    // A command passed to split-window becomes the pane's process, so tmux destroys the pane — and
-    // its scrollback — as soon as that process exits or takes a Ctrl-C. send-keys into a shell pane
-    // survives both.
-    expect(prompt).toContain("tmux send-keys -t %7 -l -- 'your-command'; tmux send-keys -t %7 C-m");
-    expect(prompt).not.toContain("-F '#{pane_id}' 'your-command'");
-    // The agent's own pane must never be the thing that gets split vertically.
-    expect(prompt).not.toContain('-v -l 25% -c "$PWD" -t "$TMUX_PANE"');
-  });
-});
-
 describe("buildPortRegistrationSystemPrompt", () => {
   it("tells the agent to get server ports from webmux", () => {
     const prompt = buildPortRegistrationSystemPrompt();
@@ -174,11 +109,19 @@ describe("buildPortRegistrationSystemPrompt", () => {
     expect(prompt).toContain("`webmux port rm <label>`");
     expect(prompt).toContain("`webmux port get web --keep`");
   });
+});
 
-  it("is kept out of the tmux pane instructions", () => {
-    const prompt = buildTmuxPaneSystemPrompt([{ id: "agent", kind: "agent", focus: true }]);
+describe("buildPaneSystemPrompt", () => {
+  it("tells the agent to run long-lived processes in webmux panes", () => {
+    const prompt = buildPaneSystemPrompt();
 
-    expect(prompt).not.toContain("webmux port");
+    expect(prompt).toContain("`webmux pane add <label> -- <command>`");
+    expect(prompt).toContain("`webmux pane add web -- 'PORT=$(webmux port get web) bun run dev'`");
+    expect(prompt).toContain("`webmux pane read <label> [--lines N]`");
+    expect(prompt).toContain("`webmux pane ls`");
+    expect(prompt).toContain("`webmux pane rm <label>`");
+    expect(prompt).not.toContain("tmux split-window");
+    expect(prompt).not.toContain("tmux capture-pane");
   });
 });
 
@@ -188,9 +131,14 @@ describe("buildArtifactSystemPrompt", () => {
     expect(buildArtifactSystemPrompt()).toContain("Put that link in your reply");
   });
 
-  it("is part of the webmux CLI prompt, after the port instructions", () => {
+  it("is part of the webmux CLI prompt, after the port and pane instructions", () => {
     expect(buildWebmuxCliSystemPrompt()).toBe(
-      `${buildPortRegistrationSystemPrompt()}\n\n${buildArtifactSystemPrompt()}\n\n${buildCliConventionsSystemPrompt()}`,
+      [
+        buildPortRegistrationSystemPrompt(),
+        buildPaneSystemPrompt(),
+        buildArtifactSystemPrompt(),
+        buildCliConventionsSystemPrompt(),
+      ].join("\n\n"),
     );
     expect(buildCliConventionsSystemPrompt()).toContain("`webmux help --json`");
     expect(buildCliConventionsSystemPrompt()).toContain("--no-focus");

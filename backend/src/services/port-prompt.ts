@@ -7,6 +7,15 @@ export function buildPortRegistrationSystemPrompt(): string {
   ].join("\n");
 }
 
+export function buildPaneSystemPrompt(): string {
+  return [
+    "For a long-lived process the user should watch (dev server, log tail, watcher), run it in a pane instead of blocking a tool call or backgrounding it invisibly: `webmux pane add <label> -- <command>`, e.g. `webmux pane add web -- 'PORT=$(webmux port get web) bun run dev'`.",
+    "- `add` fails if that label is still running (`webmux pane rm <label>` first). If the command exits right away, `add` fails and shows its exit code and last lines.",
+    "- `webmux pane read <label> [--lines N]` prints `[running]` or `[exited (N)]`, then the last lines (crash output included). `webmux pane ls` lists the panes, including the profile's (agent, shell, …).",
+    "- `webmux pane rm <label>` stops the process and closes the pane.",
+  ].join("\n");
+}
+
 export function buildArtifactSystemPrompt(): string {
   return [
     'For a plan, a report, a long explanation (more than a screen) or anything a diagram or table makes clearer, write it to a file (Markdown or HTML) and register it with `webmux artifact add <path> [--title "…"]`: it prints the artifact id, then a link that opens it in the webmux dashboard viewer.',
@@ -25,7 +34,10 @@ export function buildCliConventionsSystemPrompt(): string {
 
 /** The webmux CLI instructions every freshly launched agent gets. */
 export function buildWebmuxCliSystemPrompt(): string {
-  return [buildPortRegistrationSystemPrompt(), buildArtifactSystemPrompt(), buildCliConventionsSystemPrompt()].join(
-    "\n\n",
-  );
+  return [
+    buildPortRegistrationSystemPrompt(),
+    buildPaneSystemPrompt(),
+    buildArtifactSystemPrompt(),
+    buildCliConventionsSystemPrompt(),
+  ].join("\n\n");
 }
