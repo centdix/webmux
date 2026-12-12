@@ -1,7 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { WorktreeBusyError } from "../services/lifecycle-service";
 import { WorktreeBusyGuards } from "../services/worktree-busy-guards";
-import { resolveRouteWorktree } from "../services/worktree-route-resolver";
+import { resolveRouteWorktree, resolveRouteWorktreeId } from "../services/worktree-route-resolver";
 
 function makeDeps(
   initial: Record<string, string>,
@@ -214,5 +214,36 @@ describe("WorktreeBusyGuards", () => {
     const guards = new WorktreeBusyGuards(() => true);
 
     await expect(guards.withRemoving("wt-a", "feature/a", async () => {})).rejects.toBeInstanceOf(WorktreeBusyError);
+  });
+});
+
+describe("resolveRouteWorktreeId", () => {
+  it("returns an id still being created, without reconciling", async () => {
+    const fixture = makeDeps({}, {}, ["wt-new"]);
+
+    expect(await resolveRouteWorktreeId("wt-new", fixture.deps)).toBe("wt-new");
+    expect(fixture.reconciles).toBe(0);
+  });
+
+  it("returns a known id without reconciling", async () => {
+    const fixture = makeDeps({ "wt-a": "feature/a" });
+
+    expect(await resolveRouteWorktreeId("wt-a", fixture.deps)).toBe("wt-a");
+    expect(fixture.reconciles).toBe(0);
+  });
+
+  it("answers 404 when the id is still unknown after reconciling", async () => {
+    const fixture = makeDeps({});
+
+    await expect(resolveRouteWorktreeId("missing", fixture.deps)).rejects.toMatchObject({ status: 404 });
+    expect(fixture.reconciles).toBe(1);
+  });
+
+  it("answers 409 for an id being removed after a reconcile dropped it from the runtime", async () => {
+    const fixture = makeDeps({});
+
+    await fixture.guards.withRemoving("wt-a", "feature/a", async () => {
+      await expect(resolveRouteWorktreeId("wt-a", fixture.deps)).rejects.toMatchObject({ status: 409 });
+    });
   });
 });

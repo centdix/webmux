@@ -2531,6 +2531,47 @@ describe("LifecycleService", () => {
     expect(portRegistrations.list(projectDir, kept.worktreeId)).toEqual([{ label: "web", port: 4102, keep: false }]);
   });
 
+  it("releases the ports a failing postCreate hook registered", async () => {
+    const repoRoot = await initRepo();
+    const projectDir = resolve(repoRoot);
+    let entries: PortRegistration[] = [];
+    const portRegistrations = new PortRegistrationService({
+      registry: {
+        list: () => entries,
+        replaceAll: (next) => {
+          entries = next;
+        },
+      },
+      portProbe: new FakePortProbe(),
+      canBind: () => true,
+    });
+    const hooks = new FakeHookRunner((input) => {
+      const worktreeId = input.env.WEBMUX_WORKTREE_ID ?? "";
+      portRegistrations.register({ projectDir, worktreeId, label: "app" }, { keep: true });
+      throw new Error("post-create failed");
+    });
+    const lifecycle = makeLifecycleService(
+      repoRoot,
+      new FakeTmuxGateway(),
+      new ProjectRuntime(),
+      new FakeDockerGateway(),
+      hooks,
+      TEST_CONFIG,
+      new BunGitGateway(),
+      new FakeAutoNameService(),
+      {},
+      { listSessionIds: async () => [] },
+      "http://127.0.0.1:5111",
+      portRegistrations,
+    );
+
+    await expect(lifecycle.createWorktree({ branch: "feature-ports-failed-create" })).rejects.toThrow(
+      "post-create failed",
+    );
+
+    expect(entries).toEqual([]);
+  });
+
   it("force removes a worktree that is ahead of its upstream", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();

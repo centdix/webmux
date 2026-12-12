@@ -27,7 +27,11 @@ import {
   WorktreeConversationService,
   resolveCodexAppServerLaunchContext,
 } from "./services/worktree-conversation-service";
-import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
+import {
+  resolveRouteWorktree as resolveRouteWorktreeWith,
+  resolveRouteWorktreeId as resolveRouteWorktreeIdWith,
+  type WorktreeRouteResolverDependencies,
+} from "./services/worktree-route-resolver";
 
 /** Process-wide services every served project shares: the requested server
  *  port, the port registry, the dashboard activity tracker and the Linear
@@ -116,20 +120,25 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
   };
 }
 
+function routeResolverDeps(ctx: ProjectContext): WorktreeRouteResolverDependencies<ManagedWorktreeRuntimeState> {
+  return {
+    runtime: ctx.projectRuntime,
+    reconcile: () => ctx.reconciliationService.reconcile(ctx.projectDir, { force: true }),
+    guards: ctx.busyGuards,
+  };
+}
+
 function resolveContextRouteWorktree(
   ctx: ProjectContext,
   worktreeId: string,
   requireIdle: boolean,
 ): Promise<ManagedWorktreeRuntimeState> {
-  return resolveRouteWorktreeWith(
-    worktreeId,
-    {
-      runtime: ctx.projectRuntime,
-      reconcile: () => ctx.reconciliationService.reconcile(ctx.projectDir, { force: true }),
-      guards: ctx.busyGuards,
-    },
-    { requireIdle },
-  );
+  return resolveRouteWorktreeWith(worktreeId, routeResolverDeps(ctx), { requireIdle });
+}
+
+/** A route's worktree id, also while the worktree is still being created. */
+export async function resolveRouteWorktreeId(ctx: ProjectContext, worktreeId: string): Promise<string> {
+  return await resolveRouteWorktreeIdWith(worktreeId, routeResolverDeps(ctx));
 }
 
 /** A route's worktree, checked against the runtime. */

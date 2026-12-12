@@ -8,7 +8,12 @@ import {
 import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody } from "../api-validation";
 import { jsonResponse } from "../lib/http";
-import { resolveIdleRouteWorktree, resolveRouteWorktree, type ProjectContext } from "../project-context";
+import {
+  resolveIdleRouteWorktree,
+  resolveRouteWorktree,
+  resolveRouteWorktreeId,
+  type ProjectContext,
+} from "../project-context";
 import {
   deleteWorktreeArtifact,
   fetchWorktreeArtifactContent,
@@ -34,19 +39,19 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
   };
 
   async function apiListWorktreePorts(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await resolveRouteWorktreeId(ctx, id);
     return listWorktreePorts(worktreePortApiDeps, worktreeId);
   }
 
   async function apiRegisterWorktreePort(id: string, req: Request): Promise<Response> {
     const parsed = await parseJsonBody(req, RegisterWorktreePortRequestSchema);
     if (!parsed.ok) return parsed.response;
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await resolveRouteWorktreeId(ctx, id);
     return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
   }
 
   async function apiDeleteWorktreePort({ id, label }: { id: string; label: string }): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await resolveRouteWorktreeId(ctx, id);
     return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
   }
 
