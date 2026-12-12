@@ -144,13 +144,13 @@ describe("agent-service command builders", () => {
       branch: "feature",
       profileName: "default",
       yolo: true,
-      systemPrompt: "stay focused",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
       launchMode: "resume",
     });
 
     expect(command).toContain("claude --dangerously-skip-permissions --continue");
     expect(command).not.toContain("--append-system-prompt");
-    expect(command).not.toContain("stay focused");
+    expect(command).not.toContain("system-prompt.md");
     expect(command).not.toContain(" -- ");
   });
 
@@ -254,7 +254,7 @@ describe("agent-service command builders", () => {
     expect(command).not.toContain("OPENCODE_CONFIG_CONTENT");
   });
 
-  it("hands opencode a system prompt through a generated instructions file", () => {
+  it("hands opencode the system prompt file as an extra instructions file", () => {
     const command = buildAgentPaneCommand({
       agent: builtInAgent("opencode"),
       runtimeEnvPath: "/tmp/gitdir/webmux/runtime.env",
@@ -262,14 +262,11 @@ describe("agent-service command builders", () => {
       worktreePath: "/repo/__worktrees/feature",
       branch: "feature",
       profileName: "default",
-      systemPrompt: "stay focused",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
     });
 
     expect(command).toContain(
-      "printf '%s' 'stay focused' > '/repo/__worktrees/feature/.opencode/webmux-instructions.md'",
-    );
-    expect(command).toContain(
-      'OPENCODE_CONFIG_CONTENT=\'{"instructions":["/repo/__worktrees/feature/.opencode/webmux-instructions.md"]}\' opencode',
+      'OPENCODE_CONFIG_CONTENT=\'{"instructions":["/tmp/gitdir/webmux/system-prompt.md"]}\' opencode',
     );
   });
 
@@ -315,12 +312,12 @@ describe("agent-service command builders", () => {
       branch: "feature",
       profileName: "default",
       yolo: true,
-      systemPrompt: "stay focused",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
       prompt: "fix the tests",
     });
 
     expect(command).toContain(
-      "pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --append-system-prompt 'stay focused' 'fix the tests'",
+      `pi -e '/tmp/gitdir/webmux/webmux-pi-extension.js' --append-system-prompt "$(cat '/tmp/gitdir/webmux/system-prompt.md')" 'fix the tests'`,
     );
     expect(command).not.toContain("yolo");
   });
@@ -491,13 +488,13 @@ describe("agent-service command builders", () => {
       branch: "feature",
       profileName: "default",
       yolo: true,
-      systemPrompt: "stay focused",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
       launchMode: "resume",
     });
 
     expect(command).toContain("codex --enable hooks --yolo resume --last");
     expect(command).not.toContain("developer_instructions=");
-    expect(command).not.toContain("stay focused");
+    expect(command).not.toContain("system-prompt.md");
     expect(command).not.toContain(" -- ");
   });
 
@@ -567,7 +564,7 @@ describe("agent-service command builders", () => {
       worktreePath: "/repo/__worktrees/feature",
       branch: "feature",
       profileName: "default",
-      systemPrompt: "be helpful",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
     });
     expect(command).not.toContain(" -- ");
   });

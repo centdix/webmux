@@ -1,7 +1,7 @@
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import { home, type HookConfigFile, newestFirst, quoteShell, type StampedSession } from "./shared";
+import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildCodexInvocation(input: BuiltInLaunchInput): string {
@@ -18,8 +18,8 @@ function buildCodexInvocation(input: BuiltInLaunchInput): string {
     const resumeTarget = input.resumeConversationId ? ` ${quoteShell(input.resumeConversationId)}` : " --last";
     return `codex${hooksFlag}${yoloFlag} resume${resumeTarget}${promptSuffix}`;
   }
-  if (input.systemPrompt) {
-    return `codex${hooksFlag}${yoloFlag} -c ${quoteShell(`developer_instructions=${input.systemPrompt}`)}${promptSuffix}`;
+  if (input.systemPromptPath) {
+    return `codex${hooksFlag}${yoloFlag} -c developer_instructions=${shellFileContents(input.systemPromptPath)}${promptSuffix}`;
   }
   return `codex${hooksFlag}${yoloFlag}${promptSuffix}`;
 }

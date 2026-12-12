@@ -2,7 +2,7 @@ import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { encodeClaudeProjectDir } from "../adapters/claude-cli";
 import { isRecord } from "../lib/type-guards";
-import { home, type HookConfigFile, newestFirst, quoteShell, type StampedSession } from "./shared";
+import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildClaudeInvocation(input: BuiltInLaunchInput): string {
@@ -23,8 +23,8 @@ function buildClaudeInvocation(input: BuiltInLaunchInput): string {
       : " --continue";
     return `claude${yoloFlag}${resumeTarget}${promptSuffix}`;
   }
-  if (input.systemPrompt) {
-    return `claude${yoloFlag} --append-system-prompt ${quoteShell(input.systemPrompt)}${promptSuffix}`;
+  if (input.systemPromptPath) {
+    return `claude${yoloFlag} --append-system-prompt ${shellFileContents(input.systemPromptPath)}${promptSuffix}`;
   }
   return `claude${yoloFlag}${promptSuffix}`;
 }

@@ -1,5 +1,5 @@
 import { getAgentAdapter } from "../agents";
-import { quoteShell } from "../agents/shared";
+import { quoteShell, shellFileContents } from "../agents/shared";
 import type { AgentLaunchMode } from "../agents/types";
 import type { AgentDefinition } from "./agent-registry";
 import { CONTAINER_TOOLS_DIR, SANDBOX_HOME, type SandboxUser } from "../adapters/docker";
@@ -76,27 +76,30 @@ function renderCustomCommandTemplate(template: string): string {
 
 function buildCustomAgentExports(input: {
   prompt?: string;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   worktreePath: string;
   repoRoot: string;
   branch: string;
   profileName: string;
 }): string {
   const envEntries: Array<[string, string]> = [
-    [CUSTOM_AGENT_TEMPLATE_VARS.PROMPT, input.prompt ?? ""],
-    [CUSTOM_AGENT_TEMPLATE_VARS.SYSTEM_PROMPT, input.systemPrompt ?? ""],
-    [CUSTOM_AGENT_TEMPLATE_VARS.WORKTREE_PATH, input.worktreePath],
-    [CUSTOM_AGENT_TEMPLATE_VARS.REPO_PATH, input.repoRoot],
-    [CUSTOM_AGENT_TEMPLATE_VARS.BRANCH, input.branch],
-    [CUSTOM_AGENT_TEMPLATE_VARS.PROFILE, input.profileName],
+    [CUSTOM_AGENT_TEMPLATE_VARS.PROMPT, quoteShell(input.prompt ?? "")],
+    [
+      CUSTOM_AGENT_TEMPLATE_VARS.SYSTEM_PROMPT,
+      input.systemPromptPath ? shellFileContents(input.systemPromptPath) : quoteShell(""),
+    ],
+    [CUSTOM_AGENT_TEMPLATE_VARS.WORKTREE_PATH, quoteShell(input.worktreePath)],
+    [CUSTOM_AGENT_TEMPLATE_VARS.REPO_PATH, quoteShell(input.repoRoot)],
+    [CUSTOM_AGENT_TEMPLATE_VARS.BRANCH, quoteShell(input.branch)],
+    [CUSTOM_AGENT_TEMPLATE_VARS.PROFILE, quoteShell(input.profileName)],
   ];
 
-  return envEntries.map(([key, value]) => `export ${key}=${quoteShell(value)}`).join("; ");
+  return envEntries.map(([key, value]) => `export ${key}=${value}`).join("; ");
 }
 
 function buildCustomAgentInvocation(input: {
   agent: Extract<AgentDefinition, { kind: "custom" }>;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   prompt?: string;
   worktreePath: string;
   repoRoot: string;
@@ -117,7 +120,7 @@ function buildAgentInvocation(input: {
   agent: AgentDefinition;
   runtimeEnvPath: string;
   yolo?: boolean;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
   worktreePath: string;
@@ -131,7 +134,7 @@ function buildAgentInvocation(input: {
   if (input.agent.kind === "builtin") {
     return getAgentAdapter(input.agent.implementation.agent).buildCommand({
       yolo: input.yolo,
-      systemPrompt: input.systemPrompt,
+      systemPromptPath: input.systemPromptPath,
       prompt: input.prompt,
       worktreePath: input.worktreePath,
       runtimeEnvPath: input.runtimeEnvPath,
@@ -144,7 +147,7 @@ function buildAgentInvocation(input: {
 
   return buildCustomAgentInvocation({
     agent: input.agent,
-    systemPrompt: input.systemPrompt,
+    systemPromptPath: input.systemPromptPath,
     prompt: input.prompt,
     worktreePath: input.worktreePath,
     repoRoot: input.repoRoot,
@@ -162,7 +165,7 @@ function buildAgentCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
   resumeConversationId?: string;
@@ -201,7 +204,7 @@ export function buildAgentPaneCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
   resumeConversationId?: string;
@@ -235,7 +238,7 @@ export function buildDockerAgentPaneCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
-  systemPrompt?: string;
+  systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
   resumeConversationId?: string;

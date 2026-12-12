@@ -14,6 +14,7 @@ import {
   readWorktreeMeta,
   writeControlEnv,
   writeRuntimeEnv,
+  writeSystemPrompt,
   writeWorktreeMeta,
 } from "../adapters/fs";
 import { expandTemplate, getDefaultProfileName, isDockerProfile } from "../adapters/config";
@@ -1255,6 +1256,10 @@ export class LifecycleService {
     resumeConversationId?: string;
   }): Promise<void> {
     this.deps.resetAgentLifecycle(input.initialized.meta.worktreeId);
+    const systemPrompt = this.buildSystemPrompt(input);
+    const systemPromptPath = systemPrompt
+      ? await writeSystemPrompt(input.initialized.paths.gitDir, systemPrompt)
+      : undefined;
     if (isDockerProfile(input.profile)) {
       const containerName = await this.deps.docker.launchContainer({
         branch: input.branch,
@@ -1277,6 +1282,7 @@ export class LifecycleService {
           launchMode: input.launchMode,
           source: input.source,
           resumeConversationId: input.resumeConversationId,
+          systemPromptPath,
           containerName,
         }),
       );
@@ -1297,24 +1303,17 @@ export class LifecycleService {
         launchMode: input.launchMode,
         source: input.source,
         resumeConversationId: input.resumeConversationId,
+        systemPromptPath,
       }),
     );
   }
 
-  private buildSessionLayout(input: {
-    branch: string;
-    profileName: string;
+  private buildSystemPrompt(input: {
     profile: ProfileConfig;
-    agent: AgentDefinition;
     initialized: InitializeManagedWorktreeResult;
-    worktreePath: string;
-    creationPrompt?: string;
-    followUpPrompt?: string;
     launchMode: AgentLaunchMode;
     source?: WorktreeSource;
-    resumeConversationId?: string;
-    containerName?: string;
-  }) {
+  }): string | undefined {
     const baseSystemPrompt =
       input.launchMode === "fresh" && input.profile.systemPrompt
         ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
@@ -1329,7 +1328,24 @@ export class LifecycleService {
     const systemPromptParts = [baseSystemPrompt, tmuxPanePrompt, webmuxCliPrompt, oneshotPrompt].filter(
       (part): part is string => part !== undefined && part.length > 0,
     );
-    const systemPrompt = systemPromptParts.length > 0 ? systemPromptParts.join("\n\n") : undefined;
+    return systemPromptParts.length > 0 ? systemPromptParts.join("\n\n") : undefined;
+  }
+
+  private buildSessionLayout(input: {
+    branch: string;
+    profileName: string;
+    profile: ProfileConfig;
+    agent: AgentDefinition;
+    initialized: InitializeManagedWorktreeResult;
+    worktreePath: string;
+    creationPrompt?: string;
+    followUpPrompt?: string;
+    launchMode: AgentLaunchMode;
+    source?: WorktreeSource;
+    resumeConversationId?: string;
+    systemPromptPath?: string;
+    containerName?: string;
+  }) {
     // Pick the prompt source for the launch mode. Any value supplied for the
     // wrong field is silently ignored — this is the defense PR #116 added.
     const prompt = input.launchMode === "resume" ? input.followUpPrompt : input.creationPrompt;
@@ -1353,7 +1369,7 @@ export class LifecycleService {
                 branch: input.branch,
                 profileName: input.profileName,
                 yolo: input.profile.yolo === true,
-                systemPrompt,
+                systemPromptPath: input.systemPromptPath,
                 prompt,
                 launchMode: input.launchMode,
                 resumeConversationId: input.resumeConversationId,
@@ -1374,7 +1390,7 @@ export class LifecycleService {
                 branch: input.branch,
                 profileName: input.profileName,
                 yolo: input.profile.yolo === true,
-                systemPrompt,
+                systemPromptPath: input.systemPromptPath,
                 prompt,
                 launchMode: input.launchMode,
                 resumeConversationId: input.resumeConversationId,

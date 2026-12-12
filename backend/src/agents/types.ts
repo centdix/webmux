@@ -12,7 +12,8 @@ export type AgentLaunchMode = "fresh" | "resume" | "fork";
 
 export interface BuiltInLaunchInput {
   yolo?: boolean;
-  systemPrompt?: string;
+  /** File holding the system prompt, read by the launch command rather than inlined in it. */
+  systemPromptPath?: string;
   prompt?: string;
   worktreePath: string;
   runtimeEnvPath: string;
