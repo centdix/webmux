@@ -168,6 +168,15 @@ describe("AutoNameService", () => {
     );
   });
 
+  it("reports stdout too when stderr only holds a warning", async () => {
+    const { spawnImpl } = fakeSpawn("Invalid API key", 1, "connectors are disabled");
+    const service = new AutoNameService({ spawnImpl });
+
+    await expect(service.generateBranchName({ provider: "claude" }, "Fix bug")).rejects.toThrow(
+      /: connectors are disabled\nInvalid API key$/,
+    );
+  });
+
   it("returns a change-prefixed fallback branch when the real spawn path times out", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "webmux-auto-name-"));
     const claudePath = join(tempDir, "claude");

@@ -41,6 +41,7 @@ let server: Server<WsData>;
 let state: Pick<ServerState, "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore">;
 let manager: ProjectManager<{ config: { name: string } }>;
 let reloads: number;
+let registry: ProjectsRegistry;
 
 function url(path: string): string {
   return `http://localhost:${server.port}${path}`;
@@ -53,6 +54,7 @@ function addProject(path: string): Promise<Response> {
 beforeEach(() => {
   tempDir = realpathSync(mkdtempSync(join(tmpdir(), "webmux-hub-routes-")));
   reloads = 0;
+  registry = fakeRegistry();
   state = {
     apps: new Map(),
     openSockets: new Map(),
@@ -66,7 +68,7 @@ beforeEach(() => {
     }),
   };
   manager = new ProjectManager({
-    registry: fakeRegistry(),
+    registry,
     port: 5111,
     resolveRoot: (path) => path,
     createRuntime: ({ projectDir }) => ({ config: { name: `name:${projectDir}` } }),
@@ -119,6 +121,18 @@ describe("hub project routes", () => {
     expect((await second.json()).createdConfig).toBe(false);
     expect(manager.list()).toHaveLength(1);
     expect(reloads).toBe(1);
+  });
+
+  it("persists a project already served ephemerally without reloading routes", async () => {
+    Bun.spawnSync(["git", "init", "-q", tempDir]);
+    manager.addEphemeral(tempDir);
+
+    const res = await addProject(tempDir);
+
+    expect(res.status).toBe(200);
+    expect(registry.list().map((entry) => entry.path)).toEqual([tempDir]);
+    expect(manager.list()).toHaveLength(1);
+    expect(reloads).toBe(0);
   });
 
   it("removes a served project and 404s an unknown one", async () => {

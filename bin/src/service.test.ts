@@ -243,6 +243,17 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
     });
   });
 
+  it("keeps the tmux server alive across restarts with KillMode=process", () => {
+    const systemd = generateServiceFile({
+      platform: "linux",
+      webmuxPath: "/usr/local/bin/webmux",
+      serviceName: "webmux",
+      port: 5119,
+      envVars: {},
+    });
+    expect(systemd).toContain("\nKillMode=process\n");
+  });
+
   it("passes the port to serve with --server and no PORT env", () => {
     const base = { webmuxPath: "/usr/local/bin/webmux", serviceName: "webmux", port: 5119, envVars: {} };
     const systemd = generateServiceFile({ ...base, platform: "linux" });
