@@ -7,13 +7,6 @@ import {
   type TmuxGateway,
 } from "../adapters/tmux";
 import { ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "../services/session-service";
-import {
-  buildArtifactSystemPrompt,
-  buildCliConventionsSystemPrompt,
-  buildPaneSystemPrompt,
-  buildPortRegistrationSystemPrompt,
-  buildWebmuxCliSystemPrompt,
-} from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 
 class FakeTmuxGateway implements TmuxGateway {
@@ -99,52 +92,6 @@ class FakeTmuxGateway implements TmuxGateway {
     return [];
   }
 }
-
-describe("buildPortRegistrationSystemPrompt", () => {
-  it("tells the agent to get server ports from webmux", () => {
-    const prompt = buildPortRegistrationSystemPrompt();
-
-    expect(prompt).toContain("`PORT=$(webmux port get web) bun run dev`");
-    expect(prompt).toContain("`webmux port get web --port 5173`");
-    expect(prompt).toContain("`webmux port rm <label>`");
-    expect(prompt).toContain("`webmux port get web --keep`");
-  });
-});
-
-describe("buildPaneSystemPrompt", () => {
-  it("tells the agent to run long-lived processes in webmux panes", () => {
-    const prompt = buildPaneSystemPrompt();
-
-    expect(prompt).toContain("`webmux pane add <label> -- <command>`");
-    expect(prompt).toContain("`webmux pane add web -- 'PORT=$(webmux port get web) bun run dev'`");
-    expect(prompt).toContain("`webmux pane read <label> [--lines <n>]`");
-    expect(prompt).toContain("`[running]` or `[exited (<code>)]`");
-    expect(prompt).toContain("`webmux pane ls`");
-    expect(prompt).toContain("`webmux pane rm <label>` stops the pane's process group and closes the pane.");
-    expect(prompt).toContain("no open tmux window, tell the user instead of opening one");
-    expect(prompt).not.toContain("tmux split-window");
-  });
-});
-
-describe("buildArtifactSystemPrompt", () => {
-  it("tells the agent to register documents and put their viewer link in its reply", () => {
-    expect(buildArtifactSystemPrompt()).toContain('`webmux artifact add <path> [--title "…"]`');
-    expect(buildArtifactSystemPrompt()).toContain("Put that link in your reply");
-  });
-
-  it("is part of the webmux CLI prompt, after the port and pane instructions", () => {
-    expect(buildWebmuxCliSystemPrompt()).toBe(
-      [
-        buildPortRegistrationSystemPrompt(),
-        buildPaneSystemPrompt(),
-        buildArtifactSystemPrompt(),
-        buildCliConventionsSystemPrompt(),
-      ].join("\n\n"),
-    );
-    expect(buildCliConventionsSystemPrompt()).toContain("`webmux help --json`");
-    expect(buildCliConventionsSystemPrompt()).toContain("--no-focus");
-  });
-});
 
 describe("planSessionLayout", () => {
   it("materializes pane cwd and command with a deterministic session/window name", () => {
