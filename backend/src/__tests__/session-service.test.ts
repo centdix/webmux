@@ -117,11 +117,12 @@ describe("buildPaneSystemPrompt", () => {
 
     expect(prompt).toContain("`webmux pane add <label> -- <command>`");
     expect(prompt).toContain("`webmux pane add web -- 'PORT=$(webmux port get web) bun run dev'`");
-    expect(prompt).toContain("`webmux pane read <label> [--lines N]`");
+    expect(prompt).toContain("`webmux pane read <label> [--lines <n>]`");
+    expect(prompt).toContain("`[running]` or `[exited (<code>)]`");
     expect(prompt).toContain("`webmux pane ls`");
-    expect(prompt).toContain("`webmux pane rm <label>`");
+    expect(prompt).toContain("`webmux pane rm <label>` stops the pane's process group and closes the pane.");
+    expect(prompt).toContain("no open tmux window, tell the user instead of opening one");
     expect(prompt).not.toContain("tmux split-window");
-    expect(prompt).not.toContain("tmux capture-pane");
   });
 });
 

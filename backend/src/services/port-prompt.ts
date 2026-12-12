@@ -10,9 +10,10 @@ export function buildPortRegistrationSystemPrompt(): string {
 export function buildPaneSystemPrompt(): string {
   return [
     "For a long-lived process the user should watch (dev server, log tail, watcher), run it in a pane instead of blocking a tool call or backgrounding it invisibly: `webmux pane add <label> -- <command>`, e.g. `webmux pane add web -- 'PORT=$(webmux port get web) bun run dev'`.",
-    "- `add` fails if that label is still running (`webmux pane rm <label>` first). If the command exits right away, `add` fails and shows its exit code and last lines.",
-    "- `webmux pane read <label> [--lines N]` prints `[running]` or `[exited (N)]`, then the last lines (crash output included). `webmux pane ls` lists the panes, including the profile's (agent, shell, …).",
-    "- `webmux pane rm <label>` stops the process and closes the pane.",
+    "- `add` on a label that is still running fails (exit 4; `webmux pane rm <label>` first). On a label whose command exited, it restarts the command in the same pane: that is how to rerun after a crash. If the command exits within a second, `add` exits 1 and prints its status and last lines.",
+    "- `webmux pane read <label> [--lines <n>]` prints `[running]` or `[exited (<code>)]`, then the last lines (crash output included). `webmux pane ls` lists the panes, including the profile's (agent, shell, …): `read` works on those, but their labels can't be used with `add` or `rm`.",
+    "- `webmux pane rm <label>` stops the pane's process group and closes the pane.",
+    "- If `webmux pane` reports that the worktree has no open tmux window, tell the user instead of opening one.",
   ].join("\n");
 }
 

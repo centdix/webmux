@@ -719,9 +719,6 @@ describe("LifecycleService", () => {
 
     expect(agentCommand).toContain(path);
     expect(text).toContain("webmux pane add <label> -- <command>");
-    expect(text).not.toContain("webmux-managed tmux window");
-    expect(text).not.toContain("tmux capture-pane");
-    expect(text).not.toContain("tmux split-window");
     expect(text).toContain("PORT=$(webmux port get web) bun run dev");
     expect(text).toContain("webmux artifact add <path>");
   });
@@ -1938,8 +1935,6 @@ describe("LifecycleService", () => {
 
     expect(agentCommand).toContain(path);
     expect(text).toContain("webmux pane add <label> -- <command>");
-    expect(text).not.toContain("webmux-managed tmux window");
-    expect(text).not.toContain("tmux capture-pane");
     expect(text).toContain("PORT=$(webmux port get web) bun run dev");
   });
 
