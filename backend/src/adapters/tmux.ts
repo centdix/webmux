@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import type { PaneSplit } from "../domain/config";
+import type { WindowPane } from "../domain/worktree-panes";
 import { createKeyedSerializer } from "../lib/async";
 import { leakedProjectEnvKeys, stripProjectEnv } from "./project-env";
 
@@ -13,6 +14,8 @@ export const WM_WINDOW_ROLE_OPTION = "@wm_window_role";
  *  added or removed, so anything addressing a pane by name resolves through this option instead.
  *  A pane option (not the pane title) because a shell prompt's OSC title sequence clobbers titles. */
 export const WM_PANE_ID_OPTION = "@wm_pane_id";
+/** The command a `webmux pane add` pane runs. Only such panes carry it, which tells them from profile panes. */
+export const WM_PANE_CMD_OPTION = "@wm_pane_cmd";
 
 export type TmuxWindowRole = "main" | "parking";
 
@@ -59,6 +62,24 @@ export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
   /** Run every command `build` issues in a single tmux invocation: each tmux process
    *  costs a fork and a server connection. */
   batch(build: (tmux: TmuxBatch) => void): Promise<void>;
+}
+
+/** Panes `webmux pane` starts, reads and closes in a worktree's window. */
+export interface TmuxPaneGateway {
+  /** The window's panes; null when the window does not exist. */
+  listPanes(windowTarget: string): Promise<WindowPane[] | null>;
+  /** Split `target` with a detached pane that idles until {@link runPaneCommand} starts it; returns its pane id. */
+  splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string>;
+  /** Set the pane's options, keep it open once its process exits, and (re)start it with `command`,
+   *  dropping the output of an earlier run. */
+  runPaneCommand(
+    paneId: string,
+    opts: { cwd: string; command: string; options: Record<string, string> },
+  ): Promise<void>;
+  resizePaneHeight(paneId: string, height: number): Promise<void>;
+  /** The pane's screen and the `historyLines` lines above it, wrapped lines joined. */
+  capturePane(paneId: string, historyLines: number): Promise<string>;
+  killPane(target: string): Promise<void>;
 }
 
 /** The commands a {@link TmuxGateway.batch} can queue. tmux stops a batch at the first failing command. */
@@ -175,6 +196,11 @@ export function isTmuxNoServerError(message: string): boolean {
   );
 }
 
+/** Whether tmux failed to split a pane because the window has no room left for one. */
+export function isTmuxNoSpaceError(message: string): boolean {
+  return message.includes("no space for new pane");
+}
+
 function isIgnorableKillWindowError(stderr: string): boolean {
   return stderr.includes("can't find window") || stderr.includes("can't find session") || isTmuxNoServerError(stderr);
 }
@@ -244,6 +270,43 @@ export function parseWindowSummaries(output: string): TmuxWindowSummary[] {
     .filter((entry) => entry.sessionName.length > 0 && entry.windowName.length > 0);
 }
 
+const PANE_FORMAT = [
+  "#{pane_id}",
+  "#{pane_index}",
+  "#{pane_left}",
+  "#{pane_top}",
+  "#{pane_width}",
+  "#{pane_height}",
+  "#{pane_dead}",
+  "#{pane_dead_status}",
+  "#{pane_pid}",
+  `#{${WM_PANE_ID_OPTION}}`,
+  `#{${WM_PANE_CMD_OPTION}}`,
+].join("\t");
+
+export function parsePaneSummaries(output: string): WindowPane[] {
+  return output
+    .split("\n")
+    .filter((line) => line.startsWith("%"))
+    .map((line) => {
+      const [paneId = "", index, left, top, width, height, dead, deadStatus = "", pid, label = "", command = ""] =
+        line.split("\t");
+      return {
+        paneId,
+        index: Number(index),
+        left: Number(left),
+        top: Number(top),
+        width: Number(width),
+        height: Number(height),
+        label: label || null,
+        command: command || null,
+        dead: dead === "1",
+        exitStatus: deadStatus === "" ? null : Number(deadStatus),
+        pid: Number(pid),
+      };
+    });
+}
+
 /** tmux ends the command at any argument ending in `;` and drops the `;`: escape it to keep it literal. */
 function escapeTrailingSemicolon(arg: string): string {
   return arg.endsWith(";") ? `${arg.slice(0, -1)}\\;` : arg;
@@ -296,7 +359,7 @@ class TmuxBatchCommands<R> implements TmuxCommandMethods<R> {
   }
 }
 
-export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements TmuxGateway {
+export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements TmuxGateway, TmuxPaneGateway {
   constructor() {
     super(async (commands) => {
       for (const { args, action } of commands) {
@@ -465,6 +528,60 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
     ) {
       throw new Error(`kill tmux pane ${target} failed: ${result.stderr}`);
     }
+  }
+
+  async listPanes(windowTarget: string): Promise<WindowPane[] | null> {
+    const result = await runTmux(["list-panes", "-t", windowTarget, "-F", PANE_FORMAT]);
+    if (result.exitCode !== 0) {
+      if (isIgnorableKillWindowError(result.stderr)) return null;
+      throw new Error(`list tmux panes of ${windowTarget} failed: ${result.stderr}`);
+    }
+    return parsePaneSummaries(result.stdout);
+  }
+
+  async splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string> {
+    const args = [
+      "split-window",
+      "-d",
+      "-P",
+      "-F",
+      "#{pane_id}",
+      "-t",
+      opts.target,
+      opts.split === "right" ? "-h" : "-v",
+    ];
+    if (opts.sizePct !== undefined) args.push("-l", `${opts.sizePct}%`);
+    // `cat` waits on the terminal, printing nothing, until runPaneCommand replaces it.
+    args.push("-c", opts.cwd, "cat");
+    return await assertTmuxOk(args, `split tmux pane at ${opts.target}`);
+  }
+
+  async runPaneCommand(
+    paneId: string,
+    opts: { cwd: string; command: string; options: Record<string, string> },
+  ): Promise<void> {
+    // The pane is idle (or dead) until respawn-pane, so remain-on-exit is set before the command can exit.
+    const commands = [
+      ["set-option", "-p", "-t", paneId, "remain-on-exit", "on"],
+      ...Object.entries(opts.options).map(([option, value]) => ["set-option", "-p", "-t", paneId, option, value]),
+      ["respawn-pane", "-k", "-t", paneId, "-c", opts.cwd, opts.command],
+      ["clear-history", "-t", paneId],
+    ];
+    await assertTmuxOk(
+      commands.flatMap((args, i) => [...(i === 0 ? [] : [";"]), ...args.map(escapeTrailingSemicolon)]),
+      `start command in tmux pane ${paneId}`,
+    );
+  }
+
+  async resizePaneHeight(paneId: string, height: number): Promise<void> {
+    await assertTmuxOk(["resize-pane", "-t", paneId, "-y", String(height)], `resize tmux pane ${paneId}`);
+  }
+
+  async capturePane(paneId: string, historyLines: number): Promise<string> {
+    return await assertTmuxOk(
+      ["capture-pane", "-p", "-J", "-S", `-${historyLines}`, "-t", paneId],
+      `capture tmux pane ${paneId}`,
+    );
   }
 
   async batch(build: (tmux: TmuxBatch) => void): Promise<void> {

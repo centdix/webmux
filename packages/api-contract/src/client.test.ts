@@ -48,6 +48,10 @@ describe("createProjectApi", () => {
     await api.registerWorktreePort({ params, body: { label: "web" } });
     await api.fetchWorktreePorts({ params });
     await api.deleteWorktreePort({ params: { id: "wt_1", label: "web" } });
+    await api.createWorktreePane({ params, body: { label: "web", command: "bun run dev" } });
+    await api.fetchWorktreePanes({ params });
+    await api.fetchWorktreePaneOutput({ params: { id: "wt_1", label: "web" }, query: { lines: 20 } });
+    await api.deleteWorktreePane({ params: { id: "wt_1", label: "web" } });
     await api.fetchWorktreeDiff({ params });
 
     const base = "https://example.com/api/projects/myproject/worktrees/wt_1";
@@ -59,6 +63,10 @@ describe("createProjectApi", () => {
       `POST ${base}/ports`,
       `GET ${base}/ports`,
       `DELETE ${base}/ports/web`,
+      `POST ${base}/panes`,
+      `GET ${base}/panes`,
+      `GET ${base}/panes/web/output?lines=20`,
+      `DELETE ${base}/panes/web`,
       `GET ${base}/diff`,
     ]);
     expect(projectApiPaths.uploadWorktreeFiles).toBe("/worktrees/:id/upload");

@@ -11,6 +11,7 @@ import {
   parseBranchCommandArgs,
   parseLabelCommandArgs,
   parseListCommandArgs,
+  parsePaneCommandArgs,
   parsePortCommandArgs,
   parseSendCommandArgs,
   formatWorktreeDetails,
@@ -2310,5 +2311,169 @@ describe("runWorktreeCommand artifact", () => {
     const { exitCode, stdout } = await runArtifact(["--help"]);
     expect(exitCode).toBe(0);
     expect(stdout[0]).toContain("webmux artifact add <path>");
+  });
+});
+
+describe("parsePaneCommandArgs", () => {
+  const x = { kind: "branch" as const, name: "feature/x" };
+
+  it("parses each subcommand, joining the words after -- into the command", () => {
+    expect(parsePaneCommandArgs(["add", "web", "--", "PORT=$(webmux port get web) bun run dev"], x)).toEqual({
+      action: "add",
+      target: x,
+      label: "web",
+      command: "PORT=$(webmux port get web) bun run dev",
+    });
+    expect(parsePaneCommandArgs(["add", "web", "-w", "other", "--", "bun", "run", "dev", "-w", "--json"], x)).toEqual({
+      action: "add",
+      target: { kind: "branch", name: "other" },
+      label: "web",
+      command: "bun run dev -w --json",
+    });
+    expect(parsePaneCommandArgs(["ls"], x)).toEqual({ action: "list", target: x });
+    expect(parsePaneCommandArgs(["read", "web"], x)).toEqual({ action: "read", target: x, label: "web" });
+    expect(parsePaneCommandArgs(["read", "web", "--lines", "200"], x)).toEqual({
+      action: "read",
+      target: x,
+      label: "web",
+      lines: 200,
+    });
+    expect(parsePaneCommandArgs(["rm", "web"], x)).toEqual({ action: "remove", target: x, label: "web" });
+  });
+
+  it("rejects usage errors", () => {
+    expect(() => parsePaneCommandArgs([], x)).toThrow("Missing subcommand: add|ls|read|rm");
+    expect(() => parsePaneCommandArgs(["start", "web"], x)).toThrow("Unknown pane subcommand: start");
+    expect(() => parsePaneCommandArgs(["add", "web"], x)).toThrow("Missing command");
+    expect(() => parsePaneCommandArgs(["add", "web", "--", " "], x)).toThrow("Missing command");
+    expect(() => parsePaneCommandArgs(["add", "--", "bun"], x)).toThrow("Missing required argument: <label>");
+    expect(() => parsePaneCommandArgs(["add", "Web", "--", "bun"], x)).toThrow("Invalid label");
+    expect(() => parsePaneCommandArgs(["add", "web", "--lines", "5", "--", "bun"], x)).toThrow(
+      'The "add" subcommand does not take --lines',
+    );
+    expect(() => parsePaneCommandArgs(["rm", "web", "--", "bun"], x)).toThrow(
+      'The "rm" subcommand does not take a command',
+    );
+    expect(() => parsePaneCommandArgs(["read", "web", "--lines", "0"], x)).toThrow("Invalid line count: 0");
+    expect(() => parsePaneCommandArgs(["ls", "extra"], x)).toThrow("Unexpected argument: extra");
+    expect(() => parsePaneCommandArgs(["ls"], null)).toThrow("--worktree");
+    expect(parsePaneCommandArgs(["--help"], null)).toBeNull();
+  });
+});
+
+describe("runWorktreeCommand pane", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const webPane = {
+    label: "web",
+    paneId: "%7",
+    source: "command",
+    running: true,
+    exitCode: null,
+    command: "bun run dev",
+    lines: ["listening on :4100"],
+  };
+
+  const runPane = async (args: string[], respond: (call: string) => Response, json = false) => {
+    const calls = stubProjectApi((call) => respond(call));
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runWorktreeCommand(
+      { command: "pane", args, projectDir: "/repo", port: 5111, json },
+      {
+        resolveServedProject: async () => "myproject",
+        resolveDefaultWorktreeTarget: () => ({ kind: "id", id: "wt_search" }),
+        stdout: (msg) => stdout.push(msg),
+        stderr: (msg) => stderr.push(msg),
+      },
+    );
+    return { exitCode, calls, stdout, stderr };
+  };
+
+  it("add prints only the pane id", async () => {
+    const { exitCode, calls, stdout } = await runPane(["add", "web", "--", "bun", "run", "dev"], () =>
+      Response.json(webPane),
+    );
+    expect(exitCode).toBe(0);
+    expect(stdout).toEqual(["%7"]);
+    expect(calls).toEqual([
+      { call: "POST /worktrees/wt_search/panes", body: { label: "web", command: "bun run dev" } },
+    ]);
+  });
+
+  it("add fails with the exit code and last lines of a command that exited right away", async () => {
+    const exited = { ...webPane, running: false, exitCode: 127, lines: ["sh: bun: not found"] };
+    const { exitCode, stdout, stderr } = await runPane(["add", "web", "--", "bun"], () => Response.json(exited));
+    expect(exitCode).toBe(1);
+    expect(stdout).toEqual([]);
+    expect(stderr).toEqual(['error: Pane "web" exited (127) right after starting:\nsh: bun: not found']);
+  });
+
+  it("add --json prints the pane of a command that exited right away, then exits 1", async () => {
+    const exited = { ...webPane, running: false, exitCode: 127, lines: ["sh: bun: not found"] };
+    const { exitCode, stdout, stderr } = await runPane(["add", "web", "--", "bun"], () => Response.json(exited), true);
+    expect(exitCode).toBe(1);
+    expect(stdout.map((line) => JSON.parse(line))).toEqual([exited]);
+    expect(stderr).toEqual([]);
+  });
+
+  it("maps a conflict to exit 4 and an unknown pane to exit 3", async () => {
+    const conflict = await runPane(["add", "web", "--", "bun"], () =>
+      Response.json({ error: 'Pane "web" is already running; rm it first: webmux pane rm web' }, { status: 409 }),
+    );
+    expect(conflict.exitCode).toBe(4);
+    expect(conflict.stderr).toEqual(['error: Pane "web" is already running; rm it first: webmux pane rm web']);
+    const missing = await runPane(["read", "web"], () =>
+      Response.json({ error: 'No pane labelled "web" in feature/search' }, { status: 404 }),
+    );
+    expect(missing.exitCode).toBe(3);
+  });
+
+  it("read prints the status line, then the last lines", async () => {
+    const exited = { ...webPane, running: false, exitCode: 1, lines: ["Error: boom", "  at main"] };
+    const { exitCode, calls, stdout } = await runPane(["read", "web", "--lines", "20"], () => Response.json(exited));
+    expect(exitCode).toBe(0);
+    expect(calls.map(({ call }) => call)).toEqual(["GET /worktrees/wt_search/panes/web/output?lines=20"]);
+    expect(stdout).toEqual(["[exited (1)]", "Error: boom", "  at main"]);
+  });
+
+  it("ls prints a table with the status and source of each pane", async () => {
+    const panes = [
+      { label: "agent", paneId: "%0", source: "profile", running: true, exitCode: null, command: null },
+      { label: "web", paneId: "%7", source: "command", running: false, exitCode: null, command: "bun run dev" },
+    ];
+    const { stdout } = await runPane(["ls"], () => Response.json({ panes }));
+    expect(stdout).toEqual([
+      "label\tstatus\tsource\tcommand",
+      "agent\trunning\tprofile\t-",
+      "web\texited\tcommand\tbun run dev",
+    ]);
+  });
+
+  it("rm reports the removed label, and fails when processes survived", async () => {
+    const removed = await runPane(["rm", "web"], () => Response.json({ removed: "web", processesLeft: false }));
+    expect(removed.exitCode).toBe(0);
+    expect(removed.calls.map(({ call }) => call)).toEqual(["DELETE /worktrees/wt_search/panes/web"]);
+    expect(removed.stdout).toEqual(["Removed web"]);
+
+    const survived = await runPane(["rm", "web"], () => Response.json({ removed: "web", processesLeft: true }));
+    expect(survived.exitCode).toBe(1);
+    expect(survived.stderr).toEqual(['error: Closed pane "web", but some of its processes survived SIGKILL']);
+  });
+
+  it("prints one JSON object per subcommand with --json", async () => {
+    const add = await runPane(["add", "web", "--", "bun"], () => Response.json(webPane), true);
+    expect(JSON.parse(add.stdout[0])).toEqual(webPane);
+    const read = await runPane(["read", "web"], () => Response.json(webPane), true);
+    expect(JSON.parse(read.stdout[0])).toEqual(webPane);
+    const rm = await runPane(["rm", "web"], () => Response.json({ removed: "web", processesLeft: false }), true);
+    expect(JSON.parse(rm.stdout[0])).toEqual({ removed: "web" });
+    const usage = await runPane(["add", "web"], () => Response.json({}), true);
+    expect(usage.exitCode).toBe(2);
+    expect(JSON.parse(usage.stdout[0])).toMatchObject({ error: { code: "usage" } });
   });
 });

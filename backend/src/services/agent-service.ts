@@ -192,8 +192,17 @@ function buildDockerExecCommand(input: {
   ].join(" ");
 }
 
+function buildManagedCommand(runtimeEnvPath: string, command: string): string {
+  return `bash -lc ${quoteShell(`${buildRuntimeBootstrap(runtimeEnvPath)}; ${command}`)}`;
+}
+
 export function buildManagedShellCommand(runtimeEnvPath: string, shellPath = Bun.env.SHELL || "/bin/bash"): string {
-  return `bash -lc ${quoteShell(`${buildRuntimeBootstrap(runtimeEnvPath)}; exec ${quoteShell(shellPath)} -i`)}`;
+  return buildManagedCommand(runtimeEnvPath, `exec ${quoteShell(shellPath)} -i`);
+}
+
+/** A `webmux pane add` command, run by `sh -c` with the worktree's runtime env. */
+export function buildManagedPaneCommand(runtimeEnvPath: string, command: string): string {
+  return buildManagedCommand(runtimeEnvPath, `exec sh -c ${quoteShell(command)}`);
 }
 
 export function buildAgentPaneCommand(input: {
@@ -227,6 +236,23 @@ export function buildDockerShellCommand(
     user,
     home: SANDBOX_HOME,
     command: `${buildDockerRuntimeBootstrap(runtimeEnvPath)}; if [ -x ${quoteShell(shellPath)} ]; then exec ${quoteShell(shellPath)} -i; elif [ -x /bin/sh ]; then exec /bin/sh -i; else echo 'webmux: no shell found in container' >&2; exit 127; fi`,
+  });
+}
+
+/** {@link buildManagedPaneCommand} inside the worktree's sandbox container. */
+export function buildDockerPaneCommand(
+  containerName: string,
+  worktreePath: string,
+  runtimeEnvPath: string,
+  user: SandboxUser,
+  command: string,
+): string {
+  return buildDockerExecCommand({
+    containerName,
+    worktreePath,
+    user,
+    home: SANDBOX_HOME,
+    command: `${buildDockerRuntimeBootstrap(runtimeEnvPath)}; exec sh -c ${quoteShell(command)}`,
   });
 }
 

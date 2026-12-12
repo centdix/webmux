@@ -99,6 +99,13 @@ const artifactSubcommands: readonly CompletionChoice[] = [
   { name: "rm", help: "Unregister an artifact (never deletes the file)" },
 ];
 
+const paneSubcommands: readonly CompletionChoice[] = [
+  { name: "add", help: "Start a command in a new pane and print the pane id" },
+  { name: "ls", help: "List the labelled panes of the worktree" },
+  { name: "read", help: "Print the status and last output lines of a pane" },
+  { name: "rm", help: "Stop the processes of a pane and close it" },
+];
+
 const projectSubcommands: readonly CompletionChoice[] = [
   { name: "ls", help: "List projects the dashboard is serving" },
   { name: "add", help: "Add a project (defaults to the current repo)" },
@@ -396,6 +403,45 @@ export const COMMANDS = [
     ],
     json: ["add: the artifact", "ls: { artifacts }", "rm: { removed: <id> }"],
     completion: { kind: "choices", label: "artifact subcommand", choices: artifactSubcommands, files: true },
+  },
+  {
+    name: "pane",
+    summary: "Run, list, read, or stop long-lived commands in tmux panes of a worktree",
+    usage: [
+      "webmux pane add <label> [-w <worktree>] -- <command>...   Start a command in a new pane and print its pane id",
+      "webmux pane ls [-w <worktree>]                             List the labelled panes of the worktree",
+      "webmux pane read <label> [--lines <n>] [-w <worktree>]     Print the status and last lines of a pane",
+      "webmux pane rm <label> [-w <worktree>]                     Stop the processes of a pane and close it",
+    ],
+    description: [
+      "The words after -- are joined with spaces and run by sh -c as the pane's process, with",
+      "the worktree's environment (inside the sandbox container for a docker worktree), so",
+      "'PORT=$(webmux port get web) bun run dev' works. New panes stack in the column right",
+      "of the agent pane. A pane stays open after its command exits, so its output and exit",
+      "status can still be read; add on the label of such a pane starts the command again.",
+      "",
+      '"read" prints [running] or [exited (<code>)], then the last lines (default 50).',
+      '"ls" prints a header line, then one tab-separated line per pane with the columns',
+      "label, status, source (profile or command), command.",
+      '"rm" stops the whole process group of the pane (SIGTERM, then SIGKILL), then closes it.',
+    ],
+    subcommands: paneSubcommands,
+    flags: [{ name: "lines", value: "<n>", help: "read: how many lines to print (default: 50)" }, worktreeFlag],
+    exitCodes: [
+      { code: 1, meaning: "add: the command exited right after starting; rm: processes survived SIGKILL" },
+      { code: 3, meaning: "no such worktree; read, rm: no such pane" },
+      {
+        code: 4,
+        meaning:
+          "the worktree is not open; add, rm: the worktree is busy or the label is a profile pane; add: the label is still running, the column is full, there is not enough room for a new pane, or the sandbox container is not running",
+      },
+    ],
+    json: [
+      "add, read: { label, paneId, source, running, exitCode, command, lines }; add exits 1 when running is false",
+      "ls: { panes }",
+      "rm: { removed: <label> }",
+    ],
+    completion: { kind: "choices", label: "pane subcommand", choices: paneSubcommands },
   },
   {
     name: "prune",

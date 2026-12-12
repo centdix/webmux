@@ -11,6 +11,7 @@ import {
   RemoveWorktreeResponseSchema,
   RegisterWorktreeArtifactRequestSchema,
   WorktreeArtifactSchema,
+  WorktreePaneOutputQuerySchema,
 } from "./schemas";
 
 const worktree = {
@@ -196,5 +197,14 @@ describe("PruneWorktreesSchema", () => {
     };
     expect(PruneWorktreesResponseSchema.parse(response)).toEqual(response);
     expect(PruneWorktreesResponseSchema.safeParse({ branches: [] }).success).toBe(false);
+  });
+});
+
+describe("WorktreePaneOutputQuerySchema", () => {
+  it("reads lines from the query string and rejects a count below 1", () => {
+    expect(WorktreePaneOutputQuerySchema.parse({ lines: "20" })).toEqual({ lines: 20 });
+    expect(WorktreePaneOutputQuerySchema.parse({})).toEqual({});
+    expect(WorktreePaneOutputQuerySchema.safeParse({ lines: "0" }).success).toBe(false);
+    expect(WorktreePaneOutputQuerySchema.safeParse({ lines: "ten" }).success).toBe(false);
   });
 });
