@@ -10,6 +10,7 @@ import { createWebmuxRuntime } from "../runtime";
 import { CustomAgentsStore } from "../services/custom-agents-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
 import { PortRegistrationService } from "../services/port-registration-service";
+import type { WsData } from "../sockets/protocol";
 
 describe("createProjectApp", () => {
   const dirs: string[] = [];
@@ -18,7 +19,7 @@ describe("createProjectApp", () => {
     await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it("mounts a handler for every project API path, with the contract's method", async () => {
+  async function makeApp() {
     const projectDir = await mkdtemp(join(tmpdir(), "webmux-project-app-"));
     dirs.push(projectDir);
     Bun.spawnSync(["git", "init", "-q"], { cwd: projectDir });
@@ -47,6 +48,11 @@ describe("createProjectApp", () => {
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
     });
+    return { runtime, routes };
+  }
+
+  it("mounts a handler for every project API path, with the contract's method", async () => {
+    const { routes } = await makeApp();
 
     for (const path of Object.values(projectApiPaths)) {
       expect(routes[path], path).toBeDefined();
@@ -54,6 +60,29 @@ describe("createProjectApp", () => {
     for (const { method, path } of Object.values(projectContract)) {
       const entry = routes[path];
       expect(typeof entry === "object" && typeof entry[method], `${method} ${path}`).toBe("function");
+    }
+  });
+
+  it("registers a port for a worktree still being created, so a postCreate hook can", async () => {
+    const { runtime, routes } = await makeApp();
+    runtime.worktreeCreationTracker.set({
+      worktreeId: "wt-new",
+      profile: "default",
+      agent: "claude",
+      phase: "naming_branch",
+      source: "ui",
+    });
+    const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
+    try {
+      const response = await fetch(`http://localhost:${server.port}/worktrees/wt-new/ports`, {
+        method: "POST",
+        body: JSON.stringify({ label: "app" }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ label: "app", port: expect.any(Number) });
+    } finally {
+      await server.stop(true);
     }
   });
 });

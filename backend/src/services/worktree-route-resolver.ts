@@ -46,13 +46,3 @@ export async function resolveRouteWorktree<T extends RouteWorktree>(
   }
   return state;
 }
-
-/** A route's worktree id, for routes keyed by id alone (port registrations): unlike
- *  `resolveRouteWorktree`, an id still being created resolves, so a postCreate hook can use it. */
-export async function resolveRouteWorktreeId<T extends RouteWorktree>(
-  worktreeId: string,
-  deps: WorktreeRouteResolverDependencies<T>,
-): Promise<string> {
-  if (!deps.runtime.getWorktree(worktreeId) && deps.guards.isCreating(worktreeId)) return worktreeId;
-  return (await resolveRouteWorktree(worktreeId, deps, { requireIdle: false })).worktreeId;
-}
