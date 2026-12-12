@@ -98,11 +98,10 @@ async function apiAddProject(deps: HubRoutesDeps, req: BunRequest): Promise<Resp
 
   const { created, configPath } = writeDefaultProjectConfig(root);
   if (created) log.info(`[projects] wrote default config ${configPath}`);
-  let project = deps.manager.getByPath(root);
-  if (!project) {
-    project = deps.manager.add(root);
-    deps.reloadRoutes();
-  }
+  // add() also persists a project that is only served ephemerally (the server's cwd).
+  const isNew = !deps.manager.getByPath(root);
+  const project = deps.manager.add(root);
+  if (isNew) deps.reloadRoutes();
   return jsonResponse({ project: toProjectSummary(project), createdConfig: created, configPath });
 }
 

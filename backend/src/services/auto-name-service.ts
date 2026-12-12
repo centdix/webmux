@@ -86,9 +86,8 @@ export class AutoNameService implements AutoNameGenerator {
       if (result.kind === "spawn_error") {
         throw new Error(`'${cli}' CLI not found. Install it or check your PATH.`);
       }
-      const stderr = result.stderr.trim();
-      const stdout = result.stdout.trim();
-      const output = stderr || stdout || `exit ${result.exitCode}`;
+      const output =
+        [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n") || `exit ${result.exitCode}`;
       const command = result.args.join(" ");
       throw new Error(`${cli} failed (command: ${command}): ${output}`);
     }
