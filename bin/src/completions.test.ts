@@ -130,6 +130,7 @@ describe("generateCompletionScript", () => {
         ).stdout.toString();
       expect(complete('webmux artifact ""', 2)).toBe("add|ls|rm|");
       expect(complete('webmux port ""', 2)).toBe("get|ls|rm|");
+      expect(complete('webmux pane ""', 2)).toBe("add|ls|read|rm|");
       expect(complete('webmux artifact add ""', 3)).toBe("plan.md|");
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -200,7 +201,7 @@ describe("runCompletionCommand", () => {
     expect(code).toBe(0);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact prune"));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact pane prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "get ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--search --all-projects --json"'));

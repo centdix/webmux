@@ -116,6 +116,7 @@ describe("getCommandSynopsis", () => {
   it("returns the first usage line without its inline description", () => {
     expect(getCommandSynopsis("open")).toBe("webmux open <worktree> [--focus | --no-focus]");
     expect(getCommandSynopsis("port")).toBe("webmux port get <label> [--port <n>] [--keep] [-w <worktree>]");
+    expect(getCommandSynopsis("pane")).toBe("webmux pane add <label> [-w <worktree>] -- <command>...");
     expect(getCommandSynopsis(null)).toBe(ROOT_SYNOPSIS);
   });
 });

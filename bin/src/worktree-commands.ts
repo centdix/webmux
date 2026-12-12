@@ -10,6 +10,7 @@ import {
   type TmuxTarget,
   type WorktreeArtifact,
   type WorktreeCreationPhase,
+  type WorktreePane,
   type WorktreePortListResponse,
 } from "@webmux/api-contract";
 import { realpathSync } from "node:fs";
@@ -222,6 +223,47 @@ export function parsePortCommandArgs(args: string[], defaultTarget: WorktreeTarg
     ...(port !== undefined ? { port } : {}),
     ...(parsed.flag("keep") ? { keep: true as const } : {}),
   };
+}
+
+export type ParsedPaneCommand =
+  | { action: "add"; target: WorktreeTarget; label: string; command: string }
+  | { action: "list"; target: WorktreeTarget }
+  | { action: "read"; target: WorktreeTarget; label: string; lines?: number }
+  | { action: "remove"; target: WorktreeTarget; label: string };
+
+/** Everything after the first `--` is the command of `pane add`, joined with spaces for `sh -c`. */
+export function parsePaneCommandArgs(args: string[], defaultTarget: WorktreeTarget | null): ParsedPaneCommand | null {
+  const separator = args.indexOf("--");
+  const parsed = parseCommandArgs("pane", separator === -1 ? args : args.slice(0, separator));
+  if (!parsed) return null;
+  const subcommand = requireSubcommand("pane", parsed);
+  const target = pickWorktreeTarget(parsed.string("worktree"), defaultTarget);
+  if (subcommand !== "read") rejectOptions(parsed, subcommand, ["lines"]);
+  if (subcommand !== "add" && separator !== -1) {
+    throw new CommandUsageError(`The "${subcommand}" subcommand does not take a command`);
+  }
+
+  if (subcommand === "ls") {
+    rejectSubcommandArgument(parsed);
+    return { action: "list", target };
+  }
+
+  const label = requireSubcommandArgument(parsed, "<label>");
+  if (!isValidPortLabel(label)) {
+    throw new CommandUsageError(`Invalid label: ${label} (use lowercase letters, digits, - or _)`);
+  }
+  if (subcommand === "rm") return { action: "remove", target, label };
+  if (subcommand === "read") {
+    const rawLines = parsed.string("lines");
+    if (rawLines === undefined) return { action: "read", target, label };
+    const lines = Number(rawLines);
+    if (!Number.isInteger(lines) || lines < 1) throw new CommandUsageError(`Invalid line count: ${rawLines}`);
+    return { action: "read", target, label, lines };
+  }
+
+  const command = separator === -1 ? "" : args.slice(separator + 1).join(" ");
+  if (!command.trim()) throw new CommandUsageError("Missing command: webmux pane add <label> -- <command>...");
+  return { action: "add", target, label, command };
 }
 
 export type ParsedArtifactCommand =
@@ -531,6 +573,21 @@ export function formatPortTable(ports: WorktreePortListResponse["ports"]): strin
   );
 }
 
+export const PANE_COLUMNS = ["label", "status", "source", "command"] as const;
+
+/** `running`, `exited (<code>)`, or `exited` when a signal ended the command. */
+export function formatPaneStatus(pane: WorktreePane): string {
+  if (pane.running) return "running";
+  return pane.exitCode === null ? "exited" : `exited (${pane.exitCode})`;
+}
+
+export function formatPaneTable(panes: WorktreePane[]): string[] {
+  return formatTable(
+    PANE_COLUMNS,
+    panes.map((pane) => [pane.label, formatPaneStatus(pane), pane.source, pane.command]),
+  );
+}
+
 export const ARTIFACT_COLUMNS = ["id", "kind", "title", "path", "exists", "url"] as const;
 
 function artifactRow(artifact: WorktreeArtifact): (string | boolean)[] {
@@ -796,6 +853,51 @@ export async function runWorktreeCommand(
         const { ports } = await api.fetchWorktreePorts({ params: { id } });
         if (json) printJson({ ports });
         else for (const line of formatPortTable(ports)) stdout(line);
+      });
+      return 0;
+    }
+
+    if (context.command === "pane") {
+      const resolveDefaultTarget = deps.resolveDefaultWorktreeTarget ?? defaultResolveWorktreeTarget;
+      const parsed = parsePaneCommandArgs(context.args, resolveDefaultTarget(context.projectDir));
+      if (!parsed) {
+        stdout(formatCommandHelp("pane", json));
+        return 0;
+      }
+
+      await withProjectApi(async (api) => {
+        const id = await resolveTargetId(api, parsed.target);
+        if (parsed.action === "add") {
+          const pane = await api.createWorktreePane({
+            params: { id },
+            body: { label: parsed.label, command: parsed.command },
+          });
+          if (!pane.running) {
+            throw new Error(
+              [`Pane "${pane.label}" ${formatPaneStatus(pane)} right after starting:`, ...pane.lines].join("\n"),
+            );
+          }
+          stdout(json ? formatJson(pane) : pane.paneId);
+          return;
+        }
+        if (parsed.action === "read") {
+          const query = parsed.lines !== undefined ? { lines: parsed.lines } : {};
+          const pane = await api.fetchWorktreePaneOutput({ params: { id, label: parsed.label }, query });
+          if (json) printJson(pane);
+          else for (const line of [`[${formatPaneStatus(pane)}]`, ...pane.lines]) stdout(line);
+          return;
+        }
+        if (parsed.action === "remove") {
+          const { processesLeft } = await api.deleteWorktreePane({ params: { id, label: parsed.label } });
+          if (processesLeft) {
+            throw new Error(`Closed pane "${parsed.label}", but some of its processes survived SIGKILL`);
+          }
+          stdout(json ? formatJson({ removed: parsed.label }) : `Removed ${parsed.label}`);
+          return;
+        }
+        const { panes } = await api.fetchWorktreePanes({ params: { id } });
+        if (json) printJson({ panes });
+        else for (const line of formatPaneTable(panes)) stdout(line);
       });
       return 0;
     }

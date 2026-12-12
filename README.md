@@ -340,6 +340,7 @@ webmux remove <worktree> [--force] [--keep-branch]
 webmux prune [--dry-run] [--yes]        # remove closed worktrees
 webmux port get|ls|rm                   # see "Dev server ports"
 webmux artifact add|ls|rm               # see "Artifacts"
+webmux pane add <label> -- <cmd>        # run cmd in a pane of the worktree window; then pane ls|read|rm <label>
 webmux project ls|add|rm
 webmux serve | service | update | completion
 ```
