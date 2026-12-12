@@ -6,7 +6,7 @@ import type {
   WorktreePaneOutput,
 } from "@webmux/api-contract";
 import { hostSandboxUser } from "../adapters/docker";
-import { WM_PANE_CMD_OPTION, WM_PANE_ID_OPTION, type TmuxPaneGateway } from "../adapters/tmux";
+import { isTmuxNoSpaceError, WM_PANE_CMD_OPTION, WM_PANE_ID_OPTION, type TmuxPaneGateway } from "../adapters/tmux";
 import type { RuntimeKind } from "../domain/config";
 import { isValidPortLabel } from "../domain/port-registrations";
 import {
@@ -182,13 +182,28 @@ export async function addWorktreePane(
       const planned = planPanePlacement(panes, agentSlot);
       if (!planned.ok) return fail(planned.error, 409);
       placement = planned.data;
-      paneId = await deps.tmux.splitIdlePane({ ...placement, cwd: worktree.path });
+      try {
+        paneId = await deps.tmux.splitIdlePane({ ...placement, cwd: worktree.path });
+      } catch (err) {
+        if (err instanceof Error && isTmuxNoSpaceError(err.message)) {
+          return fail(
+            `Not enough room for a new pane in ${worktree.branch}'s tmux window; enlarge it or rm a pane`,
+            409,
+          );
+        }
+        throw err;
+      }
     }
-    await deps.tmux.runPaneCommand(paneId, {
-      cwd: worktree.path,
-      command: paneCommand.data,
-      options: { [WM_PANE_ID_OPTION]: label, [WM_PANE_CMD_OPTION]: paneCommandLabel(command) },
-    });
+    try {
+      await deps.tmux.runPaneCommand(paneId, {
+        cwd: worktree.path,
+        command: paneCommand.data,
+        options: { [WM_PANE_ID_OPTION]: label, [WM_PANE_CMD_OPTION]: paneCommandLabel(command) },
+      });
+    } catch (err) {
+      if (decision.kind === "create") await deps.tmux.killPane(paneId);
+      throw err;
+    }
     if (placement?.split === "bottom") {
       const column = (await deps.tmux.listPanes(windowTarget)) ?? [];
       for (const { paneId: id, height } of planEvenColumnHeights(column)) await deps.tmux.resizePaneHeight(id, height);
@@ -202,7 +217,7 @@ export async function addWorktreePane(
   return await readWorktreePane(deps, worktree, label, DEFAULT_PANE_OUTPUT_LINES);
 }
 
-/** Stop the process group of a pane `add` started, then close the pane. */
+/** Stop the process group of a pane `add` started, unless its command already exited, then close the pane. */
 export async function removeWorktreePane(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
@@ -221,7 +236,8 @@ export async function removeWorktreePane(
     const pane = findLabelledPane(panes, label);
     if (!pane) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
 
-    const stopped = await deps.terminateProcessGroup(pane.pid);
+    // A dead pane's pid may since have been reused by an unrelated process group.
+    const stopped = pane.dead ? true : await deps.terminateProcessGroup(pane.pid);
     await deps.tmux.killPane(pane.paneId);
     log.info(`[pane] rm label=${label} paneId=${pane.paneId} processesLeft=${!stopped}`);
     return { ok: true, data: { removed: label, processesLeft: !stopped } };

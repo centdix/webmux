@@ -13,6 +13,7 @@ import { getWorktreeStoragePaths } from "../adapters/fs";
 import { buildWorktreeTmuxTarget } from "../adapters/tmux";
 import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody, parseQuery } from "../api-validation";
+import type { ManagedWorktreeRuntimeState } from "../domain/model";
 import { jsonResponse, resultResponse } from "../lib/http";
 import { terminateProcessGroup } from "../lib/process";
 import { resolveIdleRouteWorktree, resolveRouteWorktree, type ProjectContext } from "../project-context";
@@ -81,8 +82,7 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
     sleep: (ms) => Bun.sleep(ms),
   };
 
-  async function paneWorktree(id: string): Promise<PaneWorktree> {
-    const state = await resolveRouteWorktree(ctx, id);
+  function paneWorktree(state: ManagedWorktreeRuntimeState): PaneWorktree {
     const panes = (state.profile ? ctx.config.profiles[state.profile]?.panes : undefined) ?? [];
     return {
       branch: state.branch,
@@ -95,24 +95,30 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
   }
 
   async function apiListWorktreePanes(id: string): Promise<Response> {
-    return resultResponse(await listWorktreePanes(worktreePaneDeps, await paneWorktree(id)));
+    return resultResponse(await listWorktreePanes(worktreePaneDeps, paneWorktree(await resolveRouteWorktree(ctx, id))));
   }
 
   async function apiAddWorktreePane(id: string, req: Request): Promise<Response> {
     const parsed = await parseJsonBody(req, CreateWorktreePaneRequestSchema);
     if (!parsed.ok) return parsed.response;
-    return resultResponse(await addWorktreePane(worktreePaneDeps, await paneWorktree(id), parsed.data));
+    return resultResponse(
+      await addWorktreePane(worktreePaneDeps, paneWorktree(await resolveIdleRouteWorktree(ctx, id)), parsed.data),
+    );
   }
 
   async function apiReadWorktreePane({ id, label }: { id: string; label: string }, req: Request): Promise<Response> {
     const query = parseQuery(req, WorktreePaneOutputQuerySchema);
     if (!query.ok) return query.response;
     const lines = query.data.lines ?? DEFAULT_PANE_OUTPUT_LINES;
-    return resultResponse(await readWorktreePane(worktreePaneDeps, await paneWorktree(id), label, lines));
+    return resultResponse(
+      await readWorktreePane(worktreePaneDeps, paneWorktree(await resolveRouteWorktree(ctx, id)), label, lines),
+    );
   }
 
   async function apiRemoveWorktreePane({ id, label }: { id: string; label: string }): Promise<Response> {
-    return resultResponse(await removeWorktreePane(worktreePaneDeps, await paneWorktree(id), label));
+    return resultResponse(
+      await removeWorktreePane(worktreePaneDeps, paneWorktree(await resolveIdleRouteWorktree(ctx, id)), label),
+    );
   }
 
   const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {

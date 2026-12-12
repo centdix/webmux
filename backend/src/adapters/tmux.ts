@@ -196,6 +196,11 @@ export function isTmuxNoServerError(message: string): boolean {
   );
 }
 
+/** Whether tmux failed to split a pane because the window has no room left for one. */
+export function isTmuxNoSpaceError(message: string): boolean {
+  return message.includes("no space for new pane");
+}
+
 function isIgnorableKillWindowError(stderr: string): boolean {
   return stderr.includes("can't find window") || stderr.includes("can't find session") || isTmuxNoServerError(stderr);
 }

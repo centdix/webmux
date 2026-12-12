@@ -242,6 +242,43 @@ describe("addWorktreePane", () => {
     });
   });
 
+  it("answers 409 when the window has no room left to split", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.splitIdlePane = async () => {
+      throw new Error("split tmux pane at %1 failed: no space for new pane");
+    };
+    expect(await addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "x" })).toEqual({
+      ok: false,
+      error: "Not enough room for a new pane in feature's tmux window; enlarge it or rm a pane",
+      status: 409,
+    });
+    expect(tmux.started).toEqual([]);
+  });
+
+  it("closes the pane it split when starting the command fails", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.runPaneCommand = async () => {
+      throw new Error("respawn-pane failed");
+    };
+    await expect(addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "x" })).rejects.toThrow(
+      "respawn-pane failed",
+    );
+    expect(tmux.calls).toEqual(["split %1 bottom", "kill %10"]);
+    expect(tmux.panes?.map((entry) => entry.paneId)).toEqual(["%0", "%1"]);
+  });
+
+  it("keeps a dead pane it was restarting in place when starting the command fails", async () => {
+    const dead = pane({ paneId: "%5", index: 2, left: 141, label: "web", command: "old", dead: true, exitStatus: 1 });
+    const tmux = new FakePaneTmux([...defaultLayout(), dead]);
+    tmux.runPaneCommand = async () => {
+      throw new Error("respawn-pane failed");
+    };
+    await expect(addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "x" })).rejects.toThrow(
+      "respawn-pane failed",
+    );
+    expect(tmux.calls).toEqual([]);
+  });
+
   it("refuses a worktree without an open tmux window, pointing at webmux open", async () => {
     const tmux = new FakePaneTmux(null);
     expect(await addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "x" })).toEqual({
@@ -291,6 +328,18 @@ describe("removeWorktreePane", () => {
       data: { removed: "web", processesLeft: false },
     });
     expect(deps.terminated).toEqual([4321]);
+    expect(tmux.calls).toEqual(["kill %5"]);
+  });
+
+  it("closes a pane whose command exited without signalling its stale process group", async () => {
+    const web = pane({ paneId: "%5", left: 141, label: "web", command: "x", pid: 4321, dead: true, exitStatus: 0 });
+    const tmux = new FakePaneTmux([...defaultLayout(), web]);
+    const deps = makeDeps(tmux);
+    expect(await removeWorktreePane(deps, hostWorktree, "web")).toEqual({
+      ok: true,
+      data: { removed: "web", processesLeft: false },
+    });
+    expect(deps.terminated).toEqual([]);
     expect(tmux.calls).toEqual(["kill %5"]);
   });
 
