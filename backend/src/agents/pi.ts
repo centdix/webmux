@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import { home, newestFirst, quoteShell, type StampedSession } from "./shared";
+import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
@@ -16,7 +16,9 @@ export function piExtensionPath(webmuxDir: string): string {
  *  with `-e` from the storage dir that holds `runtimeEnvPath` (reachable in containers too). */
 function buildPiInvocation(input: BuiltInLaunchInput): string {
   const extension = ` -e ${quoteShell(piExtensionPath(dirname(input.runtimeEnvPath)))}`;
-  const systemPrompt = input.systemPrompt ? ` --append-system-prompt ${quoteShell(input.systemPrompt)}` : "";
+  const systemPrompt = input.systemPromptPath
+    ? ` --append-system-prompt ${shellFileContents(input.systemPromptPath)}`
+    : "";
   const promptArg = input.prompt ? ` ${quoteShell(input.prompt)}` : "";
   const pin = input.pinSessionId ? ` --session-id ${quoteShell(input.pinSessionId)}` : "";
 

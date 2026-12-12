@@ -32,3 +32,9 @@ export function newestFirst(sessions: StampedSession[]): string[] {
 export function quoteShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
+
+/** A shell word that expands to a file's contents when the command runs, so the text itself
+ *  is never typed into the pane and never lands in the shell history. */
+export function shellFileContents(path: string): string {
+  return `"$(cat ${quoteShell(path)})"`;
+}

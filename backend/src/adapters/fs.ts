@@ -73,6 +73,7 @@ export function getWorktreeStoragePaths(gitDir: string): WorktreeStoragePaths {
     controlEnvPath: join(webmuxDir, "control.env"),
     prsPath: join(webmuxDir, "prs.json"),
     artifactsPath: join(webmuxDir, "artifacts.json"),
+    systemPromptPath: join(webmuxDir, "system-prompt.md"),
   };
 }
 
@@ -234,6 +235,13 @@ export async function writeRuntimeEnv(gitDir: string, env: Record<string, string
 export async function writeControlEnv(gitDir: string, env: ControlEnvMap): Promise<void> {
   const { controlEnvPath } = await ensureWorktreeStorageDirs(gitDir);
   await Bun.write(controlEnvPath, renderEnvFile(env));
+}
+
+/** Writes the agent's system prompt and returns its path, which the launch command reads. */
+export async function writeSystemPrompt(gitDir: string, systemPrompt: string): Promise<string> {
+  const { systemPromptPath } = await ensureWorktreeStorageDirs(gitDir);
+  await Bun.write(systemPromptPath, systemPrompt);
+  return systemPromptPath;
 }
 
 function isRecord(raw: unknown): raw is Record<string, unknown> {

@@ -92,7 +92,6 @@ describe("ensureAgentRuntimeArtifacts", () => {
     const exclude = await Bun.file(join(gitDir, "info", "exclude")).text();
     expect(exclude).toContain(".codex/hooks.json");
     expect(exclude).toContain(".opencode/plugin/webmux.js");
-    expect(exclude).toContain(".opencode/webmux-instructions.md");
     expect(exclude).toContain(".opencode/webmux-sessions.jsonl");
   });
 

@@ -405,6 +405,15 @@ async function worktreeIdOf(repoRoot: string, branch: string): Promise<string> {
   return await readWorktreeIdAt(git, entry.path);
 }
 
+/** The system prompt file a fresh launch wrote for `branch`, and its path. */
+async function systemPromptOf(repoRoot: string, branch: string): Promise<{ path: string; text: string }> {
+  const git = new BunGitGateway();
+  const entry = (await git.listWorktrees(repoRoot)).find((candidate) => candidate.branch === branch);
+  if (!entry) throw new Error(`No worktree for ${branch}`);
+  const path = getWorktreeStoragePaths(await git.resolveWorktreeGitDir(entry.path)).systemPromptPath;
+  return { path, text: await Bun.file(path).text() };
+}
+
 describe("LifecycleService", () => {
   const tempDirs: string[] = [];
 
@@ -683,8 +692,12 @@ describe("LifecycleService", () => {
         target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/prompt-env")}.0`,
     )?.command;
 
+    const systemPrompt = await systemPromptOf(repoRoot, "feature/prompt-env");
+
     expect(runtimeEnvText).toContain(databaseUrl);
-    expect(agentCommand).toContain(`Database: ${databaseUrl}`);
+    expect(systemPrompt.text).toContain(`Database: ${databaseUrl}`);
+    expect(agentCommand).toContain(`--append-system-prompt "$(cat '${systemPrompt.path}')"`);
+    expect(agentCommand).not.toContain("Database:");
   });
 
   it("injects sibling pane capture commands into fresh host agent launches", async () => {
@@ -702,13 +715,15 @@ describe("LifecycleService", () => {
         target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/tmux-pane-context")}.0`,
     )?.command;
 
-    expect(agentCommand).toContain("--append-system-prompt");
-    expect(agentCommand).toContain("You are running inside a webmux-managed tmux window");
-    expect(agentCommand).toContain("`shell` (shell)");
-    expect(agentCommand).toContain("tmux capture-pane");
-    expect(agentCommand).toContain("tmux split-window");
-    expect(agentCommand).toContain("PORT=$(webmux port get web) bun run dev");
-    expect(agentCommand).toContain("webmux artifact add <path>");
+    const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
+
+    expect(agentCommand).toContain(`--append-system-prompt "$(cat '${path}')"`);
+    expect(text).toContain("You are running inside a webmux-managed tmux window");
+    expect(text).toContain("`shell` (shell)");
+    expect(text).toContain("tmux capture-pane");
+    expect(text).toContain("tmux split-window");
+    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
+    expect(text).toContain("webmux artifact add <path>");
   });
 
   it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {
@@ -732,20 +747,13 @@ describe("LifecycleService", () => {
       source: "oneshot",
     });
 
-    const agentCommand = tmux.commands.find(
-      ({ target }) =>
-        target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/oneshot-prompt")}.0`,
-    )?.command;
+    const { text } = await systemPromptOf(repoRoot, "feature/oneshot-prompt");
 
-    expect(agentCommand).toContain("base profile prompt");
-    expect(agentCommand).toContain("webmux-managed tmux window");
-    expect(agentCommand).toContain("complete the task autonomously");
-    expect(agentCommand?.indexOf("base profile prompt") ?? -1).toBeLessThan(
-      agentCommand?.indexOf("webmux-managed tmux window") ?? -1,
-    );
-    expect(agentCommand?.indexOf("webmux-managed tmux window") ?? -1).toBeLessThan(
-      agentCommand?.indexOf("complete the task autonomously") ?? -1,
-    );
+    expect(text).toContain("base profile prompt");
+    expect(text).toContain("webmux-managed tmux window");
+    expect(text).toContain("complete the task autonomously");
+    expect(text.indexOf("base profile prompt")).toBeLessThan(text.indexOf("webmux-managed tmux window"));
+    expect(text.indexOf("webmux-managed tmux window")).toBeLessThan(text.indexOf("complete the task autonomously"));
   });
 
   it("does not append the oneshot system prompt for ui-sourced worktrees", async () => {
@@ -768,13 +776,10 @@ describe("LifecycleService", () => {
       branch: "feature/ui-prompt",
     });
 
-    const agentCommand = tmux.commands.find(
-      ({ target }) =>
-        target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/ui-prompt")}.0`,
-    )?.command;
+    const { text } = await systemPromptOf(repoRoot, "feature/ui-prompt");
 
-    expect(agentCommand).toContain("base profile prompt");
-    expect(agentCommand).not.toContain("complete the task autonomously");
+    expect(text).toContain("base profile prompt");
+    expect(text).not.toContain("complete the task autonomously");
   });
 
   it("launches custom agents through interpolated command templates", async () => {
@@ -878,8 +883,9 @@ describe("LifecycleService", () => {
     expect(reopenCommand).toContain(
       'gemini --system "$WEBMUX_AGENT_SYSTEM_PROMPT" --task "$WEBMUX_AGENT_PROMPT" --branch "$WEBMUX_AGENT_BRANCH"',
     );
-    expect(reopenCommand).toContain("export WEBMUX_AGENT_SYSTEM_PROMPT='Database: ");
-    expect(reopenCommand).not.toContain("export WEBMUX_AGENT_SYSTEM_PROMPT=''");
+    const { path, text } = await systemPromptOf(repoRoot, "feature/custom-fresh-reopen");
+    expect(reopenCommand).toContain(`export WEBMUX_AGENT_SYSTEM_PROMPT="$(cat '${path}')"`);
+    expect(text).toContain("Database: ");
     expect(reopenCommand).not.toContain("gemini resume");
   });
 
@@ -1928,9 +1934,12 @@ describe("LifecycleService", () => {
         target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature-sandbox-pane-context")}.0`,
     )?.command;
 
-    expect(agentCommand).not.toContain("webmux-managed tmux window");
-    expect(agentCommand).not.toContain("tmux capture-pane");
-    expect(agentCommand).toContain("PORT=$(webmux port get web) bun run dev");
+    const { path, text } = await systemPromptOf(repoRoot, "feature-sandbox-pane-context");
+
+    expect(agentCommand).toContain(path);
+    expect(text).not.toContain("webmux-managed tmux window");
+    expect(text).not.toContain("tmux capture-pane");
+    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
   });
 
   it("refreshes docker control env with the loopback callback when reopening", async () => {

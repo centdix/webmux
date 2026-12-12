@@ -4,12 +4,6 @@ import { isRecord } from "../lib/type-guards";
 import { newestFirst, quoteShell, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
-/** File the opencode launch command writes the profile system prompt to, referenced from
- *  `OPENCODE_CONFIG_CONTENT.instructions` because opencode has no `--append-system-prompt`. */
-export function opencodeInstructionsPath(worktreePath: string): string {
-  return join(worktreePath, ".opencode", "webmux-instructions.md");
-}
-
 /** Session ids the generated opencode plugin records, newest last. opencode keeps its
  *  transcripts in a database rather than per-session files, so this is what session
  *  discovery reads instead of scanning a well-known agent directory. */
@@ -18,19 +12,14 @@ export function opencodeSessionsPath(worktreePath: string): string {
 }
 
 /** opencode has no `--append-system-prompt`: the only way to add instructions to a launch is
- *  to point the resolved config at an extra instructions file, so the launch writes one.
+ *  to point the resolved config at an extra instructions file, here the system prompt file.
  *  `OPENCODE_CONFIG_CONTENT` is merged over the user's own opencode config. */
-function buildOpencodeInstructionsPrefix(systemPrompt: string, worktreePath: string): string {
-  const instructionsPath = opencodeInstructionsPath(worktreePath);
-  const inlineConfig = JSON.stringify({ instructions: [instructionsPath] });
-  return (
-    `printf '%s' ${quoteShell(systemPrompt)} > ${quoteShell(instructionsPath)}; ` +
-    `OPENCODE_CONFIG_CONTENT=${quoteShell(inlineConfig)} `
-  );
+function buildOpencodeInstructionsPrefix(systemPromptPath: string): string {
+  return `OPENCODE_CONFIG_CONTENT=${quoteShell(JSON.stringify({ instructions: [systemPromptPath] }))} `;
 }
 
 function buildOpencodeInvocation(input: BuiltInLaunchInput): string {
-  const prefix = input.systemPrompt ? buildOpencodeInstructionsPrefix(input.systemPrompt, input.worktreePath) : "";
+  const prefix = input.systemPromptPath ? buildOpencodeInstructionsPrefix(input.systemPromptPath) : "";
   // `--auto` approves every permission that isn't explicitly denied by the user's config.
   const autoFlag = input.yolo ? " --auto" : "";
   // `--prompt` is submitted as the first turn while the TUI boots, so there is no
@@ -184,11 +173,7 @@ export const opencodeAdapter: AgentAdapter = {
   chatProvider: null,
   supportsPinnedSessionId: false,
   buildCommand: buildOpencodeInvocation,
-  generatedArtifactExcludes: [
-    ".opencode/plugin/webmux.js",
-    ".opencode/webmux-instructions.md",
-    ".opencode/webmux-sessions.jsonl",
-  ],
+  generatedArtifactExcludes: [".opencode/plugin/webmux.js", ".opencode/webmux-sessions.jsonl"],
   writeRuntimeArtifacts: writeOpencodeRuntimeArtifacts,
   listSessionIds: listOpencodeSessionIds,
 };

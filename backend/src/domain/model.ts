@@ -116,6 +116,7 @@ export interface WorktreeStoragePaths {
   controlEnvPath: string;
   prsPath: string;
   artifactsPath: string;
+  systemPromptPath: string;
 }
 
 export interface ControlEnvMap extends Record<string, string> {
