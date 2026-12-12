@@ -1,14 +1,30 @@
 import {
+  CreateWorktreePaneRequestSchema,
   projectApiPaths,
   RegisterWorktreeArtifactRequestSchema,
   RegisterWorktreePortRequestSchema,
   WorktreeArtifactParamsSchema,
+  WorktreePaneOutputQuerySchema,
+  WorktreePaneParamsSchema,
   WorktreePortParamsSchema,
 } from "@webmux/api-contract";
+import { findContainer } from "../adapters/docker";
+import { getWorktreeStoragePaths } from "../adapters/fs";
+import { buildWorktreeTmuxTarget } from "../adapters/tmux";
 import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
-import { parseJsonBody } from "../api-validation";
-import { jsonResponse } from "../lib/http";
+import { parseJsonBody, parseQuery } from "../api-validation";
+import { jsonResponse, resultResponse } from "../lib/http";
+import { terminateProcessGroup } from "../lib/process";
 import { resolveIdleRouteWorktree, resolveRouteWorktree, type ProjectContext } from "../project-context";
+import {
+  addWorktreePane,
+  DEFAULT_PANE_OUTPUT_LINES,
+  listWorktreePanes,
+  readWorktreePane,
+  removeWorktreePane,
+  type PaneWorktree,
+  type WorktreePaneServiceDeps,
+} from "../services/worktree-pane-service";
 import {
   deleteWorktreeArtifact,
   fetchWorktreeArtifactContent,
@@ -54,6 +70,49 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
   async function apiDeleteWorktreePort({ id, label }: { id: string; label: string }): Promise<Response> {
     const worktreeId = await portWorktreeId(id);
     return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
+  }
+
+  const worktreePaneDeps: WorktreePaneServiceDeps = {
+    tmux: ctx.tmux,
+    runtimeEnvPath: async (worktreePath) =>
+      getWorktreeStoragePaths(await git.resolveWorktreeGitDir(worktreePath)).runtimeEnvPath,
+    findContainer,
+    terminateProcessGroup: (pgid) => terminateProcessGroup(pgid),
+    sleep: (ms) => Bun.sleep(ms),
+  };
+
+  async function paneWorktree(id: string): Promise<PaneWorktree> {
+    const state = await resolveRouteWorktree(ctx, id);
+    const panes = (state.profile ? ctx.config.profiles[state.profile]?.panes : undefined) ?? [];
+    return {
+      branch: state.branch,
+      path: state.path,
+      windowTarget: buildWorktreeTmuxTarget(projectDir, state.branch).windowTarget,
+      runtime: state.agent.runtime,
+      profilePaneIds: panes.map((pane) => pane.id),
+      agentPaneId: panes.find((pane) => pane.kind === "agent")?.id ?? "agent",
+    };
+  }
+
+  async function apiListWorktreePanes(id: string): Promise<Response> {
+    return resultResponse(await listWorktreePanes(worktreePaneDeps, await paneWorktree(id)));
+  }
+
+  async function apiAddWorktreePane(id: string, req: Request): Promise<Response> {
+    const parsed = await parseJsonBody(req, CreateWorktreePaneRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    return resultResponse(await addWorktreePane(worktreePaneDeps, await paneWorktree(id), parsed.data));
+  }
+
+  async function apiReadWorktreePane({ id, label }: { id: string; label: string }, req: Request): Promise<Response> {
+    const query = parseQuery(req, WorktreePaneOutputQuerySchema);
+    if (!query.ok) return query.response;
+    const lines = query.data.lines ?? DEFAULT_PANE_OUTPUT_LINES;
+    return resultResponse(await readWorktreePane(worktreePaneDeps, await paneWorktree(id), label, lines));
+  }
+
+  async function apiRemoveWorktreePane({ id, label }: { id: string; label: string }): Promise<Response> {
+    return resultResponse(await removeWorktreePane(worktreePaneDeps, await paneWorktree(id), label));
   }
 
   const worktreeArtifactApiDeps: WorktreeArtifactApiDeps = {
@@ -116,6 +175,24 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
         WorktreePortParamsSchema,
         apiDeleteWorktreePort,
       ),
+    },
+
+    [projectApiPaths.worktreePanes]: {
+      GET: worktreeRoute("GET", projectApiPaths.worktreePanes, apiListWorktreePanes),
+      POST: worktreeRoute("POST", projectApiPaths.worktreePanes, apiAddWorktreePane),
+    },
+
+    [projectApiPaths.deleteWorktreePane]: {
+      DELETE: paramsRoute(
+        "DELETE",
+        projectApiPaths.deleteWorktreePane,
+        WorktreePaneParamsSchema,
+        apiRemoveWorktreePane,
+      ),
+    },
+
+    [projectApiPaths.fetchWorktreePaneOutput]: {
+      GET: paramsRoute("GET", projectApiPaths.fetchWorktreePaneOutput, WorktreePaneParamsSchema, apiReadWorktreePane),
     },
 
     [projectApiPaths.worktreeArtifacts]: {

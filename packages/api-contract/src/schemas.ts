@@ -633,6 +633,48 @@ export const WorktreePortListResponseSchema = z.object({
   ports: z.array(RegisteredPortSchema.extend({ running: z.boolean() })),
 });
 
+export const WorktreePaneParamsSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+});
+
+export const CreateWorktreePaneRequestSchema = z.object({
+  label: z.string(),
+  command: z.string().min(1),
+});
+
+/** `profile`: a pane of the worktree's profile layout (agent, shell…); `command`: one `webmux pane add` started. */
+export const WorktreePaneSourceSchema = z.enum(["profile", "command"]);
+
+export const WorktreePaneSchema = z.object({
+  label: z.string(),
+  paneId: z.string(),
+  source: WorktreePaneSourceSchema,
+  running: z.boolean(),
+  /** Exit status once the command exited; null while it runs or when a signal ended it. */
+  exitCode: z.number().int().nullable(),
+  command: z.string().nullable(),
+});
+
+export const WorktreePaneListResponseSchema = z.object({
+  panes: z.array(WorktreePaneSchema),
+});
+
+export const WorktreePaneOutputQuerySchema = z.object({
+  lines: NumberLikePathParamSchema.pipe(z.number().int().min(1)).optional(),
+});
+
+/** A pane with its last output lines. */
+export const WorktreePaneOutputSchema = WorktreePaneSchema.extend({
+  lines: z.array(z.string()),
+});
+
+export const RemoveWorktreePaneResponseSchema = z.object({
+  removed: z.string(),
+  /** Processes of the pane's process group still alive after SIGKILL. */
+  processesLeft: z.boolean(),
+});
+
 export const ArtifactKindSchema = z.enum(["markdown", "html", "text"]);
 
 export const WorktreeArtifactParamsSchema = z.object({
@@ -803,6 +845,14 @@ export type WorktreePortParams = z.infer<typeof WorktreePortParamsSchema>;
 export type RegisterWorktreePortRequest = z.infer<typeof RegisterWorktreePortRequestSchema>;
 export type RegisterWorktreePortResponse = z.infer<typeof RegisterWorktreePortResponseSchema>;
 export type WorktreePortListResponse = z.infer<typeof WorktreePortListResponseSchema>;
+export type WorktreePaneParams = z.infer<typeof WorktreePaneParamsSchema>;
+export type CreateWorktreePaneRequest = z.infer<typeof CreateWorktreePaneRequestSchema>;
+export type WorktreePaneSource = z.infer<typeof WorktreePaneSourceSchema>;
+export type WorktreePane = z.infer<typeof WorktreePaneSchema>;
+export type WorktreePaneListResponse = z.infer<typeof WorktreePaneListResponseSchema>;
+export type WorktreePaneOutputQuery = z.infer<typeof WorktreePaneOutputQuerySchema>;
+export type WorktreePaneOutput = z.infer<typeof WorktreePaneOutputSchema>;
+export type RemoveWorktreePaneResponse = z.infer<typeof RemoveWorktreePaneResponseSchema>;
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 export type WorktreeArtifactParams = z.infer<typeof WorktreeArtifactParamsSchema>;
 export type RegisterWorktreeArtifactRequest = z.infer<typeof RegisterWorktreeArtifactRequestSchema>;
