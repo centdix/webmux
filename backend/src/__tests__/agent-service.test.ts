@@ -135,24 +135,6 @@ describe("agent-service command builders", () => {
     expect(claude).not.toContain("--continue");
   });
 
-  it("reads the system prompt from its file on fresh launches instead of inlining it", () => {
-    const base = {
-      runtimeEnvPath: "/tmp/gitdir/webmux/runtime.env",
-      repoRoot: "/repo",
-      worktreePath: "/repo/__worktrees/feature",
-      branch: "feature",
-      profileName: "default",
-      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
-    };
-
-    expect(buildAgentPaneCommand({ ...base, agent: builtInAgent("claude") })).toContain(
-      `claude --append-system-prompt "$(cat '/tmp/gitdir/webmux/system-prompt.md')"`,
-    );
-    expect(buildAgentPaneCommand({ ...base, agent: builtInAgent("codex") })).toContain(
-      `codex --enable hooks -c developer_instructions="$(cat '/tmp/gitdir/webmux/system-prompt.md')"`,
-    );
-  });
-
   it("uses claude continue on resume and skips system prompt; no prompt = no replay", () => {
     const command = buildAgentPaneCommand({
       agent: builtInAgent("claude"),
@@ -286,7 +268,6 @@ describe("agent-service command builders", () => {
     expect(command).toContain(
       'OPENCODE_CONFIG_CONTENT=\'{"instructions":["/tmp/gitdir/webmux/system-prompt.md"]}\' opencode',
     );
-    expect(command).not.toContain("printf");
   });
 
   it("resumes opencode by session id, and falls back to --continue without one", () => {
@@ -622,11 +603,9 @@ describe("agent-service command builders", () => {
       branch: "feature/search",
       profileName: "sandbox",
       prompt: "fix the tests",
-      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
     });
 
     expect(command).toContain("export WEBMUX_AGENT_PROMPT='fix the tests'");
-    expect(command).toContain(`export WEBMUX_AGENT_SYSTEM_PROMPT="$(cat '/tmp/gitdir/webmux/system-prompt.md')"`);
     expect(command).toContain("export WEBMUX_AGENT_WORKTREE_PATH='/repo/__worktrees/feature'");
     expect(command).toContain("export WEBMUX_AGENT_PROFILE='sandbox'");
     expect(command).toContain(

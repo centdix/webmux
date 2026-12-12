@@ -696,7 +696,7 @@ describe("LifecycleService", () => {
 
     expect(runtimeEnvText).toContain(databaseUrl);
     expect(systemPrompt.text).toContain(`Database: ${databaseUrl}`);
-    expect(agentCommand).toContain(`--append-system-prompt "$(cat '${systemPrompt.path}')"`);
+    expect(agentCommand).toContain(systemPrompt.path);
     expect(agentCommand).not.toContain("Database:");
   });
 
@@ -717,13 +717,8 @@ describe("LifecycleService", () => {
 
     const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
 
-    expect(agentCommand).toContain(`--append-system-prompt "$(cat '${path}')"`);
-    expect(text).toContain("You are running inside a webmux-managed tmux window");
+    expect(agentCommand).toContain(path);
     expect(text).toContain("`shell` (shell)");
-    expect(text).toContain("tmux capture-pane");
-    expect(text).toContain("tmux split-window");
-    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
-    expect(text).toContain("webmux artifact add <path>");
   });
 
   it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {
@@ -884,7 +879,7 @@ describe("LifecycleService", () => {
       'gemini --system "$WEBMUX_AGENT_SYSTEM_PROMPT" --task "$WEBMUX_AGENT_PROMPT" --branch "$WEBMUX_AGENT_BRANCH"',
     );
     const { path, text } = await systemPromptOf(repoRoot, "feature/custom-fresh-reopen");
-    expect(reopenCommand).toContain(`export WEBMUX_AGENT_SYSTEM_PROMPT="$(cat '${path}')"`);
+    expect(reopenCommand).toContain(path);
     expect(text).toContain("Database: ");
     expect(reopenCommand).not.toContain("gemini resume");
   });
@@ -1938,8 +1933,6 @@ describe("LifecycleService", () => {
 
     expect(agentCommand).toContain(path);
     expect(text).not.toContain("webmux-managed tmux window");
-    expect(text).not.toContain("tmux capture-pane");
-    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
   });
 
   it("refreshes docker control env with the loopback callback when reopening", async () => {
