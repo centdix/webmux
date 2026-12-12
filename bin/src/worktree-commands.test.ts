@@ -2413,6 +2413,14 @@ describe("runWorktreeCommand pane", () => {
     expect(stderr).toEqual(['error: Pane "web" exited (127) right after starting:\nsh: bun: not found']);
   });
 
+  it("add --json prints the pane of a command that exited right away, then exits 1", async () => {
+    const exited = { ...webPane, running: false, exitCode: 127, lines: ["sh: bun: not found"] };
+    const { exitCode, stdout, stderr } = await runPane(["add", "web", "--", "bun"], () => Response.json(exited), true);
+    expect(exitCode).toBe(1);
+    expect(stdout.map((line) => JSON.parse(line))).toEqual([exited]);
+    expect(stderr).toEqual([]);
+  });
+
   it("maps a conflict to exit 4 and an unknown pane to exit 3", async () => {
     const conflict = await runPane(["add", "web", "--", "bun"], () =>
       Response.json({ error: 'Pane "web" is already running; rm it first: webmux pane rm web' }, { status: 409 }),

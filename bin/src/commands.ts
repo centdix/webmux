@@ -429,14 +429,15 @@ export const COMMANDS = [
     flags: [{ name: "lines", value: "<n>", help: "read: how many lines to print (default: 50)" }, worktreeFlag],
     exitCodes: [
       { code: 1, meaning: "add: the command exited right after starting; rm: processes survived SIGKILL" },
-      { code: 3, meaning: "read, rm: no such pane" },
+      { code: 3, meaning: "no such worktree; read, rm: no such pane" },
       {
         code: 4,
-        meaning: "the label is still running or is a profile pane, the column is full, or the worktree is not open",
+        meaning:
+          "the worktree is not open; add, rm: the worktree is busy or the label is a profile pane; add: the label is still running, the column is full, there is not enough room for a new pane, or the sandbox container is not running",
       },
     ],
     json: [
-      "add, read: { label, paneId, source, running, exitCode, command, lines }",
+      "add, read: { label, paneId, source, running, exitCode, command, lines }; add exits 1 when running is false",
       "ls: { panes }",
       "rm: { removed: <label> }",
     ],

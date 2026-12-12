@@ -865,27 +865,31 @@ export async function runWorktreeCommand(
         return 0;
       }
 
-      await withProjectApi(async (api) => {
+      return await withProjectApi(async (api) => {
         const id = await resolveTargetId(api, parsed.target);
         if (parsed.action === "add") {
           const pane = await api.createWorktreePane({
             params: { id },
             body: { label: parsed.label, command: parsed.command },
           });
+          if (json) {
+            stdout(formatJson(pane));
+            return pane.running ? 0 : 1;
+          }
           if (!pane.running) {
             throw new Error(
               [`Pane "${pane.label}" ${formatPaneStatus(pane)} right after starting:`, ...pane.lines].join("\n"),
             );
           }
-          stdout(json ? formatJson(pane) : pane.paneId);
-          return;
+          stdout(pane.paneId);
+          return 0;
         }
         if (parsed.action === "read") {
           const query = parsed.lines !== undefined ? { lines: parsed.lines } : {};
           const pane = await api.fetchWorktreePaneOutput({ params: { id, label: parsed.label }, query });
           if (json) printJson(pane);
           else for (const line of [`[${formatPaneStatus(pane)}]`, ...pane.lines]) stdout(line);
-          return;
+          return 0;
         }
         if (parsed.action === "remove") {
           const { processesLeft } = await api.deleteWorktreePane({ params: { id, label: parsed.label } });
@@ -893,13 +897,13 @@ export async function runWorktreeCommand(
             throw new Error(`Closed pane "${parsed.label}", but some of its processes survived SIGKILL`);
           }
           stdout(json ? formatJson({ removed: parsed.label }) : `Removed ${parsed.label}`);
-          return;
+          return 0;
         }
         const { panes } = await api.fetchWorktreePanes({ params: { id } });
         if (json) printJson({ panes });
         else for (const line of formatPaneTable(panes)) stdout(line);
+        return 0;
       });
-      return 0;
     }
 
     if (context.command === "artifact") {
