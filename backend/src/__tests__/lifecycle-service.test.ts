@@ -37,6 +37,7 @@ import {
 import { PortRegistrationService } from "../services/port-registration-service";
 import { WorktreeCreationTracker } from "../services/worktree-creation-service";
 import type { PortRegistration } from "../domain/port-registrations";
+import { buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 
 function run(args: string[], cwd: string): string {
@@ -718,9 +719,7 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
 
     expect(agentCommand).toContain(path);
-    expect(text).toContain("webmux pane add <label> -- <command>");
-    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
-    expect(text).toContain("webmux artifact add <path>");
+    expect(text).toBe(buildWebmuxCliSystemPrompt());
   });
 
   it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {
@@ -746,11 +745,9 @@ describe("LifecycleService", () => {
 
     const { text } = await systemPromptOf(repoRoot, "feature/oneshot-prompt");
 
-    expect(text).toContain("base profile prompt");
-    expect(text).toContain("webmux pane add <label>");
-    expect(text).toContain("complete the task autonomously");
-    expect(text.indexOf("base profile prompt")).toBeLessThan(text.indexOf("webmux pane add <label>"));
-    expect(text.indexOf("webmux pane add <label>")).toBeLessThan(text.indexOf("complete the task autonomously"));
+    expect(text).toBe(
+      ["base profile prompt", buildWebmuxCliSystemPrompt(), "complete the task autonomously"].join("\n\n"),
+    );
   });
 
   it("does not append the oneshot system prompt for ui-sourced worktrees", async () => {
@@ -775,8 +772,7 @@ describe("LifecycleService", () => {
 
     const { text } = await systemPromptOf(repoRoot, "feature/ui-prompt");
 
-    expect(text).toContain("base profile prompt");
-    expect(text).not.toContain("complete the task autonomously");
+    expect(text).toBe(["base profile prompt", buildWebmuxCliSystemPrompt()].join("\n\n"));
   });
 
   it("launches custom agents through interpolated command templates", async () => {
@@ -1934,8 +1930,7 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature-sandbox-pane-context");
 
     expect(agentCommand).toContain(path);
-    expect(text).toContain("webmux pane add <label> -- <command>");
-    expect(text).toContain("PORT=$(webmux port get web) bun run dev");
+    expect(text).toBe(buildWebmuxCliSystemPrompt());
   });
 
   it("refreshes docker control env with the loopback callback when reopening", async () => {
