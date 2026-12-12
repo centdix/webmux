@@ -1423,6 +1423,7 @@ export class LifecycleService {
     } catch (error) {
       cleanupErrors.push(`worktree cleanup failed: ${toErrorMessage(error)}`);
     }
+    this.deps.portRegistrations.releaseWorktree(resolve(this.deps.projectRoot), worktreeId);
 
     return cleanupErrors.length > 0 ? cleanupErrors.join("; ") : null;
   }

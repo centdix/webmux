@@ -33,20 +33,26 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
     portRegistrations: portRegistrationService,
   };
 
+  /** Ports are keyed by id alone, so a worktree still being created (its postCreate hook) can use them. */
+  async function portWorktreeId(id: string): Promise<string> {
+    if (ctx.busyGuards.isCreating(id)) return id;
+    return (await resolveRouteWorktree(ctx, id)).worktreeId;
+  }
+
   async function apiListWorktreePorts(id: string): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await portWorktreeId(id);
     return listWorktreePorts(worktreePortApiDeps, worktreeId);
   }
 
   async function apiRegisterWorktreePort(id: string, req: Request): Promise<Response> {
     const parsed = await parseJsonBody(req, RegisterWorktreePortRequestSchema);
     if (!parsed.ok) return parsed.response;
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await portWorktreeId(id);
     return registerWorktreePort(worktreePortApiDeps, worktreeId, parsed.data);
   }
 
   async function apiDeleteWorktreePort({ id, label }: { id: string; label: string }): Promise<Response> {
-    const { worktreeId } = await resolveRouteWorktree(ctx, id);
+    const worktreeId = await portWorktreeId(id);
     return deleteWorktreePort(worktreePortApiDeps, worktreeId, label);
   }
 
