@@ -20,15 +20,15 @@ describe("resolveAcpChatAgent", () => {
   const codex = getAgentDefinition({}, "codex");
   const pi = getAgentDefinition({}, "pi");
 
-  it("is the agent for a host claude, codex or opencode worktree", () => {
+  it("is the agent for a host claude, codex, opencode or pi worktree", () => {
     expect(resolveAcpChatAgent({ agent: claude, runtime: "host" })).toBe("claude");
     expect(resolveAcpChatAgent({ agent: codex, runtime: "host" })).toBe("codex");
     expect(resolveAcpChatAgent({ agent: getAgentDefinition({}, "opencode"), runtime: "host" })).toBe("opencode");
+    expect(resolveAcpChatAgent({ agent: pi, runtime: "host" })).toBe("pi");
   });
 
   it("is null on docker, or for an agent without an ACP adapter", () => {
     expect(resolveAcpChatAgent({ agent: claude, runtime: "docker" })).toBeNull();
-    expect(resolveAcpChatAgent({ agent: pi, runtime: "host" })).toBeNull();
     const custom = getAgentDefinition({ mine: { label: "Mine", startCommand: "mine" } }, "mine");
     expect(resolveAcpChatAgent({ agent: custom, runtime: "host" })).toBeNull();
     expect(resolveAcpChatAgent({ agent: null, runtime: "host" })).toBeNull();
