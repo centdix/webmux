@@ -4,6 +4,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   PROTOCOL_VERSION,
+  RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -132,6 +133,18 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** ACP's "Authentication required" error code. */
+const AUTH_REQUIRED_CODE = -32000;
+
+/** Why a session could not start. The adapters use the agent's existing login (D11), so an agent that is
+ *  not logged in gets pointed at its own CLI, where the login happens. */
+function startErrorMessage(error: unknown, agentBinary: string): string {
+  const message = errorMessage(error);
+  return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
+    ? `${message} Log in by running \`${agentBinary}\` in a terminal, then reopen the chat.`
+    : message;
 }
 
 function offersValue(option: AgentChatConfigOption, value: string | boolean): boolean {
@@ -465,7 +478,7 @@ export class AcpSessionService {
         session.generation += 1;
       }
       await adapter.stop();
-      this.fail(session, errorMessage(error));
+      this.fail(session, startErrorMessage(error, target.agentBinary));
       return;
     }
     this.publishSnapshot(session);

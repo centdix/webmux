@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { RequestError } from "@agentclientprotocol/sdk";
 import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 import {
@@ -349,6 +350,22 @@ describe("AcpSessionService", () => {
     });
     await service.attach(WORKTREE);
     expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: null }]);
+  });
+
+  it("fails a start the agent refuses for want of a login, saying where to log in, and retries on the next attach", async () => {
+    const agent = new FakeAcpAgent();
+    agent.newSessionError = RequestError.authRequired({}, "Configure an API key or log in with an OAuth provider.");
+    const { service } = setup({ agent });
+    const failed = await service.attach(WORKTREE);
+    expect(failed.ok && failed.data.session).toMatchObject({
+      adapter: "failed",
+      error:
+        "Authentication required: Configure an API key or log in with an OAuth provider. Log in by running `claude` in a terminal, then reopen the chat.",
+    });
+
+    agent.newSessionError = null;
+    const retried = await service.attach(WORKTREE);
+    expect(retried.ok && retried.data.session).toMatchObject({ adapter: "ready", error: null });
   });
 
   it("sets no mode for a yolo profile when the agent advertises no bypass mode", async () => {
