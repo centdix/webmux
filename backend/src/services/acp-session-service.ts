@@ -47,7 +47,8 @@ export interface AcpWorktreeTarget {
   gitDir: string;
   /** The webmux env (`WEBMUX_WORKTREE_ID`, `WEBMUX_BRANCH`, dotenv, …): the adapter's process env. */
   env: Record<string, string>;
-  /** Appended to the agent's system prompt when a session is created; the agent persists it. */
+  /** Appended to the agent's system prompt when a session is created (or given at launch, see
+   *  `AgentAcpSpec.systemPrompt`); the agent persists it. */
   systemPrompt: string;
   yolo: boolean;
   /** The session to load (saved for the worktree, else the newest on disk); null starts a new one. */
@@ -417,7 +418,10 @@ export class AcpSessionService {
         agentBinary: target.agentBinary,
         spec: target.spec,
         cwd: target.cwd,
+        gitDir: target.gitDir,
         env: target.env,
+        systemPrompt: target.systemPrompt,
+        yolo: target.yolo,
       },
       app,
     );
@@ -477,9 +481,11 @@ export class AcpSessionService {
   ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
     const { target } = session;
     // Both `session/new` and `session/load` take it: a loaded session gets it again, as a resumed TUI does.
-    const systemPrompt: SystemPrompt | undefined = target.systemPrompt
-      ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
-      : undefined;
+    // An agent that takes it at launch gets it from its launch env on every start instead.
+    const systemPrompt: SystemPrompt | undefined =
+      target.systemPrompt && target.spec.systemPrompt === "session"
+        ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
+        : undefined;
     const knownSessionId = session.sessionId ?? target.sessionId;
     if (knownSessionId && canLoad) {
       session.projection = new AcpChatProjection();
@@ -516,6 +522,7 @@ export class AcpSessionService {
     sessionId: string,
   ): Promise<void> {
     const yoloMode = session.target.spec.yoloMode;
+    if (yoloMode === null) return;
     const mode = session.projection.configOptions.find(
       (option) => option.type === "select" && option.options.some((entry) => entry.value === yoloMode),
     );

@@ -19,11 +19,10 @@ function makeTarget(overrides: Partial<AcpWorktreeTarget> = {}): AcpWorktreeTarg
     agent: "claude",
     agentBinary: "claude",
     spec: {
-      adapterPackage: "fake",
-      adapterEntry: "index.js",
-      cliPathEnv: "FAKE_CLI",
+      launch: { kind: "package", adapterPackage: "fake", adapterEntry: "index.js", cliPathEnv: "FAKE_CLI" },
       minCliVersion: null,
       yoloMode: "bypassPermissions",
+      systemPrompt: "session",
     },
     cwd: "/repo/wt-1",
     gitDir: "/repo/.git/worktrees/wt-1",
@@ -342,6 +341,18 @@ describe("AcpSessionService", () => {
     const attached = await service.attach(WORKTREE);
     expect(agent.configCalls).toEqual([{ configId: "mode", value: "bypassPermissions" }]);
     expect(attached.ok && attached.data.session.configOptions[0]?.currentValue).toBe("bypassPermissions");
+  });
+
+  it("leaves the system prompt off session/new for an agent that takes it at launch", async () => {
+    const { service, agent } = setup({ target: { spec: { ...makeTarget().spec, systemPrompt: "launchEnv" } } });
+    await service.attach(WORKTREE);
+    expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: null }]);
+  });
+
+  it("sets no mode for a yolo profile when the agent advertises no bypass mode", async () => {
+    const { service, agent } = setup({ target: { yolo: true, spec: { ...makeTarget().spec, yoloMode: null } } });
+    await service.attach(WORKTREE);
+    expect(agent.configCalls).toEqual([]);
   });
 
   it("sets only advertised config options, with a valid value", async () => {
