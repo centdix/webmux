@@ -11,6 +11,7 @@ import {
   parseBranchCommandArgs,
   parseLabelCommandArgs,
   parseListCommandArgs,
+  parseModeCommandArgs,
   parsePaneCommandArgs,
   parsePortCommandArgs,
   parseSendCommandArgs,
@@ -267,6 +268,25 @@ describe("formatWorktreeDetails", () => {
   });
 });
 
+describe("parseModeCommandArgs", () => {
+  it("reads the mode to switch to, or none to print the current one", () => {
+    expect(parseModeCommandArgs(["feature/search"])).toEqual({ branch: "feature/search", interrupt: false });
+    expect(parseModeCommandArgs(["feature/search", "terminal", "--interrupt"])).toEqual({
+      branch: "feature/search",
+      mode: "terminal",
+      interrupt: true,
+    });
+    expect(parseModeCommandArgs(["--help"])).toBeNull();
+  });
+
+  it("rejects a missing worktree, an unknown mode, an extra argument and --interrupt without a mode", () => {
+    expect(() => parseModeCommandArgs([])).toThrow();
+    expect(() => parseModeCommandArgs(["feature/search", "tui"])).toThrow("Invalid mode: tui");
+    expect(() => parseModeCommandArgs(["feature/search", "chat", "extra"])).toThrow("Unexpected argument: extra");
+    expect(() => parseModeCommandArgs(["feature/search", "--interrupt"])).toThrow("--interrupt needs a mode");
+  });
+});
+
 describe("parseAddCommandArgs", () => {
   it("parses the CLI add contract into the create request", () => {
     expect(
@@ -325,6 +345,13 @@ describe("parseAddCommandArgs", () => {
     );
     expect(() => parseAddCommandArgs(["feature/search", "--detach"])).toThrow("Unknown option: --detach");
     expect(() => parseAddCommandArgs(["-d", "feature/search"])).toThrow("Unknown option: -d");
+  });
+
+  it("parses --mode and rejects a mode that is not chat or terminal", () => {
+    expect(parseAddCommandArgs(["feature/search", "--mode", "chat"])?.input.agentMode).toBe("chat");
+    expect(parseAddCommandArgs(["feature/search", "--mode=terminal"])?.input.agentMode).toBe("terminal");
+    expect(parseAddCommandArgs(["feature/search"])?.input.agentMode).toBeUndefined();
+    expect(() => parseAddCommandArgs(["feature/search", "--mode", "tui"])).toThrow("Invalid mode: tui");
   });
 
   it("parses repeated --agent flags", () => {
