@@ -67,6 +67,10 @@ export class FakeAcpAgent {
   readonly steers: string[] = [];
   /** While set, every steer is answered with it (`promptRequired`: no turn could take it). */
   steerOutcome: string | null = null;
+  /** While set, a steer waits for it before answering, so the turn can end in between. */
+  steerGate: Promise<void> | null = null;
+  /** Thrown by every steer while set. */
+  steerError: Error | null = null;
   /** Thrown by `session/new` while set, like an adapter whose agent is not logged in. */
   newSessionError: Error | null = null;
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
@@ -132,7 +136,9 @@ export class FakeAcpAgent {
             .join("");
           return { sessionId: params.sessionId, text };
         },
-        ({ params }) => {
+        async ({ params }) => {
+          if (this.steerGate) await this.steerGate;
+          if (this.steerError) throw this.steerError;
           if (this.steerOutcome) return { outcome: this.steerOutcome };
           if (!this.activePrompts.has(params.sessionId)) return { outcome: "promptRequired" };
           this.steers.push(params.text);

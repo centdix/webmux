@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentChatQueuedMessage, AgentChatSendMode } from "@webmux/api-contract";
+import type { AgentChatQueuedMessage, AgentChatSendMode, AgentChatStopReason } from "@webmux/api-contract";
 import { isRecord } from "../lib/type-guards";
 
 /** The ACP steering extension (`_session/steering`): a prompt sent into the running turn, which the agent
@@ -29,11 +29,15 @@ export function resolveSendMode(requested: AgentChatSendMode | undefined, canSte
   return { ok: true, mode };
 }
 
-/** Whether a turn that ended this way holds the queue (the user stopped it, or it failed) instead of
- *  sending the next queued message. */
-export function holdsQueue(stopReason: string, failed: boolean): boolean {
-  return failed || stopReason === "cancelled";
+/** Whether a turn that ended this way holds the queue instead of sending the next queued message: a failed
+ *  turn does. A turn the user stopped holds it from `cancel` already, whatever stop reason it ends with. */
+export function holdsQueue(stopReason: AgentChatStopReason): boolean {
+  // `refusal` and `max_tokens` drain like `end_turn`: the queued messages were written for whatever came next.
+  return stopReason === "error";
 }
+
+/** How many messages a chat queues at most: a send that would queue one more is refused. */
+export const MAX_QUEUED_MESSAGES = 50;
 
 /**
  * The messages a worktree's chat sends as its next turns, oldest first. After a turn the user stopped or
@@ -49,6 +53,10 @@ export class AcpMessageQueue {
 
   get paused(): boolean {
     return this.held && this.messages.length > 0;
+  }
+
+  get full(): boolean {
+    return this.messages.length >= MAX_QUEUED_MESSAGES;
   }
 
   /** Append, or with `front` put first (a steer that came too late keeps its place ahead of later ones). */
@@ -68,6 +76,11 @@ export class AcpMessageQueue {
     const message = this.messages.find((entry) => entry.id === id) ?? null;
     if (message) this.messages = this.messages.filter((entry) => entry.id !== id);
     return message;
+  }
+
+  /** Put a message taken out of the queue back at `index` (or last, if the queue got shorter). */
+  restore(message: AgentChatQueuedMessage, index: number): void {
+    this.messages = [...this.messages.slice(0, index), message, ...this.messages.slice(index)];
   }
 
   hold(): void {

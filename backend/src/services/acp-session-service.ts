@@ -40,6 +40,7 @@ import {
 import {
   ACP_STEER_METHOD,
   AcpMessageQueue,
+  MAX_QUEUED_MESSAGES,
   holdsQueue,
   isSteerInjected,
   readSteeringSupport,
@@ -258,7 +259,10 @@ export class AcpSessionService {
     }
     const resolvedMode = resolveSendMode(mode, session.canSteer);
     if (!resolvedMode.ok) return err(409, resolvedMode.error);
-    if (resolvedMode.mode === "queue") return ok(this.enqueue(session, text, false));
+    if (resolvedMode.mode === "queue") {
+      if (session.queue.full) return err(409, `The queue is full (${MAX_QUEUED_MESSAGES} messages)`);
+      return ok(this.enqueue(session, text, false));
+    }
     return await this.steer(session, adapter, sessionId, session.turnId, text);
   }
 
@@ -284,7 +288,8 @@ export class AcpSessionService {
     queuedId: string,
   ): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
     const session = this.sessions.get(worktreeId);
-    const message = session?.queue.list.find((entry) => entry.id === queuedId);
+    const index = session?.queue.list.findIndex((entry) => entry.id === queuedId) ?? -1;
+    const message = session?.queue.list[index];
     if (!session || !message) return err(404, `No queued message: ${queuedId}`);
     if (session.turnId !== null && !session.canSteer) {
       return err(409, "This agent cannot take a message mid-turn: it is sent when the turn ends");
@@ -292,7 +297,7 @@ export class AcpSessionService {
     // Out of the queue first: a turn ending meanwhile must not drain it as well.
     session.queue.remove(queuedId);
     const sent = await this.send(worktreeId, message.text, "steer");
-    if (!sent.ok) session.queue.add(message.text, true);
+    if (!sent.ok) session.queue.restore(message, index);
     this.publishSession(session);
     return sent;
   }
@@ -363,7 +368,7 @@ export class AcpSessionService {
       return err(502, `The agent did not take the message: ${errorMessage(error)}`);
     }
     if (isSteerInjected(response)) {
-      this.publish(session, [session.projection.addSteer(text)]);
+      this.publish(session, [session.projection.addSteer(turnId, text)]);
       return ok({ delivery: "steered", sessionId, turnId });
     }
     const queued = this.enqueue(session, text, true);
@@ -372,16 +377,22 @@ export class AcpSessionService {
   }
 
   /** Start the next queued message as a turn, unless the queue is held or empty. */
-  private drainQueue(session: AcpWorktreeSession, adapter: AcpAdapterConnection, sessionId: string): boolean {
+  private drainQueue(session: AcpWorktreeSession, adapter: AcpAdapterConnection, sessionId: string): void {
     const next = session.queue.next();
-    if (!next) return false;
-    void this.startTurn(session, adapter, sessionId, next.text);
-    return true;
+    if (!next) return;
+    this.startTurn(session, adapter, sessionId, next.text).catch((error: unknown) => {
+      log.error(`[acp] worktreeId=${session.target.worktreeId} queued turn failed to start: ${errorMessage(error)}`);
+      const { turnId } = session;
+      if (turnId !== null) void this.finishTurn(session, turnId, "error", errorMessage(error), adapter);
+    });
   }
 
   async cancel(worktreeId: string): Promise<WorktreeConversationResult<AgentChatCancelResponse>> {
     const session = this.sessions.get(worktreeId);
     if (!session?.adapter || !session.sessionId || session.turnId === null) return ok({ cancelled: false });
+    // Held before the adapter hears it: a turn ending on its own meanwhile must not drain the queue either.
+    session.queue.hold();
+    this.publishSession(session);
     await session.adapter.agent.notify("session/cancel", { sessionId: session.sessionId });
     // The spec has the client answer every pending request `cancelled` once it cancels.
     this.cancelPending(session);
@@ -825,15 +836,15 @@ export class AcpSessionService {
     if (failure !== null && !adapterDied) {
       this.publish(session, [session.projection.addNotice("error", `The turn failed: ${failure}`)]);
     }
-    if (holdsQueue(stopReason, failure !== null)) session.queue.hold();
+    if (holdsQueue(stopReason)) session.queue.hold();
     // The next queued message starts before any await, so no send can slip in ahead of it; its turn's
     // marker is written before this one's clear, which then leaves it alone.
     const { sessionId } = session;
-    const drained =
-      !this.shuttingDown && !adapterDied && sessionId !== null && this.drainQueue(session, adapter, sessionId);
+    if (!this.shuttingDown && !adapterDied && sessionId !== null) this.drainQueue(session, adapter, sessionId);
     if (!this.shuttingDown && !adapterDied) await this.clearTurnMarker(session, turnId);
     this.publishSession(session);
-    if (drained) return;
+    // A next turn started (drained, or a late steer that drained meanwhile): this one is not a stop.
+    if (session.turnId !== null) return;
     if (failure === null) this.emit(session, { type: "agent_stopped" });
     else this.emit(session, { type: "runtime_error", message: failure });
     this.scheduleIdle(session);

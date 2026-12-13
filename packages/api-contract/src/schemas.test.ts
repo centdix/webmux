@@ -13,6 +13,11 @@ import {
   WorktreeArtifactSchema,
   WorktreePaneOutputQuerySchema,
 } from "./schemas";
+import {
+  AGENT_CHAT_MESSAGE_MAX_LENGTH,
+  AgentChatEditQueuedRequestSchema,
+  AgentChatSendRequestSchema,
+} from "./agent-chat";
 
 const worktree = {
   id: "u-0123456789abcdef",
@@ -206,5 +211,14 @@ describe("WorktreePaneOutputQuerySchema", () => {
     expect(WorktreePaneOutputQuerySchema.parse({})).toEqual({});
     expect(WorktreePaneOutputQuerySchema.safeParse({ lines: "0" }).success).toBe(false);
     expect(WorktreePaneOutputQuerySchema.safeParse({ lines: "ten" }).success).toBe(false);
+  });
+});
+
+describe("chat message schemas", () => {
+  it("bound the text of a sent or queued message", () => {
+    const longest = "x".repeat(AGENT_CHAT_MESSAGE_MAX_LENGTH);
+    expect(AgentChatSendRequestSchema.safeParse({ text: longest }).success).toBe(true);
+    expect(AgentChatSendRequestSchema.safeParse({ text: `${longest}x` }).success).toBe(false);
+    expect(AgentChatEditQueuedRequestSchema.safeParse({ text: `${longest}x` }).success).toBe(false);
   });
 });

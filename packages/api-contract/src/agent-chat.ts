@@ -258,9 +258,12 @@ export const AgentChatHistoryResponseSchema = z.object({
   hasMore: z.boolean(),
 });
 
+/** The longest chat message accepted, sent or queued. */
+export const AGENT_CHAT_MESSAGE_MAX_LENGTH = 100_000;
+
 /** `mode` only matters while a turn runs; it defaults to `steer` when the adapter can, else `queue`. */
 export const AgentChatSendRequestSchema = z.object({
-  text: z.string().trim().min(1),
+  text: z.string().trim().min(1).max(AGENT_CHAT_MESSAGE_MAX_LENGTH),
   mode: AgentChatSendModeSchema.optional(),
 });
 
@@ -278,7 +281,7 @@ export const AgentChatQueuedParamsSchema = z.object({
 });
 
 export const AgentChatEditQueuedRequestSchema = z.object({
-  text: z.string().trim().min(1),
+  text: z.string().trim().min(1).max(AGENT_CHAT_MESSAGE_MAX_LENGTH),
 });
 
 export const AgentChatCancelResponseSchema = z.object({

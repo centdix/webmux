@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   AcpMessageQueue,
+  MAX_QUEUED_MESSAGES,
   holdsQueue,
   isSteerInjected,
   readSteeringSupport,
@@ -37,11 +38,12 @@ describe("steering extension", () => {
 });
 
 describe("holdsQueue", () => {
-  it("holds after a stopped or failed turn only", () => {
-    expect(holdsQueue("cancelled", false)).toBe(true);
-    expect(holdsQueue("error", true)).toBe(true);
-    expect(holdsQueue("end_turn", false)).toBe(false);
-    expect(holdsQueue("max_tokens", false)).toBe(false);
+  it("holds after a failed turn only (a stopped one is held by the Stop itself)", () => {
+    expect(holdsQueue("error")).toBe(true);
+    expect(holdsQueue("cancelled")).toBe(false);
+    expect(holdsQueue("end_turn")).toBe(false);
+    expect(holdsQueue("max_tokens")).toBe(false);
+    expect(holdsQueue("refusal")).toBe(false);
   });
 });
 
@@ -78,5 +80,24 @@ describe("AcpMessageQueue", () => {
     queue.resume();
     expect(queue.paused).toBe(false);
     expect(queue.next()?.id).toBe(a.id);
+  });
+
+  it("puts a message back at its place, with its id", () => {
+    const queue = new AcpMessageQueue();
+    queue.add("a");
+    const b = queue.add("b");
+    queue.add("c");
+    const removed = queue.remove(b.id);
+    if (removed) queue.restore(removed, 1);
+    expect(queue.list.map((message) => message.text)).toEqual(["a", "b", "c"]);
+    expect(queue.list[1]?.id).toBe(b.id);
+  });
+
+  it("is full at its capacity", () => {
+    const queue = new AcpMessageQueue();
+    for (let index = 1; index < MAX_QUEUED_MESSAGES; index += 1) queue.add(`m${index}`);
+    expect(queue.full).toBe(false);
+    queue.add("last");
+    expect(queue.full).toBe(true);
   });
 });
