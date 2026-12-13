@@ -37,13 +37,27 @@ export function currentChoiceName(option: SelectOption): string {
   return option.options.find((choice) => choice.value === option.currentValue)?.name ?? option.currentValue;
 }
 
-const NAMED_BY_CHOICE = new Set(["model", "mode"]);
+const CHIP_CATEGORIES = new Set(["model", "thought_level"]);
 
-/** What a select's chip reads: the choice alone when it names itself (a model, a mode),
- *  else the option's name before it ("Thinking: Off"). */
+/** Where each setting the adapter advertises goes: the model and effort as chips, the rest
+ *  (fast mode, ultracode...) under the "More options" menu. The permission mode and the agent
+ *  persona are not offered. */
+export function splitConfigOptions(options: AgentChatConfigOption[]): {
+  chips: AgentChatConfigOption[];
+  more: AgentChatConfigOption[];
+} {
+  const shown = options.filter((option) => option.category !== "mode" && option.id !== "agent");
+  return {
+    chips: shown.filter((option) => option.category !== null && CHIP_CATEGORIES.has(option.category)),
+    more: shown.filter((option) => option.category === null || !CHIP_CATEGORIES.has(option.category)),
+  };
+}
+
+/** What a select's chip reads: the choice alone for a model, else the option's name before
+ *  it ("Effort: High"). */
 export function chipLabel(option: SelectOption): { name: string | null; choice: string } {
   const choice = currentChoiceName(option);
-  return { name: option.category !== null && NAMED_BY_CHOICE.has(option.category) ? null : option.name, choice };
+  return { name: option.category === "model" ? null : option.name, choice };
 }
 
 /** A permission's buttons: one refusal and one approval up front (the "once" kinds when

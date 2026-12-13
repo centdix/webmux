@@ -17,6 +17,7 @@ import {
   permissionOutcome,
   shortcutDigit,
   shortcutHint,
+  splitConfigOptions,
   splitPendingRequests,
 } from "./agent-chat-composer";
 import type { AgentChatConfigOption } from "./types";
@@ -63,10 +64,9 @@ describe("config choices", () => {
     expect(currentChoiceName({ ...option, currentValue: "haiku" })).toBe("haiku");
   });
 
-  it("labels a chip with its choice alone for a model or mode, else with the option's name", () => {
+  it("labels a chip with its choice alone for a model, else with the option's name", () => {
     const option = selectOption();
     expect(chipLabel({ ...option, category: "model" })).toEqual({ name: null, choice: "Opus 5.5" });
-    expect(chipLabel({ ...option, category: "mode" })).toEqual({ name: null, choice: "Opus 5.5" });
     const thinking = {
       ...option,
       name: "Thinking",
@@ -76,6 +76,25 @@ describe("config choices", () => {
     };
     expect(chipLabel(thinking)).toEqual({ name: "Thinking", choice: "Off" });
     expect(chipLabel({ ...thinking, category: null })).toEqual({ name: "Thinking", choice: "Off" });
+  });
+});
+
+describe("splitConfigOptions", () => {
+  it("shows the model and effort as chips, hides the mode and agent, and puts the rest under More", () => {
+    const option = selectOption();
+    const toggle = { type: "boolean", description: null, currentValue: false } as const;
+    const options: AgentChatConfigOption[] = [
+      { ...option, id: "model", category: "model" },
+      { ...option, id: "effort", category: "thought_level" },
+      { ...toggle, id: "fast", name: "Fast mode", category: "speed" },
+      { ...toggle, id: "ultracode", name: "Ultracode", category: "model_config" },
+      { ...option, id: "mode", category: "mode" },
+      { ...option, id: "agent", category: null },
+      { ...option, id: "collaboration_mode", category: null },
+    ];
+    const { chips, more } = splitConfigOptions(options);
+    expect(chips.map((entry) => entry.id)).toEqual(["model", "effort"]);
+    expect(more.map((entry) => entry.id)).toEqual(["fast", "ultracode", "collaboration_mode"]);
   });
 });
 
