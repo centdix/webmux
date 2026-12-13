@@ -69,6 +69,7 @@
   import { getTheme } from "./lib/themes";
   import type { ThemeKey } from "./lib/themes";
   import { setToastController } from "./lib/toast-context";
+  import { setArtifactLinkHandler } from "./lib/artifact-link-context";
   import { fetchWorktreeArtifacts, projectApi, subscribeNotifications } from "./lib/api";
   import TabBar from "./lib/TabBar.svelte";
   import { notificationWorktree, parseWorktreeKey, refOf, sameWorktree, worktreeKey } from "./lib/worktree-ref";
@@ -351,6 +352,8 @@
     notifications.dismissToast(id);
     selectNotification(toast.notification);
   }
+
+  setArtifactLinkHandler(handleArtifactLink);
 
   setToastController({
     show: showToast,

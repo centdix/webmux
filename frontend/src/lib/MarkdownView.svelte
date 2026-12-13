@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { getArtifactLinkHandler } from "./artifact-link-context";
   import { renderMarkdown } from "./markdown";
+  import { parseArtifactLink } from "./project-location";
 
   let {
     source,
@@ -12,9 +14,25 @@
   } = $props();
 
   let html = $derived(renderMarkdown(source));
+
+  const onartifactlink = getArtifactLinkHandler();
+
+  // Artifact links open the in-page viewer; modified clicks still open a new tab.
+  function handleClick(event: MouseEvent): void {
+    if (!onartifactlink || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest("a");
+    if (!anchor) return;
+    const link = parseArtifactLink(anchor.href, window.location.origin);
+    if (!link) return;
+    event.preventDefault();
+    onartifactlink(link);
+  }
 </script>
 
-<div class="markdown-prose {extraClass}" data-testid={testid}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="markdown-prose {extraClass}" data-testid={testid} onclick={handleClick}>
   {@html html}
 </div>
 
