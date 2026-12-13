@@ -2,14 +2,16 @@
   import { tick } from "svelte";
   import type { PrEntry, WorktreeArtifact, WorktreeInfo } from "./types";
   import ArtifactsMenu from "./ArtifactsMenu.svelte";
+  import IdeButton from "./IdeButton.svelte";
   import PrButton from "./PrButton.svelte";
   import ServicesMenu from "./ServicesMenu.svelte";
 
-  /** The worktree's one-click actions: changes and PRs scroll sideways, services and artifacts stay pinned. */
+  /** The worktree's one-click actions: changes and PRs scroll sideways, services and the editor (artifacts on mobile) stay pinned. */
   let {
     worktree,
     mobile = false,
     artifactRevision,
+    ideUrl = null,
     ondirtyclick,
     onCiClick,
     onReviewsClick,
@@ -18,6 +20,8 @@
     worktree: WorktreeInfo;
     mobile?: boolean;
     artifactRevision: number | null;
+    /** Desktop only: on mobile the editor link lives in the worktree menu. */
+    ideUrl?: string | null;
     ondirtyclick?: () => void;
     onCiClick: (pr: PrEntry) => void;
     onReviewsClick: (pr: PrEntry) => void;
@@ -93,13 +97,15 @@
   {#if hasServices}
     <ServicesMenu services={worktree.services} {mobile} />
   {/if}
-  {#if onartifactselect}
+  {#if !mobile && ideUrl}
+    <IdeButton url={ideUrl} />
+  {/if}
+  {#if mobile && onartifactselect}
     <ArtifactsMenu
       project={worktree.project}
       worktreeId={worktree.id}
       worktreeDir={worktree.dir}
       revision={artifactRevision}
-      showLabel={!mobile}
       onselect={onartifactselect}
     />
   {/if}
