@@ -141,10 +141,11 @@ function withRawInputDiff(
   return diff ? [diff, ...content] : content;
 }
 
-/** Codex streams shell output in `_meta.terminal_output_delta` and the exit in `_meta.terminal_exit`. */
+/** Codex streams shell output in `_meta.terminal_output_delta`, pi-acp in `_meta.terminal_output` (deltas too),
+ *  and both the exit in `_meta.terminal_exit`. */
 function applyTerminalMeta(content: AgentChatToolContent[], meta: ToolCallUpdate["_meta"]): AgentChatToolContent[] {
   if (!meta) return content;
-  const delta = meta.terminal_output_delta;
+  const delta = meta.terminal_output_delta ?? meta.terminal_output;
   const exit = meta.terminal_exit;
   let next = content;
   const withTerminal = (
