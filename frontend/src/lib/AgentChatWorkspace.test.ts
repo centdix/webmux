@@ -65,6 +65,7 @@ function worktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     agentLabel: "Claude",
     agentTerminalStale: false,
     agentMode: "chat",
+    agentWaiting: false,
     services: [],
     paneCount: 0,
     prs: [],
@@ -141,6 +142,20 @@ describe("AgentChatWorkspace", () => {
     });
     await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "Continue");
+  });
+
+  it("offers Continue only on an interruption nothing was sent after", async () => {
+    renderWorkspace();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        items: [
+          { id: "interrupted:0", seq: 0, turnId: "t0", type: "turn_interrupted" },
+          userMessage(1, "Continue", "t1"),
+        ],
+      }),
+    });
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
   it("answers a pending question pinned from before the loaded page", async () => {

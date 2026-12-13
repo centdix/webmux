@@ -1,5 +1,6 @@
 import type {
   AgentId,
+  AgentMode,
   AppNotification,
   BuiltInAgentId,
   IdeKind,
@@ -30,6 +31,9 @@ export type {
   AgentChatSession,
   AgentChatSnapshot,
   AgentChatToolContent,
+  AgentMode,
+  SetWorktreeAgentModeRequest,
+  SetWorktreeAgentModeResponse,
   AgentsUiConversationEvent,
   AgentsUiConversationMessage,
   AgentsUiConversationMessageDeltaEvent,
@@ -143,16 +147,6 @@ export interface WorktreeRef {
   id: string;
 }
 
-/** Who drives the worktree's root agent: the web chat over ACP, or the agent's TUI in tmux. */
-export type WorktreeAgentMode = "chat" | "terminal";
-
-/** `POST …/agents/worktrees/:id/mode`. Without `interrupt`, the server answers 409 while a turn
- *  (chat) or the agent (terminal) is running; with it, the server stops that first. */
-export interface SetWorktreeAgentModeRequest {
-  mode: WorktreeAgentMode;
-  interrupt?: boolean;
-}
-
 export interface WorktreeInfo extends WorktreeRef {
   branch: string;
   label: string | null;
@@ -170,8 +164,10 @@ export interface WorktreeInfo extends WorktreeRef {
   agentName: AgentId | null;
   agentLabel: string | null;
   agentTerminalStale: boolean;
-  /** null when the server reports no mode: the worktree cannot chat over ACP (or the server predates modes). */
-  agentMode: WorktreeAgentMode | null;
+  /** null when the worktree cannot chat over ACP (flag off, Docker, agent without ACP, armed oneshot). */
+  agentMode: AgentMode | null;
+  /** In chat mode, the agent waits for an approval or an answer. */
+  agentWaiting: boolean;
   services: ServiceStatus[];
   paneCount: number;
   prs: PrEntry[];

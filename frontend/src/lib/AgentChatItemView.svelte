@@ -10,7 +10,7 @@
   let {
     item,
     busy,
-    running,
+    canContinue,
     onpermission,
     onelicitation,
     oncancelturn,
@@ -19,8 +19,8 @@
     item: AgentChatItem;
     /** The item's answer is in flight. */
     busy: boolean;
-    /** A turn is running: Continue waits for it. */
-    running: boolean;
+    /** Continue applies: no turn runs and nothing was sent since the interruption. */
+    canContinue: boolean;
     onpermission: (requestId: string, optionId: string) => void;
     onelicitation: (requestId: string, answer: AgentChatElicitationAnswerRequest) => void;
     oncancelturn: () => void;
@@ -82,7 +82,7 @@
 {:else if item.type === "elicitation"}
   <AgentChatElicitationCard {item} {busy} onanswer={(answer) => onelicitation(item.id, answer)} />
 {:else if item.type === "turn_interrupted"}
-  <AgentChatInterruptedCard disabled={running} {oncontinue} />
+  <AgentChatInterruptedCard disabled={!canContinue} {oncontinue} />
 {:else if item.type === "notice"}
   <div class="self-start max-w-[94%] min-w-0 rounded-md border px-3 py-2 text-xs {noticeTones[item.severity]}">
     <span class="whitespace-pre-wrap break-words">{item.text}</span>

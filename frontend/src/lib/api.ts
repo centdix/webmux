@@ -1,7 +1,6 @@
 import {
   AgentChatEventSchema,
   AgentsUiConversationEventSchema,
-  ApiError,
   AppNotificationSchema,
   NotificationDismissalSchema,
   createHubApi,
@@ -37,9 +36,9 @@ import type {
   ProjectWorktreeList,
   ProjectWorktreeSnapshot,
   SetWorktreeAgentModeRequest,
+  SetWorktreeAgentModeResponse,
   UpsertCustomAgentRequest,
   ValidateCustomAgentResponse,
-  WorktreeAgentMode,
   WorktreeArtifact,
   WorktreeInfo,
   WorktreeTab,
@@ -78,12 +77,6 @@ function mapAgentStatus(status: string): string {
   }
 }
 
-/** The worktree's agent mode, once the server reports one (`agentMode` on the snapshot). */
-function readAgentMode(snapshot: ProjectWorktreeSnapshot): WorktreeAgentMode | null {
-  if (!("agentMode" in snapshot)) return null;
-  return snapshot.agentMode === "chat" || snapshot.agentMode === "terminal" ? snapshot.agentMode : null;
-}
-
 function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): WorktreeInfo {
   return {
     project,
@@ -104,7 +97,8 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
     agentName: snapshot.agentName,
     agentLabel: snapshot.agentLabel,
     agentTerminalStale: snapshot.agentTerminalStale,
-    agentMode: readAgentMode(snapshot),
+    agentMode: snapshot.agentMode,
+    agentWaiting: snapshot.agentWaiting,
     services: snapshot.services,
     paneCount: snapshot.paneCount,
     prs: snapshot.prs,
@@ -239,20 +233,13 @@ export function refreshWorktreeAgentTerminal(project: string, worktreeId: string
 }
 
 /** Switch who drives the worktree's agent. Throws an `ApiError` with status 409 when a turn or
- *  the agent is running and `interrupt` is not set. */
-export async function setWorktreeAgentMode(
+ *  the agent is running and `interrupt` is not set, or when the worktree cannot chat. */
+export function setWorktreeAgentMode(
   project: string,
   worktreeId: string,
   body: SetWorktreeAgentModeRequest,
-): Promise<void> {
-  const res = await fetch(`${projectApiBasePath(project)}/agents/worktrees/${encodeURIComponent(worktreeId)}/mode`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (res.ok) return;
-  const data: { error?: string } = await res.json().catch(() => ({}));
-  throw new ApiError(data.error || `HTTP ${res.status}`, res.status);
+): Promise<SetWorktreeAgentModeResponse> {
+  return projectApi(project).setWorktreeAgentMode({ params: { id: worktreeId }, body });
 }
 
 export function attachAgentChat(project: string, worktreeId: string): Promise<AgentChatSnapshot> {

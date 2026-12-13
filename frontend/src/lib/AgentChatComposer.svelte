@@ -148,14 +148,17 @@
   </div>
 
   {#if session && session.configOptions.length > 0}
-    <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted">
+    <div
+      class="mt-2 flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap text-[11px] text-muted md:flex-wrap"
+      data-testid="agent-chat-settings"
+    >
       {#each session.configOptions as option (option.id)}
         {#if option.type === "select"}
-          <label class="flex min-w-0 items-center gap-1.5" title={option.description ?? undefined}>
+          <label class="flex shrink-0 items-center gap-1.5" title={option.description ?? undefined}>
             <span>{option.name}</span>
             <select
               aria-label={option.name}
-              class="max-w-[12rem] rounded border border-edge bg-surface px-1.5 py-0.5 text-[11px] text-primary"
+              class="max-w-[8rem] md:max-w-[12rem] rounded border border-edge bg-surface px-1.5 py-0.5 text-[11px] text-primary"
               value={option.currentValue}
               onchange={(event) => onconfig(option.id, event.currentTarget.value)}
             >
@@ -167,7 +170,7 @@
             </select>
           </label>
         {:else}
-          <label class="flex items-center gap-1.5" title={option.description ?? undefined}>
+          <label class="flex shrink-0 items-center gap-1.5" title={option.description ?? undefined}>
             <input
               type="checkbox"
               checked={option.currentValue}

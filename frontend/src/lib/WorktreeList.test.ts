@@ -24,6 +24,7 @@ function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
     agentLabel: null,
     agentTerminalStale: false,
     agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],

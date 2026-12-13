@@ -31,6 +31,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     agentLabel: null,
     agentTerminalStale: false,
     agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],

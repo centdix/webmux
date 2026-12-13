@@ -10,7 +10,7 @@ export function attentionOf(worktree: WorktreeInfo, notified: ReadonlySet<string
   const overflow = overflowStatusOf(worktree, notified);
   if (overflow === "done-unread") return "unread";
   if (overflow) return overflow;
-  if (worktree.mux !== "✓") return "closed";
+  if (worktree.mux !== "✓" && worktree.agentMode !== "chat") return "closed";
   if (worktree.agent === "working") return "working";
   return "idle";
 }

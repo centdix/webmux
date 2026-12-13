@@ -330,7 +330,7 @@ describe("notifications", () => {
     ]);
   });
 
-  it("fetchAllProjectWorktrees reads the agent mode when the server reports one", async () => {
+  it("fetchAllProjectWorktrees keeps the agent mode and whether a chat waits", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -339,7 +339,10 @@ describe("notifications", () => {
             {
               prefix: "alpha",
               name: "Alpha",
-              worktrees: [{ ...snapshot("chat"), agentMode: "chat" }, snapshot("old")],
+              worktrees: [
+                { ...snapshot("chat"), agentMode: "chat", agentWaiting: true },
+                { ...snapshot("docker"), agentMode: null },
+              ],
               pendingCreations: [],
               error: null,
             },
@@ -351,7 +354,10 @@ describe("notifications", () => {
 
     const projects = await api.fetchAllProjectWorktrees();
 
-    expect(projects[0]?.worktrees.map((w) => w.agentMode)).toEqual(["chat", null]);
+    expect(projects[0]?.worktrees.map((w) => [w.agentMode, w.agentWaiting])).toEqual([
+      ["chat", true],
+      [null, false],
+    ]);
   });
 
   it("fetchAllProjectWorktrees tags each creation still naming its branch with its project", async () => {

@@ -12,8 +12,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderToggle(onswitched = vi.fn()) {
-  render(AgentModeToggle, { props: { project: "webmux", worktreeId: "wt-1", mode: "chat", onswitched } });
+function renderToggle(onswitched = vi.fn(), compact = false) {
+  render(AgentModeToggle, { props: { project: "webmux", worktreeId: "wt-1", mode: "chat", compact, onswitched } });
   return onswitched;
 }
 
@@ -26,7 +26,7 @@ describe("AgentModeToggle", () => {
   });
 
   it("switches right away when nothing is running", async () => {
-    vi.mocked(setWorktreeAgentMode).mockResolvedValue();
+    vi.mocked(setWorktreeAgentMode).mockResolvedValue({ mode: "terminal", changed: true });
     const onswitched = renderToggle();
     await fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
     await waitFor(() => expect(onswitched).toHaveBeenCalledWith("terminal"));
@@ -37,7 +37,7 @@ describe("AgentModeToggle", () => {
   it("asks to interrupt and switch when the server answers 409", async () => {
     vi.mocked(setWorktreeAgentMode)
       .mockRejectedValueOnce(new ApiError("A turn is running", 409))
-      .mockResolvedValueOnce();
+      .mockResolvedValueOnce({ mode: "terminal", changed: true });
     const onswitched = renderToggle();
 
     await fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
@@ -47,6 +47,14 @@ describe("AgentModeToggle", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Interrupt and switch/ }));
     await waitFor(() => expect(onswitched).toHaveBeenCalledWith("terminal"));
     expect(setWorktreeAgentMode).toHaveBeenLastCalledWith("webmux", "wt-1", { mode: "terminal", interrupt: true });
+  });
+
+  it("is a single switch-to button when compact", async () => {
+    vi.mocked(setWorktreeAgentMode).mockResolvedValue({ mode: "terminal", changed: true });
+    const onswitched = renderToggle(vi.fn(), true);
+    expect(screen.queryByRole("group", { name: "Agent mode" })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Switch to terminal" }));
+    await waitFor(() => expect(onswitched).toHaveBeenCalledWith("terminal"));
   });
 
   it("does nothing more when the user keeps the agent running", async () => {

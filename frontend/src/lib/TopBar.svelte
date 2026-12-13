@@ -105,7 +105,7 @@
 <div class="bg-topbar border-b border-edge">
   <div class="flex items-stretch min-h-12">
     <!-- Left + middle: rows of repo groups -->
-    <div class="flex-1 min-w-0 flex flex-col justify-center px-4 py-2.5 gap-1.5">
+    <div class="flex-1 min-w-0 flex flex-col justify-center px-4 py-2.5 gap-1.5 {isMobile ? 'overflow-hidden' : ''}">
       <!-- Main row: branch name + worktree-level badges + main repo PR badges -->
       <div class="topbar-main-row flex items-start gap-3 min-w-0">
         <div class="topbar-main-meta flex items-center gap-3 min-w-0">

@@ -22,6 +22,7 @@ function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     agentLabel: null,
     agentTerminalStale: false,
     agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],
@@ -63,6 +64,13 @@ describe("attentionOf", () => {
     expect(attentionOf(createWorktree({ agent: "done" }), none)).toBe("idle");
     expect(attentionOf(createWorktree({ agent: "waiting", mux: "" }), none)).toBe("closed");
     expect(attentionOf(createWorktree({ agent: "working" }), none)).toBe("working");
+  });
+
+  it("treats a chat-mode worktree without a tmux window as live, and flags a waiting chat", () => {
+    const none = new Set<string>();
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", agent: "working" }), none)).toBe("working");
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", agentWaiting: true }), none)).toBe("waiting");
+    expect(attentionOf(createWorktree({ agentMode: null, mux: "" }), none)).toBe("closed");
   });
 
   it("labels the creation phase", () => {

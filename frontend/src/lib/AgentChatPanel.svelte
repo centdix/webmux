@@ -19,6 +19,7 @@
   let chat = $derived(store.chat);
   let session = $derived(chat?.session ?? null);
   let running = $derived(session?.running ?? false);
+  let lastUserSeq = $derived(chat?.items.findLast((item) => item.type === "user_message")?.seq ?? -1);
   let pinned = $derived(chat ? pendingOutsidePage(chat) : []);
   let lastItem = $derived(chat?.items.at(-1));
   let lastTextLength = $derived(
@@ -61,7 +62,7 @@
   <AgentChatItemView
     {item}
     busy={store.answering.has(item.id)}
-    {running}
+    canContinue={!running && item.seq > lastUserSeq}
     onpermission={(requestId, optionId) => void store.answerPermission(requestId, optionId)}
     onelicitation={(requestId, answer) => void store.answerElicitation(requestId, answer)}
     oncancelturn={() => void store.cancel()}
