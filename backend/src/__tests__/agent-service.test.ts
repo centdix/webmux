@@ -135,7 +135,7 @@ describe("agent-service command builders", () => {
     expect(claude).not.toContain("--continue");
   });
 
-  it("uses claude continue on resume and skips system prompt; no prompt = no replay", () => {
+  it("uses claude continue on resume and re-appends the system prompt; no prompt = no replay", () => {
     const command = buildAgentPaneCommand({
       agent: builtInAgent("claude"),
       runtimeEnvPath: "/tmp/gitdir/webmux/runtime.env",
@@ -148,9 +148,9 @@ describe("agent-service command builders", () => {
       launchMode: "resume",
     });
 
-    expect(command).toContain("claude --dangerously-skip-permissions --continue");
-    expect(command).not.toContain("--append-system-prompt");
-    expect(command).not.toContain("system-prompt.md");
+    expect(command).toContain(
+      `claude --dangerously-skip-permissions --continue --append-system-prompt "$(cat '/tmp/gitdir/webmux/system-prompt.md')"`,
+    );
     expect(command).not.toContain(" -- ");
   });
 
@@ -196,13 +196,14 @@ describe("agent-service command builders", () => {
       branch: "feature",
       profileName: "default",
       yolo: true,
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
       launchMode: "fork",
       forkFromSessionId: "root-abc",
       pinSessionId: "child-xyz",
     });
 
     expect(command).toContain(
-      "claude --dangerously-skip-permissions --resume 'root-abc' --fork-session --session-id 'child-xyz'",
+      `claude --dangerously-skip-permissions --resume 'root-abc' --fork-session --session-id 'child-xyz' --append-system-prompt "$(cat '/tmp/gitdir/webmux/system-prompt.md')"`,
     );
   });
 
@@ -214,11 +215,14 @@ describe("agent-service command builders", () => {
       worktreePath: "/repo/__worktrees/feature",
       branch: "feature",
       profileName: "default",
+      systemPromptPath: "/tmp/gitdir/webmux/system-prompt.md",
       launchMode: "fork",
       forkFromSessionId: "root-abc",
     });
 
-    expect(command).toContain("codex --enable hooks fork 'root-abc'");
+    expect(command).toContain(
+      `codex --enable hooks -c developer_instructions="$(cat '/tmp/gitdir/webmux/system-prompt.md')" fork 'root-abc'`,
+    );
     expect(command).not.toContain("--session-id");
   });
 
@@ -479,7 +483,7 @@ describe("agent-service command builders", () => {
     expect(shell).toContain("elif [ -x /bin/sh ]; then exec /bin/sh -i;");
   });
 
-  it("uses codex resume --last and skips developer_instructions; no prompt = no replay", () => {
+  it("uses codex resume --last and re-passes developer_instructions; no prompt = no replay", () => {
     const command = buildAgentPaneCommand({
       agent: builtInAgent("codex"),
       runtimeEnvPath: "/tmp/gitdir/webmux/runtime.env",
@@ -492,9 +496,9 @@ describe("agent-service command builders", () => {
       launchMode: "resume",
     });
 
-    expect(command).toContain("codex --enable hooks --yolo resume --last");
-    expect(command).not.toContain("developer_instructions=");
-    expect(command).not.toContain("system-prompt.md");
+    expect(command).toContain(
+      `codex --enable hooks --yolo -c developer_instructions="$(cat '/tmp/gitdir/webmux/system-prompt.md')" resume --last`,
+    );
     expect(command).not.toContain(" -- ");
   });
 

@@ -1285,7 +1285,7 @@ describe("LifecycleService", () => {
     expect(await tmux.listWindows()).toEqual([]);
   });
 
-  it("reopens a managed claude worktree with claude continue", async () => {
+  it("reopens a managed claude worktree with claude continue and the system prompt", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
@@ -1311,9 +1311,10 @@ describe("LifecycleService", () => {
 
     const agentCommand = tmux.commands.at(-1)?.command;
 
-    expect(agentCommand).toContain("claude --continue");
-    expect(agentCommand).not.toContain("--append-system-prompt");
-    expect(agentCommand).not.toContain("Database:");
+    const { path, text } = await systemPromptOf(repoRoot, "feature-continue");
+    expect(agentCommand).toContain(`claude --continue --append-system-prompt "$(cat '${path}')"`);
+    expect(text).toContain("Database:");
+    expect(text).toContain("webmux");
     expect(agentCommand).not.toContain("fix the tests");
   });
 
@@ -1333,7 +1334,7 @@ describe("LifecycleService", () => {
     expect(runtime.getWorktree(worktreeId)?.agent.lifecycle).toBe("closed");
   });
 
-  it("reopens a managed codex worktree with codex resume --last", async () => {
+  it("reopens a managed codex worktree with codex resume --last and the developer instructions", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
@@ -1364,9 +1365,11 @@ describe("LifecycleService", () => {
 
     const agentCommand = tmux.commands.at(-1)?.command;
 
-    expect(agentCommand).toContain("codex --enable hooks --yolo resume --last");
-    expect(agentCommand).not.toContain("developer_instructions=");
-    expect(agentCommand).not.toContain("Database:");
+    const { path, text } = await systemPromptOf(repoRoot, "feature-codex-resume");
+    expect(agentCommand).toContain(
+      `codex --enable hooks --yolo -c developer_instructions="$(cat '${path}')" resume --last`,
+    );
+    expect(text).toContain("Database:");
     expect(agentCommand).not.toContain("ship the fix");
   });
 
@@ -1440,7 +1443,9 @@ describe("LifecycleService", () => {
     await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-codex-open-refresh"));
 
     const agentCommand = tmux.commands.at(-1)?.command;
-    expect(agentCommand).toContain("codex --enable hooks --yolo resume 'thread-open-refresh'");
+    expect(agentCommand).toMatch(
+      /codex --enable hooks --yolo -c developer_instructions="\$\(cat '[^']+system-prompt\.md'\)" resume 'thread-open-refresh'/,
+    );
     expect(agentCommand).not.toContain("resume --last");
 
     const refreshedMeta = await readWorktreeMeta(gitDir);
@@ -1492,7 +1497,9 @@ describe("LifecycleService", () => {
     await lifecycle.refreshAgentTerminal(await worktreeIdOf(repoRoot, "feature-codex-refresh"));
 
     const agentCommand = tmux.commands.at(-1)?.command;
-    expect(agentCommand).toContain("codex --enable hooks --yolo resume 'thread-refresh'");
+    expect(agentCommand).toMatch(
+      /codex --enable hooks --yolo -c developer_instructions="\$\(cat '[^']+system-prompt\.md'\)" resume 'thread-refresh'/,
+    );
     expect(agentCommand).not.toContain("resume --last");
 
     const refreshedMeta = await readWorktreeMeta(gitDir);
@@ -3005,6 +3012,21 @@ describe("LifecycleService", () => {
     expect(after?.oneshotOutcome).toBeUndefined();
   });
 
+  it("re-appends the oneshot system prompt when a oneshot run is resumed", async () => {
+    const repoRoot = await initRepo();
+    const tmux = new FakeTmuxGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, new ProjectRuntime());
+    await lifecycle.createWorktree({ branch: "feature/oneshot-resume" });
+    const worktreeId = await worktreeIdOf(repoRoot, "feature/oneshot-resume");
+    await lifecycle.closeWorktree(worktreeId);
+
+    await lifecycle.openWorktree(worktreeId, { oneshot: { autoCloseOnDone: true } });
+
+    const { path, text } = await systemPromptOf(repoRoot, "feature/oneshot-resume");
+    expect(text).toContain("be autonomous");
+    expect(tmux.commands.at(-1)?.command).toContain(`--continue --append-system-prompt "$(cat '${path}')"`);
+  });
+
   function makeTabLifecycle(
     repoRoot: string,
     tmux: FakeTmuxGateway,
@@ -3033,6 +3055,10 @@ describe("LifecycleService", () => {
 
     await lifecycle.createWorktree({ branch: "feature-fork" });
     const { tab } = await lifecycle.createWorktreeTab(await worktreeIdOf(repoRoot, "feature-fork"));
+
+    const { path } = await systemPromptOf(repoRoot, "feature-fork");
+    const forkCommand = tmux.commands.find((entry) => entry.command.includes("--fork-session"))?.command;
+    expect(forkCommand).toContain(`--append-system-prompt "$(cat '${path}')"`);
 
     expect(tab.kind).toBe("fork");
     expect(tab.tabId).toBe("fork-1");
@@ -3179,6 +3205,13 @@ describe("LifecycleService", () => {
     const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature-restore"));
     const meta = await readWorktreeMeta(gitDir);
     expect(meta?.activeTabId).toBe("fork-1");
+    const forkSessionId = meta?.tabs?.find((entry) => entry.tabId === "fork-1")?.sessionId;
+    if (!forkSessionId) throw new Error("expected fork session id");
+    const { path } = await systemPromptOf(repoRoot, "feature-restore");
+    const restoredForkCommand = tmux.commands.findLast((entry) =>
+      entry.command.includes(`--resume '${forkSessionId}'`),
+    );
+    expect(restoredForkCommand?.command).toContain(`--append-system-prompt "$(cat '${path}')"`);
 
     // The restore captures the visible-slot pane id once: the root tab's stored pane and the
     // swap destination must be the same value (a regression guard against a double read).
