@@ -8,6 +8,7 @@ import {
   agent,
 } from "@agentclientprotocol/sdk";
 import type { AcpAdapterConnection, AcpAdapterLauncher } from "../adapters/acp-process";
+import { isRecord } from "../lib/type-guards";
 
 export interface FakePromptContext {
   sessionId: string;
@@ -60,6 +61,12 @@ export class FakeAcpAgent {
   defaultModel = "sonnet";
   modes = ["default", "plan", "bypassPermissions"];
   models = ["sonnet", "haiku"];
+  /** Advertise the `_session/steering` extension at `initialize`. */
+  steering = false;
+  /** The texts steered into a running prompt, in order. */
+  readonly steers: string[] = [];
+  /** While set, every steer is answered with it (`promptRequired`: no turn could take it). */
+  steerOutcome: string | null = null;
   /** Thrown by `session/new` while set, like an adapter whose agent is not logged in. */
   newSessionError: Error | null = null;
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
@@ -72,6 +79,7 @@ export class FakeAcpAgent {
   };
   private nextSession = 1;
   private readonly cancelWaiters = new Map<string, () => void>();
+  private readonly activePrompts = new Set<string>();
 
   readonly launcher: AcpAdapterLauncher = async (input, app) => {
     this.launches.push(input.worktreeId);
@@ -108,7 +116,29 @@ export class FakeAcpAgent {
       return config;
     };
     return agent({ name: "fake" })
-      .onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true } }))
+      .onRequest("initialize", () => ({
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true },
+        ...(this.steering ? { _meta: { steering: { supported: true } } } : {}),
+      }))
+      .onRequest<{ sessionId: string; text: string }, { outcome: string }>(
+        "_session/steering",
+        (params) => {
+          if (!isRecord(params) || typeof params.sessionId !== "string" || !Array.isArray(params.prompt)) {
+            throw new Error("invalid steering params");
+          }
+          const text = params.prompt
+            .map((block) => (isRecord(block) && typeof block.text === "string" ? block.text : ""))
+            .join("");
+          return { sessionId: params.sessionId, text };
+        },
+        ({ params }) => {
+          if (this.steerOutcome) return { outcome: this.steerOutcome };
+          if (!this.activePrompts.has(params.sessionId)) return { outcome: "promptRequired" };
+          this.steers.push(params.text);
+          return { outcome: "injected" };
+        },
+      )
       .onRequest("session/new", ({ params }) => {
         if (this.newSessionError) throw this.newSessionError;
         this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPromptText(params.systemPrompt) });
@@ -145,14 +175,19 @@ export class FakeAcpAgent {
           model: config?.model ?? null,
         });
         const cancelled = new Promise<void>((resolve) => this.cancelWaiters.set(params.sessionId, resolve));
-        const stopReason = await this.onPrompt({
-          sessionId: params.sessionId,
-          text,
-          client,
-          cancelled,
-          update: (update) => client.notify("session/update", { sessionId: params.sessionId, update }),
-        });
-        return { stopReason };
+        this.activePrompts.add(params.sessionId);
+        try {
+          const stopReason = await this.onPrompt({
+            sessionId: params.sessionId,
+            text,
+            client,
+            cancelled,
+            update: (update) => client.notify("session/update", { sessionId: params.sessionId, update }),
+          });
+          return { stopReason };
+        } finally {
+          this.activePrompts.delete(params.sessionId);
+        }
       })
       .onNotification("session/cancel", ({ params }) => {
         this.cancelWaiters.get(params.sessionId)?.();

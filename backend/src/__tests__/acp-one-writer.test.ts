@@ -118,4 +118,22 @@ describe("a worktree in chat mode has one writer", () => {
       await server.stop(true);
     }
   });
+
+  it("serves the queued-message routes of a chat worktree, and refuses them for a terminal one", async () => {
+    const { server, url } = await serve();
+    try {
+      const queued = (id: string, suffix = "") => url(`/agents/worktrees/${id}/chat/queue/q-1${suffix}`);
+      const edit = await fetch(queued("wt-chat"), { method: "PATCH", body: JSON.stringify({ text: "x" }) });
+      expect(edit.status).toBe(404);
+      expect(await edit.json()).toEqual({ error: "No queued message: q-1" });
+      expect((await fetch(queued("wt-chat"), { method: "PATCH", body: JSON.stringify({ text: " " }) })).status).toBe(
+        400,
+      );
+      expect((await fetch(queued("wt-chat"), { method: "DELETE" })).status).toBe(404);
+      expect((await fetch(queued("wt-chat", "/send"), { method: "POST" })).status).toBe(404);
+      expect((await fetch(queued("wt-terminal"), { method: "DELETE" })).status).toBe(409);
+    } finally {
+      await server.stop(true);
+    }
+  });
 });

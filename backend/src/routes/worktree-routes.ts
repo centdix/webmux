@@ -323,13 +323,13 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
     const parsed = await parseJsonBody(req, SendWorktreePromptRequestSchema);
     if (!parsed.ok) return parsed.response;
-    const { text, preamble } = parsed.data;
+    const { text, preamble, mode } = parsed.data;
     log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
     await disarmOneshotIfArmed(ctx, worktreeId, "send-prompt");
     // Chat mode has no agent pane to type into: the prompt is a turn of the ACP session (D8).
     if (resolveWorktreeAcpAgent(ctx, worktreeId)) {
-      const sent = await ctx.acpSessions.send(worktreeId, preamble ? `${preamble}\n\n${text}` : text);
-      return resultResponse(sent, () => ({ ok: true }));
+      const sent = await ctx.acpSessions.send(worktreeId, preamble ? `${preamble}\n\n${text}` : text, mode);
+      return resultResponse(sent, (data) => ({ ok: true, delivery: data.delivery }));
     }
     const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
     const result = await sendTerminalPrompt(
@@ -341,7 +341,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       resolveWorktreeTerminalSubmitDelayMs(terminalWorktree.agentName),
     );
     if (!result.ok) return errorResponse(result.error, 503);
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, delivery: "typed" });
   }
 
   return {

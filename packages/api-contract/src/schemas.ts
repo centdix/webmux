@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentModeSchema } from "./agent-mode";
+import { AgentChatSendModeSchema, AgentModeSchema } from "./agent-mode";
 
 const BooleanLikeSchema = z.union([
   z.boolean(),
@@ -232,6 +232,14 @@ export const ToggleEnabledRequestSchema = z.object({
 export const SendWorktreePromptRequestSchema = z.object({
   text: z.string().min(1),
   preamble: z.string().optional(),
+  /** Chat mode, while a turn runs: steer it or queue the prompt (default: steer when the agent can). */
+  mode: AgentChatSendModeSchema.optional(),
+});
+
+/** `typed`: into the agent's pane (terminal mode). The others: as `AgentChatSendResponse.delivery`. */
+export const SendWorktreePromptResponseSchema = z.object({
+  ok: z.literal(true),
+  delivery: z.enum(["typed", "started", "steered", "queued"]),
 });
 
 export const AgentsSendMessageRequestSchema = z.object({
@@ -837,6 +845,7 @@ export type SetWorktreeProfileRequest = z.infer<typeof SetWorktreeProfileRequest
 export type SetWorktreeProfileResponse = z.infer<typeof SetWorktreeProfileResponseSchema>;
 export type ToggleEnabledRequest = z.infer<typeof ToggleEnabledRequestSchema>;
 export type SendWorktreePromptRequest = z.infer<typeof SendWorktreePromptRequestSchema>;
+export type SendWorktreePromptResponse = z.infer<typeof SendWorktreePromptResponseSchema>;
 export type AgentsSendMessageRequest = z.infer<typeof AgentsSendMessageRequestSchema>;
 export type PullMainRequest = z.infer<typeof PullMainRequestSchema>;
 export type PullMainResult = z.infer<typeof PullMainResponseSchema>;

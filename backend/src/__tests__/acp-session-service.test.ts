@@ -112,6 +112,10 @@ function lastItem(events: AgentChatEvent[], type: AgentChatItem["type"]): AgentC
   return null;
 }
 
+function turnIdOf(sent: Awaited<ReturnType<AcpSessionService["send"]>>): string {
+  return sent.ok && sent.data.delivery !== "queued" ? sent.data.turnId : "";
+}
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = (): void => {};
   const promise = new Promise<void>((done) => {
@@ -156,13 +160,11 @@ describe("AcpSessionService", () => {
     };
     const sent = await service.send(WORKTREE, "ping");
     expect(sent.ok).toBe(true);
-    const turnId = sent.ok ? sent.data.turnId : "";
+    expect(sent.ok && sent.data.delivery).toBe("started");
+    const turnId = turnIdOf(sent);
     await until(() => lastItem(events, "agent_message") !== null);
     expect(markers.markers.get("/repo/.git/worktrees/wt-1")).toMatchObject({ sessionId: "session-1", turnId });
     expect(service.snapshot(WORKTREE)?.session).toMatchObject({ running: true, activeTurnId: turnId });
-
-    const busy = await service.send(WORKTREE, "again");
-    expect(busy).toMatchObject({ ok: false, status: 409 });
 
     gate.resolve();
     await until(() => service.snapshot(WORKTREE)?.session.running === false);
@@ -535,7 +537,7 @@ describe("AcpSessionService", () => {
     const sent = await second;
 
     expect(sent.ok).toBe(true);
-    expect(markers.markers.get(makeTarget().gitDir)?.turnId).toBe(sent.ok ? sent.data.turnId : "");
+    expect(markers.markers.get(makeTarget().gitDir)?.turnId).toBe(turnIdOf(sent));
     secondTurn.resolve();
     await until(() => service.activity(WORKTREE)?.running === false);
     expect(markers.markers.size).toBe(0);
@@ -733,5 +735,210 @@ describe("AcpSessionService", () => {
     const older = loaded.history(WORKTREE, 70, 60);
     expect(older.ok && [older.data.items.length, older.data.hasMore, older.data.items[0]?.seq]).toEqual([60, true, 10]);
     expect(service.history("other", 0)).toMatchObject({ ok: false, status: 409 });
+  });
+});
+
+describe("AcpSessionService steer and queue", () => {
+  /** An agent whose prompts each run until released (in order) or cancelled. */
+  function gatedAgent(steering: boolean): { agent: FakeAcpAgent; release: () => void } {
+    const agent = new FakeAcpAgent();
+    agent.steering = steering;
+    const gates: Array<() => void> = [];
+    agent.onPrompt = async (context) => {
+      let release = (): void => {};
+      const released = new Promise<"end_turn">((resolve) => {
+        release = () => resolve("end_turn");
+      });
+      gates.push(release);
+      const cancelled = context.cancelled.then(() => {
+        gates.splice(gates.indexOf(release), 1);
+        return "cancelled" as const;
+      });
+      return await Promise.race([released, cancelled]);
+    };
+    return { agent, release: () => gates.shift()?.() };
+  }
+
+  function session(service: AcpSessionService): NonNullable<ReturnType<AcpSessionService["snapshot"]>>["session"] {
+    const snapshot = service.snapshot(WORKTREE);
+    if (!snapshot) throw new Error("no session");
+    return snapshot.session;
+  }
+
+  function userMessages(service: AcpSessionService): Array<[string, string | null]> {
+    return (service.snapshot(WORKTREE)?.items ?? []).flatMap((item) =>
+      item.type === "user_message" ? [[item.text, item.turnId] satisfies [string, string | null]] : [],
+    );
+  }
+
+  it("steers a message into the running turn when the adapter supports it", async () => {
+    const { agent, release } = gatedAgent(true);
+    const { service } = setup({ agent });
+    const first = await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    expect(session(service).canSteer).toBe(true);
+
+    const steered = await service.send(WORKTREE, "also check the tests");
+    expect(steered).toEqual({
+      ok: true,
+      data: { delivery: "steered", sessionId: "session-1", turnId: turnIdOf(first) },
+    });
+    expect(agent.steers).toEqual(["also check the tests"]);
+    expect(userMessages(service)).toEqual([
+      ["work", turnIdOf(first)],
+      ["also check the tests", turnIdOf(first)],
+    ]);
+    expect(session(service)).toMatchObject({ running: true, queued: [] });
+
+    release();
+    await until(() => !session(service).running);
+    expect(agent.prompts.map((prompt) => prompt.text)).toEqual(["work"]);
+  });
+
+  it("queues a message when the adapter cannot steer, and sends it as the next turn", async () => {
+    const { agent, release } = gatedAgent(false);
+    const { service, runtimeEvents } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+
+    const queued = await service.send(WORKTREE, "then this");
+    expect(queued.ok && queued.data.delivery).toBe("queued");
+    expect(session(service).queued.map((message) => message.text)).toEqual(["then this"]);
+    expect(await service.send(WORKTREE, "x", "steer")).toMatchObject({ ok: false, status: 409 });
+
+    release();
+    await until(() => agent.prompts.length === 2);
+    expect(agent.prompts[1]?.text).toBe("then this");
+    expect(session(service)).toMatchObject({ running: true, queued: [], queuePaused: false });
+    const [first, second] = userMessages(service);
+    expect(second?.[0]).toBe("then this");
+    expect(second?.[1]).not.toBe(first?.[1]);
+
+    release();
+    await until(() => !session(service).running);
+    // One stop, after the queue drained: the turn in between was not reported as finished.
+    expect(runtimeEvents.map((event) => event.type)).toEqual([
+      "agent_status_changed",
+      "agent_status_changed",
+      "agent_stopped",
+    ]);
+  });
+
+  it("queues on request even when the adapter can steer", async () => {
+    const { agent, release } = gatedAgent(true);
+    const { service } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    const queued = await service.send(WORKTREE, "later", "queue");
+    expect(queued.ok && queued.data.delivery).toBe("queued");
+    expect(agent.steers).toEqual([]);
+    release();
+    await until(() => agent.prompts.length === 2);
+    release();
+  });
+
+  it("queues a steer the adapter could not take, ahead of the messages already queued", async () => {
+    const { agent, release } = gatedAgent(true);
+    const { service } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    await service.send(WORKTREE, "queued first", "queue");
+    agent.steerOutcome = "promptRequired";
+
+    const late = await service.send(WORKTREE, "too late");
+    expect(late.ok && late.data.delivery).toBe("queued");
+    expect(session(service).queued.map((message) => message.text)).toEqual(["too late", "queued first"]);
+    expect(userMessages(service).map(([text]) => text)).toEqual(["work"]);
+
+    release();
+    await until(() => agent.prompts.length === 2);
+    expect(agent.prompts[1]?.text).toBe("too late");
+    release();
+    await until(() => agent.prompts.length === 3);
+    release();
+  });
+
+  it("holds the queue after the user stops the turn, until the next message the user sends", async () => {
+    const { agent, release } = gatedAgent(false);
+    const { service } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    await service.send(WORKTREE, "queued");
+
+    await service.cancel(WORKTREE);
+    await until(() => !session(service).running);
+    await Bun.sleep(10);
+    expect(agent.prompts).toHaveLength(1);
+    expect(session(service)).toMatchObject({ queuePaused: true, lastStopReason: "cancelled" });
+
+    const sent = await service.send(WORKTREE, "do this instead");
+    expect(sent.ok && sent.data.delivery).toBe("started");
+    expect(session(service).queuePaused).toBe(false);
+    await until(() => agent.prompts.length === 2);
+    release();
+    await until(() => agent.prompts.length === 3);
+    expect(agent.prompts.map((prompt) => prompt.text)).toEqual(["work", "do this instead", "queued"]);
+    release();
+  });
+
+  it("edits, cancels and sends queued messages now", async () => {
+    const { agent, release } = gatedAgent(true);
+    const { service, events } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    const queue = async (text: string): Promise<string> => {
+      const sent = await service.send(WORKTREE, text, "queue");
+      return sent.ok && sent.data.delivery === "queued" ? sent.data.queuedId : "";
+    };
+    const a = await queue("a");
+    const b = await queue("b");
+    const c = await queue("c");
+
+    expect(service.editQueued(WORKTREE, a, "a, edited")).toEqual({ ok: true, data: null });
+    expect(service.cancelQueued(WORKTREE, b)).toEqual({ ok: true, data: null });
+    expect(service.cancelQueued(WORKTREE, b)).toMatchObject({ ok: false, status: 404 });
+    expect(service.editQueued(WORKTREE, "nope", "x")).toMatchObject({ ok: false, status: 404 });
+    const lastSession = events.findLast((event) => event.type === "session");
+    expect(lastSession?.type === "session" && lastSession.session.queued.map((message) => message.text)).toEqual([
+      "a, edited",
+      "c",
+    ]);
+
+    const now = await service.sendQueuedNow(WORKTREE, c);
+    expect(now.ok && now.data.delivery).toBe("steered");
+    expect(agent.steers).toEqual(["c"]);
+    expect(session(service).queued.map((message) => message.text)).toEqual(["a, edited"]);
+    expect(await service.sendQueuedNow(WORKTREE, c)).toMatchObject({ ok: false, status: 404 });
+
+    release();
+    await until(() => agent.prompts.length === 2);
+    expect(agent.prompts[1]?.text).toBe("a, edited");
+    release();
+  });
+
+  it("sends a held queued message now as a new turn, which releases the rest of the queue", async () => {
+    const { agent, release } = gatedAgent(false);
+    const { service } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    const first = await service.send(WORKTREE, "one");
+    await service.send(WORKTREE, "two");
+    expect(
+      await service.sendQueuedNow(WORKTREE, first.ok && first.data.delivery === "queued" ? first.data.queuedId : ""),
+    ).toMatchObject({ ok: false, status: 409 });
+    await service.cancel(WORKTREE);
+    await until(() => session(service).queuePaused);
+
+    const now = await service.sendQueuedNow(
+      WORKTREE,
+      first.ok && first.data.delivery === "queued" ? first.data.queuedId : "",
+    );
+    expect(now.ok && now.data.delivery).toBe("started");
+    expect(session(service)).toMatchObject({ queuePaused: false });
+    await until(() => agent.prompts.length === 2);
+    release();
+    await until(() => agent.prompts.length === 3);
+    expect(agent.prompts.map((prompt) => prompt.text)).toEqual(["work", "one", "two"]);
+    release();
   });
 });

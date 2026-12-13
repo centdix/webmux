@@ -19,6 +19,7 @@ import type {
   AgentChatElicitationAnswerRequest,
   AgentChatEvent,
   AgentChatHistoryResponse,
+  AgentChatSendMode,
   AgentChatSendResponse,
   AgentChatSession,
   AgentChatSnapshot,
@@ -36,6 +37,14 @@ import {
   findInvalidElicitationAnswer,
   findOpenedPr,
 } from "./acp-chat-projection";
+import {
+  ACP_STEER_METHOD,
+  AcpMessageQueue,
+  holdsQueue,
+  isSteerInjected,
+  readSteeringSupport,
+  resolveSendMode,
+} from "./acp-message-queue";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
 /** Everything the service needs to run a worktree's chat session. */
@@ -116,6 +125,9 @@ interface AcpWorktreeSession {
   replaying: boolean;
   turnId: string | null;
   lastStopReason: AgentChatStopReason | null;
+  /** The adapter advertised the steering extension at `initialize`. */
+  canSteer: boolean;
+  queue: AcpMessageQueue;
   pending: Map<string, PendingRequest>;
   idleTimer: ReturnType<typeof setTimeout> | null;
   reportedPrToolCalls: Set<string>;
@@ -230,7 +242,66 @@ export class AcpSessionService {
     };
   }
 
-  async send(worktreeId: string, text: string): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+  /** Start a turn with `text`, or while one runs, steer it in or queue it (`mode`, see `resolveSendMode`).
+   *  A message sent while nothing runs also releases a held queue, which drains after its turn. */
+  async send(
+    worktreeId: string,
+    text: string,
+    mode?: AgentChatSendMode,
+  ): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+    const resolved = await this.resolveReadySession(worktreeId);
+    if (!resolved.ok) return resolved;
+    const { session, adapter, sessionId } = resolved.data;
+    if (session.turnId === null) {
+      session.queue.resume();
+      return ok(await this.startTurn(session, adapter, sessionId, text));
+    }
+    const resolvedMode = resolveSendMode(mode, session.canSteer);
+    if (!resolvedMode.ok) return err(409, resolvedMode.error);
+    if (resolvedMode.mode === "queue") return ok(this.enqueue(session, text, false));
+    return await this.steer(session, adapter, sessionId, session.turnId, text);
+  }
+
+  /** Change the text of a queued message. */
+  editQueued(worktreeId: string, queuedId: string, text: string): WorktreeConversationResult<null> {
+    const session = this.sessions.get(worktreeId);
+    if (!session?.queue.edit(queuedId, text)) return err(404, `No queued message: ${queuedId}`);
+    this.publishSession(session);
+    return ok(null);
+  }
+
+  /** Drop a queued message. */
+  cancelQueued(worktreeId: string, queuedId: string): WorktreeConversationResult<null> {
+    const session = this.sessions.get(worktreeId);
+    if (!session?.queue.remove(queuedId)) return err(404, `No queued message: ${queuedId}`);
+    this.publishSession(session);
+    return ok(null);
+  }
+
+  /** Send a queued message now: steered into the running turn, or as a new turn (which releases a held queue). */
+  async sendQueuedNow(
+    worktreeId: string,
+    queuedId: string,
+  ): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+    const session = this.sessions.get(worktreeId);
+    const message = session?.queue.list.find((entry) => entry.id === queuedId);
+    if (!session || !message) return err(404, `No queued message: ${queuedId}`);
+    if (session.turnId !== null && !session.canSteer) {
+      return err(409, "This agent cannot take a message mid-turn: it is sent when the turn ends");
+    }
+    // Out of the queue first: a turn ending meanwhile must not drain it as well.
+    session.queue.remove(queuedId);
+    const sent = await this.send(worktreeId, message.text, "steer");
+    if (!sent.ok) session.queue.add(message.text, true);
+    this.publishSession(session);
+    return sent;
+  }
+
+  private async resolveReadySession(
+    worktreeId: string,
+  ): Promise<
+    WorktreeConversationResult<{ session: AcpWorktreeSession; adapter: AcpAdapterConnection; sessionId: string }>
+  > {
     const resolved = await this.resolveSession(worktreeId);
     if (!resolved.ok) return resolved;
     const session = resolved.data;
@@ -239,8 +310,17 @@ export class AcpSessionService {
     if (session.state !== "ready" || !adapter || !sessionId) {
       return err(503, session.error ?? "The agent session is not running");
     }
-    if (session.turnId !== null) return err(409, "The agent is already working on a turn");
+    return ok({ session, adapter, sessionId });
+  }
 
+  /** Open a turn: the user message, the running status and the turn marker, then `session/prompt`. Everything
+   *  before the marker write runs synchronously, so the turn is in flight once this is called. */
+  private async startTurn(
+    session: AcpWorktreeSession,
+    adapter: AcpAdapterConnection,
+    sessionId: string,
+    text: string,
+  ): Promise<AgentChatSendResponse> {
     const turnId = randomUUID();
     session.turnId = turnId;
     this.clearIdleTimer(session);
@@ -254,7 +334,49 @@ export class AcpSessionService {
       (response) => this.finishTurn(session, turnId, response.stopReason, null, adapter),
       (error: unknown) => this.finishTurn(session, turnId, "error", errorMessage(error), adapter),
     );
-    return ok({ sessionId, turnId });
+    return { delivery: "started", sessionId, turnId };
+  }
+
+  private enqueue(session: AcpWorktreeSession, text: string, front: boolean): AgentChatSendResponse {
+    const queued = session.queue.add(text, front);
+    this.publishSession(session);
+    return { delivery: "queued", queuedId: queued.id };
+  }
+
+  /** Send `text` into the running turn. When the adapter answers that no turn could take it (the turn ended
+   *  meanwhile), it is queued first instead, and drains like any queued message. */
+  private async steer(
+    session: AcpWorktreeSession,
+    adapter: AcpAdapterConnection,
+    sessionId: string,
+    turnId: string,
+    text: string,
+  ): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+    let response: unknown;
+    try {
+      response = await adapter.agent.request(ACP_STEER_METHOD, {
+        sessionId,
+        prompt: [{ type: "text", text }],
+        _meta: { steering: { idleBehavior: "promptRequired" } },
+      });
+    } catch (error) {
+      return err(502, `The agent did not take the message: ${errorMessage(error)}`);
+    }
+    if (isSteerInjected(response)) {
+      this.publish(session, [session.projection.addSteer(text)]);
+      return ok({ delivery: "steered", sessionId, turnId });
+    }
+    const queued = this.enqueue(session, text, true);
+    if (session.turnId === null && session.adapter === adapter) this.drainQueue(session, adapter, sessionId);
+    return ok(queued);
+  }
+
+  /** Start the next queued message as a turn, unless the queue is held or empty. */
+  private drainQueue(session: AcpWorktreeSession, adapter: AcpAdapterConnection, sessionId: string): boolean {
+    const next = session.queue.next();
+    if (!next) return false;
+    void this.startTurn(session, adapter, sessionId, next.text);
+    return true;
   }
 
   async cancel(worktreeId: string): Promise<WorktreeConversationResult<AgentChatCancelResponse>> {
@@ -386,6 +508,8 @@ export class AcpSessionService {
       replaying: false,
       turnId: null,
       lastStopReason: null,
+      canSteer: false,
+      queue: new AcpMessageQueue(),
       pending: new Map(),
       idleTimer: null,
       reportedPrToolCalls: new Set(),
@@ -455,6 +579,7 @@ export class AcpSessionService {
       if (initialized.protocolVersion !== PROTOCOL_VERSION) {
         throw new Error(`The adapter speaks ACP v${initialized.protocolVersion}, webmux needs v${PROTOCOL_VERSION}`);
       }
+      session.canSteer = readSteeringSupport(initialized._meta);
       const { sessionId, configOptions } = await this.openSession(
         session,
         adapter,
@@ -700,8 +825,15 @@ export class AcpSessionService {
     if (failure !== null && !adapterDied) {
       this.publish(session, [session.projection.addNotice("error", `The turn failed: ${failure}`)]);
     }
+    if (holdsQueue(stopReason, failure !== null)) session.queue.hold();
+    // The next queued message starts before any await, so no send can slip in ahead of it; its turn's
+    // marker is written before this one's clear, which then leaves it alone.
+    const { sessionId } = session;
+    const drained =
+      !this.shuttingDown && !adapterDied && sessionId !== null && this.drainQueue(session, adapter, sessionId);
     if (!this.shuttingDown && !adapterDied) await this.clearTurnMarker(session, turnId);
     this.publishSession(session);
+    if (drained) return;
     if (failure === null) this.emit(session, { type: "agent_stopped" });
     else this.emit(session, { type: "runtime_error", message: failure });
     this.scheduleIdle(session);
@@ -797,6 +929,9 @@ export class AcpSessionService {
       activeTurnId: session.turnId,
       lastStopReason: session.lastStopReason,
       waiting: session.pending.size > 0,
+      canSteer: session.canSteer,
+      queued: session.queue.list,
+      queuePaused: session.queue.paused,
       configOptions: session.projection.configOptions,
       commands: session.projection.commands,
     };

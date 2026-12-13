@@ -1,11 +1,14 @@
 import { initContract } from "@ts-rest/core";
 import {
   AgentChatCancelResponseSchema,
+  AgentChatEditQueuedRequestSchema,
   AgentChatElicitationAnswerRequestSchema,
   AgentChatHistoryQuerySchema,
   AgentChatHistoryResponseSchema,
   AgentChatPermissionAnswerRequestSchema,
+  AgentChatQueuedParamsSchema,
   AgentChatRequestParamsSchema,
+  AgentChatSendRequestSchema,
   AgentChatSendResponseSchema,
   AgentChatSessionSchema,
   AgentChatSetConfigRequestSchema,
@@ -47,6 +50,7 @@ import {
   UpsertCustomAgentRequestSchema,
   ValidateCustomAgentResponseSchema,
   SendWorktreePromptRequestSchema,
+  SendWorktreePromptResponseSchema,
   SetWorktreeArchivedRequestSchema,
   SetWorktreeArchivedResponseSchema,
   SetWorktreeLabelRequestSchema,
@@ -122,6 +126,8 @@ export const projectApiPaths = {
   fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
   sendAgentChatMessage: "/agents/worktrees/:id/chat/messages",
   cancelAgentChatTurn: "/agents/worktrees/:id/chat/cancel",
+  agentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId",
+  sendAgentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId/send",
   answerAgentChatPermission: "/agents/worktrees/:id/chat/permissions/:requestId",
   answerAgentChatElicitation: "/agents/worktrees/:id/chat/elicitations/:requestId",
   setAgentChatConfigOption: "/agents/worktrees/:id/chat/config",
@@ -270,7 +276,7 @@ export const projectContract = c.router(
       method: "POST",
       path: projectApiPaths.sendAgentChatMessage,
       pathParams: WorktreeIdParamsSchema,
-      body: AgentsSendMessageRequestSchema,
+      body: AgentChatSendRequestSchema,
       responses: {
         200: AgentChatSendResponseSchema,
         ...commonErrorResponses,
@@ -283,6 +289,35 @@ export const projectContract = c.router(
       body: c.noBody(),
       responses: {
         200: AgentChatCancelResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    editAgentChatQueuedMessage: {
+      method: "PATCH",
+      path: projectApiPaths.agentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      body: AgentChatEditQueuedRequestSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    cancelAgentChatQueuedMessage: {
+      method: "DELETE",
+      path: projectApiPaths.agentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    sendAgentChatQueuedMessage: {
+      method: "POST",
+      path: projectApiPaths.sendAgentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentChatSendResponseSchema,
         ...commonErrorResponses,
       },
     },
@@ -429,7 +464,7 @@ export const projectContract = c.router(
       pathParams: WorktreeIdParamsSchema,
       body: SendWorktreePromptRequestSchema,
       responses: {
-        200: OkResponseSchema,
+        200: SendWorktreePromptResponseSchema,
         ...commonErrorResponses,
       },
     },

@@ -3,12 +3,14 @@ import {
   createHubApi,
   createProjectApi,
   formatWorktreeLink,
+  type AgentChatSendMode,
   type AgentMode,
   type CreateWorktreeRequest,
   type ProjectApi,
   type ProjectSummary,
   type ProjectWorktreeSnapshot,
   type PruneWorktreesResponse,
+  type SendWorktreePromptResponse,
   type TmuxTarget,
   type WorktreeArtifact,
   type WorktreeCreationPhase,
@@ -376,6 +378,8 @@ export interface ParsedSendCommand {
   branch: string;
   text: string;
   preamble?: string;
+  /** Chat mode, while a turn runs; absent lets the server pick. */
+  mode?: AgentChatSendMode;
 }
 
 export interface ParsedModeCommand {
@@ -433,11 +437,26 @@ export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   if (!parsed) return null;
 
   const branch = parseWorktreeArgument(parsed);
+  const steer = parsed.flag("steer");
+  const queue = parsed.flag("queue");
+  if (steer && queue) throw new CommandUsageError("Cannot use --steer with --queue");
   return {
     branch,
     text: requireText("prompt", singleText(parsed, "prompt")),
     preamble: singleText(parsed, "preamble"),
+    ...(steer ? { mode: "steer" as const } : queue ? { mode: "queue" as const } : {}),
   };
+}
+
+export function formatSendDelivery(branch: string, delivery: SendWorktreePromptResponse["delivery"]): string {
+  switch (delivery) {
+    case "steered":
+      return `Steered prompt into the running turn of ${branch}`;
+    case "queued":
+      return `Queued prompt for ${branch}: it is sent when the running turn ends`;
+    default:
+      return `Sent prompt to ${branch}`;
+  }
 }
 
 export function parseModeCommandArgs(args: string[]): ParsedModeCommand | null {
@@ -841,18 +860,19 @@ export async function runWorktreeCommand(
         readStdin,
       );
       const text = requireText("prompt", prompt);
-      const id = await withWorktree(parsed.branch, async (api, { id }) => {
-        await api.sendWorktreePrompt({
+      const { id, delivery } = await withWorktree(parsed.branch, async (api, { id }) => {
+        const sent = await api.sendWorktreePrompt({
           params: { id },
           body: {
             text,
             ...(preamble ? { preamble } : {}),
+            ...(parsed.mode ? { mode: parsed.mode } : {}),
           },
         });
-        return id;
+        return { id, delivery: sent.delivery };
       });
 
-      stdout(json ? formatJson({ sent: true, worktree: id }) : `Sent prompt to ${parsed.branch}`);
+      stdout(json ? formatJson({ sent: true, worktree: id, delivery }) : formatSendDelivery(parsed.branch, delivery));
       return 0;
     }
 

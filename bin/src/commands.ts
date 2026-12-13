@@ -371,16 +371,20 @@ export const COMMANDS = [
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
-    usage: ["webmux send <worktree> --prompt <text|-> [--preamble <text|->]"],
+    usage: ["webmux send <worktree> --prompt <text|-> [--preamble <text|->] [--steer|--queue]"],
     flags: [
       { name: "prompt", value: "<text>", help: "Prompt text, required (- reads stdin)" },
       { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt (- reads stdin)" },
+      { name: "steer", help: "Chat mode, while a turn runs: send it into the running turn" },
+      { name: "queue", help: "Chat mode, while a turn runs: send it as the next turn, once this one ends" },
     ],
     description: [
-      "In terminal mode the prompt is typed into the agent's pane. In chat mode it is sent as a turn",
-      "of the chat session, and refused (exit 4) while a turn is in flight.",
+      "In terminal mode the prompt is typed into the agent's pane. In chat mode it starts a turn of",
+      "the chat session; while a turn runs it is steered into it (the agent reads it at its next tool",
+      "call) when the agent supports that, else queued and sent when the turn ends. --steer or",
+      "--queue picks one; --steer is refused (exit 4) by an agent that cannot steer.",
     ],
-    json: "{ sent: true, worktree: <id> }",
+    json: "{ sent: true, worktree: <id>, delivery: typed|started|steered|queued }",
     completion: { kind: "branch" },
   },
   {
