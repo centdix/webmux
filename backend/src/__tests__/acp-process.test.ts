@@ -149,6 +149,34 @@ describe("buildAcpLaunchEnv", () => {
   });
 });
 
+describe("opencode ACP spec", () => {
+  const spec = AGENT_ADAPTERS.opencode.acp;
+  if (!spec?.launchEnv) throw new Error("opencode has no ACP launchEnv");
+  const { launchEnv } = spec;
+  const env = (systemPromptPath: string | null, yolo: boolean): Promise<Record<string, string>> =>
+    launchEnv({ systemPromptPath, yolo, cliPath: "/bin/opencode", webmuxDir: "/repo/.git/webmux" });
+
+  it("runs `opencode acp` itself and takes the system prompt through the launch env", () => {
+    expect(spec.launch).toEqual({ kind: "cli", args: ["acp"] });
+    expect(spec.systemPrompt).toBe("launchEnv");
+    expect(spec.yoloMode).toBeNull();
+  });
+
+  it("points the config at the system prompt file, allowing every permission only in yolo", async () => {
+    expect(await env("/wt/prompt.md", false)).toEqual({
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ instructions: ["/wt/prompt.md"] }),
+    });
+    expect(await env("/wt/prompt.md", true)).toEqual({
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ instructions: ["/wt/prompt.md"], permission: "allow" }),
+    });
+  });
+
+  it("leaves the user's config alone without a prompt or yolo", async () => {
+    expect(await env(null, true)).toEqual({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: "allow" }) });
+    expect(await env(null, false)).toEqual({});
+  });
+});
+
 describe("adapters", () => {
   it("resolves each ACP adapter from the backend's node_modules", async () => {
     for (const adapter of Object.values(AGENT_ADAPTERS)) {
@@ -159,12 +187,12 @@ describe("adapters", () => {
     }
   });
 
-  it("only claude and codex chat over ACP", () => {
+  it("only claude, codex and opencode chat over ACP", () => {
     expect(
       Object.values(AGENT_ADAPTERS)
         .filter((adapter) => adapter.acp)
         .map((adapter) => adapter.id),
-    ).toEqual(["claude", "codex"]);
+    ).toEqual(["claude", "codex", "opencode"]);
   });
 });
 
