@@ -95,10 +95,10 @@ function processAlive(pid: number): boolean {
   }
 }
 
-/** Processes of the isolated server whose command line runs the fake claude. */
-function fakeClaudeRunning(): boolean {
+/** Processes of the isolated server whose command line runs the fake TUI (`fake-<agent>-marker`). */
+function fakeTuiRunning(agent = "claude"): boolean {
   return tmuxPanes().some((pane) => {
-    const children = Bun.spawnSync(["pgrep", "-P", String(pane.pid), "-f", "fake-claude-marker"], {
+    const children = Bun.spawnSync(["pgrep", "-P", String(pane.pid), "-f", `fake-${agent}-marker`], {
       stdout: "pipe",
     });
     return children.stdout.toString().trim() !== "";
@@ -153,6 +153,10 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     await writeExecutable(
       join(root, "fakebin", "claude"),
       '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }\nexec -a fake-claude-marker sleep 600\n',
+    );
+    await writeExecutable(
+      join(root, "fakebin", "opencode"),
+      '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo "1.19.6"; exit 0; }\nexec -a fake-opencode-marker sleep 600\n',
     );
     await writeExecutable(
       join(root, "shim", "tmux"),
@@ -242,14 +246,14 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
 
     expect(await cliJson(["mode", BRANCH, "terminal"])).toMatchObject({ mode: "terminal", changed: true });
     expect(worktreeWindowLabels()).toEqual(["agent", "web"]);
-    await waitFor(fakeClaudeRunning, "the TUI to start");
+    await waitFor(() => fakeTuiRunning(), "the TUI to start");
     expect(await cliJson(["show", BRANCH])).toMatchObject({ agentMode: "terminal", mux: true });
 
     const agentPid = tmuxPanes().find((pane) => pane.label === "agent")?.pid ?? 0;
     expect(await cliJson(["mode", BRANCH, "chat"])).toMatchObject({ mode: "chat", changed: true });
     expect(worktreeWindowLabels()).toEqual(["web"]);
     expect(processAlive(agentPid)).toBe(false);
-    expect(fakeClaudeRunning()).toBe(false);
+    expect(fakeTuiRunning()).toBe(false);
     expect(await cliJson(["mode", BRANCH, "chat"])).toMatchObject({ mode: "chat", changed: false });
   }, 60_000);
 
@@ -259,10 +263,21 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
 
     expect((await cli(["mode", BRANCH, "terminal"])).code).toBe(0);
     expect(worktreeWindowLabels()).toEqual(["agent"]);
-    await waitFor(fakeClaudeRunning, "the TUI to start");
+    await waitFor(() => fakeTuiRunning(), "the TUI to start");
 
     expect((await cli(["mode", BRANCH, "chat"])).code).toBe(0);
     expect(worktreeWindowLabels()).toBeNull();
-    expect(fakeClaudeRunning()).toBe(false);
+    expect(fakeTuiRunning()).toBe(false);
+  }, 60_000);
+
+  it("runs an opencode worktree in chat mode and switches it to its TUI", async () => {
+    const branch = "e2e-opencode";
+    const added = await cliJson(["add", branch, "--agent", "opencode", "--mode", "chat", "--no-focus"]);
+    expect(added).toMatchObject({ worktrees: [{ branch, agentName: "opencode", agentMode: "chat", mux: false }] });
+
+    expect(await cliJson(["mode", branch, "terminal"])).toMatchObject({ mode: "terminal", changed: true });
+    await waitFor(() => fakeTuiRunning("opencode"), "the opencode TUI to start");
+    expect(await cliJson(["mode", branch, "chat"])).toMatchObject({ mode: "chat", changed: true });
+    expect(fakeTuiRunning("opencode")).toBe(false);
   }, 60_000);
 });
