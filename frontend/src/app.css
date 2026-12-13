@@ -14,6 +14,96 @@
   --color-danger: #f85149;
   --color-success: #3fb950;
   --color-warning: #d29922;
+
+  --text-2xs: 0.6875rem;
+  --text-3xs: 0.625rem;
+  --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-step-in: step-in 180ms ease-out both;
+  --animate-status-pulse: status-pulse 2s steps(6) infinite;
+  --animate-skeleton: skeleton 2.4s steps(4) infinite;
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes status-pulse {
+  0%,
+  40%,
+  100% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes skeleton {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes live-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
+}
+
+/* Text with a light sweeping across it, for live work ("Thinking", a running tool). */
+@utility live-shine {
+  color: transparent;
+  background-image:
+    linear-gradient(to right, transparent, var(--color-primary), transparent),
+    linear-gradient(var(--color-muted), var(--color-muted));
+  background-size:
+    4.5rem 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  background-clip: text;
+  animation: live-shine 2.2s steps(30) infinite;
+}
+
+/* Frosted popover over the current theme's surface. */
+@utility surface-glass {
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  backdrop-filter: blur(12px) saturate(1.14);
+}
+
+/* Content scrolling under a header fades out instead of being cut. */
+@utility top-scroll-fade {
+  mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .live-shine {
+    color: var(--color-muted);
+    background: none;
+  }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-muted) 45%, transparent) transparent;
 }
 
 body {
@@ -30,9 +120,23 @@ input[type="search"]::-webkit-search-results-decoration {
 /* dialog styling (no tailwind equivalents for ::backdrop) */
 dialog[open] {
   margin: auto;
+  animation: dialog-in 200ms var(--ease-drawer);
 }
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  animation: backdrop-in 200ms ease-out;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
 }
 
 dialog textarea {

@@ -91,7 +91,7 @@
 </script>
 
 <div
-  class="fixed z-50 min-w-44 max-w-64 rounded-md border border-edge bg-surface p-1 shadow-lg"
+  class="fixed z-50 min-w-44 max-w-64 animate-step-in rounded-lg border border-edge surface-glass p-1 shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]"
   style="left:{left}px;top:{top}px"
   {role}
   aria-label={label}
