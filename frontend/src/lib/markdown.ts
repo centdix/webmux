@@ -8,8 +8,11 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-/** Markdown to HTML that is safe to `{@html}`: GFM, then sanitized. */
-export function renderMarkdown(source: string): string {
-  const html = marked.parse(source, { gfm: true, async: false });
-  return DOMPurify.sanitize(html);
+/** Markdown to HTML that is safe to `{@html}` (GFM, then sanitized), one string per top-level
+ *  block: while a reply streams in, only its last block changes. */
+export function renderMarkdownBlocks(source: string): string[] {
+  return marked
+    .lexer(source, { gfm: true })
+    .filter((token) => token.type !== "space")
+    .map((token) => DOMPurify.sanitize(marked.parser([token], { gfm: true, async: false })));
 }

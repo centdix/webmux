@@ -31,6 +31,7 @@ export type {
   AgentChatSession,
   AgentChatSnapshot,
   AgentChatToolContent,
+  AgentChatToolKind,
   AgentMode,
   SetWorktreeAgentModeRequest,
   SetWorktreeAgentModeResponse,

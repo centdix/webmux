@@ -87,6 +87,11 @@
   mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
 }
 
+/* A tool call's output in the chat work log. */
+@utility tool-output {
+  @apply max-h-64 overflow-auto font-mono text-2xs leading-relaxed whitespace-pre-wrap break-words text-muted;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

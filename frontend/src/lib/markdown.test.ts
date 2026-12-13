@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { renderMarkdown } from "./markdown";
+import { renderMarkdownBlocks } from "./markdown";
+
+const renderMarkdown = (source: string): string => renderMarkdownBlocks(source).join("");
 
 describe("renderMarkdown", () => {
   it("renders GFM table cells", () => {
@@ -22,6 +24,14 @@ describe("renderMarkdown", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("onerror");
     expect(html).toContain("<img");
+  });
+
+  it("splits the document into its top-level blocks", () => {
+    expect(renderMarkdownBlocks("# Title\n\nSome *text*.\n\n- a\n- b\n")).toEqual([
+      "<h1>Title</h1>\n",
+      "<p>Some <em>text</em>.</p>\n",
+      "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n",
+    ]);
   });
 
   it("opens links in a new tab with noopener noreferrer", () => {

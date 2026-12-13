@@ -2,7 +2,11 @@
   import { tick } from "svelte";
   import AgentChatComposer from "./AgentChatComposer.svelte";
   import AgentChatItemView from "./AgentChatItemView.svelte";
+  import AgentChatTimeline from "./AgentChatTimeline.svelte";
+  import AgentChatWorkingRow from "./AgentChatWorkingRow.svelte";
+  import ChatIcon from "./ChatIcon.svelte";
   import { pendingOutsidePage } from "./agent-chat";
+  import { buildTimelineRows, runningToolTitle, type ItemPlace } from "./agent-chat-timeline";
   import type { AgentChatStore } from "./agent-chat-store.svelte";
   import type { AgentChatItem } from "./types";
 
@@ -15,6 +19,8 @@
 
   let viewport = $state<HTMLDivElement | null>(null);
   let stickToBottom = true;
+  /** Scrolled up away from the end: offer to jump back. */
+  let awayFromEnd = $state(false);
 
   let chat = $derived(store.chat);
   let session = $derived(chat?.session ?? null);
@@ -22,6 +28,8 @@
   let lastUserSeq = $derived(chat?.items.findLast((item) => item.type === "user_message")?.seq ?? -1);
   let pinned = $derived(chat ? pendingOutsidePage(chat) : []);
   let lastItem = $derived(chat?.items.at(-1));
+  let liveTurnId = $derived(running ? (session?.activeTurnId ?? lastItem?.turnId ?? null) : null);
+  let rows = $derived(chat ? buildTimelineRows(chat.items, liveTurnId) : []);
   let lastTextLength = $derived(
     lastItem && (lastItem.type === "agent_message" || lastItem.type === "thought") ? lastItem.text.length : 0,
   );
@@ -39,6 +47,7 @@
     const el = viewport;
     if (!el) return;
     stickToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX;
+    awayFromEnd = !stickToBottom;
     if (el.scrollTop < LOAD_OLDER_THRESHOLD_PX && chat?.hasMore && !store.loadingOlder) void loadOlder();
   }
 
@@ -53,16 +62,22 @@
     void tick().then(() => el.scrollTo({ top: el.scrollHeight }));
   });
 
+  function scrollToEnd(): void {
+    viewport?.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+  }
+
   function cont(): void {
     void store.send("Continue");
   }
 </script>
 
-{#snippet itemView(item: AgentChatItem)}
+{#snippet itemView(item: AgentChatItem, place: ItemPlace = { stacked: false, endsReply: false })}
   <AgentChatItemView
     {item}
     busy={store.answering.has(item.id)}
     canContinue={!running && item.seq > lastUserSeq}
+    live={running && item.id === lastItem?.id}
+    {place}
     onpermission={(requestId, optionId) => void store.answerPermission(requestId, optionId)}
     onelicitation={(requestId, answer) => void store.answerElicitation(requestId, answer)}
     oncancelturn={() => void store.cancel()}
@@ -82,46 +97,55 @@
     </div>
   {/if}
 
-  <div
-    bind:this={viewport}
-    onscroll={handleScroll}
-    class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-4"
-    data-testid="agent-chat-transcript"
-  >
-    {#if !chat}
-      <div class="rounded-md border border-edge bg-topbar px-4 py-5 text-sm text-muted">
-        Connecting to the {agentLabel} session...
+  <div class="relative flex min-h-0 flex-1 flex-col">
+    <div
+      bind:this={viewport}
+      onscroll={handleScroll}
+      class="top-scroll-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain"
+      data-testid="agent-chat-transcript"
+    >
+      <div class="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-3 px-4 pt-6 pb-6 sm:px-8">
+        {#if !chat}
+          <div class="m-auto text-sm text-muted/80">Connecting to the {agentLabel} session…</div>
+        {:else}
+          {#if chat.hasMore}
+            <button
+              type="button"
+              class="self-center rounded-full px-3 py-1 text-2xs text-muted transition-colors hover:bg-hover hover:text-primary"
+              onclick={() => void loadOlder()}
+              disabled={store.loadingOlder}
+            >
+              {store.loadingOlder ? "Loading older messages…" : "Load older messages"}
+            </button>
+          {/if}
+          {#if chat.items.length === 0 && pinned.length === 0}
+            <div class="m-auto text-center text-sm text-muted/80">
+              No messages yet. Send the first prompt to start this chat.
+            </div>
+          {/if}
+          <AgentChatTimeline {rows} epoch={chat.epoch} item={itemView} />
+          {#each pinned as item (item.id)}
+            {@render itemView(item)}
+          {/each}
+          {#if running || store.sending}
+            <AgentChatWorkingRow
+              {agentLabel}
+              waiting={session?.waiting ?? false}
+              toolTitle={running ? runningToolTitle(chat.items) : null}
+            />
+          {/if}
+        {/if}
       </div>
-    {:else}
-      {#if chat.hasMore}
-        <button
-          type="button"
-          class="self-center rounded-md px-3 py-1 text-[11px] text-muted hover:bg-hover hover:text-primary"
-          onclick={() => void loadOlder()}
-          disabled={store.loadingOlder}
-        >
-          {store.loadingOlder ? "Loading older messages..." : "Load older messages"}
-        </button>
-      {/if}
-      {#if chat.items.length === 0 && pinned.length === 0}
-        <div class="rounded-md border border-edge bg-topbar px-4 py-5 text-sm text-muted">
-          No messages yet. Send the first prompt to start this chat.
-        </div>
-      {/if}
-      {#each chat.items as item (item.id)}
-        {@render itemView(item)}
-      {/each}
-      {#each pinned as item (item.id)}
-        {@render itemView(item)}
-      {/each}
-      {#if running || store.sending}
-        <div
-          class="flex max-w-[88%] items-center gap-2 self-start rounded-md border border-edge bg-topbar px-3 py-2 text-xs text-muted"
-        >
-          <span class="spinner"></span>
-          {session?.waiting ? `${agentLabel} is waiting for you` : `${agentLabel} is working`}
-        </div>
-      {/if}
+    </div>
+    {#if awayFromEnd}
+      <button
+        type="button"
+        class="surface-glass absolute bottom-3 left-1/2 flex -translate-x-1/2 animate-step-in cursor-pointer items-center gap-1.5 rounded-full border border-edge/60 px-3 py-1 text-xs text-muted shadow-sm transition-colors hover:text-primary"
+        onclick={scrollToEnd}
+      >
+        <ChatIcon name="arrow-down" size={13} />
+        Scroll to end
+      </button>
     {/if}
   </div>
 
