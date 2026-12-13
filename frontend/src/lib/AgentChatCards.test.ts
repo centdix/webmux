@@ -15,27 +15,46 @@ import AgentChatToolCall from "./AgentChatToolCall.svelte";
 afterEach(() => cleanup());
 
 describe("AgentChatToolCall", () => {
-  it("shows an unknown tool's raw input and output", () => {
+  it("is one line that unfolds its details on click", async () => {
+    render(AgentChatToolCall, { props: { item: editToolCall(2) } });
+    const row = screen.getByRole("button", { name: "Edit math.ts" });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("+ export function mul(a: number, b: number) {")).not.toBeInTheDocument();
+    await fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("+ export function mul(a: number, b: number) {")).toBeInTheDocument();
+  });
+
+  it("stays open when the call updates after the user expanded it", async () => {
+    const { rerender } = render(AgentChatToolCall, { props: { item: editToolCall(2, { status: "in_progress" }) } });
+    const row = screen.getByRole("button", { name: "Edit math.ts" });
+    await fireEvent.click(row);
+    await rerender({ item: editToolCall(2, { status: "completed" }) });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows an unknown tool's raw input and output", async () => {
     render(AgentChatToolCall, { props: { item: unknownToolCall(3) } });
-    expect(screen.getAllByText("mcp__linear__get_issue").length).toBeGreaterThan(0);
+    await fireEvent.click(screen.getByRole("button", { name: "mcp__linear__get_issue" }));
     expect(screen.getByText("Input")).toBeInTheDocument();
     expect(screen.getByText(/"issueId": "ENG-42"/)).toBeInTheDocument();
     expect(screen.getByText("Output")).toBeInTheDocument();
     expect(screen.getByText("Issue ENG-42: Fix the login form")).toBeInTheDocument();
   });
 
-  it("shows an edit as a diff instead of its raw input", () => {
-    const { container } = render(AgentChatToolCall, { props: { item: editToolCall(2) } });
+  it("shows an edit as a diff instead of its raw input", async () => {
+    render(AgentChatToolCall, { props: { item: editToolCall(2) } });
+    await fireEvent.click(screen.getByRole("button", { name: "Edit math.ts" }));
     expect(screen.queryByText("Input")).not.toBeInTheDocument();
     expect(screen.getByText("+ export function mul(a: number, b: number) {")).toBeInTheDocument();
-    expect(container.querySelector("details")?.open).toBe(false);
   });
 
-  it("caps a huge diff instead of rendering every line", () => {
+  it("caps a huge diff instead of rendering every line", async () => {
     const newText = Array.from({ length: 5_000 }, (_, index) => `line ${index}`).join("\n");
     const { container } = render(AgentChatToolCall, {
       props: { item: editToolCall(2, { content: [{ type: "diff", path: "big.txt", oldText: null, newText }] }) },
     });
+    await fireEvent.click(screen.getByRole("button", { name: "Edit math.ts" }));
     expect(container.querySelectorAll("[data-diff-line]").length).toBeLessThanOrEqual(2_000);
     expect(screen.getByText("3000 more lines not shown")).toBeInTheDocument();
   });
@@ -52,6 +71,7 @@ describe("AgentChatToolCall", () => {
         }),
       },
     });
+    expect(screen.getByRole("button", { name: "bun test" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("1 failing")).toBeInTheDocument();
     expect(screen.getByText("exit 1")).toBeInTheDocument();
   });

@@ -48,6 +48,16 @@ describe("AgentChatStore", () => {
     expect(store.chat?.items[0]).toMatchObject({ text: "Hello" });
   });
 
+  it("keeps the other items' objects while a message streams in", () => {
+    const store = new AgentChatStore("webmux", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [userMessage(0, "hi"), agentMessage(1, "Hel")] }) });
+    const [user, agent] = store.chat?.items ?? [];
+    emit({ type: "text_delta", itemId: "agent:1", delta: "lo" });
+    expect(store.chat?.items[0]).toBe(user);
+    expect(store.chat?.items[1]).not.toBe(agent);
+  });
+
   it("replaces the chat when a snapshot of a new epoch arrives", () => {
     const store = new AgentChatStore("webmux", "wt-1");
     store.connect();

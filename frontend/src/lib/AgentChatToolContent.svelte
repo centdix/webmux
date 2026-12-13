@@ -9,42 +9,40 @@
   const MAX_DIFF_LINES = 2_000;
   const linePrefix = { context: " ", added: "+", removed: "-" };
   const lineClass = {
-    context: "text-primary/75",
-    added: "bg-success/15 text-success",
-    removed: "bg-danger/15 text-danger",
+    context: "text-muted",
+    added: "bg-success/10 text-success",
+    removed: "bg-danger/10 text-danger",
   };
 </script>
 
 {#each content as block, index (index)}
   {#if block.type === "diff"}
     {@const lines = diffLines(block.oldText, block.newText)}
-    <div class="min-w-0 overflow-hidden rounded border border-edge/60">
-      <div class="truncate border-b border-edge/60 px-2 py-1 font-mono text-[10px] text-muted" title={block.path}>
+    <div class="min-w-0 overflow-hidden rounded-lg border border-edge/60">
+      <div class="truncate border-b border-edge/60 px-2.5 py-1 font-mono text-3xs text-muted" title={block.path}>
         {block.oldText === null ? "new file " : ""}{block.path}
       </div>
-      <div class="max-h-[22rem] overflow-auto py-1 font-mono text-[11px] leading-[1.45]">
+      <div class="max-h-88 overflow-auto py-1 font-mono text-2xs leading-[1.5]">
         {#each lines.slice(0, MAX_DIFF_LINES) as line, lineIndex (lineIndex)}
-          <div class="whitespace-pre-wrap break-words px-2 {lineClass[line.kind]}" data-diff-line>
+          <div class="px-2.5 break-words whitespace-pre-wrap {lineClass[line.kind]}" data-diff-line>
             {`${linePrefix[line.kind]} ${line.text}`}
           </div>
         {/each}
         {#if lines.length > MAX_DIFF_LINES}
-          <div class="px-2 pt-1 text-muted">{lines.length - MAX_DIFF_LINES} more lines not shown</div>
+          <div class="px-2.5 pt-1 text-muted">{lines.length - MAX_DIFF_LINES} more lines not shown</div>
         {/if}
       </div>
     </div>
   {:else if block.type === "terminal"}
-    <div class="min-w-0 rounded border border-edge/60">
-      <pre
-        class="max-h-[18rem] overflow-auto whitespace-pre-wrap break-words px-2 py-1 font-mono text-[11px] leading-relaxed text-primary">{block.output}</pre>
+    <div class="min-w-0">
+      <pre class="tool-output">{block.output}</pre>
       {#if block.exitCode !== null || block.signal !== null}
-        <div class="border-t border-edge/60 px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-muted">
+        <div class="mt-0.5 font-mono text-3xs text-muted/70">
           {block.signal ? `signal ${block.signal}` : `exit ${block.exitCode}`}
         </div>
       {/if}
     </div>
   {:else}
-    <pre
-      class="max-h-[18rem] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-primary">{block.text}</pre>
+    <pre class="tool-output">{block.text}</pre>
   {/if}
 {/each}

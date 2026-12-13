@@ -125,12 +125,55 @@ describe("AgentChatWorkspace", () => {
       }),
     });
     expect(await screen.findByText("Add mul")).toBeInTheDocument();
+    expect(screen.queryByText("Let me look")).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: /Worked · 3 steps/ }));
     expect(screen.getByText("Let me look")).toBeInTheDocument();
     expect(screen.getByText("Edit math.ts")).toBeInTheDocument();
     expect(screen.getByText("Write mul")).toBeInTheDocument();
     expect(screen.getByText("now")).toBeInTheDocument();
     expect(screen.getByText("Turn interrupted")).toBeInTheDocument();
     expect(screen.getByText("The adapter crashed")).toBeInTheDocument();
+  });
+
+  it("shows the running turn's work live, then folds it once the turn ends", async () => {
+    renderWorkspace();
+    const items = [userMessage(0, "Add mul", "turn-1"), editToolCall(1, { status: "in_progress" })];
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({ items, session: chatSession({ running: true, activeTurnId: "turn-1" }) }),
+    });
+    expect(await screen.findByRole("button", { name: "Edit math.ts" })).toBeInTheDocument();
+    expect(screen.getByTestId("agent-chat-working")).toHaveTextContent(/Working for 0:0\d · Edit math.ts/);
+
+    emit({ type: "item", item: editToolCall(1) });
+    emit({ type: "item", item: agentMessage(2, "Added.") });
+    emit({ type: "session", session: chatSession({ running: false }) });
+    expect(await screen.findByRole("button", { name: /Worked · 1 step/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Edit math.ts" })).not.toBeInTheDocument();
+    expect(screen.getByText("Added.")).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-chat-working")).not.toBeInTheDocument();
+  });
+
+  it("copies a whole reply, its text around the tool calls", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderWorkspace();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        items: [
+          userMessage(0, "Add mul", "turn-1"),
+          agentMessage(1, "Sure."),
+          editToolCall(2),
+          agentMessage(3, "Done."),
+        ],
+      }),
+    });
+    const copies = await screen.findAllByRole("button", { name: "Copy reply" });
+    expect(copies).toHaveLength(1);
+    await fireEvent.click(copies[0]!);
+    expect(writeText).toHaveBeenCalledWith("Sure.\n\nDone.");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
   it("continues an interrupted turn with a normal send", async () => {
