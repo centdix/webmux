@@ -173,16 +173,14 @@ describe("TopBar", () => {
     expect(screen.getByText("Beta stopped")).toBeInTheDocument();
   });
 
-  it("truncates worktree names longer than 30 characters in the header", () => {
+  it("shows long worktree names in full, truncated by CSS", () => {
     const branch = "feature/abcdefghijklmnopqrstuvwxyz-1234567890";
 
     renderTopBar(branch);
 
-    const truncated = `${branch.slice(0, 27)}...`;
-    const header = screen.getByText(truncated);
-
-    expect(truncated).toHaveLength(30);
+    const header = screen.getByText(branch);
     expect(header).toHaveAttribute("title", branch);
+    expect(header.className).toContain("truncate");
   });
 
   it("shows short worktree names without truncation", () => {
@@ -222,31 +220,95 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name: "Edit workspace label" })).toBeInTheDocument();
   });
 
-  it("renders the Linear badge as a link in the header", () => {
-    const branch = "feature/linear-link";
+  it("opens the Linear issue from the worktree menu", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const linearIssue = {
       identifier: "ENG-42",
       url: "https://linear.app/example/issue/ENG-42",
-      state: {
-        name: "In Progress",
-        color: "#5e6ad2",
-        type: "started",
-      },
+      state: { name: "In Progress", color: "#5e6ad2", type: "started" },
     };
 
-    renderTopBar(branch, { linearIssue });
+    renderTopBar("feature/linear-link", { linearIssue });
+    expect(screen.queryByText("ENG-42")).not.toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: "ENG-42" })).toHaveAttribute("href", linearIssue.url);
+    await fireEvent.click(screen.getByTitle("Worktree"));
+    await fireEvent.click(screen.getByRole("button", { name: "Open ENG-42 in Linear" }));
+
+    expect(open).toHaveBeenCalledWith(linearIssue.url, "_blank", "noopener,noreferrer");
+    open.mockRestore();
   });
 
-  it("uses the configured service URL in the header", () => {
+  it("runs close, archive and remove from the worktree menu", async () => {
+    const onclose = vi.fn();
+    const onarchive = vi.fn();
+    const onremove = vi.fn();
+    render(TopBar, {
+      props: {
+        name: "feature/menu",
+        worktree: createWorktree("feature/menu"),
+        sshHost: "",
+        ide: "cursor",
+        onclose,
+        onarchive,
+        onremove,
+        onsettings: vi.fn(),
+        onCiClick: vi.fn(),
+        onReviewsClick: vi.fn(),
+      },
+    });
+
+    for (const [label, fn] of [
+      ["Close window", onclose],
+      ["Archive", onarchive],
+      ["Remove worktree…", onremove],
+    ] as const) {
+      await fireEvent.click(screen.getByTitle("Worktree"));
+      await fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(fn).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("shows the editor button on desktop and moves it into the menu on mobile", async () => {
+    renderTopBar("feature/ide");
+    expect(screen.getByTitle("Open in Cursor")).toHaveAttribute("href", expect.stringContaining("/tmp/feature/ide"));
+    cleanup();
+
+    render(TopBar, {
+      props: {
+        name: "feature/ide",
+        worktree: createWorktree("feature/ide"),
+        sshHost: "",
+        ide: "cursor",
+        isMobile: true,
+        onclose: vi.fn(),
+        onarchive: vi.fn(),
+        onremove: vi.fn(),
+        onsettings: vi.fn(),
+        onCiClick: vi.fn(),
+        onReviewsClick: vi.fn(),
+      },
+    });
+    expect(screen.queryByTitle("Open in Cursor")).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByTitle("Worktree"));
+    expect(screen.getByRole("link", { name: "Open in Cursor" })).toBeInTheDocument();
+  });
+
+  it("lists services in a dropdown using the configured service URL", async () => {
     const url = "https://localhost:2100";
 
     renderTopBar("feature/service-url", {
-      services: [{ name: "mappings-v2", port: 2100, running: true, url }],
+      services: [
+        { name: "mappings-v2", port: 2100, running: true, url },
+        { name: "worker", port: 2101, running: false },
+      ],
     });
 
-    expect(screen.getByRole("link", { name: "mappings-v2 :2100" })).toHaveAttribute("href", url);
+    expect(screen.queryByRole("link", { name: /mappings-v2/ })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByTitle("Services"));
+
+    expect(screen.getByRole("link", { name: /mappings-v2/ })).toHaveAttribute("href", url);
+    expect(screen.getByText("stopped")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /worker/ })).not.toBeInTheDocument();
   });
 
   it("does not render stale terminal state in the web top bar", () => {
@@ -273,32 +335,65 @@ describe("TopBar", () => {
     expect(screen.queryByText("Terminal stale")).not.toBeInTheDocument();
   });
 
-  it("keeps desktop PR badges inside a wrapping header container", () => {
-    const branch = "feature/header-wrap";
-    const { container } = renderTopBar(branch, {
+  it("opens the PR directly and CI checks and comments from their own segments", async () => {
+    const onCiClick = vi.fn();
+    const onReviewsClick = vi.fn();
+    const pr = {
+      repo: "",
+      number: 42,
+      state: "open" as const,
+      isDraft: false,
+      reviewDecision: "approved" as const,
+      url: "https://github.com/example/repo/pull/42",
+      updatedAt: "2026-03-23T12:00:00.000Z",
+      ciStatus: "success" as const,
+      ciChecks: [{ name: "test", status: "success" as const, url: null, runId: null }],
+      comments: [{ type: "comment" as const, author: "a", body: "b", createdAt: "2026-03-23T12:00:00.000Z" }],
+    };
+    render(TopBar, {
+      props: {
+        name: "feature/pr",
+        worktree: createWorktree("feature/pr", {
+          prs: [pr, { ...pr, repo: "api", number: 7, reviewDecision: "none" as const, ciChecks: [], comments: [] }],
+        }),
+        sshHost: "",
+        ide: "cursor",
+        onclose: vi.fn(),
+        onarchive: vi.fn(),
+        onremove: vi.fn(),
+        onsettings: vi.fn(),
+        onCiClick,
+        onReviewsClick,
+      },
+    });
+
+    expect(screen.getByTitle("Open PR #42")).toHaveAttribute("href", pr.url);
+    expect(screen.getByText("api#7")).toBeInTheDocument();
+    expect(screen.getByTitle("PR approved")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "View CI checks for PR #42" }));
+    expect(onCiClick).toHaveBeenCalledWith(pr);
+    await fireEvent.click(screen.getByRole("button", { name: "Review 1 comments for PR #42" }));
+    expect(onReviewsClick).toHaveBeenCalledWith(pr);
+  });
+
+  it("labels draft PRs in the link title", () => {
+    renderTopBar("feature/draft", {
       prs: [
         {
-          repo: "origin",
-          number: 42,
+          repo: "",
+          number: 5,
           state: "open",
-          isDraft: false,
+          isDraft: true,
           reviewDecision: "none",
-          url: "https://github.com/example/repo/pull/42",
+          url: "https://github.com/example/repo/pull/5",
           updatedAt: "2026-03-23T12:00:00.000Z",
-          ciStatus: "success",
+          ciStatus: "none",
           ciChecks: [],
           comments: [],
         },
       ],
     });
-
-    const badgeContainer = container.querySelector(".topbar-main-prs");
-    const repoGroup = badgeContainer?.querySelector(".repo-group");
-
-    expect(badgeContainer).not.toBeNull();
-    expect(badgeContainer?.className).toContain("flex-1");
-    expect(repoGroup).not.toBeNull();
-    expect(repoGroup?.className).toContain("flex-wrap");
+    expect(screen.getByTitle("Open draft PR #5")).toBeInTheDocument();
   });
 
   it("renders the artifacts button only when onartifactselect is passed", async () => {
