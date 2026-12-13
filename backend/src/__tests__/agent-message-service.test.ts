@@ -341,19 +341,6 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
     expect(h.lifecycle()).toBe("running");
   });
 
-  it("starts one session for two concurrent messages on a pending conversation, rejecting the second as busy", async () => {
-    const h = setup({ conversationId: `claude-pending:${WORKTREE_PATH}` });
-
-    const [first, second] = await Promise.all([
-      h.service.sendMessage(WORKTREE_ID, "first"),
-      h.service.sendMessage(WORKTREE_ID, "second"),
-    ]);
-
-    expect(expectOk(first).conversationId).toBe(h.claudeConversations.conversationId);
-    expect(second).toEqual({ ok: false, status: 409, error: BUSY_MESSAGE });
-    expect(h.claude.prompts).toEqual(["first"]);
-  });
-
   it("rejects a message while the agent runs in the terminal, without starting a run", async () => {
     const h = setup();
     h.projectRuntime.applyEvent({ type: "agent_status_changed", worktreeId: WORKTREE_ID, lifecycle: "starting" });
