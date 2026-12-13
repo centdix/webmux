@@ -126,6 +126,32 @@ describe("AcpChatProjection on recorded adapter streams", () => {
     expect(last?.content[0]?.type === "terminal" && last.content[0].output).toContain("diff --git a/math.ts");
   });
 
+  // Synthesized from pi-acp 0.0.36's source, not recorded (no pi login): see the fixture's first line.
+  it("shows pi's edit as a diff, its shell output from the terminal _meta, and its config options", async () => {
+    const projection = await project("pi-tool-call");
+    expect(items(projection).map((item) => item.type)).toEqual([
+      "user_message",
+      "thought",
+      "tool_call",
+      "tool_call",
+      "agent_message",
+    ]);
+    const [edit, bash] = toolCalls(projection);
+    expect(edit).toMatchObject({ title: "edit", kind: "edit", status: "completed" });
+    expect(edit?.locations).toEqual([{ path: "/tmp/acp-fixture/wt/math.ts", line: 2 }]);
+    const diff = edit?.content[0];
+    expect(diff?.type === "diff" && diff.path).toBe("math.ts");
+    expect(diff?.type === "diff" && diff.newText).toContain("export function sub");
+
+    expect(bash).toMatchObject({ title: "cat math.ts", kind: "execute", status: "completed" });
+    const terminal = bash?.content[0];
+    expect(terminal?.type === "terminal" && terminal.output).toContain("export function sub");
+    expect(terminal?.type === "terminal" && terminal.exitCode).toBe(0);
+
+    expect(items(projection).at(-1)).toMatchObject({ type: "agent_message", text: "DONE" });
+    expect(projection.configOptions.map((option) => option.id)).toEqual(["model", "thought_level"]);
+  });
+
   it("accepts updates that arrive after the turn ended", async () => {
     const projection = await project("codex-cancel-running-tool");
     const [call] = toolCalls(projection).slice(-1);
