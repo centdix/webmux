@@ -58,6 +58,8 @@ export interface AgentAcpSpec {
   minCliVersion: string | null;
   /** The advertised `mode` value a yolo profile starts in. */
   yoloMode: string;
+  /** Adapter env defaults; the server's and the worktree's env override them. */
+  env: Readonly<Record<string, string>>;
 }
 
 /** Everything that differs between built-in agents lives behind this interface, one
