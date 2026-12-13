@@ -36,7 +36,7 @@
 <div bind:this={container} class="relative {extraClass}">
   <button
     type="button"
-    class="relative p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
+    class="relative flex items-center gap-1.5 p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
     {title}
     aria-label={title}
     aria-expanded={open}
