@@ -22,6 +22,7 @@
     refreshingAgentTerminal = false,
     onrefreshagentterminal,
     onartifactlink,
+    autofocus = true,
   }: {
     project: string;
     worktreeId: string;
@@ -33,6 +34,8 @@
     onrefreshagentterminal?: () => void;
     /** A clicked link to an artifact of this dashboard, opened in place instead of a new tab. */
     onartifactlink?: (link: ArtifactLink) => void;
+    /** Off where another input owns the focus, as beside the chat. */
+    autofocus?: boolean;
   } = $props();
 
   const DISCONNECTED_NOTICE = "\r\n\x1b[90m[Disconnected]\x1b[0m";
@@ -296,7 +299,7 @@
       fitAddon.fit();
       requestAnimationFrame(() => {
         fitAddon.fit();
-        term.focus();
+        if (autofocus) term.focus();
       });
       nextWs.send(buildResizeMessage());
     };
@@ -413,7 +416,7 @@
 
     requestAnimationFrame(() => {
       fitAddon.fit();
-      term.focus();
+      if (autofocus) term.focus();
     });
 
     connect();

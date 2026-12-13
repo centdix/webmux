@@ -23,7 +23,11 @@
 
   /** The ACP chat of a worktree: the transcript (older pages load on scroll-up), and the composer
    *  with the pending requests docked on it. Esc stops a running turn. */
-  let { store, agentLabel }: { store: AgentChatStore; agentLabel: string } = $props();
+  let {
+    store,
+    agentLabel,
+    autofocus = false,
+  }: { store: AgentChatStore; agentLabel: string; autofocus?: boolean } = $props();
 
   const LOAD_OLDER_THRESHOLD_PX = 120;
   const STICK_TO_BOTTOM_PX = 80;
@@ -201,6 +205,7 @@
 
   <AgentChatComposer
     draftKey={`${store.project}/${store.worktreeId}`}
+    {autofocus}
     {session}
     sending={store.sending}
     onsend={(text, mode) => store.send(text, mode)}

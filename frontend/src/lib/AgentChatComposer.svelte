@@ -11,6 +11,7 @@
    *  advertises, and `dock` (the pending requests) attached on top. */
   let {
     draftKey,
+    autofocus = false,
     session,
     sending,
     dock,
@@ -23,6 +24,8 @@
   }: {
     /** Identifies the chat whose unsent message the composer keeps across remounts. */
     draftKey: string;
+    /** Focuses the message input on mount. */
+    autofocus?: boolean;
     /** null until the first snapshot. */
     session: AgentChatSession | null;
     sending: boolean;
@@ -230,6 +233,9 @@
     {/if}
     <textarea
       bind:this={textarea}
+      {@attach (el) => {
+        if (autofocus) el.focus();
+      }}
       {@attach autoGrow}
       {@attach refitOnResize}
       aria-label="Message"

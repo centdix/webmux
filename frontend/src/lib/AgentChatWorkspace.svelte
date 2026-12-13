@@ -64,7 +64,7 @@
   {/if}
 {:else}
   <div class="flex min-h-0 flex-1 overflow-hidden">
-    <AgentChatPanel {store} {agentLabel} />
+    <AgentChatPanel {store} {agentLabel} autofocus />
     {#if terminalPresent}
       {#if terminalOpen}
         <div class="flex min-h-0 w-[45%] min-w-[20rem] flex-col border-l border-edge" data-testid="chat-terminal-panel">
