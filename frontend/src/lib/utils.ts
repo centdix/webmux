@@ -213,6 +213,8 @@ export function applyTheme(key: ThemeKey): void {
   localStorage.setItem(THEME_STORAGE_KEY, key);
 }
 
+export const IS_MAC = typeof navigator !== "undefined" && /^Mac/.test(navigator.platform);
+
 /** A text field keeping its own editing keys: inputs, textareas and
  *  contenteditable, except the terminal's hidden input. */
 export function isTextEntryTarget(target: EventTarget | null): boolean {

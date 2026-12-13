@@ -1,11 +1,15 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+  import AgentChatConfigChips from "./AgentChatConfigChips.svelte";
   import { matchSlashCommands } from "./agent-chat";
   import type { AgentChatSession } from "./types";
 
-  /** The ACP chat composer: send or stop, slash commands, and the settings the adapter advertises. */
+  /** The ACP chat composer, a card under the transcript: send or stop (Esc), slash commands, the
+   *  settings the adapter advertises, and `dock` (the pending requests) attached on top. */
   let {
     session,
     sending,
+    dock,
     onsend,
     oncancel,
     onconfig,
@@ -13,6 +17,7 @@
     /** null until the first snapshot. */
     session: AgentChatSession | null;
     sending: boolean;
+    dock?: Snippet;
     onsend: (text: string) => Promise<boolean>;
     oncancel: () => void;
     onconfig: (configId: string, value: string | boolean) => void;
@@ -26,6 +31,29 @@
   let canSend = $derived(session !== null && !running && !sending && text.trim().length > 0);
   let commands = $derived(dismissedFor === text ? [] : matchSlashCommands(session?.commands ?? [], text));
 
+  function fitHeight(el: HTMLTextAreaElement): void {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }
+
+  /** Grows the textarea with its text (CSS caps it). */
+  function autoGrow(el: HTMLTextAreaElement): void {
+    void text;
+    fitHeight(el);
+  }
+
+  /** Refits it when its width changes: the same text wraps onto more or fewer lines. */
+  function refitOnResize(el: HTMLTextAreaElement): () => void {
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }
+
   async function send(): Promise<void> {
     if (!canSend) return;
     if (await onsend(text)) text = "";
@@ -37,6 +65,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
     if (commands.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -51,9 +80,15 @@
         return;
       }
       if (event.key === "Escape") {
+        event.preventDefault();
         dismissedFor = text;
         return;
       }
+    }
+    if (event.key === "Escape" && running) {
+      event.preventDefault();
+      oncancel();
+      return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -62,14 +97,14 @@
   }
 </script>
 
-<div
-  class="border-t border-edge bg-topbar px-4 pb-4 pt-3"
-  style="padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));"
->
-  <div class="relative">
+<div class="chat-lane" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));">
+  {@render dock?.()}
+  <div
+    class="relative rounded-2xl border border-edge/70 bg-topbar shadow-[0_14px_32px_-18px_rgb(0_0_0/75%)] transition-shadow duration-150 focus-within:ring-1 focus-within:ring-accent/40"
+  >
     {#if commands.length > 0}
       <ul
-        class="absolute bottom-full left-0 right-0 z-10 mb-2 max-h-56 overflow-y-auto rounded-md border border-edge bg-surface py-1 text-xs shadow-lg"
+        class="absolute bottom-full left-0 right-0 z-10 mb-2 max-h-56 animate-step-in overflow-y-auto rounded-lg border border-edge surface-glass p-1 text-xs shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]"
         role="listbox"
         aria-label="Slash commands"
       >
@@ -77,7 +112,8 @@
           <li role="option" aria-selected={index === highlighted}>
             <button
               type="button"
-              class="flex w-full items-baseline gap-2 px-3 py-1.5 text-left {index === highlighted
+              class="flex w-full items-baseline gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors {index ===
+              highlighted
                 ? 'bg-hover'
                 : ''} hover:bg-hover"
               onmousedown={(event) => event.preventDefault()}
@@ -94,92 +130,58 @@
       </ul>
     {/if}
     <textarea
+      {@attach autoGrow}
+      {@attach refitOnResize}
       aria-label="Message"
-      class="block min-h-[5.25rem] w-full max-w-full resize-none rounded-2xl border border-edge bg-surface py-3 pl-4 pr-14 text-sm text-primary outline-none transition placeholder:text-muted/70 focus:border-accent"
-      placeholder={session?.commands.length ? "ask anything, / for commands" : "ask anything"}
+      rows="2"
+      class="block max-h-[30dvh] min-h-[3.25rem] md:max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-4 pb-2 pt-3.5 text-sm text-primary outline-none placeholder:text-muted/70"
+      placeholder={session?.commands.length ? "Ask anything, / for commands" : "Ask anything"}
       bind:value={text}
       oninput={() => (highlighted = 0)}
       onkeydown={handleKeydown}
       disabled={sending}></textarea>
-    {#if running}
-      <button
-        type="button"
-        aria-label="Stop"
-        title="Stop the turn"
-        class="absolute right-3 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted transition hover:bg-hover hover:text-primary"
-        onclick={oncancel}
-      >
-        <svg
-          aria-hidden="true"
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
+    <div class="flex items-center gap-1 px-2 pb-2">
+      {#if session && session.configOptions.length > 0}
+        <AgentChatConfigChips options={session.configOptions} {onconfig} />
+      {:else}
+        <div class="flex-1"></div>
+      {/if}
+      {#if running}
+        <button
+          type="button"
+          aria-label="Stop"
+          title="Stop (Esc)"
+          class="flex size-8 shrink-0 animate-step-in items-center justify-center rounded-full bg-danger/90 text-white transition-all duration-150 hover:bg-danger active:scale-95"
+          onclick={oncancel}
         >
-          <rect x="7" y="7" width="10" height="10" rx="1.5" />
-        </svg>
-      </button>
-    {:else}
-      <button
-        type="button"
-        aria-label="Send"
-        class="absolute right-3 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted transition enabled:hover:bg-hover enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-        onclick={() => void send()}
-        disabled={!canSend}
-      >
-        <svg
-          aria-hidden="true"
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <rect x="1" y="1" width="10" height="10" rx="2" />
+          </svg>
+        </button>
+      {:else}
+        <button
+          type="button"
+          aria-label="Send"
+          title="Send (Enter)"
+          class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-150 enabled:hover:scale-105 enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-primary/12 disabled:text-muted"
+          onclick={() => void send()}
+          disabled={!canSend}
         >
-          <path d="m9 10-4 4 4 4" />
-          <path d="M5 14h11a4 4 0 0 0 4-4V6" />
-        </svg>
-      </button>
-    {/if}
-  </div>
-
-  {#if session && session.configOptions.length > 0}
-    <div
-      class="mt-2 flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap text-[11px] text-muted md:flex-wrap"
-      data-testid="agent-chat-settings"
-    >
-      {#each session.configOptions as option (option.id)}
-        {#if option.type === "select"}
-          <label class="flex shrink-0 items-center gap-1.5" title={option.description ?? undefined}>
-            <span>{option.name}</span>
-            <select
-              aria-label={option.name}
-              class="max-w-[8rem] md:max-w-[12rem] rounded border border-edge bg-surface px-1.5 py-0.5 text-[11px] text-primary"
-              value={option.currentValue}
-              onchange={(event) => onconfig(option.id, event.currentTarget.value)}
-            >
-              {#each option.options as choice (choice.value)}
-                <option value={choice.value} title={choice.description ?? undefined}
-                  >{choice.group ? `${choice.group} · ` : ""}{choice.name}</option
-                >
-              {/each}
-            </select>
-          </label>
-        {:else}
-          <label class="flex shrink-0 items-center gap-1.5" title={option.description ?? undefined}>
-            <input
-              type="checkbox"
-              checked={option.currentValue}
-              onchange={(event) => onconfig(option.id, event.currentTarget.checked)}
-            />
-            <span>{option.name}</span>
-          </label>
-        {/if}
-      {/each}
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" />
+          </svg>
+        </button>
+      {/if}
     </div>
-  {/if}
+  </div>
 </div>

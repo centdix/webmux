@@ -10,7 +10,8 @@ import type {
   AgentChatSnapshot,
 } from "./types";
 
-function isPendingRequest(item: AgentChatItem): boolean {
+/** A permission or question still waiting for the user. */
+export function isPendingRequest(item: AgentChatItem): boolean {
   return (item.type === "permission_request" || item.type === "elicitation") && item.status === "pending";
 }
 
@@ -69,12 +70,6 @@ export function prependAgentChatHistory(
 export function olderHistoryCursor(state: AgentChatSnapshot | null): number | null {
   if (!state?.hasMore) return null;
   return state.items[0]?.seq ?? null;
-}
-
-/** Pending permissions and questions older than the loaded page: shown pinned under the transcript. */
-export function pendingOutsidePage(state: AgentChatSnapshot): AgentChatItem[] {
-  const loaded = new Set(state.items.map((item) => item.id));
-  return state.pending.filter((item) => !loaded.has(item.id));
 }
 
 /** The slash commands matching what the composer holds, while it is still a bare `/name`. */
