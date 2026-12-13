@@ -163,6 +163,19 @@ describe("AgentChatStore", () => {
     expect(store.error).toBe("No queued message: q1");
   });
 
+  it("sends a queued message now once, however often it is clicked while in flight", async () => {
+    let resolve: () => void = () => {};
+    vi.mocked(sendAgentChatQueuedMessage).mockReturnValue(
+      new Promise((r) => (resolve = () => r({ delivery: "steered", sessionId: "s", turnId: "t" }))),
+    );
+    const store = new AgentChatStore("webmux", "wt-1");
+    const first = store.sendQueuedNow("q1");
+    await store.sendQueuedNow("q1");
+    resolve();
+    await first;
+    expect(sendAgentChatQueuedMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("marks a request busy while its answer is in flight", async () => {
     let resolve: () => void = () => {};
     vi.mocked(answerAgentChatPermission).mockReturnValue(new Promise<void>((r) => (resolve = r)));

@@ -308,6 +308,27 @@ describe("AgentChatWorkspace", () => {
     expect(composer).toHaveValue("my draft");
   });
 
+  it("drops an edit whose message left the queue, back to the draft, without stopping the turn", async () => {
+    vi.mocked(cancelAgentChatTurn).mockResolvedValue(true);
+    renderWorkspace();
+    const session = chatSession({ running: true, canSteer: true, queued: [{ id: "q1", text: "queued" }] });
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session }) });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "my draft" } });
+    await fireEvent.keyDown(composer, { key: "ArrowUp", altKey: true });
+    expect(composer).toHaveValue("queued");
+
+    emit({ type: "session", session: { ...session, queued: [] } });
+    await waitFor(() => expect(composer).toHaveValue("my draft"));
+    expect(screen.getByRole("status")).toHaveTextContent(/your edit was dropped/);
+    await fireEvent.keyDown(composer, { key: "Escape" });
+    expect(cancelAgentChatTurn).not.toHaveBeenCalled();
+    expect(composer).toHaveValue("my draft");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(editAgentChatQueuedMessage).not.toHaveBeenCalled();
+  });
+
   it("says when the queue is paused, and offers no Send now mid-turn to an agent that cannot steer", async () => {
     renderWorkspace();
     emit({

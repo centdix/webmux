@@ -41,10 +41,11 @@
   /** The queued message loaded in the composer for editing; the user's own draft waits in `draft`. */
   let editingId = $state<string | null>(null);
   let draft = "";
+  /** Shown when the message being edited left the queue (sent, removed) before the edit was saved. */
+  let editLost = $state(false);
 
   let running = $derived(session?.running ?? false);
   let queued = $derived(session?.queued ?? []);
-  /** null once the message left the queue (sent, removed): the text then sends as a new message. */
   let editing = $derived(queued.find((message) => message.id === editingId) ?? null);
   let mode = $derived(composerSendMode(session, false));
   let alternateMode = $derived(composerSendMode(session, true));
@@ -87,17 +88,25 @@
     return () => observer.disconnect();
   }
 
+  // The edited message left the queue: back to the draft, rather than sending the edit as a new message.
+  $effect(() => {
+    if (editingId === null || editing) return;
+    stopEditing();
+    editLost = true;
+  });
+
   async function send(alternate: boolean): Promise<void> {
     if (!canSend) return;
-    if (editing) {
-      if (await oneditqueued(editing.id, text)) stopEditing();
+    if (editingId !== null) {
+      if (editing && (await oneditqueued(editingId, text))) stopEditing();
       return;
     }
     if (await onsend(text, (alternate ? alternateMode : mode) ?? undefined)) text = "";
   }
 
   function startEditing(message: AgentChatQueuedMessage): void {
-    if (!editing) draft = text;
+    if (editingId === null) draft = text;
+    editLost = false;
     editingId = message.id;
     text = message.text;
     textarea?.focus();
@@ -141,9 +150,11 @@
       startEditing(last);
       return;
     }
-    if (event.key === "Escape" && editing) {
+    // An Esc meant to cancel an edit that was just dropped must not stop the turn.
+    if (event.key === "Escape" && (editingId !== null || editLost)) {
       event.preventDefault();
-      stopEditing();
+      if (editingId !== null) stopEditing();
+      editLost = false;
       return;
     }
     if (event.key === "Escape" && running) {
@@ -166,11 +177,16 @@
       paused={session?.queuePaused ?? false}
       {running}
       canSteer={session?.canSteer ?? false}
-      editingId={editing?.id ?? null}
+      {editingId}
       onsendnow={onsendqueued}
       onedit={startEditing}
       onremove={onremovequeued}
     />
+  {/if}
+  {#if editLost}
+    <p class="mb-2 text-[11px] text-muted" role="status">
+      The queued message you were editing was sent or removed: your edit was dropped.
+    </p>
   {/if}
   <div
     class="relative rounded-2xl border border-edge/70 bg-topbar shadow-[0_14px_32px_-18px_rgb(0_0_0/75%)] transition-shadow duration-150 focus-within:ring-1 focus-within:ring-accent/40"
@@ -217,7 +233,10 @@
             ? "Ask anything, / for commands"
             : "Ask anything"}
       bind:value={text}
-      oninput={() => (highlighted = 0)}
+      oninput={() => {
+        highlighted = 0;
+        editLost = false;
+      }}
       onkeydown={handleKeydown}
       disabled={sending}></textarea>
     <div class="flex items-center gap-1 px-2 pb-2">

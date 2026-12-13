@@ -28,6 +28,8 @@ export class AgentChatStore {
   /** Permission and question ids whose answer is in flight. */
   readonly answering = new SvelteSet<string>();
 
+  /** Queued message ids whose send-now is in flight: a second click must not send it twice. */
+  readonly #sendingQueued = new Set<string>();
   #disconnect: (() => void) | null = null;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #reconnectAttempts = 0;
@@ -120,7 +122,13 @@ export class AgentChatStore {
   }
 
   async sendQueuedNow(queuedId: string): Promise<void> {
-    await this.#run(() => sendAgentChatQueuedMessage(this.project, this.worktreeId, queuedId));
+    if (this.#sendingQueued.has(queuedId)) return;
+    this.#sendingQueued.add(queuedId);
+    try {
+      await this.#run(() => sendAgentChatQueuedMessage(this.project, this.worktreeId, queuedId));
+    } finally {
+      this.#sendingQueued.delete(queuedId);
+    }
   }
 
   async cancel(): Promise<void> {
