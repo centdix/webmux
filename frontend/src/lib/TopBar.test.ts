@@ -459,6 +459,7 @@ describe("TopBar", () => {
 
   it("gives every top bar control the same height and radius", () => {
     const worktree = createWorktree("feature/aligned", {
+      agentMode: "chat",
       dirty: true,
       services: [{ name: "web", port: 3000, running: true }],
       prs: [
@@ -489,6 +490,7 @@ describe("TopBar", () => {
         onCiClick: vi.fn(),
         onReviewsClick: vi.fn(),
         onartifactselect: vi.fn(),
+        onagentmodeswitched: vi.fn(),
       },
     });
 
@@ -500,6 +502,7 @@ describe("TopBar", () => {
       screen.getByTitle("Artifacts"),
       screen.getByTitle("Notifications"),
       screen.getByTitle("Worktree"),
+      screen.getByRole("group", { name: "Agent mode" }),
     ];
     for (const control of controls) {
       expect(control).toHaveClass("h-8", "rounded-lg");
