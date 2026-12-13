@@ -5,15 +5,26 @@ import type { AgentChatEvent } from "./types";
 vi.mock("./api", () => ({
   answerAgentChatElicitation: vi.fn(),
   answerAgentChatPermission: vi.fn(),
+  cancelAgentChatQueuedMessage: vi.fn(),
   cancelAgentChatTurn: vi.fn(),
   connectAgentChatStream: vi.fn(),
+  editAgentChatQueuedMessage: vi.fn(),
   fetchAgentChatHistory: vi.fn(),
   sendAgentChatMessage: vi.fn(),
+  sendAgentChatQueuedMessage: vi.fn(),
   setAgentChatConfigOption: vi.fn(),
 }));
 
 import { AgentChatStore } from "./agent-chat-store.svelte";
-import { answerAgentChatPermission, connectAgentChatStream, fetchAgentChatHistory, sendAgentChatMessage } from "./api";
+import {
+  answerAgentChatPermission,
+  cancelAgentChatQueuedMessage,
+  connectAgentChatStream,
+  editAgentChatQueuedMessage,
+  fetchAgentChatHistory,
+  sendAgentChatMessage,
+  sendAgentChatQueuedMessage,
+} from "./api";
 
 type StreamCallbacks = Parameters<typeof connectAgentChatStream>[2];
 
@@ -126,10 +137,30 @@ describe("AgentChatStore", () => {
     expect(await store.send("  hi  ")).toBe(false);
     expect(store.error).toBe("The agent is already working on a turn");
 
-    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "started", sessionId: "s", turnId: "t" });
     expect(await store.send("  hi  ")).toBe(true);
-    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "hi");
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "hi", undefined);
     expect(store.error).toBeNull();
+  });
+
+  it("sends with a mode, and edits, removes and sends queued messages", async () => {
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "queued", queuedId: "q1" });
+    vi.mocked(editAgentChatQueuedMessage).mockResolvedValue();
+    vi.mocked(cancelAgentChatQueuedMessage).mockResolvedValue();
+    vi.mocked(sendAgentChatQueuedMessage).mockResolvedValue({ delivery: "steered", sessionId: "s", turnId: "t" });
+    const store = new AgentChatStore("webmux", "wt-1");
+
+    expect(await store.send("later", "queue")).toBe(true);
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "later", "queue");
+    expect(await store.editQueued("q1", "  sooner  ")).toBe(true);
+    expect(editAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q1", "sooner");
+    expect(await store.editQueued("q1", "   ")).toBe(false);
+    await store.sendQueuedNow("q1");
+    expect(sendAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q1");
+
+    vi.mocked(cancelAgentChatQueuedMessage).mockRejectedValue(new Error("No queued message: q1"));
+    await store.cancelQueued("q1");
+    expect(store.error).toBe("No queued message: q1");
   });
 
   it("marks a request busy while its answer is in flight", async () => {

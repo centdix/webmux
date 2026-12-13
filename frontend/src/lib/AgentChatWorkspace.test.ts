@@ -16,10 +16,13 @@ import type { AgentChatEvent, WorktreeInfo } from "./types";
 vi.mock("./api", () => ({
   answerAgentChatElicitation: vi.fn(),
   answerAgentChatPermission: vi.fn(),
+  cancelAgentChatQueuedMessage: vi.fn(),
   cancelAgentChatTurn: vi.fn(),
   connectAgentChatStream: vi.fn(),
+  editAgentChatQueuedMessage: vi.fn(),
   fetchAgentChatHistory: vi.fn(),
   sendAgentChatMessage: vi.fn(),
+  sendAgentChatQueuedMessage: vi.fn(),
   setAgentChatConfigOption: vi.fn(),
 }));
 
@@ -27,9 +30,12 @@ import AgentChatWorkspace from "./AgentChatWorkspace.svelte";
 import {
   answerAgentChatElicitation,
   answerAgentChatPermission,
+  cancelAgentChatQueuedMessage,
   cancelAgentChatTurn,
   connectAgentChatStream,
+  editAgentChatQueuedMessage,
   sendAgentChatMessage,
+  sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
 } from "./api";
 
@@ -179,14 +185,14 @@ describe("AgentChatWorkspace", () => {
   });
 
   it("continues an interrupted turn with a normal send", async () => {
-    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "started", sessionId: "s", turnId: "t" });
     renderWorkspace();
     emit({
       type: "snapshot",
       snapshot: chatSnapshot({ items: [{ id: "interrupted:0", seq: 0, turnId: "t0", type: "turn_interrupted" }] }),
     });
     await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "Continue");
+    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "Continue", undefined);
   });
 
   it("offers Continue only on an interruption nothing was sent after", async () => {
@@ -215,18 +221,103 @@ describe("AgentChatWorkspace", () => {
   });
 
   it("sends from the composer, then offers Stop while the turn runs", async () => {
-    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "started", sessionId: "s", turnId: "t" });
     vi.mocked(cancelAgentChatTurn).mockResolvedValue(true);
     renderWorkspace();
     emit({ type: "snapshot", snapshot: chatSnapshot() });
     const composer = await screen.findByLabelText("Message");
     await fireEvent.input(composer, { target: { value: "hello" } });
     await fireEvent.keyDown(composer, { key: "Enter" });
-    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "hello");
+    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "hello", undefined);
 
     emit({ type: "session", session: chatSession({ running: true }) });
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(cancelAgentChatTurn).toHaveBeenCalledWith("webmux", "wt-1");
+  });
+
+  it("steers while a turn runs, queues with mod+Enter, and keeps Stop", async () => {
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "steered", sessionId: "s", turnId: "t" });
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session: chatSession({ running: true, canSteer: true }) }) });
+    const composer = await screen.findByLabelText("Message");
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Steer" })).toBeDisabled();
+
+    await fireEvent.input(composer, { target: { value: "also the tests" } });
+    expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "also the tests", "steer");
+    await waitFor(() => expect(composer).toHaveValue(""));
+
+    await fireEvent.input(composer, { target: { value: "then docs" } });
+    await fireEvent.keyDown(composer, { key: "Enter", ctrlKey: true });
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "then docs", "queue");
+  });
+
+  it("only queues for an agent that cannot steer", async () => {
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ delivery: "queued", queuedId: "q1" });
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session: chatSession({ running: true, canSteer: false }) }) });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "later" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "later", "queue");
+  });
+
+  it("lists queued messages to send now, edit in the composer, or remove", async () => {
+    vi.mocked(editAgentChatQueuedMessage).mockResolvedValue();
+    vi.mocked(cancelAgentChatQueuedMessage).mockResolvedValue();
+    vi.mocked(sendAgentChatQueuedMessage).mockResolvedValue({ delivery: "steered", sessionId: "s", turnId: "t" });
+    renderWorkspace();
+    const queued = [
+      { id: "q1", text: "first queued" },
+      { id: "q2", text: "second queued" },
+    ];
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({ session: chatSession({ running: true, canSteer: true, queued }) }),
+    });
+    const list = await screen.findByRole("list", { name: "Queued messages" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent?.trim()),
+    ).toEqual(["first queued", "second queued"]);
+
+    await fireEvent.click(within(list).getAllByRole("button", { name: "Send now" })[0]!);
+    expect(sendAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q1");
+    await fireEvent.click(within(list).getAllByRole("button", { name: "Remove from queue" })[1]!);
+    expect(cancelAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q2");
+
+    // Alt+Up loads the last queued message; the draft comes back once the edit is saved.
+    const composer = screen.getByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "my draft" } });
+    await fireEvent.keyDown(composer, { key: "ArrowUp", altKey: true });
+    expect(composer).toHaveValue("second queued");
+    expect(screen.getByRole("button", { name: "Update queued message" })).toBeEnabled();
+    await fireEvent.input(composer, { target: { value: "second, edited" } });
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(editAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q2", "second, edited");
+    await waitFor(() => expect(composer).toHaveValue("my draft"));
+    expect(sendAgentChatMessage).not.toHaveBeenCalled();
+
+    // Escape drops an edit.
+    await fireEvent.click(within(list).getAllByRole("button", { name: "Edit" })[0]!);
+    expect(composer).toHaveValue("first queued");
+    await fireEvent.keyDown(composer, { key: "Escape" });
+    expect(composer).toHaveValue("my draft");
+  });
+
+  it("says when the queue is paused, and offers no Send now mid-turn to an agent that cannot steer", async () => {
+    renderWorkspace();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        session: chatSession({ running: true, canSteer: false, queued: [{ id: "q1", text: "a" }], queuePaused: true }),
+      }),
+    });
+    expect(await screen.findByText(/Queue paused/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
   });
 
   it("completes slash commands and sets advertised options", async () => {

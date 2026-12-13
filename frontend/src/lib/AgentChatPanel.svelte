@@ -191,9 +191,12 @@
   <AgentChatComposer
     {session}
     sending={store.sending}
-    onsend={(text) => store.send(text)}
+    onsend={(text, mode) => store.send(text, mode)}
     oncancel={() => void store.cancel()}
     onconfig={(configId, value) => void store.setConfigOption(configId, value)}
+    oneditqueued={(queuedId, text) => store.editQueued(queuedId, text)}
+    onremovequeued={(queuedId) => void store.cancelQueued(queuedId)}
+    onsendqueued={(queuedId) => void store.sendQueuedNow(queuedId)}
   >
     {#snippet dock()}
       <AgentChatRequestDock

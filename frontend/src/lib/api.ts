@@ -17,6 +17,7 @@ import type {
   AgentChatElicitationAnswerRequest,
   AgentChatEvent,
   AgentChatHistoryResponse,
+  AgentChatSendMode,
   AgentChatSendResponse,
   AgentChatSession,
   AgentChatSnapshot,
@@ -258,12 +259,43 @@ export function fetchAgentChatHistory(
   });
 }
 
+/** `mode` only matters while a turn runs (see `composerSendMode`); without it the server picks. */
 export function sendAgentChatMessage(
   project: string,
   worktreeId: string,
   text: string,
+  mode?: AgentChatSendMode,
 ): Promise<AgentChatSendResponse> {
-  return projectApi(project).sendAgentChatMessage({ params: { id: worktreeId }, body: { text } });
+  return projectApi(project).sendAgentChatMessage({
+    params: { id: worktreeId },
+    body: { text, ...(mode ? { mode } : {}) },
+  });
+}
+
+export async function editAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+  text: string,
+): Promise<void> {
+  await projectApi(project).editAgentChatQueuedMessage({ params: { id: worktreeId, queuedId }, body: { text } });
+}
+
+export async function cancelAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+): Promise<void> {
+  await projectApi(project).cancelAgentChatQueuedMessage({ params: { id: worktreeId, queuedId } });
+}
+
+/** Send a queued message now: into the running turn, or as a new turn. */
+export function sendAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+): Promise<AgentChatSendResponse> {
+  return projectApi(project).sendAgentChatQueuedMessage({ params: { id: worktreeId, queuedId } });
 }
 
 export async function cancelAgentChatTurn(project: string, worktreeId: string): Promise<boolean> {
