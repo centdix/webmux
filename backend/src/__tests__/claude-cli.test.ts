@@ -127,6 +127,68 @@ describe("claude-cli adapter", () => {
     ]);
   });
 
+  it("parses thinking blocks and deltas from Claude stream-json output", () => {
+    const start = parseClaudeStreamLine(
+      JSON.stringify({
+        type: "stream_event",
+        session_id: "session-1",
+        event: {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "thinking", thinking: "", signature: "" },
+        },
+      }),
+    );
+    expect(start?.blockStart).toEqual({ index: 0 });
+    expect(start?.blocks).toEqual([
+      { messageId: null, role: "assistant", kind: "thinking", text: "", createdAt: null },
+    ]);
+
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "stream_event",
+          session_id: "session-1",
+          event: {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "thinking_delta", thinking: "Checking n=40", estimated_tokens: null },
+          },
+        }),
+      )?.assistantDelta,
+    ).toEqual({ delta: "Checking n=40", blockIndex: 0 });
+
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "assistant",
+          session_id: "session-1",
+          uuid: "assistant-1",
+          message: {
+            id: "msg_AAA",
+            role: "assistant",
+            content: [{ type: "thinking", thinking: "Checking n=40.\n\n", signature: "sig" }],
+          },
+        }),
+      )?.blocks,
+    ).toEqual([{ messageId: "msg_AAA", role: "assistant", kind: "thinking", text: "Checking n=40.", createdAt: null }]);
+
+    expect(
+      parseClaudeStreamLine(
+        JSON.stringify({
+          type: "assistant",
+          session_id: "session-1",
+          uuid: "assistant-1",
+          message: {
+            id: "msg_AAA",
+            role: "assistant",
+            content: [{ type: "thinking", thinking: "", signature: "sig" }],
+          },
+        }),
+      )?.blocks,
+    ).toEqual([]);
+  });
+
   it("parses errored result lines without completing the session", () => {
     expect(
       parseClaudeStreamLine(
@@ -223,6 +285,67 @@ describe("claude-cli adapter", () => {
         },
       ],
     });
+  });
+
+  it("surfaces non-empty thinking blocks with the live block index", () => {
+    const session = buildClaudeSessionFromText({
+      path: "/tmp/session.jsonl",
+      sessionId: "session-3",
+      text: [
+        JSON.stringify({
+          type: "user",
+          uuid: "user-1",
+          timestamp: "2026-04-14T15:00:00.000Z",
+          cwd: "/tmp",
+          message: { role: "user", content: "Think it through" },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          uuid: "assistant-1a",
+          timestamp: "2026-04-14T15:00:01.000Z",
+          message: {
+            id: "msg_A",
+            role: "assistant",
+            content: [{ type: "thinking", thinking: "", signature: "sig" }],
+          },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          uuid: "assistant-1b",
+          timestamp: "2026-04-14T15:00:02.000Z",
+          message: {
+            id: "msg_A",
+            role: "assistant",
+            content: [{ type: "thinking", thinking: "Weighing the options.\n\n", signature: "sig" }],
+          },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          uuid: "assistant-1c",
+          timestamp: "2026-04-14T15:00:03.000Z",
+          message: { id: "msg_A", role: "assistant", content: [{ type: "text", text: "Done." }] },
+        }),
+      ].join("\n"),
+    });
+
+    expect(session.messages.slice(1)).toEqual([
+      {
+        id: "msg_A:1",
+        turnId: "user-1",
+        role: "assistant",
+        kind: "thinking",
+        text: "Weighing the options.",
+        createdAt: "2026-04-14T15:00:02.000Z",
+      },
+      {
+        id: "msg_A:2",
+        turnId: "user-1",
+        role: "assistant",
+        kind: "text",
+        text: "Done.",
+        createdAt: "2026-04-14T15:00:03.000Z",
+      },
+    ]);
   });
 
   it("surfaces tool_use and tool_result blocks as intermediate messages", () => {
@@ -330,6 +453,24 @@ describe("claude-cli adapter", () => {
         createdAt: "2026-04-14T15:00:03.000Z",
       },
     ]);
+  });
+
+  it("asks the claude CLI for summarized thinking", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "webmux-fake-claude-"));
+    const argsPath = join(binDir, "args.txt");
+    writeFileSync(join(binDir, "claude"), `#!/bin/sh\ncat >/dev/null\necho "$@" > ${argsPath}\n`);
+    chmodSync(join(binDir, "claude"), 0o755);
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath}`;
+    try {
+      const handle = new ClaudeCliClient().sendMessage({ cwd: binDir, prompt: "hello" }, { onError: () => {} });
+      await handle.completion;
+
+      expect(await Bun.file(argsPath).text()).toContain('--settings {"showThinkingSummaries":true}');
+    } finally {
+      process.env.PATH = originalPath;
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 
   it("reports a failing claude run through onError without an unhandled rejection", async () => {

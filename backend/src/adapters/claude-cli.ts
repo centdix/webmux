@@ -2,7 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { log } from "../lib/log";
 
-export type ClaudeCliConversationMessageKind = "text" | "toolUse" | "toolResult";
+export type ClaudeCliConversationMessageKind = "text" | "thinking" | "toolUse" | "toolResult";
 
 export interface ClaudeCliConversationMessage {
   id: string;
@@ -164,6 +164,14 @@ function extractToolResultText(content: unknown): string {
   return truncate(text);
 }
 
+// Summarized thinking text (`--thinking-display summarized`); null when the
+// block is not thinking or carries only a signature.
+function readThinkingText(block: Record<string, unknown>): string | null {
+  if (block.type !== "thinking" || typeof block.thinking !== "string") return null;
+  const text = block.thinking.trim();
+  return text.length > 0 ? text : null;
+}
+
 function buildStreamMessagesFromAssistantRecord(raw: Record<string, unknown>): ClaudeCliStreamBlock[] {
   if (!isRecord(raw.message)) return [];
   const message = raw.message;
@@ -173,6 +181,10 @@ function buildStreamMessagesFromAssistantRecord(raw: Record<string, unknown>): C
   return message.content.flatMap((block): ClaudeCliStreamBlock[] => {
     if (!isRecord(block)) return [];
     const createdAt = readString(raw.timestamp);
+    const thinking = readThinkingText(block);
+    if (thinking) {
+      return [{ messageId, role: "assistant", kind: "thinking", text: thinking, createdAt }];
+    }
     if (block.type === "text" && typeof block.text === "string") {
       const text = block.text.trim();
       if (text.length === 0) return [];
@@ -258,10 +270,31 @@ export function parseClaudeStreamLine(line: string): ParsedClaudeCliStreamLine |
     }
     if (event.type === "content_block_start") {
       const index = readNumber(event.index);
-      return index !== null ? { ...base, blockStart: { index } } : base;
+      if (index === null) return base;
+      // Open thinking blocks as a `thinking` message up front so the deltas
+      // that follow append to it instead of opening a text message.
+      const block = event.content_block;
+      const blocks: ClaudeCliStreamBlock[] =
+        isRecord(block) && block.type === "thinking"
+          ? [
+              {
+                messageId: null,
+                role: "assistant",
+                kind: "thinking",
+                text: typeof block.thinking === "string" ? block.thinking : "",
+                createdAt: null,
+              },
+            ]
+          : [];
+      return { ...base, blockStart: { index }, blocks };
     }
-    if (event.type === "content_block_delta" && isRecord(event.delta) && event.delta.type === "text_delta") {
-      const delta = readString(event.delta.text);
+    if (event.type === "content_block_delta" && isRecord(event.delta)) {
+      const delta =
+        event.delta.type === "text_delta"
+          ? readString(event.delta.text)
+          : event.delta.type === "thinking_delta"
+            ? readString(event.delta.thinking)
+            : null;
       const blockIndex = readNumber(event.index);
       if (delta && blockIndex !== null) {
         return {
@@ -476,6 +509,18 @@ export function buildClaudeSessionFromText(input: { path: string; sessionId: str
     for (const block of record.message.content) {
       if (!isRecord(block)) continue;
       const index = nextBlockIndex(messageId);
+      const thinking = readThinkingText(block);
+      if (thinking) {
+        messages.push({
+          id: `${messageId}:${index}`,
+          turnId: currentTurnId,
+          role: "assistant",
+          kind: "thinking",
+          text: thinking,
+          createdAt: readString(record.timestamp),
+        });
+        continue;
+      }
       if (block.type === "text" && typeof block.text === "string") {
         const text = block.text.trim();
         if (text.length === 0) continue;
@@ -562,7 +607,18 @@ export class ClaudeCliClient implements ClaudeCliGateway {
     },
     callbacks: ClaudeCliRunCallbacks,
   ): ClaudeCliRunHandle {
-    const args = ["claude", "-p", "--verbose", "--output-format", "stream-json", "--include-partial-messages"];
+    const args = [
+      "claude",
+      "-p",
+      "--verbose",
+      "--output-format",
+      "stream-json",
+      "--include-partial-messages",
+      // A settings layer (merged over the user's own), not `--thinking-display`:
+      // CLIs that predate it ignore the unknown key instead of failing the run.
+      "--settings",
+      JSON.stringify({ showThinkingSummaries: true }),
+    ];
     if (params.resumeSessionId) {
       args.push("-r", params.resumeSessionId);
     } else if (params.sessionId) {
