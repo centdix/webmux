@@ -117,6 +117,30 @@ function readToolName(update: Pick<ToolCallUpdate, "name" | "_meta">): string | 
   return isRecord(claudeCode) ? readString(claudeCode.toolName) : null;
 }
 
+/** The diff an edit call's `rawInput` describes, for agents that send none: opencode's `write`
+ *  (`filePath`, `content`) carries no ACP diff block, nor does its `edit` (`filePath`, `oldString`,
+ *  `newString`) until it completes. */
+function rawInputDiff(rawInput: unknown): AgentChatToolContent | null {
+  if (!isRecord(rawInput)) return null;
+  const path = readString(rawInput.filePath);
+  if (!path) return null;
+  const content = readString(rawInput.content);
+  if (content !== null) return { type: "diff", path, oldText: null, newText: content };
+  const oldText = readString(rawInput.oldString);
+  const newText = readString(rawInput.newString);
+  return oldText !== null && newText !== null ? { type: "diff", path, oldText, newText } : null;
+}
+
+function withRawInputDiff(
+  content: AgentChatToolContent[],
+  kind: ToolCallItem["kind"],
+  rawInput: unknown,
+): AgentChatToolContent[] {
+  if (kind !== "edit" || content.some((block) => block.type === "diff")) return content;
+  const diff = rawInputDiff(rawInput);
+  return diff ? [diff, ...content] : content;
+}
+
 /** Codex streams shell output in `_meta.terminal_output_delta` and the exit in `_meta.terminal_exit`. */
 function applyTerminalMeta(content: AgentChatToolContent[], meta: ToolCallUpdate["_meta"]): AgentChatToolContent[] {
   if (!meta) return content;
@@ -569,17 +593,19 @@ export class AcpChatProjection {
       rawOutput: undefined,
     };
     const content = update.content ? convertToolContent(update.content, base.content) : base.content;
+    const kind = update.kind ?? base.kind;
+    const rawInput = update.rawInput === undefined ? base.rawInput : update.rawInput;
     const next: Omit<ToolCallItem, "seq"> = {
       ...base,
       name: readToolName(update) ?? base.name,
       title: update.title ?? base.title,
-      kind: update.kind ?? base.kind,
+      kind,
       status: update.status ?? base.status,
-      content: applyTerminalMeta(content, update._meta),
+      content: withRawInputDiff(applyTerminalMeta(content, update._meta), kind, rawInput),
       locations: update.locations
         ? update.locations.map((location) => ({ path: location.path, line: location.line ?? null }))
         : base.locations,
-      rawInput: update.rawInput === undefined ? base.rawInput : update.rawInput,
+      rawInput,
       rawOutput: update.rawOutput === undefined ? base.rawOutput : update.rawOutput,
     };
     return [existing ? this.replace({ ...next, seq: existing.seq }) : this.push(next)];
