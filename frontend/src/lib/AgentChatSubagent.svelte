@@ -1,8 +1,9 @@
 <script lang="ts">
   import AgentChatToolCall from "./AgentChatToolCall.svelte";
   import AgentChatWorkRow from "./AgentChatWorkRow.svelte";
+  import Btn from "./Btn.svelte";
   import MarkdownView from "./MarkdownView.svelte";
-  import { subagentPreview, subagentResult } from "./agent-chat";
+  import { subagentPreview, subagentResult, type SubagentLoad } from "./agent-chat";
   import { isLiveTool } from "./agent-chat-timeline";
   import type { AgentChatItem, AgentChatSubagent } from "./types";
 
@@ -12,19 +13,25 @@
     item,
     subagent,
     steps,
-    loading,
+    load,
     onexpand,
   }: {
     item: Extract<AgentChatItem, { type: "tool_call" }>;
     subagent: AgentChatSubagent;
     /** The steps the client holds; undefined until fetched or streamed. */
     steps: AgentChatItem[] | undefined;
-    loading: boolean;
-    /** The row was opened without its steps: fetch them. */
+    /** Where the fetch of its steps stands; undefined before the first. */
+    load: SubagentLoad | undefined;
+    /** The row was opened, or a failed fetch retried: fetch its steps unless the client has them already. */
     onexpand: () => void;
   } = $props();
 
+  const FOLLOW_END_PX = 24;
+
   let open = $state(false);
+  let list = $state<HTMLDivElement | null>(null);
+  /** The step list is scrolled to its end: it stays there as steps come. */
+  let followEnd = true;
   let running = $derived(isLiveTool(item));
   let result = $derived(running ? null : subagentResult(item));
   let detail = $derived(running ? subagent.currentStep : subagentPreview(result));
@@ -33,9 +40,15 @@
       .filter(Boolean)
       .join(" · "),
   );
+  let shownSteps = $derived(steps?.filter((step) => step.type === "tool_call").length ?? 0);
+
+  function handleScroll(): void {
+    if (list) followEnd = list.scrollHeight - list.scrollTop - list.clientHeight < FOLLOW_END_PX;
+  }
 
   $effect(() => {
-    if (open && steps === undefined) onexpand();
+    void steps;
+    if (list && followEnd) list.scrollTop = list.scrollHeight;
   });
 </script>
 
@@ -47,19 +60,32 @@
     {meta}
     live={running}
     failed={item.status === "failed" || item.status === "interrupted"}
+    ontoggle={(opened) => {
+      if (opened) onexpand();
+    }}
   >
+    {#if load === "failed"}
+      <div class="flex items-center gap-2 text-xs text-danger">
+        Couldn't load steps
+        <Btn small type="button" onclick={onexpand}>Retry</Btn>
+      </div>
+    {:else if load === "truncated"}
+      <div class="text-xs text-muted">Showing the newest {shownSteps} of {subagent.steps} steps</div>
+    {/if}
     <div
+      bind:this={list}
       class="flex max-h-[28rem] min-w-0 flex-col overflow-y-auto border-l border-edge/70 ps-2"
       data-testid="agent-chat-subagent-steps"
+      onscroll={handleScroll}
     >
       {#if !steps?.length}
-        <div class="text-xs text-muted">
-          {loading
-            ? "Loading steps..."
-            : running
-              ? "No steps yet."
-              : "No steps to show: a reloaded session does not bring back a subagent's steps."}
-        </div>
+        {#if load === "loading"}
+          <div class="text-xs text-muted" aria-live="polite">Loading steps...</div>
+        {:else if load !== "failed"}
+          <div class="text-xs text-muted">
+            {running ? "No steps yet." : "No steps to show: a reloaded session does not bring back a subagent's steps."}
+          </div>
+        {/if}
       {/if}
       {#each steps ?? [] as step (step.id)}
         {#if step.type === "tool_call"}

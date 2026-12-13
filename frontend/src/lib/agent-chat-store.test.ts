@@ -62,12 +62,12 @@ describe("AgentChatStore", () => {
     }) => void = () => {};
     vi.mocked(fetchAgentChatSubagent).mockReturnValue(new Promise((resolve) => (resolvePage = resolve)));
     const loading = store.loadSubagent("agent-1");
-    expect(store.loadingSubagents.has("agent-1")).toBe(true);
+    expect(store.subagentLoads.get("agent-1")).toBe("loading");
     emit({ type: "subagent_item", parentToolCallId: "agent-1", item: bashToolCall(1, "b2", "pwd") });
     resolvePage({ epoch: "epoch-1", items: [bashToolCall(0, "b1", "ls")], hasMore: false });
     await loading;
     expect(store.subagentSteps["agent-1"]?.map((item) => item.id)).toEqual(["tool:b1", "tool:b2"]);
-    expect(store.loadingSubagents.has("agent-1")).toBe(false);
+    expect(store.subagentLoads.get("agent-1")).toBe("loaded");
 
     await store.loadSubagent("agent-1");
     expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
@@ -79,6 +79,42 @@ describe("AgentChatStore", () => {
     expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(2);
     // A page of the old epoch is stale.
     expect(store.subagentSteps).toEqual({});
+    expect(store.subagentLoads.has("agent-1")).toBe(false);
+  });
+
+  it("still fetches the older steps of a subagent whose newer ones the stream brought first", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    emit({ type: "subagent_item", parentToolCallId: "agent-1", item: bashToolCall(5, "b6", "pwd") });
+    vi.mocked(fetchAgentChatSubagent).mockResolvedValue({
+      epoch: "epoch-1",
+      items: [bashToolCall(4, "b5", "ls"), { ...bashToolCall(5, "b6", "pwd"), status: "in_progress" }],
+      hasMore: true,
+    });
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
+    expect(store.subagentSteps["agent-1"]).toMatchObject([
+      { id: "tool:b5", seq: 4 },
+      { id: "tool:b6", seq: 5, status: "completed" },
+    ]);
+    expect(store.subagentLoads.get("agent-1")).toBe("truncated");
+  });
+
+  it("marks a failed subagent fetch for a retry instead of retrying on its own", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    vi.mocked(fetchAgentChatSubagent).mockRejectedValueOnce(new Error("boom"));
+    await store.loadSubagent("agent-1");
+    expect(store.subagentLoads.get("agent-1")).toBe("failed");
+    expect(store.error).toBeNull();
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchAgentChatSubagent).mockResolvedValue({ epoch: "epoch-1", items: [], hasMore: false });
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(2);
+    expect(store.subagentLoads.get("agent-1")).toBe("loaded");
   });
 
   it("builds the chat from the snapshot and the events that follow", () => {

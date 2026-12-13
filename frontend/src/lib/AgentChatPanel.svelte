@@ -115,7 +115,7 @@
       {item}
       subagent={item.subagent}
       steps={store.subagentSteps[item.toolCallId]}
-      loading={store.loadingSubagents.has(item.toolCallId)}
+      load={store.subagentLoads.get(item.toolCallId)}
       onexpand={() => void store.loadSubagent(item.toolCallId)}
     />
   {:else}

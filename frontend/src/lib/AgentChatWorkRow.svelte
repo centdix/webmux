@@ -14,6 +14,7 @@
     failed = false,
     peek = false,
     open = $bindable(false),
+    ontoggle,
     children,
   }: {
     icon: ToolIconName;
@@ -26,6 +27,8 @@
     failed?: boolean;
     peek?: boolean;
     open?: boolean;
+    /** The user opened or closed the row. */
+    ontoggle?: (open: boolean) => void;
     children: Snippet;
   } = $props();
 
@@ -36,6 +39,7 @@
   function toggle(): void {
     toggled = true;
     open = !open;
+    ontoggle?.(open);
   }
 </script>
 
