@@ -588,4 +588,30 @@ describe("buildProjectSnapshot", () => {
       "feature/closed-no-pr",
     ]);
   });
+
+  it("shows a chat worktree, which has no window while it has no pane, as idle and open before its first turn", () => {
+    const runtime = new ProjectRuntime();
+    for (const [worktreeId, branch] of [
+      ["wt_chat", "feature/zulu-chat"],
+      ["wt_closed", "feature/alpha-closed"],
+    ]) {
+      runtime.upsertWorktree({ worktreeId, branch, path: `/repo/__worktrees/${worktreeId}`, runtime: "host" });
+    }
+
+    const snapshot = buildProjectSnapshot({
+      projectName: "Project",
+      mainBranch: "main",
+      runtime,
+      notifications: [],
+      findAgentMode: (worktreeId) => ({
+        agentMode: worktreeId === "wt_chat" ? "chat" : "terminal",
+        agentWaiting: false,
+      }),
+    });
+
+    expect(snapshot.worktrees.map(({ branch, status, mux }) => ({ branch, status, mux }))).toEqual([
+      { branch: "feature/zulu-chat", status: "idle", mux: false },
+      { branch: "feature/alpha-closed", status: "closed", mux: false },
+    ]);
+  });
 });

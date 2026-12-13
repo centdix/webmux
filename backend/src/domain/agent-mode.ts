@@ -1,5 +1,6 @@
 import type { AgentMode } from "@webmux/api-contract";
 import type { PaneTemplate } from "./config";
+import type { AgentLifecycle } from "./model";
 
 export type AgentModeResult = { ok: true; mode: AgentMode } | { ok: false; error: string };
 
@@ -54,6 +55,12 @@ export function planAgentModeSwitch(input: {
     };
   }
   return { kind: "switch", from: input.current, to: input.target, stopBusyAgent: input.agentBusy };
+}
+
+/** The status a worktree's agent shows. A chat-mode agent is never closed: it has no window to close, and its
+ *  chat starts on demand; until its first turn it is idle. */
+export function agentStatusOf(lifecycle: AgentLifecycle, agentMode: AgentMode | null): AgentLifecycle {
+  return agentMode === "chat" && lifecycle === "closed" ? "idle" : lifecycle;
 }
 
 /** The profile's panes a worktree's window holds in `mode`: chat mode has no agent pane (D7). */

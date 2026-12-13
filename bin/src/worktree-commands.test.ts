@@ -643,6 +643,30 @@ describe("runWorktreeCommand", () => {
     expect(switchCalls).toEqual([]);
   });
 
+  it("follows a chat-mode creation, which ends without a window, when the request's connection drops", async () => {
+    let worktreeId: string | null = null;
+    stubFetch(async (input, init) => {
+      const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+      if (call === "GET /project") {
+        return Response.json({
+          project: { name: "repo", mainBranch: "main" },
+          worktrees: worktreeId
+            ? [{ id: worktreeId, branch: "feature/search", creation: null, mux: false, agentMode: "chat" }]
+            : [],
+          pendingCreations: [],
+          notifications: [],
+        });
+      }
+      worktreeId = JSON.parse(String(init?.body)).worktreeId;
+      throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ConnectionClosed" });
+    });
+
+    const { exitCode, stdout } = await runAdd(["feature/search", "--mode", "chat"]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout.at(-1)).toBe("Created worktree feature/search");
+  });
+
   it("sends add --existing with mode existing", async () => {
     const calls = stubCreateApi([], () => Response.json(createdResponse(["feature/remote-branch"]), { status: 201 }));
 

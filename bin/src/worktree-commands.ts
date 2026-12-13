@@ -713,7 +713,11 @@ export async function runWorktreeCommand(
             const worktree = await waitForWorktree(
               api,
               worktreeId,
-              ({ worktree }) => (worktree && worktree.creation === null && worktree.mux ? worktree : null),
+              // A chat-mode worktree has no window until it has a pane (D7).
+              ({ worktree }) =>
+                worktree && worktree.creation === null && (worktree.mux || worktree.agentMode === "chat")
+                  ? worktree
+                  : null,
               { intervalMs: deps.creationPollIntervalMs ?? 1000, timeoutMs: CREATION_FOLLOW_TIMEOUT_MS },
             );
             if (!worktree) throw error;
