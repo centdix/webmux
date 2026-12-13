@@ -40,6 +40,7 @@ import type { PortRegistration } from "../domain/port-registrations";
 import { buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 import type { WindowPane } from "../domain/worktree-panes";
+import { conversationSessionId } from "../domain/model";
 
 function windowPane(overrides: Partial<WindowPane> & Pick<WindowPane, "paneId">): WindowPane {
   return {
@@ -3348,9 +3349,15 @@ describe("LifecycleService", () => {
       repoRoot: string,
       tmux: FakeTmuxGateway,
       runtime: ProjectRuntime,
-      opts: { chatBusy?: boolean; agentPanes?: () => WindowPane[] } = {},
+      opts: {
+        chatBusy?: boolean;
+        agentPanes?: () => WindowPane[];
+        sessionIds?: string[];
+        chatEnabled?: () => boolean;
+      } = {},
     ) {
       const events: string[] = [];
+      const modesAtStop: Array<string | undefined> = [];
       const lifecycle = makeLifecycleService(
         repoRoot,
         tmux,
@@ -3361,7 +3368,7 @@ describe("LifecycleService", () => {
         new BunGitGateway(),
         new FakeAutoNameService(),
         {},
-        { listSessionIds: async () => [] },
+        { listSessionIds: async () => opts.sessionIds ?? [] },
         undefined,
         undefined,
         {},
@@ -3381,14 +3388,18 @@ describe("LifecycleService", () => {
         },
       );
       lifecycle.bindAgentChat({
-        canChat: (agent, profile) => agent.id === "claude" && profile.runtime === "host",
+        canChat: (agent, profile) =>
+          (opts.chatEnabled?.() ?? true) && agent.id === "claude" && profile.runtime === "host",
         isRunning: () => opts.chatBusy === true,
         stop: async (id) => {
           events.push(`stop chat ${id}`);
+          const path = runtime.getWorktree(id)?.path;
+          const gitDir = path ? await new BunGitGateway().resolveWorktreeGitDir(path) : null;
+          modesAtStop.push(gitDir ? (await readWorktreeMeta(gitDir))?.agentMode : undefined);
         },
         startTurn: (id, text) => events.push(`turn ${id} ${text}`),
       });
-      return { lifecycle, events };
+      return { lifecycle, events, modesAtStop };
     }
 
     async function metaOf(repoRoot: string, branch: string) {
@@ -3463,6 +3474,94 @@ describe("LifecycleService", () => {
       expect(events).toEqual(["terminate 4242"]);
       expect(tmux.killedPanes).toEqual(["%7"]);
       expect((await metaOf(repoRoot, "tui"))?.agentMode).toBe("chat");
+    });
+
+    it("stores terminal mode before stopping the chat, so no new chat session starts next to the TUI", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const runtime = new ProjectRuntime();
+      const { lifecycle, modesAtStop } = makeChatLifecycle(repoRoot, tmux, runtime);
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "chatty" });
+
+      await lifecycle.setAgentMode(worktreeId, "terminal");
+
+      expect(modesAtStop).toEqual(["terminal"]);
+    });
+
+    it("switching to chat stops only the agent's pane, never another one when the agent pane is gone", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle, events } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), {
+        agentPanes: () => [
+          windowPane({ paneId: "%8", label: "shell", pid: 4343 }),
+          windowPane({ paneId: "%9", index: 1, left: 100, label: "web", command: "bun run dev", pid: 4444 }),
+        ],
+      });
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "tui", agentMode: "terminal" });
+
+      expect(await lifecycle.setAgentMode(worktreeId, "chat")).toEqual({ mode: "chat", changed: true });
+
+      expect(events).toEqual([]);
+      expect(tmux.killedPanes).toEqual([]);
+    });
+
+    it("switching to chat resumes the TUI's latest session, not a fork tab's nor the one chat left", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), {
+        sessionIds: ["fork-session", "cleared-session", "chat-session"],
+      });
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "tui", agentMode: "terminal" });
+      const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "tui"));
+      const meta = await readWorktreeMeta(gitDir);
+      if (!meta) throw new Error("no meta");
+      await writeWorktreeMeta(gitDir, {
+        ...meta,
+        conversation: {
+          provider: "claudeCode",
+          conversationId: "chat-session",
+          sessionId: "chat-session",
+          cwd: join(repoRoot, "__worktrees", "tui"),
+          lastSeenAt: "2026-12-01T00:00:00.000Z",
+        },
+        tabs: [
+          ...(meta.tabs ?? []),
+          { tabId: "fork-1", kind: "fork", label: "Fork 1", seq: 1, sessionId: "fork-session", createdAt: "x" },
+        ],
+      });
+
+      await lifecycle.setAgentMode(worktreeId, "chat");
+
+      expect(conversationSessionId((await metaOf(repoRoot, "tui"))?.conversation)).toBe("cleared-session");
+    });
+
+    it("opening a chat worktree keeps its open window, whose `webmux pane` panes a rebuild would kill", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime());
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "chatty" });
+      expect(tmux.createdWindows).toHaveLength(1);
+
+      await lifecycle.openWorktree(worktreeId);
+      expect(tmux.createdWindows).toHaveLength(1);
+
+      for (const window of tmux.snapshotWindows()) await tmux.killWindow(window.sessionName, window.windowName);
+      await lifecycle.openWorktree(worktreeId);
+      expect(tmux.createdWindows).toHaveLength(2);
+    });
+
+    it("a chat worktree whose TUI runs because chat was off is terminal from then on", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      let chatEnabled = true;
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), { chatEnabled: () => chatEnabled });
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "chatty" });
+
+      chatEnabled = false;
+      await lifecycle.openWorktree(worktreeId);
+
+      expect(tmux.commands.some(({ command }) => command.includes("claude"))).toBe(true);
+      expect((await metaOf(repoRoot, "chatty"))?.agentMode).toBe("terminal");
     });
 
     it("refuses to cut a chat turn in flight unless interrupting it", async () => {

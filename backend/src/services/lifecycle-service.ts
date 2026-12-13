@@ -1,4 +1,4 @@
-import { projectApiPaths, type AgentMode } from "@webmux/api-contract";
+import { projectApiPaths, type AgentChatAgent, type AgentMode } from "@webmux/api-contract";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -39,12 +39,13 @@ import {
   resolveCreateAgentMode,
   windowPaneTemplates,
 } from "../domain/agent-mode";
-import { findAgentSlot } from "../domain/worktree-panes";
+import { findRootAgentPane } from "../domain/worktree-panes";
 import {
   conversationSessionId,
   ROOT_TAB_ID,
   type OneshotMeta,
   type OneshotOutcome,
+  type WorktreeConversationMeta,
   type WorktreeMeta,
   type WorktreeSource,
   type WorktreeTab,
@@ -71,6 +72,7 @@ import {
   buildDockerShellCommand,
   buildManagedShellCommand,
 } from "./agent-service";
+import { buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
 import type { ReconciliationService } from "./reconciliation-service";
@@ -123,11 +125,19 @@ function resolveCodexResumeConversationId(
   return meta.conversation.threadId;
 }
 
+/** The agent as the chat names it; null for an agent that has no chat. */
+function chatAgentOf(agent: AgentDefinition): AgentChatAgent | null {
+  if (agent.kind !== "builtin") return null;
+  const kind = agent.implementation.agent;
+  return kind === "claude" || kind === "codex" ? kind : null;
+}
+
 /** The session the worktree's chat ran on, for the TUI to resume (D2); null when the chat never started one. */
 function chatSessionIdFor(agent: AgentDefinition, meta: WorktreeMeta): string | null {
-  if (agent.kind !== "builtin") return null;
-  const provider = agent.implementation.agent === "claude" ? "claudeCode" : "codexAppServer";
-  return meta.conversation?.provider === provider ? conversationSessionId(meta.conversation) : null;
+  const chatAgent = chatAgentOf(agent);
+  return chatAgent && meta.conversation?.provider === conversationProvider(chatAgent)
+    ? conversationSessionId(meta.conversation)
+    : null;
 }
 
 /** The pane label of the profile's agent pane. */
@@ -428,7 +438,7 @@ export class LifecycleService {
 
   async openWorktree(
     worktreeId: string,
-    options: { prompt?: string; oneshot?: OneshotMeta } = {},
+    options: { prompt?: string; oneshot?: OneshotMeta; rebuildChatWindow?: boolean } = {},
   ): Promise<{
     branch: string;
     worktreeId: string;
@@ -441,18 +451,17 @@ export class LifecycleService {
         : await this.initializeUnmanagedWorktree(resolved);
       const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
       const agent = this.resolveAgentDefinition(initialized.meta.agent);
-      let agentMode = this.agentModeOf(initialized.meta, agent, profile);
       if (options.oneshot) {
         const nextMeta: WorktreeMeta = { ...initialized.meta, oneshot: options.oneshot };
         delete nextMeta.oneshotOutcome;
-        // A oneshot run always runs in terminal mode (D6).
-        if (agentMode === "chat") {
-          await this.agentChat.stop(resolved.worktreeId);
-          nextMeta.agentMode = "terminal";
-          agentMode = "terminal";
-        }
         await writeWorktreeMeta(initialized.paths.gitDir, nextMeta);
         initialized = { ...initialized, meta: nextMeta };
+      }
+      // A oneshot run always runs in terminal mode (D6). A TUI about to run makes the worktree terminal for
+      // good, even when it only runs because chat is off now: turning chat back on must not add a chat to it.
+      const agentMode = options.oneshot ? "terminal" : this.agentModeOf(initialized.meta, agent, profile);
+      if (agentMode === "terminal" && initialized.meta.agentMode === "chat") {
+        initialized = { ...initialized, meta: await this.leaveChatMode(resolved) };
       }
       const launchMode: AgentLaunchMode = resolved.meta && agent.capabilities.resume ? "resume" : "fresh";
       const resumeConversationId = resolveCodexResumeConversationId(initialized.meta, agent, launchMode);
@@ -461,21 +470,30 @@ export class LifecycleService {
         worktreePath: resolved.entry.path,
       });
 
-      // Drop the windows found by id first: after an in-worktree branch rename they keep the
-      // old name, which the new layout (named after the current branch) would not replace.
-      await this.killWorktreeWindows(resolved.worktreeId, branch);
-      await this.materializeRuntimeSession({
-        branch,
-        profileName,
-        profile,
-        agent,
-        initialized,
-        worktreePath: resolved.entry.path,
-        launchMode,
-        followUpPrompt: options.prompt,
-        resumeConversationId,
-        agentMode,
-      });
+      // In chat mode there is no agent to restart: an open window holds only the profile's panes and
+      // `webmux pane` panes, which a rebuild would kill (D7). A profile change still rebuilds it.
+      const sessionName = buildProjectSessionName(this.deps.projectRoot);
+      const keepWindow =
+        agentMode === "chat" &&
+        options.rebuildChatWindow !== true &&
+        findWindow(await this.listTmuxWindows(), sessionName, resolved.worktreeId, branch) !== null;
+      if (!keepWindow) {
+        // Drop the windows found by id first: after an in-worktree branch rename they keep the
+        // old name, which the new layout (named after the current branch) would not replace.
+        await this.killWorktreeWindows(resolved.worktreeId, branch);
+        await this.materializeRuntimeSession({
+          branch,
+          profileName,
+          profile,
+          agent,
+          initialized,
+          worktreePath: resolved.entry.path,
+          launchMode,
+          followUpPrompt: options.prompt,
+          resumeConversationId,
+          agentMode,
+        });
+      }
 
       if (initialized.meta.agentTerminalStale === true) {
         await writeWorktreeMeta(resolved.gitDir, {
@@ -518,7 +536,7 @@ export class LifecycleService {
         throw new LifecycleError(`Worktree ${branch} has no managed metadata to refresh`, 409);
       }
 
-      const initialized = await this.refreshManagedArtifacts(resolved);
+      let initialized = await this.refreshManagedArtifacts(resolved);
       const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
       const agent = this.resolveAgentDefinition(initialized.meta.agent);
       if (this.agentModeOf(initialized.meta, agent, profile) === "chat") {
@@ -552,6 +570,11 @@ export class LifecycleService {
         gitDir: initialized.paths.gitDir,
         worktreePath: resolved.entry.path,
       });
+
+      // Chat is off for it (see `openWorktree`): the TUI makes it terminal for good.
+      if (initialized.meta.agentMode === "chat") {
+        initialized = { ...initialized, meta: await this.leaveChatMode(resolved) };
+      }
 
       // Drop the windows found by id first: after an in-worktree branch rename they keep the
       // old name, which the new layout (named after the current branch) would not replace.
@@ -1020,7 +1043,7 @@ export class LifecycleService {
       });
 
       if (wasOpen) {
-        await this.openWorktree(worktreeId);
+        await this.openWorktree(worktreeId, { rebuildChatWindow: true });
       } else {
         await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
       }
@@ -1062,7 +1085,7 @@ export class LifecycleService {
       if (plan.to === "terminal") {
         await this.switchToTerminal(resolved, { agent, profile, profileName });
       } else {
-        await this.switchToChat(resolved, profile);
+        await this.switchToChat(resolved, { agent, profile });
       }
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
       return { mode, changed: true };
@@ -1078,9 +1101,10 @@ export class LifecycleService {
     const { agent, profile, profileName } = target;
     const { worktreeId, branch, gitDir } = resolved;
     const worktreePath = resolved.entry.path;
-    // The adapter's process group is gone before the TUI loads the session (D3).
-    await this.agentChat.stop(worktreeId);
-    // Re-read: the session saved its id into the meta while it ran.
+    // Store terminal mode first, so no chat session starts while the TUI comes up; then the adapter's
+    // process group is gone before the TUI loads the session (D3).
+    await this.leaveChatMode(resolved);
+    // Re-read: the session saved its id into the meta while it ran, writing back the mode it had read.
     const meta: WorktreeMeta = { ...(await this.readMetaOrThrow(gitDir)), agentMode: "terminal" };
     await writeWorktreeMeta(gitDir, meta);
     const initialized = await this.refreshManagedArtifactsFromMeta({ gitDir, meta, worktreePath });
@@ -1146,7 +1170,11 @@ export class LifecycleService {
     await writeWorktreeMeta(gitDir, setActiveTab(updateTab(meta, ROOT_TAB_ID, { paneId }), ROOT_TAB_ID));
   }
 
-  private async switchToChat(resolved: ResolvedLifecycleWorktree, profile: ProfileConfig): Promise<void> {
+  private async switchToChat(
+    resolved: ResolvedLifecycleWorktree,
+    target: { agent: AgentDefinition; profile: ProfileConfig },
+  ): Promise<void> {
+    const { agent, profile } = target;
     const { worktreeId, branch, gitDir } = resolved;
     const meta = await this.readMetaOrThrow(gitDir);
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
@@ -1159,8 +1187,8 @@ export class LifecycleService {
         await this.deps.tmux.swapPanes(root.paneId, `${sessionName}:${window.windowName}.0`);
       }
       const panes = (await this.deps.agentPanes.listPanes(windowTarget)) ?? [];
-      const hasAgentPane = profile.panes.some((pane) => pane.kind === "agent");
-      const slot = hasAgentPane ? findAgentSlot(panes, agentPaneLabel(profile)) : undefined;
+      const agentIndex = profile.panes.findIndex((pane) => pane.kind === "agent");
+      const slot = findRootAgentPane(panes, agentPaneLabel(profile), agentIndex === -1 ? null : agentIndex);
       if (slot) {
         // Wait for the TUI to exit before anything loads its session (D3); the last pane takes its window.
         if (!slot.dead && !(await this.deps.terminatePaneJob(slot.pid))) {
@@ -1171,7 +1199,36 @@ export class LifecycleService {
     }
     // Status now comes from the ACP stream (D10).
     this.deps.resetAgentLifecycle(worktreeId);
-    await writeWorktreeMeta(gitDir, setActiveTab({ ...meta, agentMode: "chat" }, ROOT_TAB_ID));
+    const conversation = await this.latestRootConversation(agent, meta, resolved.entry.path);
+    await writeWorktreeMeta(
+      gitDir,
+      setActiveTab({ ...meta, ...(conversation ? { conversation } : {}), agentMode: "chat" }, ROOT_TAB_ID),
+    );
+  }
+
+  /** The session the root TUI wrote last, for the chat to load: the TUI may have left the one the chat ran
+   *  on (`/clear`, a new session). The newest session of the worktree that no fork tab owns. */
+  private async latestRootConversation(
+    agent: AgentDefinition,
+    meta: WorktreeMeta,
+    worktreePath: string,
+  ): Promise<WorktreeConversationMeta | null> {
+    const chatAgent = chatAgentOf(agent);
+    if (!chatAgent) return null;
+    const forkSessions = new Set(meta.tabs?.filter((tab) => tab.kind === "fork").map((tab) => tab.sessionId));
+    const sessionIds = await this.deps.sessionDiscovery.listSessionIds(chatAgent, worktreePath);
+    const latest = sessionIds.find((sessionId) => !forkSessions.has(sessionId));
+    return latest ? buildAgentConversationMeta(chatAgent, latest, worktreePath, new Date()) : null;
+  }
+
+  /** Store terminal mode for a worktree whose TUI is about to run, then stop its chat session. The meta is
+   *  written first: the chat refuses to start for a worktree whose stored mode is not chat, so a chat
+   *  request racing this cannot start a session next to the TUI. Returns the meta written. */
+  private async leaveChatMode(resolved: ResolvedLifecycleWorktree): Promise<WorktreeMeta> {
+    const meta: WorktreeMeta = { ...(await this.readMetaOrThrow(resolved.gitDir)), agentMode: "terminal" };
+    await writeWorktreeMeta(resolved.gitDir, meta);
+    await this.agentChat.stop(resolved.worktreeId);
+    return meta;
   }
 
   async listAvailableBranches(options: ListAvailableBranchesOptions = {}): Promise<Array<{ name: string }>> {

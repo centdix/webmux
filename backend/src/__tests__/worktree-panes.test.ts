@@ -3,6 +3,7 @@ import {
   decideAddPane,
   findAgentSlot,
   findPaneAnchor,
+  findRootAgentPane,
   lastOutputLines,
   MAX_COLUMN_PANES,
   paneCommandLabel,
@@ -57,6 +58,21 @@ describe("findAgentSlot", () => {
     const fork = pane({ paneId: "%9", index: 0 });
     const shell = pane({ paneId: "%2", index: 1, left: 141, label: "shell" });
     expect(findAgentSlot([shell, fork], "agent")?.paneId).toBe("%9");
+  });
+});
+
+describe("findRootAgentPane", () => {
+  it("finds only the pane labelled as the agent, never another pane once the agent pane is gone", () => {
+    const shell = pane({ paneId: "%5", index: 0, label: "shell" });
+    const web = pane({ paneId: "%6", index: 1, left: 141, label: "web", command: "bun run dev" });
+    expect(findRootAgentPane([shell, { ...agent, index: 1 }], "agent", 0)?.paneId).toBe("%0");
+    expect(findRootAgentPane([shell, web], "agent", 0)).toBeUndefined();
+  });
+
+  it("finds the agent of a window built before pane labels at its template index", () => {
+    const unlabelled = [pane({ paneId: "%1", index: 0 }), pane({ paneId: "%2", index: 1, left: 141 })];
+    expect(findRootAgentPane(unlabelled, "agent", 1)?.paneId).toBe("%2");
+    expect(findRootAgentPane(unlabelled, "agent", null)).toBeUndefined();
   });
 });
 

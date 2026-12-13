@@ -49,6 +49,19 @@ export function findAgentSlot(panes: WindowPane[], agentLabel: string): WindowPa
   return panes.find((pane) => pane.label === agentLabel) ?? panes.find((pane) => pane.index === 0) ?? panes[0];
 }
 
+/** The pane of the root agent's TUI, which a switch to chat mode stops: the pane labelled `agentLabel`.
+ *  A window built before panes had labels has none at all; its agent sits at `legacyIndex`, the index of
+ *  the profile's agent template (null when the profile has none). Never another pane. */
+export function findRootAgentPane(
+  panes: WindowPane[],
+  agentLabel: string,
+  legacyIndex: number | null,
+): WindowPane | undefined {
+  const labelled = panes.find((pane) => pane.label === agentLabel);
+  if (labelled || legacyIndex === null || panes.some((pane) => pane.label !== null)) return labelled;
+  return panes.find((pane) => pane.index === legacyIndex);
+}
+
 /** The pane new `webmux pane add` panes open right of: the agent slot, or in chat mode (`agentLabel` null,
  *  no agent slot, D7) the window's first profile pane, else its first pane. */
 export function findPaneAnchor(panes: WindowPane[], agentLabel: string | null): WindowPane | undefined {
