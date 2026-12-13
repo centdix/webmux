@@ -352,6 +352,16 @@ describe("AcpSessionService", () => {
     expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: null }]);
   });
 
+  it("leaves the system prompt off session/load for an agent that takes it at launch", async () => {
+    const agent = new FakeAcpAgent();
+    agent.history.set("session-9", []);
+    const spec = { ...makeTarget().spec, systemPrompt: "launchEnv" as const, launchEnv: async () => ({}) };
+    const { service } = setup({ agent, target: { sessionId: "session-9", spec } });
+    await service.attach(WORKTREE);
+    expect(agent.loads).toEqual(["session-9"]);
+    expect(agent.loadSystemPrompts).toEqual([null]);
+  });
+
   it("fails a start the agent refuses for want of a login, saying where to log in, and retries on the next attach", async () => {
     const agent = new FakeAcpAgent();
     agent.newSessionError = RequestError.authRequired({}, "Configure an API key or log in with an OAuth provider.");
