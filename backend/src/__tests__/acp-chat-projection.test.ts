@@ -145,13 +145,9 @@ describe("AcpChatProjection on recorded adapter streams", () => {
     ]);
     expect(projection.configOptions.find((option) => option.id === "mode")?.currentValue).toBe("default");
     expect(projection.currentTurnId).toBeNull();
-
-    const changes = projection.markInterrupted();
-    expect(changes.map((change) => (change.type === "item" ? change.item.type : change.type))).toEqual([
-      "tool_call",
-      "turn_interrupted",
-    ]);
     expect(toolCalls(projection)[0]?.status).toBe("interrupted");
+
+    projection.markInterrupted();
     expect(items(projection).at(-1)).toMatchObject({ type: "turn_interrupted", turnId: "replay:2" });
   });
 

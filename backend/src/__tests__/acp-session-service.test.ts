@@ -253,6 +253,47 @@ describe("AcpSessionService", () => {
     expect(answer).toEqual({ action: "accept", content: { colour: "Red" } });
   });
 
+  it("refuses an answer that does not fit the question's form", async () => {
+    const { service, agent } = setup();
+    let answer: unknown = null;
+    agent.onPrompt = async (context) => {
+      answer = await context.client.request("elicitation/create", {
+        mode: "form",
+        sessionId: context.sessionId,
+        message: "Pick",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            colour: { type: "string", oneOf: [{ const: "Red", title: "Red" }] },
+            count: { type: "integer" },
+            tags: { type: "array", items: { anyOf: [{ const: "a", title: "A" }] } },
+            note: { type: "string" },
+          },
+          required: ["colour"],
+        },
+      });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "ask me");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    const id = service.snapshot(WORKTREE)?.pending[0]?.id ?? "";
+    const accept = (content: Record<string, string | number | boolean | string[]>): unknown =>
+      service.answerElicitation(WORKTREE, id, { action: "accept", content });
+
+    expect(accept({ colour: "Green" })).toMatchObject({ ok: false, status: 400 });
+    expect(accept({ note: "x" })).toMatchObject({ ok: false, status: 400 });
+    expect(accept({ colour: "Red", extra: "x" })).toMatchObject({ ok: false, status: 400 });
+    expect(accept({ colour: "Red", count: 1.5 })).toMatchObject({ ok: false, status: 400 });
+    expect(accept({ colour: "Red", tags: ["b"] })).toMatchObject({ ok: false, status: 400 });
+    expect(accept({ colour: true })).toMatchObject({ ok: false, status: 400 });
+    expect(service.snapshot(WORKTREE)?.session.waiting).toBe(true);
+
+    const content = { colour: "Red", count: 2, tags: ["a"], note: "free text" };
+    expect(accept(content)).toEqual({ ok: true, data: null });
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(answer).toEqual({ action: "accept", content });
+  });
+
   it("reports a PR opened by a gh pr create tool call, once", async () => {
     const { service, agent, runtimeEvents } = setup();
     agent.onPrompt = async (context) => {
@@ -321,6 +362,21 @@ describe("AcpSessionService", () => {
     ]);
   });
 
+  it("waits for the previous adapter's processes to exit before starting the next one (D3)", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 20 });
+    const exited = deferred();
+    agent.stopDelay = exited.promise;
+    await service.attach(WORKTREE);
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+    const sending = service.send(WORKTREE, "again");
+    await Bun.sleep(30);
+    expect(agent.launches).toHaveLength(1);
+    exited.resolve();
+    expect((await sending).ok).toBe(true);
+    expect(agent.launches).toHaveLength(2);
+  });
+
   it("does not stop an adapter while a permission is pending", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     const gate = deferred();
@@ -367,6 +423,20 @@ describe("AcpSessionService", () => {
     expect(markers.markers.size).toBe(0);
   });
 
+  it("shows a tool call a replay left open as interrupted even without a turn marker", async () => {
+    // e.g. a TUI killed mid-tool: nothing runs once a fresh adapter has loaded the session.
+    const agent = new FakeAcpAgent();
+    agent.history.set("session-9", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "build" }, messageId: "u1" },
+      { sessionUpdate: "tool_call", toolCallId: "c1", title: "make", kind: "execute", status: "in_progress" },
+    ]);
+    const { service } = setup({ agent, target: { sessionId: "session-9" } });
+    const attached = await service.attach(WORKTREE);
+    const items = attached.ok ? attached.data.items : [];
+    expect(items.map((item) => item.type)).toEqual(["user_message", "tool_call"]);
+    expect(items[1]).toMatchObject({ status: "interrupted" });
+  });
+
   it("falls back to a new session when the saved one no longer loads", async () => {
     const { service, agent } = setup({ target: { sessionId: "gone" } });
     const attached = await service.attach(WORKTREE);
@@ -389,7 +459,6 @@ describe("AcpSessionService", () => {
   });
 
   it("reports a launch failure in the snapshot and refuses to send", async () => {
-    const agent = new FakeAcpAgent();
     const service = new AcpSessionService({
       launch: async () => ({ ok: false, error: "claude 2.1.0 is too old for chat" }),
       resolveTarget: async () => ({ ok: true, data: makeTarget() }),
@@ -403,7 +472,6 @@ describe("AcpSessionService", () => {
       error: "claude 2.1.0 is too old for chat",
     });
     expect(await service.send(WORKTREE, "hi")).toMatchObject({ ok: false, status: 503 });
-    expect(agent.launches).toEqual([]);
   });
 
   it("pages older history", async () => {

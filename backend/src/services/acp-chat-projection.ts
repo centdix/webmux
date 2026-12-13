@@ -16,7 +16,9 @@ import type {
   AgentChatConfigOption,
   AgentChatConfigSelectOption,
   AgentChatElicitationAnswerRequest,
+  AgentChatElicitationContent,
   AgentChatElicitationField,
+  AgentChatElicitationValue,
   AgentChatItem,
   AgentChatPlanEntry,
   AgentChatToolContent,
@@ -31,7 +33,7 @@ export type AgentChatChange =
 type ItemOf<T extends AgentChatItem["type"]> = Extract<AgentChatItem, { type: T }>;
 type ToolCallItem = ItemOf<"tool_call">;
 type TextItemType = "agent_message" | "thought";
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type ItemDraft = DistributiveOmit<AgentChatItem, "seq">;
 
 /** A form elicitation as the projection needs it (the scope and mode are checked by the caller). */
@@ -231,6 +233,37 @@ export function convertElicitationFields(requestedSchema: unknown): AgentChatEli
   });
 }
 
+function isValidElicitationValue(field: AgentChatElicitationField, value: AgentChatElicitationValue): boolean {
+  const allowed = (choice: string): boolean =>
+    field.options.length === 0 || field.options.some((option) => option.value === choice);
+  switch (field.kind) {
+    case "string":
+      return typeof value === "string" && allowed(value);
+    case "number":
+      return typeof value === "number";
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "multi_select":
+      return Array.isArray(value) && value.every(allowed);
+  }
+}
+
+/** Why an accepted answer does not fit the question's form, or null when it does. */
+export function findInvalidElicitationAnswer(
+  fields: readonly AgentChatElicitationField[],
+  content: AgentChatElicitationContent,
+): string | null {
+  for (const [key, value] of Object.entries(content)) {
+    const field = fields.find((entry) => entry.key === key);
+    if (!field) return `Unknown field: ${key}`;
+    if (!isValidElicitationValue(field, value)) return `Invalid value for ${key}`;
+  }
+  const missing = fields.find((field) => field.required && !(field.key in content));
+  return missing ? `Missing required field: ${missing.key}` : null;
+}
+
 function noticeSeverity(raw: string): ItemOf<"notice">["severity"] {
   return raw === "warning" || raw === "error" ? raw : "info";
 }
@@ -289,9 +322,16 @@ export class AcpChatProjection {
     this.replaying = true;
   }
 
+  /** Nothing runs once a fresh adapter has loaded the session: a tool call the replay left
+   *  pending or in progress (Claude's cut call) was interrupted. */
   endReplay(): void {
     this.replaying = false;
     this.turnId = null;
+    for (const item of this.items) {
+      if (item.type === "tool_call" && (item.status === "pending" || item.status === "in_progress")) {
+        this.replace({ ...item, status: "interrupted" });
+      }
+    }
   }
 
   beginTurn(turnId: string, text: string, attachments: AgentChatAttachment[] = []): AgentChatChange[] {
@@ -400,18 +440,10 @@ export class AcpChatProjection {
     return [this.replace({ ...item, status: response.action === "decline" ? "declined" : "cancelled" })];
   }
 
-  /** The last turn was cut (D4): tool calls the replay left open become interrupted, then a marker. */
-  markInterrupted(): AgentChatChange[] {
-    const changes: AgentChatChange[] = [];
-    let lastTurnId: string | null = null;
-    for (const item of this.items) {
-      if (item.turnId !== null) lastTurnId = item.turnId;
-      if (item.type === "tool_call" && (item.status === "pending" || item.status === "in_progress")) {
-        changes.push(this.replace({ ...item, status: "interrupted" }));
-      }
-    }
-    changes.push(this.push({ id: `interrupted:${this.items.length}`, turnId: lastTurnId, type: "turn_interrupted" }));
-    return changes;
+  /** The last turn was cut (D4): webmux's own record says so, the replay cannot (Codex drops the cut call). */
+  markInterrupted(): AgentChatChange {
+    const lastTurnId = this.items.findLast((item) => item.turnId !== null)?.turnId ?? null;
+    return this.push({ id: `interrupted:${this.items.length}`, turnId: lastTurnId, type: "turn_interrupted" });
   }
 
   pendingRequests(): AgentChatItem[] {

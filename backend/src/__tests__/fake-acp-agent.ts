@@ -39,6 +39,8 @@ export class FakeAcpAgent {
   readonly configCalls: { configId: string; value: string | boolean }[] = [];
   readonly launches: string[] = [];
   stops = 0;
+  /** While set, `stop` waits for it after closing the connection, like a process group slow to exit. */
+  stopDelay: Promise<void> | null = null;
   /** Replayed by `session/load`, per session id. */
   readonly history = new Map<string, SessionUpdate[]>();
   mode = "default";
@@ -68,6 +70,7 @@ export class FakeAcpAgent {
         this.stops += 1;
         connection.close();
         await connection.closed.catch(() => {});
+        if (this.stopDelay) await this.stopDelay;
       },
     };
   }

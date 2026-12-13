@@ -25,7 +25,13 @@ import { type AcpAdapterConnection, type AcpAdapterLauncher, createAcpClientApp 
 import type { AgentAcpSpec } from "../agents/types";
 import type { RuntimeEvent } from "../domain/events";
 import { log } from "../lib/log";
-import { AcpChatProjection, type AgentChatChange, findOpenedPr } from "./acp-chat-projection";
+import {
+  AcpChatProjection,
+  type AgentChatChange,
+  type DistributiveOmit,
+  findInvalidElicitationAnswer,
+  findOpenedPr,
+} from "./acp-chat-projection";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
 /** Everything the service needs to run a worktree's chat session. */
@@ -80,6 +86,8 @@ interface AcpWorktreeSession {
   adapter: AcpAdapterConnection | null;
   /** Bumped whenever an adapter is replaced, so callbacks from an older one are ignored. */
   generation: number;
+  /** The kills of replaced adapters: nothing may load the session before their processes are gone (D3). */
+  stopping: Promise<void>;
   state: AgentChatAdapterState;
   error: string | null;
   sessionId: string | null;
@@ -212,8 +220,14 @@ export class AcpSessionService {
     requestId: string,
     answer: AgentChatElicitationAnswerRequest,
   ): WorktreeConversationResult<null> {
-    const pending = this.sessions.get(worktreeId)?.pending.get(requestId);
-    if (pending?.kind !== "elicitation") return err(404, `No pending question: ${requestId}`);
+    const session = this.sessions.get(worktreeId);
+    const pending = session?.pending.get(requestId);
+    const question = session?.projection.get(requestId);
+    if (pending?.kind !== "elicitation" || question?.type !== "elicitation") {
+      return err(404, `No pending question: ${requestId}`);
+    }
+    const invalid = answer.action === "accept" ? findInvalidElicitationAnswer(question.fields, answer.content) : null;
+    if (invalid) return err(400, invalid);
     pending.settle(answer);
     return ok(null);
   }
@@ -271,6 +285,7 @@ export class AcpSessionService {
       projection: new AcpChatProjection(),
       adapter: null,
       generation: 0,
+      stopping: Promise.resolve(),
       state: "stopped",
       error: null,
       sessionId: target.data.sessionId,
@@ -538,7 +553,7 @@ export class AcpSessionService {
     void this.stopAdapter(session, "stopped", "The agent adapter exited; it restarts on the next message");
   }
 
-  /** Detach and kill the current adapter (waiting for its process group), then publish `state`. */
+  /** Detach and kill the current adapter, wait until every adapter stopped so far has exited, then publish `state`. */
   private async stopAdapter(
     session: AcpWorktreeSession,
     state: AgentChatAdapterState,
@@ -551,7 +566,14 @@ export class AcpSessionService {
     session.state = state;
     session.error = error;
     this.cancelPending(session);
-    if (adapter) await adapter.stop();
+    if (adapter) {
+      session.stopping = session.stopping
+        .then(() => adapter.stop())
+        .catch((error: unknown) => {
+          log.warn(`[acp] worktreeId=${session.target.worktreeId} adapter stop failed: ${errorMessage(error)}`);
+        });
+    }
+    await session.stopping;
     this.publishSession(session);
   }
 
@@ -588,7 +610,7 @@ export class AcpSessionService {
     }
   }
 
-  private emit(session: AcpWorktreeSession, event: DistributiveOmitWorktree<RuntimeEvent>): void {
+  private emit(session: AcpWorktreeSession, event: DistributiveOmit<RuntimeEvent, "worktreeId">): void {
     if (this.shuttingDown) return;
     this.deps.emitRuntimeEvent({ ...event, worktreeId: session.target.worktreeId });
   }
@@ -636,5 +658,3 @@ export class AcpSessionService {
     this.broadcast(session, { type: "snapshot", snapshot: this.buildSnapshot(session) });
   }
 }
-
-type DistributiveOmitWorktree<T> = T extends unknown ? Omit<T, "worktreeId"> : never;
