@@ -366,6 +366,28 @@ describe("AgentChatWorkspace", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
+  it("hides the mode and puts the other toggles under More options", async () => {
+    vi.mocked(setAgentChatConfigOption).mockResolvedValue(chatSession());
+    renderWorkspace();
+    const session = chatSession();
+    session.configOptions.push({
+      type: "boolean",
+      id: "fast",
+      name: "Fast mode",
+      description: null,
+      category: "speed",
+      currentValue: false,
+    });
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session }) });
+    await fireEvent.click(await screen.findByRole("button", { name: "More options" }));
+    expect(screen.queryByRole("button", { name: /^Mode:/ })).not.toBeInTheDocument();
+    const menu = screen.getByRole("menu", { name: "More options" });
+    const fast = within(menu).getByRole("menuitemradio", { name: /Fast mode/ });
+    expect(fast).toHaveAttribute("aria-checked", "false");
+    await fireEvent.click(fast);
+    expect(setAgentChatConfigOption).toHaveBeenCalledWith("webmux", "wt-1", "fast", true);
+  });
+
   it("stops a running turn with Esc, from the composer or anywhere in the panel", async () => {
     vi.mocked(cancelAgentChatTurn).mockResolvedValue(true);
     renderWorkspace();
