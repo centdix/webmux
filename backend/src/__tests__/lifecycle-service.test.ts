@@ -3355,9 +3355,11 @@ describe("LifecycleService", () => {
         sessionIds?: string[];
         chatEnabled?: () => boolean;
         chatBlocker?: () => string | null;
+        config?: ProjectConfig;
       } = {},
     ) {
       const events: string[] = [];
+      const chatChecks: string[] = [];
       const modesAtStop: Array<string | undefined> = [];
       const lifecycle = makeLifecycleService(
         repoRoot,
@@ -3365,7 +3367,7 @@ describe("LifecycleService", () => {
         runtime,
         new FakeDockerGateway(),
         new FakeHookRunner(),
-        TEST_CONFIG,
+        opts.config ?? TEST_CONFIG,
         new BunGitGateway(),
         new FakeAutoNameService(),
         {},
@@ -3391,7 +3393,10 @@ describe("LifecycleService", () => {
       lifecycle.bindAgentChat({
         canChat: (agent, profile) =>
           (opts.chatEnabled?.() ?? true) && agent.id === "claude" && profile.runtime === "host",
-        chatBlocker: async () => opts.chatBlocker?.() ?? null,
+        chatBlocker: async () => {
+          chatChecks.push("check");
+          return opts.chatBlocker?.() ?? null;
+        },
         isRunning: () => opts.chatBusy === true,
         stop: async (id) => {
           events.push(`stop chat ${id}`);
@@ -3401,7 +3406,7 @@ describe("LifecycleService", () => {
         },
         startTurn: (id, text) => events.push(`turn ${id} ${text}`),
       });
-      return { lifecycle, events, modesAtStop };
+      return { lifecycle, events, chatChecks, modesAtStop };
     }
 
     async function metaOf(repoRoot: string, branch: string) {
@@ -3570,6 +3575,52 @@ describe("LifecycleService", () => {
       for (const window of tmux.snapshotWindows()) await tmux.killWindow(window.sessionName, window.windowName);
       await lifecycle.openWorktree(worktreeId);
       expect(tmux.createdWindows).toHaveLength(2);
+    });
+
+    it("only checks that chat can start for a worktree that would run in chat", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle, chatChecks } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime());
+
+      await lifecycle.createWorktree({ branch: "tui", agentMode: "terminal" });
+      await lifecycle.createWorktree({ branch: "solo", prompt: "go", oneshot: { autoCloseOnDone: true } });
+      expect(chatChecks).toEqual([]);
+      await lifecycle.createWorktree({ branch: "chatty" });
+      expect(chatChecks).toEqual(["check"]);
+    });
+
+    it("creates a worktree of a profile without an agent pane in terminal, where no agent runs", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const config: ProjectConfig = {
+        ...TEST_CONFIG,
+        profiles: {
+          ...TEST_CONFIG.profiles,
+          shells: { runtime: "host", envPassthrough: [], panes: [{ id: "shell", kind: "shell" }] },
+        },
+      };
+      const { lifecycle, events } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), { config });
+
+      await lifecycle.createWorktree({ branch: "plain", profile: "shells", prompt: "go" });
+
+      expect((await metaOf(repoRoot, "plain"))?.agentMode).toBe("terminal");
+      expect(events).toEqual([]);
+    });
+
+    it("opens a chat worktree whose chat can no longer start in terminal, on its TUI", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      let blocker: string | null = null;
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), { chatBlocker: () => blocker });
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "chatty" });
+      expect((await metaOf(repoRoot, "chatty"))?.agentMode).toBe("chat");
+
+      blocker = "claude 2.0.0 is too old for chat: 2.1.328 or newer is required";
+      for (const window of tmux.snapshotWindows()) await tmux.killWindow(window.sessionName, window.windowName);
+      await lifecycle.openWorktree(worktreeId);
+
+      expect(tmux.commands.some(({ command }) => command.includes("claude"))).toBe(true);
+      expect((await metaOf(repoRoot, "chatty"))?.agentMode).toBe("terminal");
     });
 
     it("a chat worktree whose TUI runs because chat was off is terminal from then on", async () => {

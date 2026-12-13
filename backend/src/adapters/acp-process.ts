@@ -78,12 +78,18 @@ export function parseCliVersion(output: string): string | null {
   return /(\d+\.\d+\.\d+)/.exec(output)?.[1] ?? null;
 }
 
+const CLI_VERSION_TIMEOUT_MS = 10_000;
+
 /** The agent CLI on the PATH, the same binary the TUI runs (D1), checked against the adapter's floor. */
-export async function resolveAgentCli(binary: string, minVersion: string | null): Promise<AcpResult<string>> {
+export async function resolveAgentCli(
+  binary: string,
+  minVersion: string | null,
+  timeoutMs = CLI_VERSION_TIMEOUT_MS,
+): Promise<AcpResult<string>> {
   const path = Bun.which(binary);
   if (!path) return { ok: false, error: `${binary} is not installed (not found on PATH)` };
   if (minVersion === null) return { ok: true, data: path };
-  const proc = Bun.spawn([path, "--version"], { stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([path, "--version"], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
   const [output, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   const version = exitCode === 0 ? parseCliVersion(output) : null;
   if (!version) return { ok: false, error: `Could not read the ${binary} version (${path} --version)` };

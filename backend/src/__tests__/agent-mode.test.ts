@@ -13,7 +13,13 @@ const agentPane: PaneTemplate = { id: "agent", kind: "agent", focus: true };
 const shellPane: PaneTemplate = { id: "shell", kind: "shell", split: "right", sizePct: 30 };
 
 describe("resolveCreateAgentMode", () => {
-  const base = { requested: undefined, profileDefault: undefined, oneshot: false, canChat: true } as const;
+  const base = {
+    requested: undefined,
+    profileDefault: undefined,
+    oneshot: false,
+    canChat: true,
+    agentPane: true,
+  } as const;
 
   it("starts a chat-capable agent in chat unless the request or the profile says terminal", () => {
     expect(resolveCreateAgentMode(base)).toEqual({ ok: true, mode: "chat" });
@@ -23,6 +29,18 @@ describe("resolveCreateAgentMode", () => {
       mode: "chat",
     });
     expect(resolveCreateAgentMode({ ...base, requested: "terminal" })).toEqual({ ok: true, mode: "terminal" });
+  });
+
+  it("keeps a profile without an agent pane in terminal unless the request or the profile says chat", () => {
+    expect(resolveCreateAgentMode({ ...base, agentPane: false })).toEqual({ ok: true, mode: "terminal" });
+    expect(resolveCreateAgentMode({ ...base, agentPane: false, requested: "chat" })).toEqual({
+      ok: true,
+      mode: "chat",
+    });
+    expect(resolveCreateAgentMode({ ...base, agentPane: false, profileDefault: "chat" })).toEqual({
+      ok: true,
+      mode: "chat",
+    });
   });
 
   it("runs a oneshot and an agent that cannot chat in terminal, refusing an explicit chat request", () => {

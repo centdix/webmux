@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   findDescendantGroups,
   parseCliVersion,
   resolveAdapterEntry,
+  resolveAgentCli,
 } from "../adapters/acp-process";
 import { AGENT_ADAPTERS } from "../agents";
 import { isProcessAlive } from "../lib/process";
@@ -24,6 +25,23 @@ describe("CLI version check", () => {
     expect(compareVersions("2.1.346", "2.1.328")).toBe(1);
     expect(compareVersions("2.1.99", "2.1.328")).toBe(-1);
     expect(compareVersions("2.1.328", "2.1.328")).toBe(0);
+  });
+
+  it("gives up on a CLI whose --version hangs instead of stalling the caller", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-hung-cli-"));
+    try {
+      const cli = join(dir, "hung-cli");
+      await writeFile(cli, "#!/bin/sh\nexec sleep 600\n");
+      await chmod(cli, 0o755);
+      const startedAt = Date.now();
+      expect(await resolveAgentCli(cli, "1.0.0", 200)).toEqual({
+        ok: false,
+        error: `Could not read the ${cli} version (${cli} --version)`,
+      });
+      expect(Date.now() - startedAt).toBeLessThan(5000);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

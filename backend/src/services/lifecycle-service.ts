@@ -460,9 +460,13 @@ export class LifecycleService {
         await writeWorktreeMeta(initialized.paths.gitDir, nextMeta);
         initialized = { ...initialized, meta: nextMeta };
       }
-      // A oneshot run always runs in terminal mode (D6). A TUI about to run makes the worktree terminal for
-      // good, even when it only runs because chat is off now: turning chat back on must not add a chat to it.
-      const agentMode = options.oneshot ? "terminal" : this.agentModeOf(initialized.meta, agent, profile);
+      // A oneshot run always runs in terminal mode (D6), and a chat that cannot start falls back to it (D1). A
+      // TUI about to run makes the worktree terminal for good, even when it only runs because chat is off now:
+      // turning chat back on must not add a chat to it.
+      const storedMode = options.oneshot ? "terminal" : this.agentModeOf(initialized.meta, agent, profile);
+      const chatBlocker = storedMode === "chat" ? await this.agentChat.chatBlocker(agent) : null;
+      if (chatBlocker) log.warn(`[worktree:mode] branch=${branch} falls back to terminal mode: ${chatBlocker}`);
+      const agentMode = chatBlocker ? "terminal" : storedMode;
       if (agentMode === "terminal" && initialized.meta.agentMode === "chat") {
         initialized = { ...initialized, meta: await this.leaveChatMode(resolved) };
       }
@@ -1917,18 +1921,18 @@ export class LifecycleService {
     const agent = this.resolveAgentDefinition(input.agent);
     const createProgressBase = this.createProgressBase(input);
     const { baseBranch, path: worktreePath, source } = createProgressBase;
-    const canChat = this.agentChat.canChat(agent, profile);
-    const chatBlocker = canChat ? await this.agentChat.chatBlocker(agent) : null;
-    if (chatBlocker && input.agentMode === "chat") throw new LifecycleError(chatBlocker, 409);
-    if (chatBlocker) log.warn(`[worktree:mode] branch=${input.branch} starts in terminal mode: ${chatBlocker}`);
     const resolvedMode = resolveCreateAgentMode({
       requested: input.agentMode,
       profileDefault: profile.defaultAgentMode,
       oneshot: source === "oneshot" || input.oneshot !== undefined,
-      canChat: canChat && chatBlocker === null,
+      canChat: this.agentChat.canChat(agent, profile),
+      agentPane: profile.panes.some((pane) => pane.kind === "agent"),
     });
     if (!resolvedMode.ok) throw new LifecycleError(resolvedMode.error, 400);
-    const agentMode = resolvedMode.mode;
+    const chatBlocker = resolvedMode.mode === "chat" ? await this.agentChat.chatBlocker(agent) : null;
+    if (chatBlocker && input.agentMode === "chat") throw new LifecycleError(chatBlocker, 409);
+    if (chatBlocker) log.warn(`[worktree:mode] branch=${input.branch} starts in terminal mode: ${chatBlocker}`);
+    const agentMode = chatBlocker ? "terminal" : resolvedMode.mode;
     const deleteBranchOnRollback = input.mode === "new" || branchAvailability.deleteBranchOnRollback;
     let initialized: InitializeManagedWorktreeResult | null = null;
 
