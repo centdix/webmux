@@ -372,7 +372,7 @@
   {#if groupRows.length > 0}
     <button
       type="button"
-      class="mt-2 flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-left text-[11px] font-semibold tracking-wide text-muted uppercase hover:bg-hover"
+      class="mt-2 flex h-7 w-full pointer-coarse:h-10 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-left text-[11px] font-semibold tracking-wide text-muted uppercase hover:bg-hover"
       aria-expanded={open}
       onclick={ontoggle}
     >
@@ -411,11 +411,11 @@
         ? 'hover:bg-hover'
         : ''} {isBusy ? 'pointer-events-none opacity-40' : ''}"
   >
-    <div class="flex min-h-8 items-center">
+    <div class="flex min-h-8 items-center pointer-coarse:min-h-11">
       <button
         type="button"
         disabled={isBusy || !target}
-        class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 pr-1 text-left text-[13px] text-primary disabled:cursor-default"
+        class="flex min-h-8 min-w-0 flex-1 cursor-pointer pointer-coarse:min-h-11 items-center gap-1.5 pr-1 text-left text-[13px] text-primary disabled:cursor-default"
         style="padding-left:{6 + row.depth * 14}px"
         {title}
         aria-current={isActive ? "true" : undefined}
