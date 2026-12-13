@@ -81,6 +81,8 @@ export type AgentAcpSpec = {
   minCliVersion: string | null;
   /** The advertised `mode` value a yolo profile starts in, or null when the agent advertises none. */
   yoloMode: string | null;
+  /** Adapter env defaults; the server's and the worktree's env override them. */
+  env: Readonly<Record<string, string>>;
 } & (
   | { systemPrompt: "session"; launchEnv?: never }
   | {

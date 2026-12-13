@@ -169,6 +169,8 @@ export const claudeAdapter: AgentAdapter = {
     },
     minCliVersion: "2.1.328",
     yoloMode: "bypassPermissions",
+    // Without it recent models stream empty thinking blocks, so chat shows no thinking text.
+    env: { CLAUDE_CODE_THINKING_DISPLAY: "summarized" },
     systemPrompt: "session",
   },
   supportsPinnedSessionId: true,

@@ -347,6 +347,16 @@ function stdinStream(stdin: Bun.FileSink): WritableStream<Uint8Array> {
   });
 }
 
+/** The adapter's env: its spec defaults, overridden by the server's env, then the launch env
+ *  (worktree env, agent CLI path, the agent's own `launchEnv`). */
+export function buildAcpAdapterEnv(
+  spec: AgentAcpSpec,
+  serverEnv: Record<string, string | undefined>,
+  launchEnv: Record<string, string>,
+): Record<string, string | undefined> {
+  return { ...spec.env, ...serverEnv, ...launchEnv };
+}
+
 /** Spawn the adapter detached (its own process group) with the agent CLI on the PATH, record its pid,
  *  and connect `app` to it over stdio. */
 export function createAcpAdapterLauncher(registry: AcpAdapterRegistry): AcpAdapterLauncher {
@@ -358,7 +368,7 @@ export function createAcpAdapterLauncher(registry: AcpAdapterRegistry): AcpAdapt
 
     const proc = Bun.spawn(command.data.argv, {
       cwd: input.cwd,
-      env: { ...Bun.env, ...(await buildAcpLaunchEnv(input, cli.data)) },
+      env: buildAcpAdapterEnv(input.spec, Bun.env, await buildAcpLaunchEnv(input, cli.data)),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",

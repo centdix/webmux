@@ -165,6 +165,7 @@ export const piAdapter: AgentAdapter = {
     // pi-acp 0.0.36's stated floor (its README).
     minCliVersion: "0.99.0",
     yoloMode: null,
+    env: {},
     systemPrompt: "launchEnv",
     launchEnv: piAcpLaunchEnv,
   },

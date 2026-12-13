@@ -189,6 +189,7 @@ export const opencodeAdapter: AgentAdapter = {
     // 1.16.0: `session/cancel` aborts the running turn and `session/load` replays every message.
     minCliVersion: "1.16.0",
     yoloMode: null,
+    env: {},
     systemPrompt: "launchEnv",
     launchEnv: async ({ systemPromptPath, yolo }): Promise<Record<string, string>> => {
       const configContent = buildOpencodeConfigContent({ systemPromptPath, allowAll: yolo });

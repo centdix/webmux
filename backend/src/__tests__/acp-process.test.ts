@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   AcpAdapterRegistry,
   type AcpAdapterLaunchInput,
+  buildAcpAdapterEnv,
   buildAcpLaunchEnv,
   checkAcpAdapterReady,
   compareVersions,
@@ -185,6 +186,19 @@ describe("adapters", () => {
       expect(entry.ok).toBe(true);
       expect(entry.ok && (await Bun.file(entry.data).exists())).toBe(true);
     }
+  });
+
+  it("asks the claude adapter for summarized thinking, unless the server or worktree env overrides it", () => {
+    const spec = AGENT_ADAPTERS.claude.acp;
+    if (!spec) throw new Error("claude has no ACP spec");
+    expect(buildAcpAdapterEnv(spec, { PATH: "/bin" }, { CLAUDE_CODE_EXECUTABLE: "/usr/bin/claude" })).toEqual({
+      CLAUDE_CODE_THINKING_DISPLAY: "summarized",
+      PATH: "/bin",
+      CLAUDE_CODE_EXECUTABLE: "/usr/bin/claude",
+    });
+    expect(buildAcpAdapterEnv(spec, {}, { CLAUDE_CODE_THINKING_DISPLAY: "omitted" }).CLAUDE_CODE_THINKING_DISPLAY).toBe(
+      "omitted",
+    );
   });
 
   it("only claude, codex, opencode and pi chat over ACP", () => {

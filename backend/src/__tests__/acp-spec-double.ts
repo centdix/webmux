@@ -6,6 +6,7 @@ export const CLI_ACP_SPEC: AgentAcpSpec = {
   launch: { kind: "cli", args: ["acp"] },
   minCliVersion: null,
   yoloMode: null,
+  env: {},
   systemPrompt: "launchEnv",
   launchEnv: async () => ({}),
 };

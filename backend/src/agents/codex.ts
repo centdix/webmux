@@ -216,6 +216,7 @@ export const codexAdapter: AgentAdapter = {
     },
     minCliVersion: null,
     yoloMode: "agent-full-access",
+    env: {},
     systemPrompt: "session",
   },
   supportsPinnedSessionId: false,
