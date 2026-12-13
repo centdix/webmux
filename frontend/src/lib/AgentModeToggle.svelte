@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ApiError } from "@webmux/api-contract";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import { topBarFrameClass } from "./TopBarButton.svelte";
   import { setWorktreeAgentMode } from "./api";
   import { getToastController } from "./toast-context";
   import type { AgentMode } from "./types";
@@ -54,13 +55,13 @@
   }
 </script>
 
-<div class="inline-flex shrink-0 items-center rounded-lg bg-hover/60 p-0.5" role="group" aria-label="Agent mode">
+<div class="{topBarFrameClass(mobile)} bg-hover/60 p-0.5" role="group" aria-label="Agent mode">
   {#each ["chat", "terminal"] as const as option (option)}
     <button
       type="button"
       class="inline-flex items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed {mobile
-        ? 'h-8 w-9'
-        : 'h-[22px] w-7'} {mode === option ? 'bg-accent/20 text-accent' : 'text-muted hover:text-primary'}"
+        ? 'w-9'
+        : 'w-7'} {mode === option ? 'bg-accent/20 text-accent' : 'text-muted hover:text-primary'}"
       aria-pressed={mode === option}
       aria-label={labels[option]}
       disabled={switching}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ideLabelForUrl } from "./utils";
   import { btnClass } from "./Btn.svelte";
+  import { topBarBtnClass } from "./TopBarButton.svelte";
 
   let { url, button = false }: { url: string; button?: boolean } = $props();
 
@@ -10,11 +11,7 @@
 {#if button}
   <a href={url} class="{btnClass('default', true)} no-underline" title="Open in {label}">Open in {label}</a>
 {:else}
-  <a
-    href={url}
-    class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-edge px-1.5 text-[11.5px] font-medium text-muted no-underline transition-colors hover:bg-hover hover:text-primary"
-    title="Open in {label}"
-  >
+  <a href={url} class={topBarBtnClass(false, true)} title="Open in {label}">
     <svg
       width="13"
       height="13"

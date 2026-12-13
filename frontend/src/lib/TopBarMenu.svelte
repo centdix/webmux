@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import TopBarButton from "./TopBarButton.svelte";
 
   let {
     title,
     badge = null,
+    mobile = false,
     open = $bindable(false),
     onopen,
     class: extraClass = "",
@@ -12,6 +14,7 @@
   }: {
     title: string;
     badge?: { text: string; class: string } | null;
+    mobile?: boolean;
     open?: boolean;
     onopen?: () => void;
     class?: string;
@@ -34,14 +37,7 @@
 </script>
 
 <div bind:this={container} class="relative {extraClass}">
-  <button
-    type="button"
-    class="relative flex items-center gap-1.5 p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
-    {title}
-    aria-label={title}
-    aria-expanded={open}
-    onclick={toggle}
-  >
+  <TopBarButton {mobile} class="relative" {title} aria-label={title} aria-expanded={open} onclick={toggle}>
     {@render icon()}
     {#if badge}
       <span
@@ -49,7 +45,7 @@
         >{badge.text}</span
       >
     {/if}
-  </button>
+  </TopBarButton>
 
   {#if open}
     <div class="topbar-menu-dropdown">

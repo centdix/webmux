@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PrEntry } from "./types";
+  import { topBarFrameClass, topBarSegmentClass } from "./TopBarButton.svelte";
   import { ciStatusDotClass, isApprovedPr, isChangesRequestedPr, isDraftPr, prLabel } from "./utils";
 
   /** One PR as a split button: the number opens it, CI and comments open their dialogs. */
@@ -26,23 +27,15 @@
           ? "text-muted"
           : "text-success",
   );
-  let segment = $derived(
-    `inline-flex items-center gap-1.5 border-l border-edge/70 transition-colors hover:bg-hover ${mobile ? "h-10 px-2.5" : "h-8 px-2"}`,
-  );
+  let segment = $derived(`${topBarSegmentClass(mobile)} border-l border-edge/70`);
 </script>
 
-<div
-  class="inline-flex shrink-0 items-stretch overflow-hidden rounded-lg border border-edge/70 font-medium whitespace-nowrap {mobile
-    ? 'text-[13px]'
-    : 'text-[12.5px]'}"
->
+<div class="{topBarFrameClass(mobile, true)} overflow-hidden">
   <a
     href={pr.url}
     target="_blank"
     rel="noopener"
-    class="inline-flex items-center gap-1.5 text-primary no-underline transition-colors hover:bg-hover {mobile
-      ? 'h-10 px-2.5'
-      : 'h-8 px-2'}"
+    class="{topBarSegmentClass(mobile)} text-primary"
     title={isDraft ? `Open draft ${prLabel(pr)}` : `Open ${prLabel(pr)}`}
   >
     <svg
