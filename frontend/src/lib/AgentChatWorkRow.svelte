@@ -39,7 +39,7 @@
 <div class="min-w-0">
   <button
     type="button"
-    class="group/row flex min-h-6 w-full min-w-0 cursor-pointer items-center gap-1.5 text-left text-sm"
+    class="group/row flex min-h-6 w-full min-w-0 cursor-pointer items-center gap-1.5 text-left text-sm text-muted"
     aria-expanded={open}
     onclick={toggle}
   >
@@ -47,7 +47,9 @@
     <span
       class="min-w-0 truncate {mono ? 'font-mono text-xs' : ''} {live
         ? 'live-shine'
-        : 'text-muted transition-colors group-hover/row:text-primary'}"
+        : open
+          ? 'text-primary'
+          : 'text-muted transition-colors group-hover/row:text-primary'}"
       title={label}>{label}</span
     >
     {#if failed}

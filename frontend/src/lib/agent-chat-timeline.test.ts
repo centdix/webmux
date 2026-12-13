@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentMessage, editToolCall, userMessage } from "../test-fixtures/agent-chat";
-import { buildTimelineRows, formatElapsed, runningToolTitle } from "./agent-chat-timeline";
+import { buildTimelineRows, formatElapsed, reuseRows, runningToolTitle } from "./agent-chat-timeline";
 import type { AgentChatItem } from "./types";
 
 function tool(seq: number, turnId: string, status: "completed" | "in_progress" = "completed"): AgentChatItem {
@@ -62,11 +62,6 @@ describe("buildTimelineRows", () => {
     ]);
   });
 
-  it("gives a row the seq of its first item", () => {
-    const rows = buildTimelineRows([userMessage(0, "a", "t1"), tool(1, "t1"), tool(2, "t1")], null);
-    expect(rows.map((row) => row.seq)).toEqual([0, 1, 1]);
-  });
-
   it("places messages among their neighbours, work aside", () => {
     const items = [
       userMessage(0, "a", "t1"),
@@ -78,12 +73,33 @@ describe("buildTimelineRows", () => {
     ];
     const places = buildTimelineRows(items, null).flatMap((row) => (row.kind === "item" ? [row.place] : []));
     expect(places).toEqual([
-      { stacked: false, endsReply: false },
-      { stacked: true, endsReply: false },
-      { stacked: false, endsReply: false },
-      { stacked: false, endsReply: true },
-      { stacked: false, endsReply: false },
+      { stacked: false, replyText: null },
+      { stacked: true, replyText: null },
+      { stacked: false, replyText: null },
+      { stacked: false, replyText: "msg 2\n\nmsg 4" },
+      { stacked: false, replyText: null },
     ]);
+  });
+});
+
+describe("reuseRows", () => {
+  it("keeps the object of every row whose items did not change", () => {
+    const items = [userMessage(0, "a", "t1"), tool(1, "t1"), message(2, "t1"), tool(3, "t1", "in_progress")];
+    const before = reuseRows([], buildTimelineRows(items, "t1"));
+    const streamed = [...items.slice(0, 3), tool(3, "t1")];
+    const after = reuseRows(before, buildTimelineRows(streamed, "t1"));
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[2]).toBe(before[2]);
+    expect(after[3]).not.toBe(before[3]);
+  });
+
+  it("renews a row whose place changed", () => {
+    const items = [userMessage(0, "a", "t1"), message(1, "t1")];
+    const before = reuseRows([], buildTimelineRows(items, "t1"));
+    const after = reuseRows(before, buildTimelineRows([...items, message(2, "t1")], "t1"));
+    expect(after[1]).not.toBe(before[1]);
+    expect(after[1]?.kind === "item" && after[1].place.replyText).toBeNull();
   });
 });
 

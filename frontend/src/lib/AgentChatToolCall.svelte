@@ -9,7 +9,9 @@
    *  raw input and output. A failed call opens by itself. */
   let { item }: { item: Extract<AgentChatItem, { type: "tool_call" }> } = $props();
 
-  let open = $derived(item.status === "failed");
+  /** The user's own toggle; until then, open while failed. */
+  let userOpen = $state<boolean | null>(null);
+  let open = $derived(userOpen ?? item.status === "failed");
   let rawInput = $derived(formatRawValue(item.rawInput));
   let rawOutput = $derived(formatRawValue(item.rawOutput));
 </script>
@@ -22,7 +24,7 @@
 {/snippet}
 
 <AgentChatWorkRow
-  bind:open
+  bind:open={() => open, (value) => (userOpen = value)}
   icon={toolIcon(item.kind)}
   label={item.title}
   mono={item.kind === "execute"}

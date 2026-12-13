@@ -87,6 +87,17 @@
   mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
 }
 
+/* The chat's centered reading lane, shared by the transcript and the composer. */
+@utility chat-lane {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 46rem;
+  padding-inline: 1rem;
+  @media (width >= 48rem) {
+    padding-inline: 2rem;
+  }
+}
+
 /* A tool call's output in the chat work log. */
 @utility tool-output {
   @apply max-h-64 overflow-auto font-mono text-2xs leading-relaxed whitespace-pre-wrap break-words text-muted;

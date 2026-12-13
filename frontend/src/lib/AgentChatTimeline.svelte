@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import ChatIcon from "./ChatIcon.svelte";
-  import type { ItemPlace, TimelineRow } from "./agent-chat-timeline";
+  import { lastSeq, loosePlace, type ItemPlace, type TimelineRow } from "./agent-chat-timeline";
   import type { AgentChatItem } from "./types";
 
   /** The transcript's rows in a reading lane: messages, work-log groups, and "Worked · N steps"
@@ -18,12 +18,11 @@
     item: Snippet<[AgentChatItem, ItemPlace]>;
   } = $props();
 
-  const workPlace: ItemPlace = { stacked: false, endsReply: false };
   const openFolds = new SvelteSet<string>();
 
   let baseline: { epoch: string; seq: number } | null = null;
   let loadedUpTo = $derived.by(() => {
-    if (baseline?.epoch !== epoch) baseline = { epoch, seq: rows.at(-1)?.seq ?? -1 };
+    if (baseline?.epoch !== epoch) baseline = { epoch, seq: lastSeq(rows) };
     return baseline.seq;
   });
 
@@ -53,7 +52,7 @@
     {#if row.fold === null || openFolds.has(row.fold)}
       <div class="flex min-w-0 flex-col {row.fold !== null ? 'animate-step-in' : ''}">
         {#each row.items as work (work.id)}
-          <div class="min-w-0 {work.seq > loadedUpTo ? 'animate-step-in' : ''}">{@render item(work, workPlace)}</div>
+          <div class="min-w-0 {work.seq > loadedUpTo ? 'animate-step-in' : ''}">{@render item(work, loosePlace)}</div>
         {/each}
       </div>
     {/if}

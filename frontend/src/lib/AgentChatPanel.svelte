@@ -6,7 +6,14 @@
   import AgentChatWorkingRow from "./AgentChatWorkingRow.svelte";
   import ChatIcon from "./ChatIcon.svelte";
   import { pendingOutsidePage } from "./agent-chat";
-  import { buildTimelineRows, runningToolTitle, type ItemPlace } from "./agent-chat-timeline";
+  import {
+    buildTimelineRows,
+    loosePlace,
+    reuseRows,
+    runningToolTitle,
+    type ItemPlace,
+    type TimelineRow,
+  } from "./agent-chat-timeline";
   import type { AgentChatStore } from "./agent-chat-store.svelte";
   import type { AgentChatItem } from "./types";
 
@@ -29,7 +36,12 @@
   let pinned = $derived(chat ? pendingOutsidePage(chat) : []);
   let lastItem = $derived(chat?.items.at(-1));
   let liveTurnId = $derived(running ? (session?.activeTurnId ?? lastItem?.turnId ?? null) : null);
-  let rows = $derived(chat ? buildTimelineRows(chat.items, liveTurnId) : []);
+  // Rows that did not change keep their object, so a streamed delta re-renders only its own row.
+  let previousRows: TimelineRow[] = [];
+  let rows = $derived.by(() => {
+    previousRows = reuseRows(previousRows, chat ? buildTimelineRows(chat.items, liveTurnId) : []);
+    return previousRows;
+  });
   let lastTextLength = $derived(
     lastItem && (lastItem.type === "agent_message" || lastItem.type === "thought") ? lastItem.text.length : 0,
   );
@@ -63,6 +75,7 @@
   });
 
   function scrollToEnd(): void {
+    stickToBottom = true;
     viewport?.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
   }
 
@@ -71,7 +84,7 @@
   }
 </script>
 
-{#snippet itemView(item: AgentChatItem, place: ItemPlace = { stacked: false, endsReply: false })}
+{#snippet itemView(item: AgentChatItem, place: ItemPlace = loosePlace)}
   <AgentChatItemView
     {item}
     busy={store.answering.has(item.id)}
@@ -104,7 +117,7 @@
       class="top-scroll-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain"
       data-testid="agent-chat-transcript"
     >
-      <div class="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-3 px-4 pt-6 pb-6 sm:px-8">
+      <div class="chat-lane flex min-h-full flex-col gap-3 pt-6 pb-6">
         {#if !chat}
           <div class="m-auto text-sm text-muted/80">Connecting to the {agentLabel} session…</div>
         {:else}

@@ -16,7 +16,9 @@
     streaming?: boolean;
   } = $props();
 
-  let blocks = $derived(renderMarkdownBlocks(source));
+  // Through a derived of its own: blocks re-render only when the text itself changes.
+  let text = $derived(source);
+  let blocks = $derived(renderMarkdownBlocks(text));
 
   const onartifactlink = getArtifactLinkHandler();
 

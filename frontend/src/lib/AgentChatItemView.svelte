@@ -7,7 +7,7 @@
   import ChatIcon from "./ChatIcon.svelte";
   import CopyButton from "./CopyButton.svelte";
   import MarkdownView from "./MarkdownView.svelte";
-  import type { ItemPlace } from "./agent-chat-timeline";
+  import { loosePlace, type ItemPlace } from "./agent-chat-timeline";
   import type { AgentChatElicitationAnswerRequest, AgentChatItem } from "./types";
 
   /** One item of the ACP chat transcript, whatever its type. */
@@ -16,7 +16,7 @@
     busy,
     canContinue,
     live = false,
-    place = { stacked: false, endsReply: true },
+    place = loosePlace,
     onpermission,
     onelicitation,
     oncancelturn,
@@ -37,6 +37,7 @@
   } = $props();
 
   const planMarks = { pending: "circle", in_progress: "circle-half", completed: "circle-check" } as const;
+  const planStatusLabels = { pending: "Pending", in_progress: "In progress", completed: "Completed" };
   const noticeTones = {
     info: "border-edge/60 text-muted",
     warning: "border-warning/40 text-warning",
@@ -69,8 +70,8 @@
 {:else if item.type === "agent_message"}
   <div class="group min-w-0 px-1">
     <MarkdownView source={item.text} streaming={live} class="break-words text-primary/90" />
-    {#if place.endsReply && !live}
-      <div class="{actionsClass} mt-1 -ms-1"><CopyButton text={item.text} label="Copy reply" /></div>
+    {#if place.replyText !== null && !live}
+      <div class="{actionsClass} mt-1 -ms-1"><CopyButton text={place.replyText} label="Copy reply" /></div>
     {/if}
   </div>
 {:else if item.type === "thought"}
@@ -98,9 +99,9 @@
                 : entry.status === 'completed'
                   ? 'text-success/80'
                   : 'text-muted'}"
-              aria-label={entry.status}
             >
               <ChatIcon name={planMarks[entry.status]} size={15} />
+              <span class="sr-only">{planStatusLabels[entry.status]}:</span>
             </span>
             <span class="min-w-0 break-words">{entry.content}</span>
           </li>

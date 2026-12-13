@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import DOMPurify from "dompurify";
+import { describe, expect, it, vi } from "vitest";
 import { renderMarkdownBlocks } from "./markdown";
 
 const renderMarkdown = (source: string): string => renderMarkdownBlocks(source).join("");
@@ -40,5 +41,46 @@ describe("renderMarkdown", () => {
     expect(link?.getAttribute("href")).toBe("https://example.com");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("keeps a raw HTML element spanning blank lines in one block", () => {
+    const blocks = renderMarkdownBlocks(
+      "Intro\n\n<details>\n<summary>More</summary>\n\nHidden **text**\n\n</details>\n\nAfter",
+    );
+    expect(blocks).toHaveLength(3);
+    const details = new DOMParser().parseFromString(blocks[1] ?? "", "text/html").querySelector("details");
+    expect(details?.querySelector("summary")?.textContent).toBe("More");
+    expect(details?.querySelector("strong")?.textContent).toBe("text");
+  });
+
+  it("ends a raw HTML block on a closing tag inside a paragraph", () => {
+    const blocks = renderMarkdownBlocks("<details>\n<summary>More</summary>\n\nHidden\n</details>\n\nAfter");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[1]).toBe("<p>After</p>\n");
+  });
+
+  it("renders again only the block that changed", () => {
+    renderMarkdownBlocks("First *cached* block.\n\nSecond");
+    const sanitize = vi.spyOn(DOMPurify, "sanitize");
+    expect(renderMarkdownBlocks("First *cached* block.\n\nSecond block")).toHaveLength(2);
+    expect(sanitize).toHaveBeenCalledTimes(1);
+    sanitize.mockRestore();
+  });
+
+  it("sanitizes a merged HTML block", () => {
+    const html = renderMarkdown('<details>\n<summary>x</summary>\n\n<img src="x" onerror="alert(1)">\n\n</details>');
+    expect(html).toContain("<img");
+    expect(html).not.toContain("onerror");
+  });
+
+  it("leaves out blocks that render to nothing", () => {
+    expect(renderMarkdownBlocks("See [docs].\n\n[docs]: https://example.com\n\n<!-- note -->")).toEqual([
+      '<p>See <a href="https://example.com" target="_blank" rel="noopener noreferrer">docs</a>.</p>\n',
+    ]);
+  });
+
+  it("re-renders a block once a later definition resolves its reference link", () => {
+    expect(renderMarkdown("See [docs].")).not.toContain("<a");
+    expect(renderMarkdown("See [docs].\n\n[docs]: https://example.com")).toContain('href="https://example.com"');
   });
 });

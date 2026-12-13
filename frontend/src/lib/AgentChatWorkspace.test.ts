@@ -154,13 +154,25 @@ describe("AgentChatWorkspace", () => {
     expect(screen.queryByTestId("agent-chat-working")).not.toBeInTheDocument();
   });
 
-  it("copies a message", async () => {
+  it("copies a whole reply, its text around the tool calls", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderWorkspace();
-    emit({ type: "snapshot", snapshot: chatSnapshot() });
-    await fireEvent.click(await screen.findByRole("button", { name: "Copy reply" }));
-    expect(writeText).toHaveBeenCalledWith("Sure.");
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        items: [
+          userMessage(0, "Add mul", "turn-1"),
+          agentMessage(1, "Sure."),
+          editToolCall(2),
+          agentMessage(3, "Done."),
+        ],
+      }),
+    });
+    const copies = await screen.findAllByRole("button", { name: "Copy reply" });
+    expect(copies).toHaveLength(1);
+    await fireEvent.click(copies[0]!);
+    expect(writeText).toHaveBeenCalledWith("Sure.\n\nDone.");
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 

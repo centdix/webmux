@@ -25,6 +25,14 @@ describe("AgentChatToolCall", () => {
     expect(screen.getByText("+ export function mul(a: number, b: number) {")).toBeInTheDocument();
   });
 
+  it("stays open when the call updates after the user expanded it", async () => {
+    const { rerender } = render(AgentChatToolCall, { props: { item: editToolCall(2, { status: "in_progress" }) } });
+    const row = screen.getByRole("button", { name: "Edit math.ts" });
+    await fireEvent.click(row);
+    await rerender({ item: editToolCall(2, { status: "completed" }) });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("shows an unknown tool's raw input and output", async () => {
     render(AgentChatToolCall, { props: { item: unknownToolCall(3) } });
     await fireEvent.click(screen.getByRole("button", { name: "mcp__linear__get_issue" }));

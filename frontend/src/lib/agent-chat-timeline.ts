@@ -7,9 +7,12 @@ export type WorkItem = Extract<AgentChatItem, { type: "tool_call" | "thought" }>
 export interface ItemPlace {
   /** A user message right after another one. */
   stacked: boolean;
-  /** The last of a run of agent messages: the reply's copy action goes there. */
-  endsReply: boolean;
+  /** On the last of a run of agent messages, the whole reply's text: its copy action goes there. */
+  replyText: string | null;
 }
+
+/** The place of an item rendered outside the timeline (a work step, a pinned request). */
+export const loosePlace: ItemPlace = { stacked: false, replyText: null };
 
 /** What the transcript renders, in order. `seq` is the first item's, to tell new rows from history. */
 export type TimelineRow =
@@ -36,6 +39,7 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
   const rows: TimelineRow[] = [];
   const folded = new Set<string>();
   let group: Extract<TimelineRow, { kind: "work" }> | null = null;
+  let reply: string[] = [];
   let messageIndex = 0;
   for (const item of items) {
     if (!isWork(item)) {
@@ -43,10 +47,13 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
       const before = messages[messageIndex - 1];
       const after = messages[messageIndex + 1];
       messageIndex++;
+      if (item.type === "agent_message") reply.push(item.text);
+      const endsReply = item.type === "agent_message" && after?.type !== "agent_message";
       const place = {
         stacked: item.type === "user_message" && before?.type === "user_message",
-        endsReply: item.type === "agent_message" && after?.type !== "agent_message",
+        replyText: endsReply ? reply.join("\n\n") : null,
       };
+      if (item.type !== "agent_message" || endsReply) reply = [];
       rows.push({ kind: "item", key: item.id, seq: item.seq, item, place });
       continue;
     }
@@ -64,6 +71,44 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
     rows.push(group);
   }
   return rows;
+}
+
+function sameRow(a: TimelineRow, b: TimelineRow): boolean {
+  if (a.kind === "item" && b.kind === "item") {
+    return (
+      a.item === b.item &&
+      a.seq === b.seq &&
+      a.place.stacked === b.place.stacked &&
+      a.place.replyText === b.place.replyText
+    );
+  }
+  if (a.kind === "work" && b.kind === "work") {
+    return (
+      a.seq === b.seq &&
+      a.fold === b.fold &&
+      a.items.length === b.items.length &&
+      a.items.every((item, index) => item === b.items[index])
+    );
+  }
+  if (a.kind === "fold" && b.kind === "fold") return a.seq === b.seq && a.steps === b.steps;
+  return false;
+}
+
+/** `next`, with every row that did not change since `previous` swapped for its previous object:
+ *  the transcript then re-renders only the rows that changed (while a reply streams in, its last). */
+export function reuseRows(previous: TimelineRow[], next: TimelineRow[]): TimelineRow[] {
+  const byKey = new Map(previous.map((row) => [row.key, row]));
+  return next.map((row) => {
+    const old = byKey.get(row.key);
+    return old && sameRow(old, row) ? old : row;
+  });
+}
+
+/** The seq of the last item in `rows`: what was already there when the chat loaded. */
+export function lastSeq(rows: TimelineRow[]): number {
+  const row = rows.at(-1);
+  if (!row) return -1;
+  return row.kind === "work" ? Math.max(...row.items.map((item) => item.seq)) : row.seq;
 }
 
 export type ToolIconName =
