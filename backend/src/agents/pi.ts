@@ -1,10 +1,11 @@
-import { readdir, stat } from "node:fs/promises";
+import { chmod, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
 import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
-import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
+import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
+const PI_ACP_COMMAND_FILENAME = "pi-acp-command.sh";
 
 /** The pi extension lives in the webmux storage dir next to `webmux-agentctl`, and is loaded
  *  with `pi -e`, so nothing is written into the worktree. */
@@ -12,13 +13,18 @@ export function piExtensionPath(webmuxDir: string): string {
   return join(webmuxDir, PI_EXTENSION_FILENAME);
 }
 
-/** pi has no permission prompts, so `yolo` needs no flag. The webmux extension is loaded
- *  with `-e` from the storage dir that holds `runtimeEnvPath` (reachable in containers too). */
+/** The flags webmux runs pi with, in the TUI and in chat: the webmux extension, loaded with `-e`
+ *  from the storage dir, and the system prompt, read from its file when pi starts. */
+function piWebmuxFlags(webmuxDir: string, systemPromptPath: string | null | undefined): string {
+  const extension = ` -e ${quoteShell(piExtensionPath(webmuxDir))}`;
+  const systemPrompt = systemPromptPath ? ` --append-system-prompt ${shellFileContents(systemPromptPath)}` : "";
+  return `${extension}${systemPrompt}`;
+}
+
+/** pi has no permission prompts, so `yolo` needs no flag. The storage dir is the one holding
+ *  `runtimeEnvPath` (reachable in containers too). */
 function buildPiInvocation(input: BuiltInLaunchInput): string {
-  const extension = ` -e ${quoteShell(piExtensionPath(dirname(input.runtimeEnvPath)))}`;
-  const systemPrompt = input.systemPromptPath
-    ? ` --append-system-prompt ${shellFileContents(input.systemPromptPath)}`
-    : "";
+  const flags = piWebmuxFlags(dirname(input.runtimeEnvPath), input.systemPromptPath);
   const promptArg = input.prompt ? ` ${quoteShell(input.prompt)}` : "";
   const pin = input.pinSessionId ? ` --session-id ${quoteShell(input.pinSessionId)}` : "";
 
@@ -29,7 +35,18 @@ function buildPiInvocation(input: BuiltInLaunchInput): string {
   } else if (input.launchMode === "resume") {
     session = input.resumeConversationId ? ` --session ${quoteShell(input.resumeConversationId)}` : " --continue";
   }
-  return `pi${extension}${systemPrompt}${session}${promptArg}`;
+  return `pi${flags}${session}${promptArg}`;
+}
+
+/** pi-acp runs `$PI_ACP_PI_COMMAND --mode rpc ...` with fixed args, so chat points it at a wrapper that
+ *  adds the TUI's flags. pi has no permission prompts, so `yolo` changes nothing. `PI_SKIP_VERSION_CHECK`
+ *  keeps pi-acp from asking npm for a newer pi on every `session/new`. */
+async function piAcpLaunchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>> {
+  const wrapperPath = join(input.webmuxDir, PI_ACP_COMMAND_FILENAME);
+  const flags = piWebmuxFlags(input.webmuxDir, input.systemPromptPath);
+  await Bun.write(wrapperPath, `#!/bin/sh\nexec ${quoteShell(input.cliPath)}${flags} "$@"\n`);
+  await chmod(wrapperPath, 0o755);
+  return { PI_ACP_PI_COMMAND: wrapperPath, PI_SKIP_VERSION_CHECK: "1" };
 }
 
 /** pi stores sessions under `<agent dir>/sessions/--<cwd with separators as dashes>--/`. */
@@ -138,7 +155,19 @@ export const piAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: null,
-  acp: null,
+  acp: {
+    launch: {
+      kind: "package",
+      adapterPackage: "pi-acp",
+      adapterEntry: "dist/index.js",
+      cliPathEnv: "PI_ACP_PI_COMMAND",
+    },
+    // pi-acp 0.0.36's stated floor (its README).
+    minCliVersion: "0.99.0",
+    yoloMode: null,
+    systemPrompt: "launchEnv",
+    launchEnv: piAcpLaunchEnv,
+  },
   supportsPinnedSessionId: true,
   buildCommand: buildPiInvocation,
   generatedArtifactExcludes: [],

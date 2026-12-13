@@ -187,12 +187,12 @@ describe("adapters", () => {
     }
   });
 
-  it("only claude, codex and opencode chat over ACP", () => {
+  it("only claude, codex, opencode and pi chat over ACP", () => {
     expect(
       Object.values(AGENT_ADAPTERS)
         .filter((adapter) => adapter.acp)
         .map((adapter) => adapter.id),
-    ).toEqual(["claude", "codex", "opencode"]);
+    ).toEqual(["claude", "codex", "opencode", "pi"]);
   });
 });
 
