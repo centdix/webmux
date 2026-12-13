@@ -66,10 +66,10 @@ export async function resolveAcpWorktreeTarget(input: {
 
   const adapter = getAgentAdapter(input.agent);
   if (!adapter.acp) return err(409, `${adapter.label} has no ACP adapter`);
-  // The same session id as the TUI (D2): the one saved for the worktree, else the newest on disk.
-  const saved =
+  // The same session id as the TUI (D2): the one saved for the worktree, which a switch to chat records. Not
+  // the newest on disk: sessions are kept by path, so a new worktree at an old path would load another's.
+  const sessionId =
     meta.conversation?.provider === conversationProvider(input.agent) ? conversationSessionId(meta.conversation) : null;
-  const sessionId = saved ?? (await adapter.listSessionIds(input.worktreePath))[0] ?? null;
 
   return ok({
     worktreeId: input.worktreeId,
