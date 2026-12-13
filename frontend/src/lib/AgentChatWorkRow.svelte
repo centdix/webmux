@@ -8,21 +8,27 @@
   let {
     icon,
     label,
+    meta = null,
     mono = false,
     live = false,
     failed = false,
     peek = false,
     open = $bindable(false),
+    ontoggle,
     children,
   }: {
     icon: ToolIconName;
     label: string;
+    /** Muted text after the label (a subagent's type and step count). */
+    meta?: string | null;
     mono?: boolean;
     /** The work is in progress: the label shimmers. */
     live?: boolean;
     failed?: boolean;
     peek?: boolean;
     open?: boolean;
+    /** The user opened or closed the row. */
+    ontoggle?: (open: boolean) => void;
     children: Snippet;
   } = $props();
 
@@ -33,6 +39,7 @@
   function toggle(): void {
     toggled = true;
     open = !open;
+    ontoggle?.(open);
   }
 </script>
 
@@ -52,6 +59,9 @@
           : 'text-muted transition-colors group-hover/row:text-primary'}"
       title={label}>{label}</span
     >
+    {#if meta}
+      <span class="shrink-0 text-xs text-muted/70 tabular-nums">{meta}</span>
+    {/if}
     {#if failed}
       <ChatIcon name="x" size={14} class="text-danger" />
     {/if}

@@ -1,4 +1,4 @@
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   answerAgentChatElicitation,
   answerAgentChatPermission,
@@ -7,11 +7,20 @@ import {
   connectAgentChatStream,
   editAgentChatQueuedMessage,
   fetchAgentChatHistory,
+  fetchAgentChatSubagent,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
 } from "./api";
-import { applyAgentChatEvent, olderHistoryCursor, prependAgentChatHistory } from "./agent-chat";
+import {
+  applyAgentChatEvent,
+  applySubagentEvent,
+  mergeSubagentPage,
+  olderHistoryCursor,
+  prependAgentChatHistory,
+  type SubagentLoad,
+  type SubagentSteps,
+} from "./agent-chat";
 import type { AgentChatElicitationAnswerRequest, AgentChatSendMode, AgentChatSnapshot } from "./types";
 import { errorMessage } from "./utils";
 
@@ -27,6 +36,10 @@ export class AgentChatStore {
   sending = $state(false);
   /** Permission and question ids whose answer is in flight. */
   readonly answering = new SvelteSet<string>();
+  /** The steps of the subagents opened in this epoch, or whose steps the stream brought since. */
+  subagentSteps = $state.raw<SubagentSteps>({});
+  /** Where the fetch of each subagent's steps stands this epoch, by launching tool call id. */
+  readonly subagentLoads = new SvelteMap<string, SubagentLoad>();
 
   /** Queued message ids whose send-now is in flight: a second click must not send it twice. */
   readonly #sendingQueued = new Set<string>();
@@ -61,6 +74,8 @@ export class AgentChatStore {
           this.error = null;
         }
         this.chat = applyAgentChatEvent(this.chat, event);
+        this.subagentSteps = applySubagentEvent(this.subagentSteps, event);
+        if (event.type === "snapshot") this.subagentLoads.clear();
       },
       onError: (message) => {
         this.error = message;
@@ -90,6 +105,32 @@ export class AgentChatStore {
       this.error = errorMessage(error);
     } finally {
       this.loadingOlder = false;
+    }
+  }
+
+  /** Fetch the steps of the subagent `toolCallId` launched, once per epoch (the stream keeps them current),
+   *  or again after a failed fetch. */
+  async loadSubagent(toolCallId: string): Promise<void> {
+    const epoch = this.chat?.epoch;
+    const load = this.subagentLoads.get(toolCallId);
+    if (!epoch || (load !== undefined && load !== "failed")) return;
+    this.subagentLoads.set(toolCallId, "loading");
+    try {
+      const page = await fetchAgentChatSubagent(this.project, this.worktreeId, toolCallId);
+      // A snapshot came meanwhile and started the epoch's loads over.
+      if (this.chat?.epoch !== epoch) return;
+      // The server is ahead: its snapshot is on the way.
+      if (page.epoch !== epoch) {
+        this.subagentLoads.delete(toolCallId);
+        return;
+      }
+      this.subagentSteps = {
+        ...this.subagentSteps,
+        [toolCallId]: mergeSubagentPage(this.subagentSteps[toolCallId], page.items),
+      };
+      this.subagentLoads.set(toolCallId, page.hasMore ? "truncated" : "loaded");
+    } catch {
+      if (this.chat?.epoch === epoch) this.subagentLoads.set(toolCallId, "failed");
     }
   }
 

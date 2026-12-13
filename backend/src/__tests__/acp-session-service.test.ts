@@ -9,6 +9,7 @@ import {
   type AcpTurnMarkerStore,
   type AcpWorktreeTarget,
   AcpSessionService,
+  SUBAGENT_TEXT_THROTTLE_MS,
 } from "../services/acp-session-service";
 import { MAX_QUEUED_MESSAGES } from "../services/acp-message-queue";
 import { FakeAcpAgent } from "./fake-acp-agent";
@@ -339,6 +340,140 @@ describe("AcpSessionService", () => {
     expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
       { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/7" },
     ]);
+  });
+
+  it("streams a subagent's steps apart from the transcript, keeps its permission pending in view, and reports its PR", async () => {
+    const { service, agent, runtimeEvents, events } = setup();
+    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Open the PR",
+        kind: "think",
+        status: "in_progress",
+        rawInput: { description: "Open the PR", subagent_type: "general-purpose" },
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c1",
+        title: "gh pr create --fill",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "gh pr create --fill" },
+        ...sub,
+      });
+      await context.client.request("session/request_permission", {
+        sessionId: context.sessionId,
+        toolCall: { toolCallId: "c1", title: "gh pr create --fill", kind: "execute" },
+        options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+      });
+      await context.update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "https://github.com/o/r/pull/8" } }],
+        ...sub,
+      });
+      await context.update({ sessionUpdate: "tool_call_update", toolCallId: "agent-1", status: "completed" });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "open a PR with a subagent");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    const waiting = service.snapshot(WORKTREE);
+    expect(waiting?.items.map((item) => item.id)).toEqual([
+      expect.stringMatching(/^user:/),
+      "tool:agent-1",
+      expect.any(String),
+    ]);
+    expect(waiting?.pending).toMatchObject([{ type: "permission_request", toolCallId: "c1", status: "pending" }]);
+    expect(waiting?.items[1]).toMatchObject({ subagent: { steps: 1, currentStep: "gh pr create --fill" } });
+
+    const requestId = waiting?.pending[0]?.id ?? "";
+    expect(service.answerPermission(WORKTREE, requestId, "allow").ok).toBe(true);
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+
+    expect(events.some((event) => event.type === "item" && event.item.id === "tool:c1")).toBe(false);
+    expect(events.filter((event) => event.type === "subagent_item").at(-1)).toMatchObject({
+      parentToolCallId: "agent-1",
+      item: { id: "tool:c1", status: "completed" },
+    });
+    expect(service.subagent(WORKTREE, "agent-1")).toMatchObject({
+      ok: true,
+      data: { epoch: expect.any(String), items: [{ id: "tool:c1" }], hasMore: false },
+    });
+    expect(service.subagent(WORKTREE, "unknown")).toMatchObject({ ok: true, data: { items: [], hasMore: false } });
+    expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
+      { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/8" },
+    ]);
+  });
+
+  it("sends a subagent's text whole and coalesced, before its next step and at the turn's end", async () => {
+    const { service, agent, events } = setup();
+    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
+    agent.onPrompt = async (context) => {
+      const say = (text: string): Promise<void> =>
+        context.update({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text },
+          messageId: "m1",
+          ...sub,
+        });
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Look",
+        kind: "think",
+        status: "in_progress",
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await say("a");
+      await say("b");
+      await say("c");
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c1",
+        title: "ls",
+        kind: "execute",
+        status: "in_progress",
+        ...sub,
+      });
+      await say("d");
+      await say("e");
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "go");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    const subagentEvents = events.flatMap((event) =>
+      event.type === "subagent_item"
+        ? [event.item.type === "agent_message" ? `text:${event.item.text}` : event.item.id]
+        : event.type === "subagent_summary"
+          ? [`summary:${event.subagent.steps}`]
+          : [],
+    );
+    expect(subagentEvents).toEqual(["text:abc", "tool:c1", "summary:1", "text:abcde"]);
+  });
+
+  it("flushes a subagent's held text after the throttle window", async () => {
+    const { service, agent, events } = setup();
+    let release: () => void = () => {};
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "thinking" },
+        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
+      });
+      await new Promise<void>((resolve) => (release = resolve));
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "go");
+    await until(() => events.some((event) => event.type === "subagent_item"), SUBAGENT_TEXT_THROTTLE_MS * 8);
+    expect(events.find((event) => event.type === "subagent_item")).toMatchObject({
+      item: { type: "thought", text: "thinking" },
+    });
+    release();
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
   });
 
   it("starts a yolo profile's session in the adapter's bypass mode", async () => {
@@ -1086,6 +1221,46 @@ describe("AcpSessionService steer and queue", () => {
     expect(markers.markers.get(makeTarget().gitDir)?.turnId).toBe(next ?? "");
     release();
     await until(() => markers.markers.size === 0);
+  });
+
+  it("sends a subagent's held text before the queued turn that drains at the turn's end", async () => {
+    const agent = new FakeAcpAgent();
+    let release: () => void = () => {};
+    agent.onPrompt = async (context) => {
+      if (agent.prompts.length > 1) return "end_turn";
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Look",
+        kind: "think",
+        status: "in_progress",
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await context.update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "found it" },
+        messageId: "m1",
+        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
+      });
+      return await new Promise<"end_turn">((resolve) => {
+        release = () => resolve("end_turn");
+      });
+    };
+    const { service, events } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    await service.send(WORKTREE, "next", "queue");
+    release();
+    await until(() => agent.prompts.length === 2 && !session(service).running);
+
+    const order = events.flatMap((event) =>
+      event.type === "subagent_item" && event.item.type === "agent_message"
+        ? [`subagent:${event.item.text}`]
+        : event.type === "item" && event.item.type === "user_message"
+          ? [`user:${event.item.text}`]
+          : [],
+    );
+    expect(order).toEqual(["user:work", "subagent:found it", "user:next"]);
   });
 
   it("ends a drained turn that could not start as a failed turn, holding the rest of the queue", async () => {

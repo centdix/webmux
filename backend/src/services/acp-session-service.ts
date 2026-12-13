@@ -132,9 +132,19 @@ interface AcpWorktreeSession {
   pending: Map<string, PendingRequest>;
   idleTimer: ReturnType<typeof setTimeout> | null;
   reportedPrToolCalls: Set<string>;
+  /** The latest state of the subagent messages and thoughts being written, not sent yet, by launch and item id. */
+  heldSubagentText: Map<string, SubagentItemChange>;
+  subagentTextTimer: ReturnType<typeof setTimeout> | null;
 }
 
+type SubagentItemChange = Extract<AgentChatChange, { type: "subagent_item" }>;
+
+/** A subagent's message or thought being written is sent whole, at most this often. */
+export const SUBAGENT_TEXT_THROTTLE_MS = 250;
+
 export const AGENT_CHAT_PAGE_SIZE = 50;
+/** How many of a subagent's newest steps the subagent route returns by default. */
+export const AGENT_CHAT_SUBAGENT_PAGE_SIZE = 200;
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 const CLIENT_CAPABILITIES: ClientCapabilities = {
@@ -231,6 +241,17 @@ export class AcpSessionService {
     const session = this.sessions.get(worktreeId);
     if (!session) return err(409, "The chat is not attached: attach it first");
     return ok({ epoch: session.projection.epoch, ...session.projection.page(before, limit) });
+  }
+
+  /** The newest steps of the subagent the tool call `toolCallId` launched. */
+  subagent(
+    worktreeId: string,
+    toolCallId: string,
+    limit: number = AGENT_CHAT_SUBAGENT_PAGE_SIZE,
+  ): WorktreeConversationResult<AgentChatHistoryResponse> {
+    const session = this.sessions.get(worktreeId);
+    if (!session) return err(409, "The chat is not attached: attach it first");
+    return ok({ epoch: session.projection.epoch, ...session.projection.subagentPage(toolCallId, limit) });
   }
 
   subscribe(worktreeId: string, listener: AgentChatListener): () => void {
@@ -524,6 +545,8 @@ export class AcpSessionService {
       pending: new Map(),
       idleTimer: null,
       reportedPrToolCalls: new Set(),
+      heldSubagentText: new Map(),
+      subagentTextTimer: null,
     };
     this.sessions.set(worktreeId, created);
     return ok(created);
@@ -830,6 +853,7 @@ export class AcpSessionService {
     session.turnId = null;
     session.lastStopReason = stopReason;
     session.projection.endTurn();
+    this.flushSubagentText(session);
     this.cancelPending(session);
     // A turn cut by the adapter dying (or by a shutdown) keeps its marker: the next load shows it interrupted.
     const adapterDied = adapter.signal.aborted || session.adapter !== adapter;
@@ -889,6 +913,7 @@ export class AcpSessionService {
         });
     }
     await session.stopping;
+    this.flushSubagentText(session);
     this.publishSession(session);
   }
 
@@ -916,7 +941,7 @@ export class AcpSessionService {
 
   private reportOpenedPrs(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
     for (const change of changes) {
-      if (change.type !== "item" || change.item.type !== "tool_call") continue;
+      if ((change.type !== "item" && change.type !== "subagent_item") || change.item.type !== "tool_call") continue;
       if (session.reportedPrToolCalls.has(change.item.toolCallId)) continue;
       const opened = findOpenedPr(change.item);
       if (!opened) continue;
@@ -963,9 +988,30 @@ export class AcpSessionService {
 
   private publish(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
     for (const change of changes) {
+      if (change.type === "subagent_item" && (change.item.type === "agent_message" || change.item.type === "thought")) {
+        this.holdSubagentText(session, change);
+        continue;
+      }
+      // The text a subagent wrote before this change of it goes first.
+      if (change.type === "subagent_item" || change.type === "subagent_summary") this.flushSubagentText(session);
       if (change.type === "session") this.publishSession(session);
       else this.broadcast(session, change);
     }
+  }
+
+  /** A subagent's text is not streamed as deltas: a client fetching its steps would miss the ones sent
+   *  meanwhile. Each chunk replaces the item whole instead, coalesced to one send per throttle window. */
+  private holdSubagentText(session: AcpWorktreeSession, change: SubagentItemChange): void {
+    session.heldSubagentText.set(`${change.parentToolCallId}\n${change.item.id}`, change);
+    session.subagentTextTimer ??= setTimeout(() => this.flushSubagentText(session), SUBAGENT_TEXT_THROTTLE_MS);
+  }
+
+  private flushSubagentText(session: AcpWorktreeSession): void {
+    if (session.subagentTextTimer !== null) clearTimeout(session.subagentTextTimer);
+    session.subagentTextTimer = null;
+    const held = [...session.heldSubagentText.values()];
+    session.heldSubagentText.clear();
+    for (const change of held) this.broadcast(session, change);
   }
 
   private publishSession(session: AcpWorktreeSession): void {
@@ -973,6 +1019,10 @@ export class AcpSessionService {
   }
 
   private publishSnapshot(session: AcpWorktreeSession): void {
+    // Held text may be of the epoch this snapshot replaces; the snapshot makes clients fetch steps anew.
+    if (session.subagentTextTimer !== null) clearTimeout(session.subagentTextTimer);
+    session.subagentTextTimer = null;
+    session.heldSubagentText.clear();
     this.broadcast(session, { type: "snapshot", snapshot: this.buildSnapshot(session) });
   }
 }

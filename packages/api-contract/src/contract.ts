@@ -13,6 +13,8 @@ import {
   AgentChatSessionSchema,
   AgentChatSetConfigRequestSchema,
   AgentChatSnapshotSchema,
+  AgentChatSubagentParamsSchema,
+  AgentChatSubagentQuerySchema,
 } from "./agent-chat";
 import {
   ActiveChatTurnsResponseSchema,
@@ -124,6 +126,7 @@ export const projectApiPaths = {
   streamAgentsWorktreeConversation: "/ws/agents/worktrees/:id",
   attachAgentChat: "/agents/worktrees/:id/chat/attach",
   fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
+  fetchAgentChatSubagent: "/agents/worktrees/:id/chat/subagents/:toolCallId",
   sendAgentChatMessage: "/agents/worktrees/:id/chat/messages",
   cancelAgentChatTurn: "/agents/worktrees/:id/chat/cancel",
   agentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId",
@@ -267,6 +270,16 @@ export const projectContract = c.router(
       path: projectApiPaths.fetchAgentChatHistory,
       pathParams: WorktreeIdParamsSchema,
       query: AgentChatHistoryQuerySchema,
+      responses: {
+        200: AgentChatHistoryResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchAgentChatSubagent: {
+      method: "GET",
+      path: projectApiPaths.fetchAgentChatSubagent,
+      pathParams: AgentChatSubagentParamsSchema,
+      query: AgentChatSubagentQuerySchema,
       responses: {
         200: AgentChatHistoryResponseSchema,
         ...commonErrorResponses,

@@ -82,6 +82,7 @@ export function editToolCall(seq: number, overrides: Partial<ItemOf<"tool_call">
     locations: [{ path: "/workspace/repo/math.ts", line: null }],
     rawInput: { file_path: "/workspace/repo/math.ts" },
     rawOutput: null,
+    subagent: null,
     ...overrides,
   };
 }
@@ -101,6 +102,47 @@ export function unknownToolCall(seq: number): ItemOf<"tool_call"> {
     locations: [],
     rawInput: { issueId: "ENG-42" },
     rawOutput: "Issue ENG-42: Fix the login form",
+    subagent: null,
+  };
+}
+
+/** A Claude Agent call, shaped after `claude-subagent-load.jsonl`. */
+export function subagentToolCall(seq: number, overrides: Partial<ItemOf<"tool_call">> = {}): ItemOf<"tool_call"> {
+  return {
+    id: "tool:toolu_014Wv3X63LShzB8PzmgNZ7Xp",
+    seq,
+    turnId: "turn-1",
+    type: "tool_call",
+    toolCallId: "toolu_014Wv3X63LShzB8PzmgNZ7Xp",
+    name: "Agent",
+    title: "Inspect repo",
+    kind: "think",
+    status: "in_progress",
+    content: [],
+    locations: [],
+    rawInput: { description: "Inspect repo", subagent_type: "general-purpose" },
+    rawOutput: undefined,
+    subagent: { agentType: "general-purpose", steps: 2, currentStep: "wc -l README.md", report: null },
+    ...overrides,
+  };
+}
+
+export function bashToolCall(seq: number, id: string, title: string): ItemOf<"tool_call"> {
+  return {
+    id: `tool:${id}`,
+    seq,
+    turnId: "turn-1",
+    type: "tool_call",
+    toolCallId: id,
+    name: "Bash",
+    title,
+    kind: "execute",
+    status: "completed",
+    content: [{ type: "text", text: "README.md" }],
+    locations: [],
+    rawInput: { command: title },
+    rawOutput: undefined,
+    subagent: null,
   };
 }
 

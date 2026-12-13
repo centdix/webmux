@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentMessage, chatSnapshot, userMessage } from "../test-fixtures/agent-chat";
+import { agentMessage, bashToolCall, chatSnapshot, userMessage } from "../test-fixtures/agent-chat";
 import type { AgentChatEvent } from "./types";
 
 vi.mock("./api", () => ({
@@ -10,6 +10,7 @@ vi.mock("./api", () => ({
   connectAgentChatStream: vi.fn(),
   editAgentChatQueuedMessage: vi.fn(),
   fetchAgentChatHistory: vi.fn(),
+  fetchAgentChatSubagent: vi.fn(),
   sendAgentChatMessage: vi.fn(),
   sendAgentChatQueuedMessage: vi.fn(),
   setAgentChatConfigOption: vi.fn(),
@@ -22,6 +23,7 @@ import {
   connectAgentChatStream,
   editAgentChatQueuedMessage,
   fetchAgentChatHistory,
+  fetchAgentChatSubagent,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
 } from "./api";
@@ -49,6 +51,72 @@ function emit(event: AgentChatEvent, stream = streams.at(-1)): void {
 }
 
 describe("AgentChatStore", () => {
+  it("fetches a subagent's steps once per epoch and keeps the ones streamed meanwhile", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    let resolvePage: (page: {
+      epoch: string;
+      items: ReturnType<typeof bashToolCall>[];
+      hasMore: boolean;
+    }) => void = () => {};
+    vi.mocked(fetchAgentChatSubagent).mockReturnValue(new Promise((resolve) => (resolvePage = resolve)));
+    const loading = store.loadSubagent("agent-1");
+    expect(store.subagentLoads.get("agent-1")).toBe("loading");
+    emit({ type: "subagent_item", parentToolCallId: "agent-1", item: bashToolCall(1, "b2", "pwd") });
+    resolvePage({ epoch: "epoch-1", items: [bashToolCall(0, "b1", "ls")], hasMore: false });
+    await loading;
+    expect(store.subagentSteps["agent-1"]?.map((item) => item.id)).toEqual(["tool:b1", "tool:b2"]);
+    expect(store.subagentLoads.get("agent-1")).toBe("loaded");
+
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
+
+    emit({ type: "snapshot", snapshot: chatSnapshot({ epoch: "epoch-2" }) });
+    expect(store.subagentSteps).toEqual({});
+    vi.mocked(fetchAgentChatSubagent).mockResolvedValue({ epoch: "epoch-1", items: [], hasMore: false });
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(2);
+    // A page of the old epoch is stale.
+    expect(store.subagentSteps).toEqual({});
+    expect(store.subagentLoads.has("agent-1")).toBe(false);
+  });
+
+  it("still fetches the older steps of a subagent whose newer ones the stream brought first", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    emit({ type: "subagent_item", parentToolCallId: "agent-1", item: bashToolCall(5, "b6", "pwd") });
+    vi.mocked(fetchAgentChatSubagent).mockResolvedValue({
+      epoch: "epoch-1",
+      items: [bashToolCall(4, "b5", "ls"), { ...bashToolCall(5, "b6", "pwd"), status: "in_progress" }],
+      hasMore: true,
+    });
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
+    expect(store.subagentSteps["agent-1"]).toMatchObject([
+      { id: "tool:b5", seq: 4 },
+      { id: "tool:b6", seq: 5, status: "completed" },
+    ]);
+    expect(store.subagentLoads.get("agent-1")).toBe("truncated");
+  });
+
+  it("marks a failed subagent fetch for a retry instead of retrying on its own", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    vi.mocked(fetchAgentChatSubagent).mockRejectedValueOnce(new Error("boom"));
+    await store.loadSubagent("agent-1");
+    expect(store.subagentLoads.get("agent-1")).toBe("failed");
+    expect(store.error).toBeNull();
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchAgentChatSubagent).mockResolvedValue({ epoch: "epoch-1", items: [], hasMore: false });
+    await store.loadSubagent("agent-1");
+    expect(fetchAgentChatSubagent).toHaveBeenCalledTimes(2);
+    expect(store.subagentLoads.get("agent-1")).toBe("loaded");
+  });
+
   it("builds the chat from the snapshot and the events that follow", () => {
     const store = new AgentChatStore("webmux", "wt-1");
     store.connect();

@@ -51,6 +51,8 @@
     <path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16" />
   {:else if name === "list-checks"}
     <path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8" />
+  {:else if name === "bot"}
+    <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
   {:else if name === "copy"}
     <rect width="14" height="14" x="8" y="8" rx="2" />
     <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />

@@ -54,7 +54,76 @@ export function applyAgentChatEvent(state: AgentChatSnapshot | null, event: Agen
       return applyTextDelta(state, event.itemId, event.delta);
     case "session":
       return { ...state, session: event.session };
+    case "subagent_summary": {
+      const index = state.items.findIndex(
+        (entry) => entry.type === "tool_call" && entry.toolCallId === event.parentToolCallId,
+      );
+      const launch = state.items[index];
+      if (launch?.type !== "tool_call") return state;
+      return { ...state, items: state.items.with(index, { ...launch, subagent: event.subagent }) };
+    }
+    case "subagent_item":
+      return state;
   }
+}
+
+/** The steps the client holds of each subagent, by the id of the tool call that launched it. */
+export type SubagentSteps = Record<string, AgentChatItem[]>;
+
+/** The subagents' steps after one stream event. A snapshot starts over: its seqs may be another epoch's. */
+export function applySubagentEvent(steps: SubagentSteps, event: AgentChatEvent): SubagentSteps {
+  switch (event.type) {
+    case "snapshot":
+      return {};
+    case "subagent_item":
+      return { ...steps, [event.parentToolCallId]: upsertBySeq(steps[event.parentToolCallId] ?? [], event.item) };
+    default:
+      return steps;
+  }
+}
+
+/** Where the fetch of a subagent's steps stands; `truncated`: fetched, but older steps were left out. */
+export type SubagentLoad = "loading" | "failed" | "loaded" | "truncated";
+
+const toolStatusRank: Record<Extract<AgentChatItem, { type: "tool_call" }>["status"], number> = {
+  pending: 0,
+  in_progress: 1,
+  completed: 2,
+  failed: 2,
+  interrupted: 2,
+};
+
+/** Whether `a` is a later state of the same step than `b`: text only grows, a call only moves on. */
+function isNewerStep(a: AgentChatItem, b: AgentChatItem): boolean {
+  if ((a.type === "agent_message" || a.type === "thought") && b.type === a.type) return a.text.length > b.text.length;
+  if (a.type === "tool_call" && b.type === "tool_call") return toolStatusRank[a.status] > toolStatusRank[b.status];
+  return false;
+}
+
+/** A fetched page of a subagent's steps merged with the ones the stream brought, in seq order. A step in
+ *  both keeps its newer state; on a tie the streamed one, which may have come after the page was read. */
+export function mergeSubagentPage(current: AgentChatItem[] | undefined, page: AgentChatItem[]): AgentChatItem[] {
+  return (current ?? []).reduce((merged, streamed) => {
+    const fetched = merged.find((entry) => entry.id === streamed.id);
+    return fetched && isNewerStep(fetched, streamed) ? merged : upsertBySeq(merged, streamed);
+  }, page);
+}
+
+/** What a subagent came back with: the report it handed back, else its call's text result. */
+export function subagentResult(item: Extract<AgentChatItem, { type: "tool_call" }>): string | null {
+  if (item.subagent?.report) return item.subagent.report;
+  const text = item.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
+  return text === "" ? null : text;
+}
+
+/** The first line of a subagent's result, for its collapsed row. */
+export function subagentPreview(result: string | null): string | null {
+  const line = result
+    ?.split("\n")
+    .map((entry) => entry.replace(/^[\s#>*-]+/, "").trim())
+    // A replayed Claude result can open with a harness tag (`<tools-used-before-summary>…`).
+    .find((entry) => entry !== "" && !entry.startsWith("```") && !/^<([\w-]+)>.*<\/\1>$/.test(entry));
+  return line ?? null;
 }
 
 /** Older items put in front of the loaded ones. A page from another epoch is stale: dropped. */
