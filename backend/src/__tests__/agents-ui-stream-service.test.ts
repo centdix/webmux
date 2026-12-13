@@ -51,7 +51,7 @@ describe("agents-ui-stream-service", () => {
         { method: "item/reasoning/summaryTextDelta", params: { ...params, delta: "Plan", summaryIndex: 0 } },
         7,
       ),
-    ).toMatchObject({ type: "messageDelta", itemId: "reasoning-1", order: 7, delta: "Plan" });
+    ).toMatchObject({ type: "messageDelta", itemId: "reasoning-1", order: 7, delta: "Plan", kind: "thinking" });
     expect(
       buildAgentsUiMessageDeltaEvent(
         { method: "item/reasoning/summaryPartAdded", params: { ...params, summaryIndex: 0 } },
@@ -64,6 +64,27 @@ describe("agents-ui-stream-service", () => {
         7,
       ),
     ).toMatchObject({ type: "messageDelta", itemId: "reasoning-1", order: 7, delta: "\n" });
+  });
+
+  it("joins object-shaped reasoning summary parts", () => {
+    expect(
+      buildAgentsUiMessageUpsertEvents(
+        {
+          method: "item/completed",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            item: {
+              type: "reasoning",
+              id: "r-1",
+              summary: [{ type: "summary_text", text: "Legacy part" }],
+              content: [],
+            },
+          },
+        },
+        0,
+      ),
+    ).toMatchObject([{ message: { id: "r-1", kind: "thinking", text: "Legacy part" } }]);
   });
 
   it("streams a reasoning item as one thinking message from start to completion", () => {

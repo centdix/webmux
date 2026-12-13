@@ -130,8 +130,8 @@ export interface CodexAppServerWebSearchItem {
 export interface CodexAppServerReasoningItem {
   type: "reasoning";
   id: string;
-  summary: string[];
-  content: string[];
+  summary: unknown[];
+  content: unknown[];
 }
 
 export type CodexAppServerIgnoredItemType =
@@ -268,7 +268,7 @@ export interface CodexAppServerConfigReadParams {
 
 export interface CodexAppServerConfigReadResponse {
   config: {
-    model_reasoning_summary?: CodexAppServerReasoningSummary | null;
+    model_reasoning_summary?: string | null;
   };
 }
 
@@ -432,8 +432,8 @@ const CodexAppServerWebSearchItemSchema: z.ZodType<CodexAppServerWebSearchItem, 
 const CodexAppServerReasoningItemSchema: z.ZodType<CodexAppServerReasoningItem, z.ZodTypeDef, unknown> = z.object({
   type: z.literal("reasoning"),
   id: z.string(),
-  summary: z.array(z.string()).default([]),
-  content: z.array(z.string()).default([]),
+  summary: z.array(z.unknown()).default([]),
+  content: z.array(z.unknown()).default([]),
 });
 const CodexAppServerIgnoredItemSchema: z.ZodType<CodexAppServerIgnoredItem, z.ZodTypeDef, unknown> = z.object({
   type: z.enum([
@@ -552,11 +552,10 @@ const CodexAppServerTurnStartResponseSchema: z.ZodType<CodexAppServerTurnStartRe
   z.object({
     turn: CodexAppServerTurnSchema,
   });
-const CodexAppServerReasoningSummarySchema = z.enum(["auto", "concise", "detailed", "none"]);
 const CodexAppServerConfigReadResponseSchema: z.ZodType<CodexAppServerConfigReadResponse, z.ZodTypeDef, unknown> =
   z.object({
     config: z.object({
-      model_reasoning_summary: CodexAppServerReasoningSummarySchema.nullish(),
+      model_reasoning_summary: z.string().nullish(),
     }),
   });
 const CodexAppServerInitializeResponseSchema = z.object({

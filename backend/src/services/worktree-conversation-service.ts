@@ -13,6 +13,7 @@ import type {
   CodexAppServerPatchApplyStatus,
   CodexAppServerPersonality,
   CodexAppServerReasoningItem,
+  CodexAppServerReasoningSummary,
   CodexAppServerSandboxMode,
   CodexAppServerThread,
   CodexAppServerThreadItem,
@@ -153,6 +154,12 @@ function isDynamicToolCallItem(item: CodexAppServerThreadItem): item is CodexApp
 
 function isWebSearchItem(item: CodexAppServerThreadItem): item is CodexAppServerWebSearchItem {
   return item.type === "webSearch";
+}
+
+const CODEX_REASONING_SUMMARIES: readonly CodexAppServerReasoningSummary[] = ["auto", "concise", "detailed", "none"];
+
+function isCodexReasoningSummary(value: string | null | undefined): value is CodexAppServerReasoningSummary {
+  return CODEX_REASONING_SUMMARIES.some((summary) => summary === value);
 }
 
 function isReasoningItem(item: CodexAppServerThreadItem): item is CodexAppServerReasoningItem {
@@ -673,13 +680,11 @@ export class WorktreeConversationService {
     text: string,
   ): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
     return await this.withResolvedConversation(worktree, true, async ({ thread, launchContext }) => {
-      // turn/start's summary overrides the user's config, and model catalogues can default it to "none".
-      const { config } = await this.deps.appServer.configRead({ cwd: worktree.path });
       const started = await this.deps.appServer.turnStart({
         threadId: thread.id,
         cwd: worktree.path,
         approvalPolicy: launchContext.approvalPolicy,
-        summary: config.model_reasoning_summary ?? "auto",
+        summary: await this.resolveReasoningSummary(worktree.path),
         input: [{ type: "text", text }],
       });
       return ok({
@@ -689,6 +694,17 @@ export class WorktreeConversationService {
         streaming: true,
       });
     });
+  }
+
+  // turn/start's summary overrides the user's config, and model catalogues can default it to "none".
+  private async resolveReasoningSummary(cwd: string): Promise<CodexAppServerReasoningSummary> {
+    try {
+      const { config } = await this.deps.appServer.configRead({ cwd });
+      return isCodexReasoningSummary(config.model_reasoning_summary) ? config.model_reasoning_summary : "auto";
+    } catch (error) {
+      log.warn(`[agents] codex config/read failed, using reasoning summary "auto" cwd=${cwd} error=${String(error)}`);
+      return "auto";
+    }
   }
 
   async interruptWorktreeConversation(

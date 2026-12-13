@@ -522,6 +522,7 @@ export const AgentsUiConversationMessageDeltaEventSchema = z.object({
   itemId: z.string(),
   order: z.number().int().nonnegative(),
   delta: z.string(),
+  kind: AgentsUiConversationMessageKindSchema.optional(),
 });
 
 export const AgentsUiConversationMessageUpsertEventSchema = z.object({

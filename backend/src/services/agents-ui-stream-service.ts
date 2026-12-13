@@ -138,6 +138,7 @@ export function buildAgentsUiMessageDeltaEvent(
     itemId,
     order,
     delta,
+    ...(notification.method.startsWith("item/reasoning/") ? { kind: "thinking" } : {}),
   };
 }
 

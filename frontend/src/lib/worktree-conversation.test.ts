@@ -102,6 +102,21 @@ describe("worktree conversation helpers", () => {
     expect(updated?.activeTurnId).toBe("turn-2");
   });
 
+  it("creates a thinking message when a reasoning delta arrives before its upsert", () => {
+    const updated = applyConversationMessageDelta(makeConversation(), {
+      type: "messageDelta",
+      revision: 1,
+      conversationId: "thread-1",
+      turnId: "turn-2",
+      itemId: "reasoning-2",
+      order: 1,
+      delta: "Planning",
+      kind: "thinking",
+    });
+
+    expect(updated?.messages.at(-1)).toMatchObject({ id: "reasoning-2", kind: "thinking", text: "Planning" });
+  });
+
   it("captures progress when the latest message grows", () => {
     const started = applyConversationMessageDelta(makeConversation(), {
       type: "messageDelta",
