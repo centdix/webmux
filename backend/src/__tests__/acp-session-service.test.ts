@@ -337,6 +337,40 @@ describe("AcpSessionService", () => {
     expect(agent.configCalls).toEqual([{ configId: "mode", value: "plan" }]);
   });
 
+  it("keeps the marker of a turn sent while the previous turn's marker is still being cleared", async () => {
+    const clearGate = deferred();
+    let clearing = false;
+    class SlowClearMarkers extends MemoryTurnMarkers {
+      override async clear(gitDir: string): Promise<void> {
+        clearing = true;
+        await clearGate.promise;
+        await super.clear(gitDir);
+      }
+    }
+    const markers = new SlowClearMarkers();
+    const { service, agent } = setup({ markers });
+    const secondTurn = deferred();
+    let prompts = 0;
+    agent.onPrompt = async () => {
+      prompts += 1;
+      if (prompts === 2) await secondTurn.promise;
+      return "end_turn";
+    };
+
+    await service.send(WORKTREE, "first");
+    await until(() => clearing && service.activity(WORKTREE)?.running === false);
+    const second = service.send(WORKTREE, "second");
+    await Bun.sleep(10);
+    clearGate.resolve();
+    const sent = await second;
+
+    expect(sent.ok).toBe(true);
+    expect(markers.markers.get(makeTarget().gitDir)?.turnId).toBe(sent.ok ? sent.data.turnId : "");
+    secondTurn.resolve();
+    await until(() => service.activity(WORKTREE)?.running === false);
+    expect(markers.markers.size).toBe(0);
+  });
+
   it("stops an idle adapter and reloads the session on the next message", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 30 });
     await service.send(WORKTREE, "first");

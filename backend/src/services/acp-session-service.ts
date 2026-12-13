@@ -24,6 +24,7 @@ import type {
 import { type AcpAdapterConnection, type AcpAdapterLauncher, createAcpClientApp } from "../adapters/acp-process";
 import type { AgentAcpSpec } from "../agents/types";
 import type { RuntimeEvent } from "../domain/events";
+import { createKeyedSerializer } from "../lib/async";
 import { log } from "../lib/log";
 import {
   AcpChatProjection,
@@ -129,6 +130,9 @@ export class AcpSessionService {
   private readonly listeners = new Map<string, Set<AgentChatListener>>();
   private readonly idleTimeoutMs: number;
   private shuttingDown = false;
+  /** Marker writes and clears of one worktree, in order: a turn's clear must not land after the next
+   *  turn's write. */
+  private readonly serializeMarker = createKeyedSerializer();
 
   constructor(private readonly deps: AcpSessionServiceDependencies) {
     this.idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
@@ -185,11 +189,8 @@ export class AcpSessionService {
     this.publish(session, session.projection.beginTurn(turnId, text));
     this.publishSession(session);
     this.emit(session, { type: "agent_status_changed", lifecycle: "running" });
-    await this.deps.turnMarkers.write(session.target.gitDir, {
-      sessionId,
-      turnId,
-      startedAt: new Date().toISOString(),
-    });
+    const marker = { sessionId, turnId, startedAt: new Date().toISOString() };
+    await this.serializeMarker(session.target.gitDir, () => this.deps.turnMarkers.write(session.target.gitDir, marker));
 
     adapter.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }).then(
       (response) => this.finishTurn(session, turnId, response.stopReason, null, adapter),
@@ -288,9 +289,10 @@ export class AcpSessionService {
     if (adapter && sessionId && session.turnId !== null) {
       await adapter.agent.notify("session/cancel", { sessionId }).catch(() => {});
     }
+    const turnId = session.turnId;
     session.turnId = null;
     await this.stopAdapter(session, "stopped", null);
-    await this.deps.turnMarkers.clear(session.target.gitDir);
+    await this.clearTurnMarker(session, turnId);
   }
 
   /** Server shutdown: cancel the turns in flight, kill every adapter. Turn markers are kept,
@@ -572,11 +574,23 @@ export class AcpSessionService {
     if (failure !== null && !adapterDied) {
       this.publish(session, [session.projection.addNotice("error", `The turn failed: ${failure}`)]);
     }
-    if (!this.shuttingDown && !adapterDied) await this.deps.turnMarkers.clear(session.target.gitDir);
+    if (!this.shuttingDown && !adapterDied) await this.clearTurnMarker(session, turnId);
     this.publishSession(session);
     if (failure === null) this.emit(session, { type: "agent_stopped" });
     else this.emit(session, { type: "runtime_error", message: failure });
     this.scheduleIdle(session);
+  }
+
+  /** Clear the marker of turn `turnId`, or with null any marker no live turn owns (a turn cut before a
+   *  restart). A marker another turn wrote since is kept. */
+  private async clearTurnMarker(session: AcpWorktreeSession, turnId: string | null): Promise<void> {
+    const { gitDir, worktreeId } = session.target;
+    await this.serializeMarker(gitDir, async () => {
+      const marker = await this.deps.turnMarkers.read(gitDir);
+      if (!marker) return;
+      if (turnId !== null ? marker.turnId !== turnId : this.sessions.get(worktreeId)?.turnId === marker.turnId) return;
+      await this.deps.turnMarkers.clear(gitDir);
+    });
   }
 
   private handleAdapterClosed(session: AcpWorktreeSession, adapter: AcpAdapterConnection): void {
