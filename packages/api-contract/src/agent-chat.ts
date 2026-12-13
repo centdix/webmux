@@ -84,6 +84,20 @@ export const AgentChatElicitationFieldSchema = z.object({
 export const AgentChatElicitationValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 export const AgentChatElicitationContentSchema = z.record(AgentChatElicitationValueSchema);
 
+/** A tool call that launched a subagent (Claude's Agent/Task). Its own steps are not transcript items:
+ *  they arrive as `subagent_item` events and load with the subagent route. The call's `title` is the
+ *  subagent's description and its `status` the subagent's. */
+export const AgentChatSubagentSchema = z.object({
+  /** The kind of subagent the agent asked for (Claude's `subagent_type`). */
+  agentType: z.string().nullable(),
+  /** The subagent's tool calls so far. */
+  steps: z.number().int().nonnegative(),
+  /** The title of the subagent's latest tool call while it runs; null when none runs. */
+  currentStep: z.string().nullable(),
+  /** The report the subagent handed back (Claude's SubagentHandback), when its call's result does not hold it. */
+  report: z.string().nullable(),
+});
+
 const itemBase = {
   /** Stable within an epoch: `user:…`, `agent:…`, `tool:<toolCallId>`, a request id, … */
   id: z.string(),
@@ -115,6 +129,8 @@ export const AgentChatItemSchema = z.discriminatedUnion("type", [
     locations: z.array(AgentChatToolLocationSchema),
     rawInput: z.unknown(),
     rawOutput: z.unknown(),
+    /** Set when the call launched a subagent. */
+    subagent: AgentChatSubagentSchema.nullable(),
   }),
   /** The agent's current plan for the turn; replaced in place on every update. */
   z.object({
@@ -258,6 +274,16 @@ export const AgentChatHistoryResponseSchema = z.object({
   hasMore: z.boolean(),
 });
 
+/** `limit`: how many of the subagent's newest items to return. */
+export const AgentChatSubagentQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+export const AgentChatSubagentParamsSchema = z.object({
+  id: z.string().min(1),
+  toolCallId: z.string().min(1),
+});
+
 /** The longest chat message accepted, sent or queued. */
 export const AGENT_CHAT_MESSAGE_MAX_LENGTH = 100_000;
 
@@ -318,6 +344,15 @@ export const AgentChatEventSchema = z.discriminatedUnion("type", [
   /** Text appended to an `agent_message` or `thought` already sent. */
   z.object({ type: z.literal("text_delta"), itemId: z.string(), delta: z.string() }),
   z.object({ type: z.literal("session"), session: AgentChatSessionSchema }),
+  /** A new item of the subagent launched by the tool call `parentToolCallId`, or its new full state. */
+  z.object({ type: z.literal("subagent_item"), parentToolCallId: z.string(), item: AgentChatItemSchema }),
+  /** Text appended to a subagent's `agent_message` or `thought` already sent. */
+  z.object({
+    type: z.literal("subagent_text_delta"),
+    parentToolCallId: z.string(),
+    itemId: z.string(),
+    delta: z.string(),
+  }),
 ]);
 
 export type AgentChatAgent = z.infer<typeof AgentChatAgentSchema>;
@@ -332,6 +367,8 @@ export type AgentChatElicitationOption = z.infer<typeof AgentChatElicitationOpti
 export type AgentChatElicitationField = z.infer<typeof AgentChatElicitationFieldSchema>;
 export type AgentChatElicitationValue = z.infer<typeof AgentChatElicitationValueSchema>;
 export type AgentChatElicitationContent = z.infer<typeof AgentChatElicitationContentSchema>;
+export type AgentChatSubagent = z.infer<typeof AgentChatSubagentSchema>;
+export type AgentChatSubagentQuery = z.infer<typeof AgentChatSubagentQuerySchema>;
 export type AgentChatItem = z.infer<typeof AgentChatItemSchema>;
 export type AgentChatConfigSelectOption = z.infer<typeof AgentChatConfigSelectOptionSchema>;
 export type AgentChatConfigOption = z.infer<typeof AgentChatConfigOptionSchema>;

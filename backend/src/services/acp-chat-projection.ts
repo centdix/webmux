@@ -21,6 +21,7 @@ import type {
   AgentChatElicitationValue,
   AgentChatItem,
   AgentChatPlanEntry,
+  AgentChatSubagent,
   AgentChatToolContent,
 } from "@webmux/api-contract";
 import { isRecord } from "../lib/type-guards";
@@ -28,7 +29,11 @@ import { isRecord } from "../lib/type-guards";
 /** What one input changed in the projection, in the order to send it. `session`: the
  *  session-level state (config options, commands) changed. */
 export type AgentChatChange =
-  { type: "item"; item: AgentChatItem } | { type: "text_delta"; itemId: string; delta: string } | { type: "session" };
+  | { type: "item"; item: AgentChatItem }
+  | { type: "text_delta"; itemId: string; delta: string }
+  | { type: "subagent_item"; parentToolCallId: string; item: AgentChatItem }
+  | { type: "subagent_text_delta"; parentToolCallId: string; itemId: string; delta: string }
+  | { type: "session" };
 
 type ItemOf<T extends AgentChatItem["type"]> = Extract<AgentChatItem, { type: T }>;
 type ToolCallItem = ItemOf<"tool_call">;
@@ -115,6 +120,32 @@ function readToolName(update: Pick<ToolCallUpdate, "name" | "_meta">): string | 
   if (update.name) return update.name;
   const claudeCode = update._meta?.claudeCode;
   return isRecord(claudeCode) ? readString(claudeCode.toolName) : null;
+}
+
+/** The Agent/Task call whose subagent made this update: Claude stamps `_meta.claudeCode.parentToolUseId` on
+ *  every update of a subagent when the client does not take subagents as sessions of their own. */
+function readParentToolUseId(update: SessionUpdate): string | null {
+  const claudeCode = "_meta" in update ? update._meta?.claudeCode : undefined;
+  return isRecord(claudeCode) ? readString(claudeCode.parentToolUseId) : null;
+}
+
+/** Claude's tools that launch a subagent. */
+const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
+/** The tool a Claude subagent hands its report back with: its result is the subagent's, not a step. */
+const SUBAGENT_HANDBACK_TOOL = "SubagentHandback";
+
+function emptySubagent(agentType: string | null): AgentChatSubagent {
+  return { agentType, steps: 0, currentStep: null, report: null };
+}
+
+/** A launch call's summary, with the subagent type its input names (Claude's `subagent_type`). */
+function withAgentType(subagent: AgentChatSubagent | null, rawInput: unknown): AgentChatSubagent {
+  const agentType = (isRecord(rawInput) ? readString(rawInput.subagent_type) : null) ?? subagent?.agentType ?? null;
+  return subagent ? { ...subagent, agentType } : emptySubagent(agentType);
+}
+
+function isRunning(status: ToolCallItem["status"]): boolean {
+  return status === "pending" || status === "in_progress";
 }
 
 /** The diff an edit call's `rawInput` describes, for agents that send none: opencode's `write`
@@ -325,6 +356,57 @@ export function findOpenedPr(item: AgentChatItem): { url: string | null } | null
 const CLAUDE_INTERRUPT_MARKER = /^\[Request interrupted by user( for tool use)?\]$/;
 const CLAUDE_INTERRUPT_REPLY = "No response requested.";
 
+/** One list of items in seq order: the transcript, or the steps of one subagent. */
+class ItemLog {
+  readonly items: AgentChatItem[] = [];
+  private readonly positions = new Map<string, number>();
+
+  /** null for the transcript; for a subagent's steps, the tool call that launched it. */
+  constructor(readonly parentToolCallId: string | null) {}
+
+  get(id: string): AgentChatItem | null {
+    const position = this.positions.get(id);
+    return position === undefined ? null : (this.items[position] ?? null);
+  }
+
+  find<T extends AgentChatItem["type"]>(id: string, type: T): ItemOf<T> | null {
+    const item = this.get(id);
+    return item && isItemType(item, type) ? item : null;
+  }
+
+  push(draft: ItemDraft): AgentChatChange {
+    const item: AgentChatItem = { ...draft, seq: this.items.length };
+    this.positions.set(item.id, this.items.length);
+    this.items.push(item);
+    return this.itemChange(item);
+  }
+
+  replace(item: AgentChatItem): AgentChatChange {
+    const position = this.positions.get(item.id);
+    if (position !== undefined) this.items[position] = item;
+    return this.itemChange(item);
+  }
+
+  textDelta(itemId: string, delta: string): AgentChatChange {
+    return this.parentToolCallId === null
+      ? { type: "text_delta", itemId, delta }
+      : { type: "subagent_text_delta", parentToolCallId: this.parentToolCallId, itemId, delta };
+  }
+
+  /** Up to `limit` items before `before` (a seq), oldest first; the newest page when `before` is null. */
+  page(before: number | null, limit: number): AgentChatPage {
+    const end = Math.min(before ?? this.items.length, this.items.length);
+    const start = Math.max(0, end - limit);
+    return { items: this.items.slice(start, end), hasMore: start > 0 };
+  }
+
+  private itemChange(item: AgentChatItem): AgentChatChange {
+    return this.parentToolCallId === null
+      ? { type: "item", item }
+      : { type: "subagent_item", parentToolCallId: this.parentToolCallId, item };
+  }
+}
+
 /**
  * The chat of one ACP session, rebuilt from scratch on every `session/load`: the single place
  * where `session/update`, permission requests and elicitations become contract items.
@@ -333,8 +415,11 @@ export class AcpChatProjection {
   readonly epoch: string;
   configOptions: AgentChatConfigOption[] = [];
   commands: AgentChatCommand[] = [];
-  private readonly items: AgentChatItem[] = [];
-  private readonly positions = new Map<string, number>();
+  private readonly log = new ItemLog(null);
+  /** The steps of each subagent, by the id of the tool call that launched it. */
+  private readonly subagentLogs = new Map<string, ItemLog>();
+  /** The launching tool call of each subagent step's tool call; a nested subagent's steps go to the outermost one. */
+  private readonly subagentOfStep = new Map<string, string>();
   private turnId: string | null = null;
   private replaying = false;
   private replayTurns = 0;
@@ -359,9 +444,15 @@ export class AcpChatProjection {
   endReplay(): void {
     this.replaying = false;
     this.turnId = null;
-    for (const item of this.items) {
-      if (item.type === "tool_call" && (item.status === "pending" || item.status === "in_progress")) {
-        this.replace({ ...item, status: "interrupted" });
+    for (const log of [this.log, ...this.subagentLogs.values()]) {
+      for (const item of log.items) {
+        if (item.type === "tool_call" && isRunning(item.status)) {
+          log.replace({
+            ...item,
+            status: "interrupted",
+            subagent: item.subagent && { ...item.subagent, currentStep: null },
+          });
+        }
       }
     }
   }
@@ -401,16 +492,18 @@ export class AcpChatProjection {
     ) {
       return [];
     }
+    const parentToolCallId = readParentToolUseId(update) ?? this.knownStepParent(update);
+    if (parentToolCallId !== null) return this.applySubagentUpdate(parentToolCallId, update);
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         return this.applyUserChunk(update.content, update.messageId ?? null);
       case "agent_message_chunk":
-        return this.applyTextChunk("agent_message", update.content, update.messageId ?? null);
+        return this.applyTextChunk(this.log, "agent_message", update.content, update.messageId ?? null);
       case "agent_thought_chunk":
-        return this.applyTextChunk("thought", update.content, update.messageId ?? null);
+        return this.applyTextChunk(this.log, "thought", update.content, update.messageId ?? null);
       case "tool_call":
       case "tool_call_update":
-        return this.applyToolCall(update);
+        return [this.applyToolCall(this.log, update)];
       case "plan":
         return this.upsertPlan(update.entries, null);
       case "plan_update":
@@ -506,32 +599,96 @@ export class AcpChatProjection {
 
   /** Up to `limit` items before `before` (a seq), oldest first; the newest page when `before` is null. */
   page(before: number | null, limit: number): AgentChatPage {
-    const end = Math.min(before ?? this.items.length, this.items.length);
-    const start = Math.max(0, end - limit);
-    return { items: this.items.slice(start, end), hasMore: start > 0 };
+    return this.log.page(before, limit);
+  }
+
+  /** The newest `limit` steps of the subagent the tool call `toolCallId` launched, oldest first. */
+  subagentPage(toolCallId: string, limit: number): AgentChatPage {
+    return this.subagentLogs.get(toolCallId)?.page(null, limit) ?? { items: [], hasMore: false };
   }
 
   get(id: string): AgentChatItem | null {
-    const position = this.positions.get(id);
-    return position === undefined ? null : (this.items[position] ?? null);
+    return this.log.get(id);
+  }
+
+  private get items(): readonly AgentChatItem[] {
+    return this.log.items;
   }
 
   private find<T extends AgentChatItem["type"]>(id: string, type: T): ItemOf<T> | null {
-    const item = this.get(id);
-    return item && isItemType(item, type) ? item : null;
+    return this.log.find(id, type);
   }
 
   private push(draft: ItemDraft): AgentChatChange {
-    const item: AgentChatItem = { ...draft, seq: this.items.length };
-    this.positions.set(item.id, this.items.length);
-    this.items.push(item);
-    return { type: "item", item };
+    return this.log.push(draft);
   }
 
   private replace(item: AgentChatItem): AgentChatChange {
-    const position = this.positions.get(item.id);
-    if (position !== undefined) this.items[position] = item;
-    return { type: "item", item };
+    return this.log.replace(item);
+  }
+
+  /** A later update of a subagent's tool call that lost its `parentToolUseId`. */
+  private knownStepParent(update: SessionUpdate): string | null {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return null;
+    return this.subagentOfStep.get(update.toolCallId) ?? null;
+  }
+
+  /** An update a subagent made: its messages and tool calls become steps of the call that launched it, never
+   *  transcript items. Its prompt echo and its plan are left out. */
+  private applySubagentUpdate(directParentId: string, update: SessionUpdate): AgentChatChange[] {
+    const parentToolCallId = this.subagentOfStep.get(directParentId) ?? directParentId;
+    let log = this.subagentLogs.get(parentToolCallId);
+    if (!log) {
+      log = new ItemLog(parentToolCallId);
+      this.subagentLogs.set(parentToolCallId, log);
+    }
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+      case "agent_thought_chunk":
+        return this.applyTextChunk(
+          log,
+          update.sessionUpdate === "agent_message_chunk" ? "agent_message" : "thought",
+          update.content,
+          update.messageId ?? null,
+        );
+      case "tool_call":
+      case "tool_call_update": {
+        const handback = readToolName(update) === SUBAGENT_HANDBACK_TOOL;
+        if (handback && directParentId === parentToolCallId) {
+          const message = isRecord(update.rawInput) ? readString(update.rawInput.message) : null;
+          return message === null ? [] : this.updateSubagent(parentToolCallId, { report: message });
+        }
+        this.subagentOfStep.set(update.toolCallId, parentToolCallId);
+        const step = this.applyToolCall(log, update);
+        return [step, ...this.updateSubagent(parentToolCallId, this.summarizeSteps(log))];
+      }
+      default:
+        return [];
+    }
+  }
+
+  private summarizeSteps(log: ItemLog): Pick<AgentChatSubagent, "steps" | "currentStep"> {
+    const calls = log.items.filter((item) => isItemType(item, "tool_call"));
+    const running = calls.findLast((item) => isRunning(item.status));
+    return { steps: calls.length, currentStep: running?.title ?? null };
+  }
+
+  /** The launching call with its subagent summary changed; nothing when it already holds it. A launch the
+   *  projection never saw (its updates came before a reload) starts a generic one. */
+  private updateSubagent(toolCallId: string, changes: Partial<AgentChatSubagent>): AgentChatChange[] {
+    const id = `tool:${toolCallId}`;
+    const started = this.find(id, "tool_call") ? [] : [this.applyToolCall(this.log, { toolCallId })];
+    const call = this.find(id, "tool_call");
+    if (!call) return started;
+    const current = call.subagent ?? emptySubagent(null);
+    const next = { ...current, ...changes };
+    const same =
+      next.agentType === current.agentType &&
+      next.steps === current.steps &&
+      next.currentStep === current.currentStep &&
+      next.report === current.report;
+    if (same && call.subagent) return started;
+    return [...started, this.replace({ ...call, subagent: next })];
   }
 
   private applyUserChunk(content: ContentBlock, messageId: string | null): AgentChatChange[] {
@@ -571,24 +728,32 @@ export class AcpChatProjection {
   }
 
   /** Chunks are grouped by `messageId`; without one, they extend the last item when it is the same kind. */
-  private applyTextChunk(type: TextItemType, content: ContentBlock, messageId: string | null): AgentChatChange[] {
+  private applyTextChunk(
+    log: ItemLog,
+    type: TextItemType,
+    content: ContentBlock,
+    messageId: string | null,
+  ): AgentChatChange[] {
     const text = contentBlockText(content);
-    const last = this.items.at(-1);
+    const last = log.items.at(-1);
     const target = messageId
-      ? this.find(`${type}:${messageId}`, type)
+      ? log.find(`${type}:${messageId}`, type)
       : last && isItemType(last, type) && last.turnId === this.turnId
         ? last
         : null;
     if (target) {
-      this.replace({ ...target, text: target.text + text });
-      return [{ type: "text_delta", itemId: target.id, delta: text }];
+      log.replace({ ...target, text: target.text + text });
+      return [log.textDelta(target.id, text)];
     }
-    return [this.push({ id: `${type}:${messageId ?? this.items.length}`, turnId: this.turnId, type, text })];
+    return [log.push({ id: `${type}:${messageId ?? log.items.length}`, turnId: this.turnId, type, text })];
   }
 
-  private applyToolCall(update: ToolCallUpdate): AgentChatChange[] {
+  private applyToolCall(
+    log: ItemLog,
+    update: Pick<ToolCallUpdate, "toolCallId"> & Partial<ToolCallUpdate>,
+  ): AgentChatChange {
     const id = `tool:${update.toolCallId}`;
-    const existing = this.find(id, "tool_call");
+    const existing = log.find(id, "tool_call");
     // A tool call is unknown until its first update: an update for an unseen one starts a generic block.
     const base: Omit<ToolCallItem, "seq"> = existing ?? {
       id,
@@ -603,13 +768,15 @@ export class AcpChatProjection {
       locations: [],
       rawInput: undefined,
       rawOutput: undefined,
+      subagent: null,
     };
+    const name = readToolName(update) ?? base.name;
     const content = update.content ? convertToolContent(update.content, base.content) : base.content;
     const kind = update.kind ?? base.kind;
     const rawInput = update.rawInput === undefined ? base.rawInput : update.rawInput;
     const next: Omit<ToolCallItem, "seq"> = {
       ...base,
-      name: readToolName(update) ?? base.name,
+      name,
       title: update.title ?? base.title,
       kind,
       status: update.status ?? base.status,
@@ -619,8 +786,9 @@ export class AcpChatProjection {
         : base.locations,
       rawInput,
       rawOutput: update.rawOutput === undefined ? base.rawOutput : update.rawOutput,
+      subagent: name !== null && SUBAGENT_TOOLS.has(name) ? withAgentType(base.subagent, rawInput) : base.subagent,
     };
-    return [existing ? this.replace({ ...next, seq: existing.seq }) : this.push(next)];
+    return existing ? log.replace({ ...next, seq: existing.seq }) : log.push(next);
   }
 
   private upsertPlan(entries: AgentChatPlanEntry[], markdown: string | null): AgentChatChange[] {

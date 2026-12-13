@@ -7,6 +7,8 @@ import {
   AgentChatRequestParamsSchema,
   AgentChatSendRequestSchema,
   AgentChatSetConfigRequestSchema,
+  AgentChatSubagentParamsSchema,
+  AgentChatSubagentQuerySchema,
   AgentsSendMessageRequestSchema,
   projectApiPaths,
 } from "@webmux/api-contract";
@@ -85,6 +87,19 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
           if (!query.ok) return query.response;
           return resultResponse(acpSessions.history(worktreeId, query.data.before, query.data.limit));
         }),
+      ),
+    },
+    [projectApiPaths.fetchAgentChatSubagent]: {
+      GET: paramsRoute(
+        "GET",
+        projectApiPaths.fetchAgentChatSubagent,
+        AgentChatSubagentParamsSchema,
+        ({ id, toolCallId }, req) =>
+          withAcpWorktree(id, async (worktreeId) => {
+            const query = parseQuery(req, AgentChatSubagentQuerySchema);
+            if (!query.ok) return query.response;
+            return resultResponse(acpSessions.subagent(worktreeId, toolCallId, query.data.limit));
+          }),
       ),
     },
     [projectApiPaths.sendAgentChatMessage]: {

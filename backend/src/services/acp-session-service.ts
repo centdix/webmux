@@ -135,6 +135,8 @@ interface AcpWorktreeSession {
 }
 
 export const AGENT_CHAT_PAGE_SIZE = 50;
+/** How many of a subagent's newest steps the subagent route returns by default. */
+export const AGENT_CHAT_SUBAGENT_PAGE_SIZE = 200;
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 const CLIENT_CAPABILITIES: ClientCapabilities = {
@@ -231,6 +233,17 @@ export class AcpSessionService {
     const session = this.sessions.get(worktreeId);
     if (!session) return err(409, "The chat is not attached: attach it first");
     return ok({ epoch: session.projection.epoch, ...session.projection.page(before, limit) });
+  }
+
+  /** The newest steps of the subagent the tool call `toolCallId` launched. */
+  subagent(
+    worktreeId: string,
+    toolCallId: string,
+    limit: number = AGENT_CHAT_SUBAGENT_PAGE_SIZE,
+  ): WorktreeConversationResult<AgentChatHistoryResponse> {
+    const session = this.sessions.get(worktreeId);
+    if (!session) return err(409, "The chat is not attached: attach it first");
+    return ok({ epoch: session.projection.epoch, ...session.projection.subagentPage(toolCallId, limit) });
   }
 
   subscribe(worktreeId: string, listener: AgentChatListener): () => void {
@@ -916,7 +929,7 @@ export class AcpSessionService {
 
   private reportOpenedPrs(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
     for (const change of changes) {
-      if (change.type !== "item" || change.item.type !== "tool_call") continue;
+      if ((change.type !== "item" && change.type !== "subagent_item") || change.item.type !== "tool_call") continue;
       if (session.reportedPrToolCalls.has(change.item.toolCallId)) continue;
       const opened = findOpenedPr(change.item);
       if (!opened) continue;

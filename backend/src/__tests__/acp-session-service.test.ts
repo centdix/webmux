@@ -341,6 +341,73 @@ describe("AcpSessionService", () => {
     ]);
   });
 
+  it("streams a subagent's steps apart from the transcript, keeps its permission pending in view, and reports its PR", async () => {
+    const { service, agent, runtimeEvents, events } = setup();
+    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Open the PR",
+        kind: "think",
+        status: "in_progress",
+        rawInput: { description: "Open the PR", subagent_type: "general-purpose" },
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c1",
+        title: "gh pr create --fill",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "gh pr create --fill" },
+        ...sub,
+      });
+      await context.client.request("session/request_permission", {
+        sessionId: context.sessionId,
+        toolCall: { toolCallId: "c1", title: "gh pr create --fill", kind: "execute" },
+        options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+      });
+      await context.update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "https://github.com/o/r/pull/8" } }],
+        ...sub,
+      });
+      await context.update({ sessionUpdate: "tool_call_update", toolCallId: "agent-1", status: "completed" });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "open a PR with a subagent");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    const waiting = service.snapshot(WORKTREE);
+    expect(waiting?.items.map((item) => item.id)).toEqual([
+      expect.stringMatching(/^user:/),
+      "tool:agent-1",
+      expect.any(String),
+    ]);
+    expect(waiting?.pending).toMatchObject([{ type: "permission_request", toolCallId: "c1", status: "pending" }]);
+    expect(waiting?.items[1]).toMatchObject({ subagent: { steps: 1, currentStep: "gh pr create --fill" } });
+
+    const requestId = waiting?.pending[0]?.id ?? "";
+    expect(service.answerPermission(WORKTREE, requestId, "allow").ok).toBe(true);
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+
+    expect(events.some((event) => event.type === "item" && event.item.id === "tool:c1")).toBe(false);
+    expect(events.filter((event) => event.type === "subagent_item").at(-1)).toMatchObject({
+      parentToolCallId: "agent-1",
+      item: { id: "tool:c1", status: "completed" },
+    });
+    expect(service.subagent(WORKTREE, "agent-1")).toMatchObject({
+      ok: true,
+      data: { epoch: expect.any(String), items: [{ id: "tool:c1" }], hasMore: false },
+    });
+    expect(service.subagent(WORKTREE, "unknown")).toMatchObject({ ok: true, data: { items: [], hasMore: false } });
+    expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
+      { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/8" },
+    ]);
+  });
+
   it("starts a yolo profile's session in the adapter's bypass mode", async () => {
     const { service, agent } = setup({ target: { yolo: true } });
     const attached = await service.attach(WORKTREE);

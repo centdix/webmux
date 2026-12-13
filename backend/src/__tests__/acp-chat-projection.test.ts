@@ -23,13 +23,22 @@ async function readFixture(name: string): Promise<FixtureMessage[]> {
 
 /** Drives a projection through a recorded stream the way the session service does. The fixtures
  *  are the adapters' real output, so the casts below only re-type recorded JSON. */
-async function project(name: string, options: { stopAfterLoad?: boolean } = {}): Promise<AcpChatProjection> {
+async function project(
+  name: string,
+  options: { stopAfterLoad?: boolean; stopBeforeLoad?: boolean; onlyLoad?: boolean } = {},
+): Promise<AcpChatProjection> {
   const projection = new AcpChatProjection("epoch");
   const pendingRequests = new Map<unknown, { kind: "permission" | "elicitation"; requestId: string }>();
   const loadIds = new Set<unknown>();
   let turns = 0;
+  let skipping = options.onlyLoad === true;
   for (const { dir, msg } of await readFixture(name)) {
     const params = isRecord(msg.params) ? msg.params : {};
+    if (msg.method === "session/load") {
+      if (options.stopBeforeLoad) return projection;
+      skipping = false;
+    }
+    if (skipping) continue;
     if (dir === "client->agent") {
       if (msg.method === "session/load") {
         loadIds.add(msg.id);
@@ -426,6 +435,7 @@ describe("findOpenedPr", () => {
       locations: [],
       rawInput: { command },
       rawOutput: undefined,
+      subagent: null,
     };
   }
 
@@ -438,5 +448,216 @@ describe("findOpenedPr", () => {
   it("ignores other commands and failed calls", () => {
     expect(findOpenedPr(shellCall("ls", "https://github.com/o/r/pull/12"))).toBeNull();
     expect(findOpenedPr(shellCall("gh pr create", "", "failed"))).toBeNull();
+  });
+});
+
+describe("AcpChatProjection subagents", () => {
+  const LAUNCH = "toolu_014Wv3X63LShzB8PzmgNZ7Xp";
+
+  it("nests a recorded Claude subagent's tool calls under its Agent call", async () => {
+    const projection = await project("claude-subagent-load", { stopBeforeLoad: true });
+    expect(items(projection).map((item) => item.type)).toEqual([
+      "user_message",
+      "tool_call",
+      "thought",
+      "agent_message",
+    ]);
+    const [launch] = toolCalls(projection);
+    expect(launch).toMatchObject({ name: "Agent", title: "Inspect repo", status: "completed" });
+    expect(launch?.subagent).toMatchObject({ agentType: "general-purpose", steps: 3, currentStep: null });
+    expect(launch?.subagent?.report).toContain("6034474 init");
+
+    const steps = projection.subagentPage(LAUNCH, 200);
+    expect(steps.hasMore).toBe(false);
+    expect(steps.items.map((item) => item.type === "tool_call" && [item.name, item.title, item.status])).toEqual([
+      ["Bash", "ls", "completed"],
+      ["Bash", "wc -l README.md", "completed"],
+      ["Bash", "git log --oneline", "completed"],
+    ]);
+  });
+
+  it("keeps the Agent call as a subagent on a replay, which has none of its steps", async () => {
+    const projection = await project("claude-subagent-load", { onlyLoad: true });
+    expect(items(projection).map((item) => item.type)).toEqual([
+      "user_message",
+      "tool_call",
+      "thought",
+      "agent_message",
+    ]);
+    expect(toolCalls(projection)[0]).toMatchObject({
+      status: "completed",
+      subagent: { agentType: "general-purpose", steps: 0, currentStep: null, report: null },
+    });
+    expect(projection.subagentPage(LAUNCH, 200)).toEqual({ items: [], hasMore: false });
+  });
+
+  function child(parentToolUseId: string): { _meta: { claudeCode: { parentToolUseId: string } } } {
+    return { _meta: { claudeCode: { parentToolUseId } } };
+  }
+
+  function launch(projection: AcpChatProjection, toolCallId = "agent-1"): void {
+    projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      title: "Explore",
+      kind: "think",
+      status: "in_progress",
+      rawInput: { description: "Explore", subagent_type: "Explore" },
+      _meta: { claudeCode: { toolName: "Agent" } },
+    });
+  }
+
+  it("reports each step as a subagent change and the launch only when its summary changes", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.beginTurn("t1", "go");
+    launch(projection);
+
+    const started = projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "bash-1",
+      title: "ls",
+      kind: "execute",
+      status: "in_progress",
+      ...child("agent-1"),
+    });
+    expect(started.map((change) => change.type)).toEqual(["subagent_item", "item"]);
+    expect(started[0]).toMatchObject({ parentToolCallId: "agent-1", item: { id: "tool:bash-1", seq: 0 } });
+    expect(started[1]).toMatchObject({ item: { id: "tool:agent-1", subagent: { steps: 1, currentStep: "ls" } } });
+
+    // Same summary: only the step changes. A later update without parentToolUseId still goes to the subagent.
+    const output = projection.applyUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "bash-1",
+      content: [{ type: "content", content: { type: "text", text: "README.md" } }],
+    });
+    expect(output.map((change) => change.type)).toEqual(["subagent_item"]);
+
+    const done = projection.applyUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "bash-1",
+      status: "completed",
+    });
+    expect(done[1]).toMatchObject({ item: { subagent: { steps: 1, currentStep: null } } });
+
+    expect(
+      projection.applyUpdate({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Found " },
+        messageId: "m1",
+        ...child("agent-1"),
+      }),
+    ).toMatchObject([{ type: "subagent_item", parentToolCallId: "agent-1", item: { type: "agent_message" } }]);
+    expect(
+      projection.applyUpdate({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "it" },
+        messageId: "m1",
+        ...child("agent-1"),
+      }),
+    ).toEqual([{ type: "subagent_text_delta", parentToolCallId: "agent-1", itemId: "agent_message:m1", delta: "it" }]);
+
+    // The subagent's prompt echo and its plan stay out of the transcript.
+    expect(
+      projection.applyUpdate({
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: "prompt" },
+        ...child("agent-1"),
+      }),
+    ).toEqual([]);
+    expect(
+      projection.applyUpdate({
+        sessionUpdate: "plan",
+        entries: [{ content: "x", priority: "low", status: "pending" }],
+        ...child("agent-1"),
+      }),
+    ).toEqual([]);
+
+    expect(items(projection).map((item) => item.id)).toEqual(["user:t1", "tool:agent-1"]);
+    expect(projection.subagentPage("agent-1", 200).items.map((item) => item.id)).toEqual([
+      "tool:bash-1",
+      "agent_message:m1",
+    ]);
+    expect(projection.subagentPage("agent-1", 1)).toMatchObject({ items: [{ id: "agent_message:m1" }], hasMore: true });
+  });
+
+  it("takes the handed back report as the subagent's, not as a step", () => {
+    const projection = new AcpChatProjection("epoch");
+    launch(projection);
+    const changes = projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "handback",
+      title: "SubagentHandback",
+      kind: "other",
+      status: "pending",
+      rawInput: { message: "All done" },
+      _meta: { claudeCode: { toolName: "SubagentHandback", parentToolUseId: "agent-1" } },
+    });
+    expect(changes).toMatchObject([{ type: "item", item: { subagent: { report: "All done", steps: 0 } } }]);
+    expect(projection.subagentPage("agent-1", 200).items).toEqual([]);
+  });
+
+  it("puts a nested subagent's steps under the outermost launch", () => {
+    const projection = new AcpChatProjection("epoch");
+    launch(projection);
+    projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "agent-2",
+      title: "Nested",
+      kind: "think",
+      status: "in_progress",
+      _meta: { claudeCode: { toolName: "Agent", parentToolUseId: "agent-1" } },
+    });
+    projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "read-1",
+      title: "Read a.ts",
+      kind: "read",
+      status: "in_progress",
+      ...child("agent-2"),
+    });
+    expect(items(projection).map((item) => item.id)).toEqual(["tool:agent-1"]);
+    expect(projection.subagentPage("agent-1", 200).items.map((item) => item.id)).toEqual([
+      "tool:agent-2",
+      "tool:read-1",
+    ]);
+    expect(toolCalls(projection)[0]?.subagent).toMatchObject({ steps: 2, currentStep: "Read a.ts" });
+  });
+
+  it("starts a generic launch for a step whose launch it never saw", () => {
+    const projection = new AcpChatProjection("epoch");
+    const changes = projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "bash-1",
+      title: "ls",
+      kind: "execute",
+      status: "in_progress",
+      ...child("agent-x"),
+    });
+    expect(changes.map((change) => change.type)).toEqual(["subagent_item", "item", "item"]);
+    expect(toolCalls(projection)).toMatchObject([
+      { id: "tool:agent-x", title: "Tool call", subagent: { agentType: null, steps: 1, currentStep: "ls" } },
+    ]);
+  });
+
+  it("interrupts the subagent steps a replay left running", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.startReplay();
+    launch(projection);
+    projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "bash-1",
+      title: "ls",
+      kind: "execute",
+      status: "in_progress",
+      ...child("agent-1"),
+    });
+    projection.endReplay();
+    expect(toolCalls(projection)[0]).toMatchObject({ status: "interrupted", subagent: { currentStep: null } });
+    expect(projection.subagentPage("agent-1", 200).items).toMatchObject([{ status: "interrupted" }]);
+  });
+
+  it("leaves other agents' tool calls without a subagent", async () => {
+    const projection = await project("codex-tool-call-diff");
+    expect(toolCalls(projection).every((call) => call.subagent === null)).toBe(true);
   });
 });
