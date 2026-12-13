@@ -1,14 +1,16 @@
 <script lang="ts">
   import type { WorktreeInfo, AppNotification, PrEntry, LinkedRepoInfo, IdeKind, WorktreeArtifact } from "./types";
-  import LinearBadge from "./LinearBadge.svelte";
-  import RepoGroup from "./RepoGroup.svelte";
-  import Btn from "./Btn.svelte";
   import NotificationItem from "./NotificationItem.svelte";
   import AgentModeToggle from "./AgentModeToggle.svelte";
-  import ArtifactsMenu from "./ArtifactsMenu.svelte";
+  import IdeButton from "./IdeButton.svelte";
+  import MenuItem from "./MenuItem.svelte";
+  import TopBarActions from "./TopBarActions.svelte";
   import TopBarMenu from "./TopBarMenu.svelte";
-  import { makeIdeUrl } from "./utils";
+  import WorktreeStatusGlyph from "./WorktreeStatusGlyph.svelte";
+  import { createCopyFeedback } from "./copyFeedback.svelte";
+  import { ideLabel, makeIdeUrl } from "./utils";
   import { notificationKey } from "./worktree-ref";
+  import { attentionLabel, attentionOf } from "./worktree-status";
 
   let {
     name,
@@ -65,272 +67,170 @@
   );
   let bellOpen = $state(false);
   let moreOpen = $state(false);
+  const copied = createCopyFeedback<"branch">();
 
-  function handleClickOutside(e: MouseEvent): void {
-    const target = e.target as HTMLElement;
-    if (!target.closest(".more-container")) {
-      moreOpen = false;
-    }
-  }
-
-  function truncateWorktreeName(value: string | null, maxLength: number): string | null {
-    if (!value || value.length <= maxLength) return value;
-    return `${value.slice(0, maxLength - 3)}...`;
-  }
-
-  let ideUrl = $derived(makeIdeUrl(worktree?.dir, sshHost, ide));
+  const NO_NOTIFIED: ReadonlySet<string> = new Set();
+  let attention = $derived(worktree ? attentionOf(worktree, NO_NOTIFIED) : null);
   let headerName = $derived(worktree?.label ?? name);
-  let displayName = $derived(truncateWorktreeName(headerName, 30));
-  let displayBranch = $derived(worktree?.label ? truncateWorktreeName(name, 44) : null);
-
-  // Split PRs into main repo vs linked repo groups
-  let mainPrs = $derived(
-    (worktree?.prs ?? []).filter((pr) => !pr.repo || !linkedRepos.some((lr) => lr.alias === pr.repo)),
-  );
-
-  let linkedRepoGroups = $derived(
+  let ideUrl = $derived(makeIdeUrl(worktree?.dir, sshHost, ide));
+  let linkedIdeLinks = $derived(
     linkedRepos
-      .map((lr) => ({
-        alias: lr.alias,
-        dir: lr.dir,
-        ideUrl: makeIdeUrl(lr.dir && name ? `${lr.dir}/${name}` : null, sshHost, ide),
-        prs: (worktree?.prs ?? []).filter((pr) => pr.repo === lr.alias),
-      }))
-      .filter((g) => g.prs.length > 0 || g.ideUrl),
+      .map((lr) => ({ alias: lr.alias, url: makeIdeUrl(lr.dir && name ? `${lr.dir}/${name}` : null, sshHost, ide) }))
+      .filter((link): link is { alias: string; url: string } => link.url !== null),
   );
 
-  let hasMoreContent = $derived(mainPrs.length > 0 || linkedRepoGroups.length > 0);
+  function runMenu(action: (() => void) | undefined): void {
+    moreOpen = false;
+    action?.();
+  }
+
+  const iconBtn =
+    "relative inline-flex shrink-0 items-center justify-center rounded-lg cursor-pointer bg-transparent border-none text-muted transition-colors hover:bg-hover hover:text-primary";
 </script>
 
-<div class="bg-topbar border-b border-edge">
-  <div class="flex items-stretch min-h-12">
-    <!-- Left + middle: rows of repo groups -->
-    <div class="flex-1 min-w-0 flex flex-col justify-center px-4 py-2.5 gap-1.5 {isMobile ? 'overflow-hidden' : ''}">
-      <!-- Main row: branch name + worktree-level badges + main repo PR badges -->
-      <div class="topbar-main-row flex items-start gap-3 min-w-0">
-        <div class="topbar-main-meta flex items-center gap-3 min-w-0">
-          {#if isMobile && ontogglesidebar}
+{#snippet actions(mobile: boolean)}
+  {#if worktree}
+    <TopBarActions
+      {worktree}
+      {mobile}
+      {artifactRevision}
+      {ondirtyclick}
+      {onCiClick}
+      {onReviewsClick}
+      {onartifactselect}
+    />
+  {/if}
+{/snippet}
+
+<header class="bg-topbar border-b border-edge">
+  <div class="flex min-h-12 items-center gap-2 {isMobile ? 'px-1.5 py-1' : 'px-4 py-2'}">
+    {#if isMobile && ontogglesidebar}
+      <button
+        type="button"
+        class="{iconBtn} h-10 w-10"
+        onclick={ontogglesidebar}
+        title="Toggle sidebar"
+        aria-label="Toggle sidebar"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18M3 12h18M3 18h18" />
+        </svg>
+      </button>
+    {/if}
+
+    <!-- Identity: the name shrinks last on mobile, keeps 200px beside the actions on desktop. -->
+    <div class="flex flex-1 items-center gap-2 {isMobile ? 'min-w-0' : 'min-w-[200px]'}">
+      {#if worktree && attention}
+        <span title={attentionLabel(attention, worktree)}><WorktreeStatusGlyph {attention} /></span>
+      {/if}
+      <div class="flex min-w-0 flex-col leading-tight">
+        <div class="flex min-w-0 items-center gap-2">
+          {#if worktree && oneditlabel}
             <button
               type="button"
-              class="p-1 -ml-1 cursor-pointer bg-transparent border-none text-muted hover:text-primary"
-              onclick={ontogglesidebar}
-              title="Toggle sidebar"
+              class="group/title flex min-w-0 items-center gap-1.5 bg-transparent border-none p-0 text-left cursor-pointer"
+              aria-label="Edit workspace label"
+              onclick={oneditlabel}
             >
+              <span class="truncate text-[15px] font-semibold text-primary" title={headerName ?? undefined}
+                >{headerName}</span
+              >
               <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
+                class="shrink-0 text-muted opacity-0 transition-opacity group-hover/title:opacity-100"
+                width="12"
+                height="12"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
                 stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
+                aria-hidden="true"
               >
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="18" x2="21" y2="18" />
+                <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
             </button>
-          {/if}
-          <span class="min-w-0 flex flex-col leading-tight">
-            <span class="flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-sm font-semibold truncate" title={headerName ?? undefined}
-                >{displayName ?? "Select a worktree"}</span
-              >
-              {#if worktree && oneditlabel}
-                <button
-                  type="button"
-                  class="shrink-0 p-0.5 rounded text-muted hover:text-primary hover:bg-hover"
-                  title="Edit workspace label"
-                  aria-label="Edit workspace label"
-                  onclick={oneditlabel}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
-                </button>
-              {/if}
-            </span>
-            {#if displayBranch}
-              <span class="text-[10px] text-muted truncate" title={name ?? undefined}>{displayBranch}</span>
-            {/if}
-          </span>
-          {#if worktree?.archived}
-            <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-edge text-muted">Archived</span>
-          {/if}
-          {#if worktree?.dirty || worktree?.unpushed}
-            <button
-              type="button"
-              class="shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-warning/40 text-warning bg-transparent cursor-pointer hover:bg-warning/10"
-              onclick={ondirtyclick}>{worktree.dirty ? "dirty" : "unpushed"}</button
+          {:else}
+            <span
+              class="truncate text-[15px] font-semibold {worktree ? 'text-primary' : 'text-muted'}"
+              title={headerName ?? undefined}>{headerName ?? "Select a worktree"}</span
             >
           {/if}
-          {#if worktree?.linearIssue}
-            <LinearBadge issue={worktree.linearIssue} clickable={true} />
+          {#if worktree?.archived}
+            <span class="shrink-0 rounded-full border border-edge px-2 py-px text-[10.5px] font-medium text-muted"
+              >Archived</span
+            >
           {/if}
         </div>
-        {#if !isMobile}
-          <div class="topbar-main-prs min-w-0 flex-1">
-            <RepoGroup prs={mainPrs} services={worktree?.services ?? []} {ideUrl} {onCiClick} {onReviewsClick} />
-          </div>
-        {/if}
-      </div>
-
-      <!-- Linked repo rows (desktop only) -->
-      {#if !isMobile}
-        {#each linkedRepoGroups as group (group.alias)}
-          <RepoGroup label={group.alias} prs={group.prs} ideUrl={group.ideUrl} {onCiClick} {onReviewsClick} />
-        {/each}
-      {/if}
-    </div>
-
-    <!-- Right: action buttons (pinned, vertically centered) -->
-    <div class="shrink-0 flex gap-2 items-center px-4">
-      {#if worktree}
-        {#if worktree.agentMode && !worktree.creating && onagentmodeswitched}
-          {#key worktree.id}
-            <AgentModeToggle
-              project={worktree.project}
-              worktreeId={worktree.id}
-              mode={worktree.agentMode}
-              compact={isMobile}
-              onswitched={onagentmodeswitched}
-            />
-          {/key}
-        {/if}
-        {#if worktree.mux === "✓"}
-          <Btn variant="default" onclick={onclose} title="Close worktree window">{isMobile ? "C" : "Close"}</Btn>
-        {/if}
-        <Btn
-          variant="accent-outline"
-          onclick={onarchive}
-          disabled={archiving || worktree.creating}
-          title={worktree.archived ? "Restore archived worktree" : "Archive worktree"}
-        >
-          {isMobile ? (worktree.archived ? "Re" : "A") : worktree.archived ? "Restore" : "Archive"}
-        </Btn>
-        <Btn variant="danger-outline" onclick={onremove} title="Remove worktree">{isMobile ? "R" : "Remove"}</Btn>
-      {/if}
-
-      {#if isMobile && worktree && hasMoreContent}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="more-container relative" onkeydown={() => {}}>
+        {#if !isMobile && worktree?.label && name}
           <button
             type="button"
-            class="p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
-            title="More info"
-            onclick={() => {
-              moreOpen = !moreOpen;
-            }}
+            class="inline-flex min-w-0 max-w-full items-center gap-1 self-start overflow-hidden bg-transparent border-none p-0 font-mono text-[11px] text-muted cursor-pointer hover:text-primary"
+            title={copied.isCopied("branch") ? "Copied" : "Copy branch"}
+            onclick={() => copied.copy("branch", name)}
           >
             <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
+              class="shrink-0"
+              width="11"
+              height="11"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
+              aria-hidden="true"
             >
-              <circle cx="12" cy="5" r="1" />
-              <circle cx="12" cy="12" r="1" />
-              <circle cx="12" cy="19" r="1" />
+              <circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" /><path
+                d="M6 9v6M18 9a9 9 0 0 1-9 9"
+              />
             </svg>
+            <span class="truncate">{copied.isCopied("branch") ? "copied" : name}</span>
           </button>
+        {/if}
+      </div>
+    </div>
 
-          {#if moreOpen}
-            <div class="more-dropdown">
-              <div class="flex flex-col gap-2 p-3">
-                <RepoGroup prs={mainPrs} {onCiClick} {onReviewsClick} />
-                {#each linkedRepoGroups as group (group.alias)}
-                  <RepoGroup label={group.alias} prs={group.prs} {onCiClick} {onReviewsClick} />
-                {/each}
-              </div>
-            </div>
-          {/if}
-        </div>
+    {#if !isMobile && worktree}
+      {@render actions(false)}
+      <span class="h-5 w-px shrink-0 bg-edge" aria-hidden="true"></span>
+    {/if}
+
+    <div class="flex shrink-0 items-center gap-1">
+      {#if !isMobile && ideUrl}
+        <IdeButton url={ideUrl} />
       {/if}
-
-      <div class="flex gap-2 items-center ml-3">
-        {#if worktree && onartifactselect}
-          <ArtifactsMenu
+      {#if worktree?.agentMode && !worktree.creating && onagentmodeswitched}
+        {#key worktree.id}
+          <AgentModeToggle
             project={worktree.project}
             worktreeId={worktree.id}
-            worktreeDir={worktree.dir}
-            revision={artifactRevision}
-            onselect={onartifactselect}
+            mode={worktree.agentMode}
+            mobile={isMobile}
+            onswitched={onagentmodeswitched}
           />
-        {/if}
+        {/key}
+      {/if}
 
-        <TopBarMenu
-          title="Notifications"
-          bind:open={bellOpen}
-          onopen={onbellopen}
-          badge={unreadCount > 0
-            ? { text: unreadCount > 9 ? "9+" : String(unreadCount), class: "bg-accent text-white" }
-            : null}
-        >
-          {#snippet icon()}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-            </svg>
-          {/snippet}
-          {#if notificationHistory.length === 0}
-            <div class="px-3 py-4 text-xs text-muted text-center">No notifications yet</div>
-          {:else}
-            <ul class="list-none max-h-64 overflow-y-auto">
-              {#each notificationHistory as n (notificationKey(n))}
-                <li>
-                  <button
-                    type="button"
-                    class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
-                    onclick={() => {
-                      if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
-                      onnotificationselect?.(n);
-                      bellOpen = false;
-                    }}
-                  >
-                    <NotificationItem notification={n} showTimestamp />
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </TopBarMenu>
-
-        <button
-          type="button"
-          class="p-1.5 rounded-md cursor-pointer bg-transparent border border-transparent text-muted hover:text-primary hover:border-edge"
-          title="Settings"
-          onclick={onsettings}
-        >
+      <TopBarMenu
+        title="Notifications"
+        bind:open={bellOpen}
+        onopen={onbellopen}
+        badge={unreadCount > 0
+          ? { text: unreadCount > 9 ? "9+" : String(unreadCount), class: "bg-accent text-white" }
+          : null}
+      >
+        {#snippet icon()}
           <svg
-            xmlns="http://www.w3.org/2000/svg"
             width="16"
             height="16"
             viewBox="0 0 24 24"
@@ -340,31 +240,78 @@
             stroke-linecap="round"
             stroke-linejoin="round"
           >
-            <path
-              d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-            />
-            <circle cx="12" cy="12" r="3" />
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
           </svg>
-        </button>
-      </div>
+        {/snippet}
+        {#if notificationHistory.length === 0}
+          <div class="px-3 py-4 text-xs text-muted text-center">No notifications yet</div>
+        {:else}
+          <ul class="list-none max-h-64 overflow-y-auto">
+            {#each notificationHistory as n (notificationKey(n))}
+              <li>
+                <button
+                  type="button"
+                  class="w-full px-3 py-2 text-left bg-transparent border-none text-inherit cursor-pointer hover:bg-hover flex items-center gap-2"
+                  onclick={() => {
+                    if (n.url) window.open(n.url, "_blank", "noopener,noreferrer");
+                    onnotificationselect?.(n);
+                    bellOpen = false;
+                  }}
+                >
+                  <NotificationItem notification={n} showTimestamp />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </TopBarMenu>
+
+      <TopBarMenu title={worktree ? "Worktree" : "Menu"} bind:open={moreOpen}>
+        {#snippet icon()}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
+          </svg>
+        {/snippet}
+        <div class="flex flex-col p-1">
+          {#if worktree}
+            {#if oneditlabel}
+              <MenuItem onclick={() => runMenu(oneditlabel)}>Rename</MenuItem>
+            {/if}
+            {#if name}
+              <MenuItem onclick={() => runMenu(() => copied.copy("branch", name))}>Copy branch name</MenuItem>
+            {/if}
+            {#if isMobile && ideUrl}
+              <MenuItem href={ideUrl} onclick={() => (moreOpen = false)}>Open in {ideLabel(ide)}</MenuItem>
+            {/if}
+            {#each linkedIdeLinks as link (link.alias)}
+              <MenuItem href={link.url} onclick={() => (moreOpen = false)}
+                >Open {link.alias} in {ideLabel(ide)}</MenuItem
+              >
+            {/each}
+            {#if worktree.linearIssue}
+              {@const issue = worktree.linearIssue}
+              <MenuItem onclick={() => runMenu(() => window.open(issue.url, "_blank", "noopener,noreferrer"))}>
+                Open {issue.identifier} in Linear
+              </MenuItem>
+            {/if}
+            <div class="my-1 h-px bg-edge"></div>
+            {#if worktree.mux === "✓"}
+              <MenuItem onclick={() => runMenu(onclose)}>Close window</MenuItem>
+            {/if}
+            <MenuItem disabled={archiving || worktree.creating} onclick={() => runMenu(onarchive)}>
+              {worktree.archived ? "Restore" : "Archive"}
+            </MenuItem>
+            <MenuItem danger onclick={() => runMenu(onremove)}>Remove worktree…</MenuItem>
+            <div class="my-1 h-px bg-edge"></div>
+          {/if}
+          <MenuItem onclick={() => runMenu(onsettings)}>Settings</MenuItem>
+        </div>
+      </TopBarMenu>
     </div>
   </div>
-</div>
 
-<svelte:window onclick={handleClickOutside} />
-
-<style>
-  .more-dropdown {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    margin-top: 0.25rem;
-    width: max-content;
-    max-width: 80vw;
-    border-radius: 0.5rem;
-    border: 1px solid var(--color-edge);
-    background: var(--color-topbar);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-    z-index: 50;
-  }
-</style>
+  {#if isMobile && worktree && (worktree.dirty || worktree.unpushed || worktree.prs.length > 0 || worktree.services.some((svc) => svc.port) || onartifactselect)}
+    <div class="px-1.5 pb-1.5">{@render actions(true)}</div>
+  {/if}
+</header>
