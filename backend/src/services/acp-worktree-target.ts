@@ -21,6 +21,13 @@ import type { AgentDefinition } from "./agent-registry";
 import { buildHostAgentLaunchContext } from "./claude-streaming-launch-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
+/** The agent as the chat names it: a built-in agent with an ACP adapter, whatever the runtime; null otherwise. */
+export function acpAgentOf(agent: AgentDefinition | null): AgentChatAgent | null {
+  if (agent?.kind !== "builtin") return null;
+  const kind = agent.implementation.agent;
+  return getAgentAdapter(kind).acp === null ? null : kind;
+}
+
 /**
  * Whether an agent's chat can run over ACP: a built-in agent with an ACP adapter, on a host
  * runtime. The worktree's `agentMode` says whether it does.
@@ -29,14 +36,18 @@ export function resolveAcpChatAgent(input: {
   agent: AgentDefinition | null;
   runtime: RuntimeKind | null;
 }): AgentChatAgent | null {
-  if (input.runtime !== "host" || input.agent?.kind !== "builtin") return null;
-  const kind = input.agent.implementation.agent;
-  if (getAgentAdapter(kind).acp === null) return null;
-  return kind === "claude" || kind === "codex" ? kind : null;
+  return input.runtime === "host" ? acpAgentOf(input.agent) : null;
 }
 
+const CONVERSATION_PROVIDERS = {
+  claude: "claudeCode",
+  codex: "codexAppServer",
+  opencode: "opencode",
+  pi: "pi",
+} as const satisfies Record<AgentChatAgent, WorktreeConversationMeta["provider"]>;
+
 export function conversationProvider(agent: AgentChatAgent): WorktreeConversationMeta["provider"] {
-  return agent === "claude" ? "claudeCode" : "codexAppServer";
+  return CONVERSATION_PROVIDERS[agent];
 }
 
 /** The worktree's conversation as `agent`'s session `sessionId`, which the TUI resumes and the chat loads (D2). */
@@ -47,9 +58,8 @@ export function buildAgentConversationMeta(
   now: Date,
 ): WorktreeConversationMeta {
   const base = { conversationId: sessionId, cwd, lastSeenAt: now.toISOString() };
-  return agent === "claude"
-    ? { ...base, provider: "claudeCode", sessionId }
-    : { ...base, provider: "codexAppServer", threadId: sessionId };
+  const provider = CONVERSATION_PROVIDERS[agent];
+  return provider === "codexAppServer" ? { ...base, provider, threadId: sessionId } : { ...base, provider, sessionId };
 }
 
 export async function resolveAcpWorktreeTarget(input: {

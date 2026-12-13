@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { RequestError } from "@agentclientprotocol/sdk";
 import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 import {
@@ -19,11 +20,10 @@ function makeTarget(overrides: Partial<AcpWorktreeTarget> = {}): AcpWorktreeTarg
     agent: "claude",
     agentBinary: "claude",
     spec: {
-      adapterPackage: "fake",
-      adapterEntry: "index.js",
-      cliPathEnv: "FAKE_CLI",
+      launch: { kind: "package", adapterPackage: "fake", adapterEntry: "index.js", cliPathEnv: "FAKE_CLI" },
       minCliVersion: null,
       yoloMode: "bypassPermissions",
+      systemPrompt: "session",
       env: {},
     },
     cwd: "/repo/wt-1",
@@ -343,6 +343,46 @@ describe("AcpSessionService", () => {
     const attached = await service.attach(WORKTREE);
     expect(agent.configCalls).toEqual([{ configId: "mode", value: "bypassPermissions" }]);
     expect(attached.ok && attached.data.session.configOptions[0]?.currentValue).toBe("bypassPermissions");
+  });
+
+  it("leaves the system prompt off session/new for an agent that takes it at launch", async () => {
+    const { service, agent } = setup({
+      target: { spec: { ...makeTarget().spec, systemPrompt: "launchEnv", launchEnv: async () => ({}) } },
+    });
+    await service.attach(WORKTREE);
+    expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: null }]);
+  });
+
+  it("leaves the system prompt off session/load for an agent that takes it at launch", async () => {
+    const agent = new FakeAcpAgent();
+    agent.history.set("session-9", []);
+    const spec = { ...makeTarget().spec, systemPrompt: "launchEnv" as const, launchEnv: async () => ({}) };
+    const { service } = setup({ agent, target: { sessionId: "session-9", spec } });
+    await service.attach(WORKTREE);
+    expect(agent.loads).toEqual(["session-9"]);
+    expect(agent.loadSystemPrompts).toEqual([null]);
+  });
+
+  it("fails a start the agent refuses for want of a login, saying where to log in, and retries on the next attach", async () => {
+    const agent = new FakeAcpAgent();
+    agent.newSessionError = RequestError.authRequired({}, "Configure an API key or log in with an OAuth provider.");
+    const { service } = setup({ agent });
+    const failed = await service.attach(WORKTREE);
+    expect(failed.ok && failed.data.session).toMatchObject({
+      adapter: "failed",
+      error:
+        "Authentication required: Configure an API key or log in with an OAuth provider. Log in by running `claude` in a terminal, then reopen the chat.",
+    });
+
+    agent.newSessionError = null;
+    const retried = await service.attach(WORKTREE);
+    expect(retried.ok && retried.data.session).toMatchObject({ adapter: "ready", error: null });
+  });
+
+  it("sets no mode for a yolo profile when the agent advertises no bypass mode", async () => {
+    const { service, agent } = setup({ target: { yolo: true, spec: { ...makeTarget().spec, yoloMode: null } } });
+    await service.attach(WORKTREE);
+    expect(agent.configCalls).toEqual([]);
   });
 
   it("sets only advertised config options, with a valid value", async () => {

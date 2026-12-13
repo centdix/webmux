@@ -4,6 +4,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   PROTOCOL_VERSION,
+  RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -47,7 +48,8 @@ export interface AcpWorktreeTarget {
   gitDir: string;
   /** The webmux env (`WEBMUX_WORKTREE_ID`, `WEBMUX_BRANCH`, dotenv, …): the adapter's process env. */
   env: Record<string, string>;
-  /** Appended to the agent's system prompt when a session is created; the agent persists it. */
+  /** Appended to the agent's system prompt when a session is created (or given at launch, see
+   *  `AgentAcpSpec.systemPrompt`); the agent persists it. */
   systemPrompt: string;
   yolo: boolean;
   /** The session to load (saved for the worktree, else the newest on disk); null starts a new one. */
@@ -131,6 +133,18 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** ACP's "Authentication required" error code. */
+const AUTH_REQUIRED_CODE = -32000;
+
+/** Why a session could not start. The adapters use the agent's existing login (D11), so an agent that is
+ *  not logged in gets pointed at its own CLI, where the login happens. */
+function startErrorMessage(error: unknown, agentBinary: string): string {
+  const message = errorMessage(error);
+  return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
+    ? `${message} Log in by running \`${agentBinary}\` in a terminal, then reopen the chat.`
+    : message;
 }
 
 function offersValue(option: AgentChatConfigOption, value: string | boolean): boolean {
@@ -417,7 +431,10 @@ export class AcpSessionService {
         agentBinary: target.agentBinary,
         spec: target.spec,
         cwd: target.cwd,
+        gitDir: target.gitDir,
         env: target.env,
+        systemPrompt: target.systemPrompt,
+        yolo: target.yolo,
       },
       app,
     );
@@ -461,7 +478,7 @@ export class AcpSessionService {
         session.generation += 1;
       }
       await adapter.stop();
-      this.fail(session, errorMessage(error));
+      this.fail(session, startErrorMessage(error, target.agentBinary));
       return;
     }
     this.publishSnapshot(session);
@@ -477,9 +494,11 @@ export class AcpSessionService {
   ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
     const { target } = session;
     // Both `session/new` and `session/load` take it: a loaded session gets it again, as a resumed TUI does.
-    const systemPrompt: SystemPrompt | undefined = target.systemPrompt
-      ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
-      : undefined;
+    // An agent that takes it at launch gets it from its launch env on every start instead.
+    const systemPrompt: SystemPrompt | undefined =
+      target.systemPrompt && target.spec.systemPrompt === "session"
+        ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
+        : undefined;
     const knownSessionId = session.sessionId ?? target.sessionId;
     if (knownSessionId && canLoad) {
       session.projection = new AcpChatProjection();
@@ -516,6 +535,7 @@ export class AcpSessionService {
     sessionId: string,
   ): Promise<void> {
     const yoloMode = session.target.spec.yoloMode;
+    if (yoloMode === null) return;
     const mode = session.projection.configOptions.find(
       (option) => option.type === "select" && option.options.some((entry) => entry.value === yoloMode),
     );

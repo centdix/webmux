@@ -18,6 +18,7 @@
     "@agentclientprotocol/codex-acp": "2.14.1",
     "@agentclientprotocol/sdk": "2.15.0",
     "@webmux/api-contract": "workspace:*",
+    "pi-acp": "0.0.36",
     "zod": "^3.25.76"
   }
 }

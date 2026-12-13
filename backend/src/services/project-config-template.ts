@@ -140,7 +140,7 @@ profiles:
     # Agents in this profile run without permission prompts. Remove this line
     # to get the prompts back.
     yolo: true
-    # How Claude and Codex worktrees start (host runtime):
+    # How Claude, Codex and OpenCode worktrees start (host runtime):
     # chat (driven from the web chat, the default) or terminal (the agent's TUI
     # in its tmux pane). Switch one any time with \`webmux mode <worktree>\`.
     # defaultAgentMode: chat

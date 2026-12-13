@@ -45,22 +45,52 @@ export interface AgentSandboxSpec {
   authEnv: readonly string[];
 }
 
-/** How a chat session runs over ACP : the pinned adapter package, launched
- *  from node_modules and pointed at the agent CLI on the PATH, so chat and TUI share one binary. */
-export interface AgentAcpSpec {
-  /** npm package of the adapter, a pinned backend dependency. */
+/** An adapter package, a pinned backend dependency, run from node_modules and pointed at the agent CLI. */
+export interface AcpPackageLaunch {
+  kind: "package";
+  /** npm package of the adapter. */
   adapterPackage: string;
   /** The package's bin entry, relative to the package root. */
   adapterEntry: string;
   /** Env var the adapter reads the agent CLI path from. */
   cliPathEnv: string;
+}
+
+/** The agent CLI itself serves ACP, run as `<cli> ...args`. */
+export interface AcpCliLaunch {
+  kind: "cli";
+  args: string[];
+}
+
+export interface AcpLaunchEnvInput {
+  /** The worktree's system prompt file, or null when there is no prompt. */
+  systemPromptPath: string | null;
+  yolo: boolean;
+  /** The agent CLI on the PATH, the binary the TUI runs too. */
+  cliPath: string;
+  /** The worktree's webmux storage dir (`<gitDir>/webmux`), which holds the agent's runtime files. */
+  webmuxDir: string;
+}
+
+/** How a chat session runs over ACP, with the agent CLI on the PATH, so chat and TUI share one binary.
+ *  The webmux system prompt goes on ACP `session/new.systemPrompt`, or, for agents that ignore it, in a
+ *  file `launchEnv` points the agent at. */
+export type AgentAcpSpec = {
+  launch: AcpPackageLaunch | AcpCliLaunch;
   /** Lowest CLI version the adapter accepts, or null when it has no floor. */
   minCliVersion: string | null;
-  /** The advertised `mode` value a yolo profile starts in. */
-  yoloMode: string;
+  /** The advertised `mode` value a yolo profile starts in, or null when the agent advertises none. */
+  yoloMode: string | null;
   /** Adapter env defaults; the server's and the worktree's env override them. */
   env: Readonly<Record<string, string>>;
-}
+} & (
+  | { systemPrompt: "session"; launchEnv?: never }
+  | {
+      systemPrompt: "launchEnv";
+      /** Extra env for the adapter process. */
+      launchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>>;
+    }
+);
 
 /** Everything that differs between built-in agents lives behind this interface, one
  *  implementation per file in this directory. Register a new one in `./index.ts`. */

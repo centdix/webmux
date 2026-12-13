@@ -108,11 +108,11 @@ describe("createProjectApp", () => {
       agentMode: "terminal",
     });
     runtime.projectRuntime.upsertWorktree({
-      worktreeId: "wt-pi",
-      branch: "pi",
-      path: "/tmp/wt-pi",
+      worktreeId: "wt-custom",
+      branch: "custom",
+      path: "/tmp/wt-custom",
       profile: "default",
-      agentName: "pi",
+      agentName: "mine",
       agentMode: "chat",
     });
     const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
@@ -123,7 +123,7 @@ describe("createProjectApp", () => {
       expect(chat.status).toBe(200);
       expect(await chat.json()).toEqual({ cancelled: false });
       expect((await cancel("wt-terminal")).status).toBe(409);
-      expect((await cancel("wt-pi")).status).toBe(409);
+      expect((await cancel("wt-custom")).status).toBe(409);
     } finally {
       await server.stop(true);
     }
@@ -143,7 +143,7 @@ describe("createProjectApp", () => {
     };
     upsert("chat", "claude", "chat");
     upsert("terminal", "codex", "terminal");
-    upsert("pi", "pi", "chat");
+    upsert("custom", "mine", "chat");
     upsert("oneshot", "claude", "terminal");
     runtime.projectRuntime.setOneshot("oneshot", { autoCloseOnDone: true }, null);
     const ctx = {
@@ -156,7 +156,7 @@ describe("createProjectApp", () => {
 
     expect(modeOf("chat")).toEqual({ agentMode: "chat", agentWaiting: true });
     expect(modeOf("terminal")).toEqual({ agentMode: "terminal", agentWaiting: false });
-    expect(modeOf("pi")).toEqual({ agentMode: null, agentWaiting: false });
+    expect(modeOf("custom")).toEqual({ agentMode: null, agentWaiting: false });
     expect(modeOf("oneshot")).toEqual({ agentMode: null, agentWaiting: false });
   });
 });

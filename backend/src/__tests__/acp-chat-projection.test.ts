@@ -126,6 +126,32 @@ describe("AcpChatProjection on recorded adapter streams", () => {
     expect(last?.content[0]?.type === "terminal" && last.content[0].output).toContain("diff --git a/math.ts");
   });
 
+  // Synthesized from pi-acp 0.0.36's source, not recorded (no pi login): see the fixture's first line.
+  it("shows pi's edit as a diff, its shell output from the terminal _meta, and its config options", async () => {
+    const projection = await project("pi-tool-call");
+    expect(items(projection).map((item) => item.type)).toEqual([
+      "user_message",
+      "thought",
+      "tool_call",
+      "tool_call",
+      "agent_message",
+    ]);
+    const [edit, bash] = toolCalls(projection);
+    expect(edit).toMatchObject({ title: "edit", kind: "edit", status: "completed" });
+    expect(edit?.locations).toEqual([{ path: "/tmp/acp-fixture/wt/math.ts", line: 2 }]);
+    const diff = edit?.content[0];
+    expect(diff?.type === "diff" && diff.path).toBe("math.ts");
+    expect(diff?.type === "diff" && diff.newText).toContain("export function sub");
+
+    expect(bash).toMatchObject({ title: "cat math.ts", kind: "execute", status: "completed" });
+    const terminal = bash?.content[0];
+    expect(terminal?.type === "terminal" && terminal.output).toContain("export function sub");
+    expect(terminal?.type === "terminal" && terminal.exitCode).toBe(0);
+
+    expect(items(projection).at(-1)).toMatchObject({ type: "agent_message", text: "DONE" });
+    expect(projection.configOptions.map((option) => option.id)).toEqual(["model", "thought_level"]);
+  });
+
   it("accepts updates that arrive after the turn ended", async () => {
     const projection = await project("codex-cancel-running-tool");
     const [call] = toolCalls(projection).slice(-1);
@@ -211,6 +237,82 @@ describe("AcpChatProjection on recorded adapter streams", () => {
       "reject_once",
     ]);
     expect(edit?.type === "permission_request" && edit.content[0]?.type).toBe("diff");
+  });
+});
+
+describe("AcpChatProjection on recorded opencode streams", () => {
+  it("builds the diff of an opencode write from its rawInput, and keeps the diff its edit sends", async () => {
+    const projection = await project("opencode-tool-call-diff");
+    const calls = toolCalls(projection);
+    expect(calls.every((call) => call.status === "completed")).toBe(true);
+    const write = calls.find((call) => call.title === "notes.txt");
+    expect(write?.kind).toBe("edit");
+    expect(write?.content).toEqual([
+      { type: "diff", path: "/workspace/repo/notes.txt", oldText: null, newText: "hello" },
+      { type: "text", text: "Wrote file successfully." },
+    ]);
+    const edit = calls.find((call) => call.title === "math.ts" && call.kind === "edit");
+    const diffs = edit?.content.filter((block) => block.type === "diff") ?? [];
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0]?.type === "diff" && diffs[0].newText).toContain("export function sub");
+
+    const bash = calls.filter((call) => call.kind === "execute").at(-1);
+    expect(bash?.title).toBe("cat math.ts");
+    expect(bash?.content.some((block) => block.type === "text" && block.text.includes("export function sub"))).toBe(
+      true,
+    );
+    expect(items(projection).filter((item) => item.type === "agent_message")).toMatchObject([{ text: "DONE" }]);
+  });
+
+  it("shows the diff of an opencode edit while it runs, before the edit sends its own", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.beginTurn("turn-1", "edit");
+    const rawInput = { filePath: "/repo/a.ts", oldString: "a", newString: "b" };
+    projection.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "call-1",
+      title: "edit",
+      kind: "edit",
+      status: "in_progress",
+      rawInput,
+    });
+    expect(toolCalls(projection)[0]?.content).toEqual([
+      { type: "diff", path: "/repo/a.ts", oldText: "a", newText: "b" },
+    ]);
+  });
+
+  it("settles opencode permissions: an allowed bash runs, a rejected write fails", async () => {
+    const projection = await project("opencode-permission");
+    const permissions = items(projection).filter((item) => item.type === "permission_request");
+    expect(permissions.map((item) => item.type === "permission_request" && [item.toolKind, item.status])).toEqual([
+      ["execute", "selected"],
+      ["edit", "selected"],
+    ]);
+    expect(permissions[1]?.type === "permission_request" && permissions[1].content[0]?.type).toBe("diff");
+    expect(projection.pendingRequests()).toEqual([]);
+    expect(toolCalls(projection).map((call) => call.status)).toEqual(["completed", "failed"]);
+  });
+
+  it("completes an opencode bash call cut by a cancel with the abort in its output", async () => {
+    const projection = await project("opencode-cancel-running-tool");
+    const [call] = toolCalls(projection);
+    expect(call?.status).toBe("completed");
+    expect(call?.content.some((block) => block.type === "text" && block.text.includes("User aborted"))).toBe(true);
+  });
+
+  it("rebuilds an opencode replay with its tool calls and config options", async () => {
+    const projection = await project("opencode-load", { stopAfterLoad: true });
+    const types = items(projection).map((item) => item.type);
+    expect(types[0]).toBe("user_message");
+    expect(types.at(-1)).toBe("agent_message");
+    const write = toolCalls(projection).find((call) => call.title === "notes.txt");
+    expect(write?.content[0]).toEqual({
+      type: "diff",
+      path: "/workspace/repo/notes.txt",
+      oldText: null,
+      newText: "hello",
+    });
+    expect(projection.configOptions.map((option) => option.id)).toEqual(["model", "mode"]);
   });
 });
 

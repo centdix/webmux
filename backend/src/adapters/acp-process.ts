@@ -12,10 +12,11 @@ import {
   client,
   ndJsonStream,
 } from "@agentclientprotocol/sdk";
-import type { AgentAcpSpec } from "../agents/types";
+import type { AcpPackageLaunch, AgentAcpSpec } from "../agents/types";
 import { log } from "../lib/log";
 import { isProcessAlive, terminateProcessGroup } from "../lib/process";
 import { isRecord } from "../lib/type-guards";
+import { getWorktreeStoragePaths, writeAcpSystemPrompt } from "./fs";
 
 export type AcpResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -41,8 +42,11 @@ export interface AcpAdapterLaunchInput {
   agentBinary: string;
   spec: AgentAcpSpec;
   cwd: string;
+  gitDir: string;
   /** Added to the server's env: the webmux worktree env (`WEBMUX_*`, dotenv, profile env). */
   env: Record<string, string>;
+  systemPrompt: string;
+  yolo: boolean;
 }
 
 /** Starts an adapter and connects `app` to it. The service passes a fake in tests. */
@@ -100,22 +104,57 @@ export async function resolveAgentCli(
 }
 
 /** The adapter's entry script inside the backend's node_modules (no npx at runtime). */
-export function resolveAdapterEntry(spec: AgentAcpSpec): AcpResult<string> {
+export function resolveAdapterEntry(launch: AcpPackageLaunch): AcpResult<string> {
   try {
-    const packageJson = Bun.resolveSync(`${spec.adapterPackage}/package.json`, import.meta.dir);
-    return { ok: true, data: join(dirname(packageJson), spec.adapterEntry) };
+    const packageJson = Bun.resolveSync(`${launch.adapterPackage}/package.json`, import.meta.dir);
+    return { ok: true, data: join(dirname(packageJson), launch.adapterEntry) };
   } catch {
-    return { ok: false, error: `ACP adapter ${spec.adapterPackage} is not installed` };
+    return { ok: false, error: `ACP adapter ${launch.adapterPackage} is not installed` };
   }
 }
 
 /** Why chat cannot start for this agent right now, or null when it can: the adapter package missing (the npm
  *  bundle ships no node_modules), the agent CLI missing or older than the adapter accepts (D1). */
 export async function checkAcpAdapterReady(binary: string, spec: AgentAcpSpec): Promise<string | null> {
-  const entry = resolveAdapterEntry(spec);
-  if (!entry.ok) return entry.error;
+  if (spec.launch.kind === "package") {
+    const entry = resolveAdapterEntry(spec.launch);
+    if (!entry.ok) return entry.error;
+  }
   const cli = await resolveAgentCli(binary, spec.minCliVersion);
   return cli.ok ? null : cli.error;
+}
+
+/** The adapter's command line. `marker` is the part of it `ps` shows for the adapter process, recorded in the
+ *  pid file so a cleanup after a crash recognises the group (and not a process that reused its pid). */
+export function resolveAcpCommand(spec: AgentAcpSpec, cliPath: string): AcpResult<{ argv: string[]; marker: string }> {
+  if (spec.launch.kind === "cli") {
+    const argv = [cliPath, ...spec.launch.args];
+    return { ok: true, data: { argv, marker: argv.join(" ") } };
+  }
+  const entry = resolveAdapterEntry(spec.launch);
+  return entry.ok ? { ok: true, data: { argv: [process.execPath, entry.data], marker: entry.data } } : entry;
+}
+
+/** The env the adapter runs with on top of the server's: the worktree env, the CLI path a package adapter reads,
+ *  and the agent's own `launchEnv`, given the system prompt as a file when the agent takes it that way. */
+export async function buildAcpLaunchEnv(
+  input: AcpAdapterLaunchInput,
+  cliPath: string,
+): Promise<Record<string, string>> {
+  const { spec } = input;
+  const cliPathEnv = spec.launch.kind === "package" ? { [spec.launch.cliPathEnv]: cliPath } : {};
+  if (!spec.launchEnv) return { ...input.env, ...cliPathEnv };
+  const systemPromptPath =
+    spec.systemPrompt === "launchEnv" && input.systemPrompt
+      ? await writeAcpSystemPrompt(input.gitDir, input.systemPrompt)
+      : null;
+  const agentEnv = await spec.launchEnv({
+    systemPromptPath,
+    yolo: input.yolo,
+    cliPath,
+    webmuxDir: getWorktreeStoragePaths(input.gitDir).webmuxDir,
+  });
+  return { ...input.env, ...cliPathEnv, ...agentEnv };
 }
 
 interface ProcessRow {
@@ -126,7 +165,10 @@ interface ProcessRow {
 }
 
 function listProcesses(): ProcessRow[] {
-  const result = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,pgid=,args="], { stdout: "pipe", stderr: "ignore" });
+  const result = Bun.spawnSync(["ps", "-A", "-ww", "-o", "pid=,ppid=,pgid=,args="], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
   if (result.exitCode !== 0) return [];
   return result.stdout
     .toString()
@@ -172,7 +214,12 @@ interface AdapterPidEntry {
   serverPid: number;
   worktreeId: string;
   startedAt: string;
+  /** What a live member of the adapter's group shows in its args (see `resolveAcpCommand`). */
+  marker: string;
 }
+
+/** The marker of entries written before markers were recorded: every adapter then was an `@agentclientprotocol` package. */
+const LEGACY_ADAPTER_MARKER = "@agentclientprotocol";
 
 function parsePidEntries(raw: unknown): AdapterPidEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -182,14 +229,22 @@ function parsePidEntries(raw: unknown): AdapterPidEntry[] {
     typeof entry.serverPid === "number" &&
     typeof entry.worktreeId === "string" &&
     typeof entry.startedAt === "string"
-      ? [{ pid: entry.pid, serverPid: entry.serverPid, worktreeId: entry.worktreeId, startedAt: entry.startedAt }]
+      ? [
+          {
+            pid: entry.pid,
+            serverPid: entry.serverPid,
+            worktreeId: entry.worktreeId,
+            startedAt: entry.startedAt,
+            marker: typeof entry.marker === "string" ? entry.marker : LEGACY_ADAPTER_MARKER,
+          },
+        ]
       : [],
   );
 }
 
-/** An adapter group we may kill: some live member is an ACP adapter process. Guards against pid reuse. */
-function isAdapterGroup(rows: readonly ProcessRow[], pgid: number): boolean {
-  return rows.some((row) => row.pgid === pgid && row.args.includes("@agentclientprotocol"));
+/** An adapter group we may kill: some live member still runs the adapter's command. Guards against pid reuse. */
+function isAdapterGroup(rows: readonly ProcessRow[], entry: AdapterPidEntry): boolean {
+  return rows.some((row) => row.pgid === entry.pid && row.args.includes(entry.marker));
 }
 
 /**
@@ -214,7 +269,7 @@ export class AcpAdapterRegistry {
           kept.push(entry);
           continue;
         }
-        if (!isAdapterGroup(rows, entry.pid)) continue;
+        if (!isAdapterGroup(rows, entry)) continue;
         log.info(`[acp] killing leftover adapter pid=${entry.pid} worktreeId=${entry.worktreeId}`);
         await killAdapterProcessTree(entry.pid);
         killed += 1;
@@ -224,11 +279,11 @@ export class AcpAdapterRegistry {
     return killed;
   }
 
-  async record(pid: number, worktreeId: string): Promise<void> {
+  async record(pid: number, worktreeId: string, marker: string): Promise<void> {
     this.live.add(pid);
     await this.update(async (entries) => [
       ...entries.filter((entry) => entry.pid !== pid),
-      { pid, serverPid: process.pid, worktreeId, startedAt: new Date().toISOString() },
+      { pid, serverPid: process.pid, worktreeId, startedAt: new Date().toISOString(), marker },
     ]);
   }
 
@@ -292,36 +347,35 @@ function stdinStream(stdin: Bun.FileSink): WritableStream<Uint8Array> {
   });
 }
 
-/** The adapter's env: its spec defaults, overridden by the server's env, then the worktree's,
- *  with the agent CLI path always set. */
+/** The adapter's env: its spec defaults, overridden by the server's env, then the launch env
+ *  (worktree env, agent CLI path, the agent's own `launchEnv`). */
 export function buildAcpAdapterEnv(
   spec: AgentAcpSpec,
   serverEnv: Record<string, string | undefined>,
-  worktreeEnv: Record<string, string>,
-  cliPath: string,
+  launchEnv: Record<string, string>,
 ): Record<string, string | undefined> {
-  return { ...spec.env, ...serverEnv, ...worktreeEnv, [spec.cliPathEnv]: cliPath };
+  return { ...spec.env, ...serverEnv, ...launchEnv };
 }
 
-/** Spawn the adapter detached (its own process group) from node_modules with the agent CLI
- *  on the PATH, record its pid, and connect `app` to it over stdio. */
+/** Spawn the adapter detached (its own process group) with the agent CLI on the PATH, record its pid,
+ *  and connect `app` to it over stdio. */
 export function createAcpAdapterLauncher(registry: AcpAdapterRegistry): AcpAdapterLauncher {
   return async (input, app) => {
-    const entry = resolveAdapterEntry(input.spec);
-    if (!entry.ok) return entry;
     const cli = await resolveAgentCli(input.agentBinary, input.spec.minCliVersion);
     if (!cli.ok) return cli;
+    const command = resolveAcpCommand(input.spec, cli.data);
+    if (!command.ok) return command;
 
-    const proc = Bun.spawn([process.execPath, entry.data], {
+    const proc = Bun.spawn(command.data.argv, {
       cwd: input.cwd,
-      env: buildAcpAdapterEnv(input.spec, Bun.env, input.env, cli.data),
+      env: buildAcpAdapterEnv(input.spec, Bun.env, await buildAcpLaunchEnv(input, cli.data)),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
       detached: true,
     });
     const pid = proc.pid;
-    await registry.record(pid, input.worktreeId);
+    await registry.record(pid, input.worktreeId, command.data.marker);
     const tag = `[acp:${basename(input.agentBinary)}] worktreeId=${input.worktreeId} pid=${pid}`;
     log.info(`${tag} adapter started`);
     void (async (): Promise<void> => {

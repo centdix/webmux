@@ -75,6 +75,7 @@ export function getWorktreeStoragePaths(gitDir: string): WorktreeStoragePaths {
     artifactsPath: join(webmuxDir, "artifacts.json"),
     systemPromptPath: join(webmuxDir, "system-prompt.md"),
     acpTurnPath: join(webmuxDir, "acp-turn.json"),
+    acpSystemPromptPath: join(webmuxDir, "acp-system-prompt.md"),
     acpConfigPath: join(webmuxDir, "acp-config.json"),
   };
 }
@@ -246,6 +247,13 @@ export async function writeSystemPrompt(gitDir: string, systemPrompt: string): P
   return systemPromptPath;
 }
 
+/** Writes the chat's system prompt apart from the TUI's, whose copy has the profile env expanded. */
+export async function writeAcpSystemPrompt(gitDir: string, systemPrompt: string): Promise<string> {
+  const { acpSystemPromptPath } = await ensureWorktreeStorageDirs(gitDir);
+  await Bun.write(acpSystemPromptPath, systemPrompt);
+  return acpSystemPromptPath;
+}
+
 function isRecord(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === "object" && raw !== null && !Array.isArray(raw);
 }
@@ -272,6 +280,9 @@ function normalizeConversationMeta(
   const conversationId = raw.conversationId || raw.sessionId;
   const sessionId = raw.sessionId || raw.conversationId;
   if (!conversationId || !sessionId) return undefined;
+  if (raw.provider === "opencode" || raw.provider === "pi") {
+    return { provider: raw.provider, conversationId, sessionId, cwd: raw.cwd, lastSeenAt: raw.lastSeenAt };
+  }
   const normalized: ClaudeWorktreeConversationMeta = {
     provider: "claudeCode",
     conversationId,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BuiltInAgentIdSchema } from "./schemas";
 
 /**
  * Agent chat over ACP. One ACP session per worktree; every
@@ -7,7 +8,8 @@ import { z } from "zod";
  * seqs start over) each time the server reloads the session from the adapter.
  */
 
-export const AgentChatAgentSchema = z.enum(["claude", "codex"]);
+/** A built-in agent; those whose adapter has an ACP spec can chat. */
+export const AgentChatAgentSchema = BuiltInAgentIdSchema;
 
 /** ACP tool kinds, as the adapter reports them. `switch_mode` is a plan-mode exit. */
 export const AgentChatToolKindSchema = z.enum([
