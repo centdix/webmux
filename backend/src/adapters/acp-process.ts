@@ -16,7 +16,7 @@ import type { AcpPackageLaunch, AgentAcpSpec } from "../agents/types";
 import { log } from "../lib/log";
 import { isProcessAlive, terminateProcessGroup } from "../lib/process";
 import { isRecord } from "../lib/type-guards";
-import { getWorktreeStoragePaths, writeSystemPrompt } from "./fs";
+import { getWorktreeStoragePaths, writeAcpSystemPrompt } from "./fs";
 
 export type AcpResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -146,7 +146,7 @@ export async function buildAcpLaunchEnv(
   if (!spec.launchEnv) return { ...input.env, ...cliPathEnv };
   const systemPromptPath =
     spec.systemPrompt === "launchEnv" && input.systemPrompt
-      ? await writeSystemPrompt(input.gitDir, input.systemPrompt)
+      ? await writeAcpSystemPrompt(input.gitDir, input.systemPrompt)
       : null;
   const agentEnv = await spec.launchEnv({
     systemPromptPath,
@@ -165,7 +165,10 @@ interface ProcessRow {
 }
 
 function listProcesses(): ProcessRow[] {
-  const result = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,pgid=,args="], { stdout: "pipe", stderr: "ignore" });
+  const result = Bun.spawnSync(["ps", "-A", "-ww", "-o", "pid=,ppid=,pgid=,args="], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
   if (result.exitCode !== 0) return [];
   return result.stdout
     .toString()

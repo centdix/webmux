@@ -344,7 +344,9 @@ describe("AcpSessionService", () => {
   });
 
   it("leaves the system prompt off session/new for an agent that takes it at launch", async () => {
-    const { service, agent } = setup({ target: { spec: { ...makeTarget().spec, systemPrompt: "launchEnv" } } });
+    const { service, agent } = setup({
+      target: { spec: { ...makeTarget().spec, systemPrompt: "launchEnv", launchEnv: async () => ({}) } },
+    });
     await service.attach(WORKTREE);
     expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: null }]);
   });

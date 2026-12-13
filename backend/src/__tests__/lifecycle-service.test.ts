@@ -41,6 +41,7 @@ import { buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 import { runFakeBatch } from "./fake-tmux-batch";
 import type { WindowPane } from "../domain/worktree-panes";
 import { conversationSessionId } from "../domain/model";
+import { withAcpSpec } from "./acp-spec-double";
 
 function windowPane(overrides: Partial<WindowPane> & Pick<WindowPane, "paneId">): WindowPane {
   return {
@@ -3356,6 +3357,7 @@ describe("LifecycleService", () => {
         chatEnabled?: () => boolean;
         chatBlocker?: () => string | null;
         config?: ProjectConfig;
+        chatAgents?: string[];
       } = {},
     ) {
       const events: string[] = [];
@@ -3392,7 +3394,9 @@ describe("LifecycleService", () => {
       );
       lifecycle.bindAgentChat({
         canChat: (agent, profile) =>
-          (opts.chatEnabled?.() ?? true) && agent.id === "claude" && profile.runtime === "host",
+          (opts.chatEnabled?.() ?? true) &&
+          (opts.chatAgents ?? ["claude"]).includes(agent.id) &&
+          profile.runtime === "host",
         chatBlocker: async () => {
           chatChecks.push("check");
           return opts.chatBlocker?.() ?? null;
@@ -3560,6 +3564,34 @@ describe("LifecycleService", () => {
       await lifecycle.setAgentMode(worktreeId, "chat");
 
       expect(conversationSessionId((await metaOf(repoRoot, "tui"))?.conversation)).toBe("cleared-session");
+    });
+
+    it("switching to terminal resumes the chat's session for any agent that chats over ACP", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), { chatAgents: ["opencode"] });
+      await withAcpSpec("opencode", async () => {
+        const { worktreeId } = await lifecycle.createWorktree({ branch: "oc", agent: "opencode" });
+        const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "oc"));
+        const meta = await readWorktreeMeta(gitDir);
+        if (!meta) throw new Error("no meta");
+        expect(meta.agentMode).toBe("chat");
+        await writeWorktreeMeta(gitDir, {
+          ...meta,
+          conversation: {
+            provider: "opencode",
+            conversationId: "ses_chat",
+            sessionId: "ses_chat",
+            cwd: join(repoRoot, "__worktrees", "oc"),
+            lastSeenAt: "2026-12-01T00:00:00.000Z",
+          },
+        });
+        tmux.commands.length = 0;
+
+        await lifecycle.setAgentMode(worktreeId, "terminal");
+
+        expect(tmux.commands).toEqual([{ target: "%agent", command: expect.stringContaining("--session 'ses_chat'") }]);
+      });
     });
 
     it("opening a chat worktree keeps its open window, whose `webmux pane` panes a rebuild would kill", async () => {

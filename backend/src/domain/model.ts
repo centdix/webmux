@@ -5,7 +5,7 @@ export const WORKTREE_META_SCHEMA_VERSION = 1;
 export const WORKTREE_ARCHIVE_STATE_VERSION = 1;
 export const OPEN_SESSIONS_STATE_VERSION = 1;
 
-export type WorktreeConversationProvider = "codexAppServer" | "claudeCode";
+export type WorktreeConversationProvider = "codexAppServer" | "claudeCode" | "opencode" | "pi";
 
 interface WorktreeConversationMetaBase {
   provider: WorktreeConversationProvider;
@@ -24,7 +24,14 @@ export interface ClaudeWorktreeConversationMeta extends WorktreeConversationMeta
   sessionId: string;
 }
 
-export type WorktreeConversationMeta = CodexWorktreeConversationMeta | ClaudeWorktreeConversationMeta;
+/** The session of an agent that only chats over ACP: opencode and pi. */
+export interface AgentSessionWorktreeConversationMeta extends WorktreeConversationMetaBase {
+  provider: "opencode" | "pi";
+  sessionId: string;
+}
+
+export type WorktreeConversationMeta =
+  CodexWorktreeConversationMeta | ClaudeWorktreeConversationMeta | AgentSessionWorktreeConversationMeta;
 
 export type WorktreeTabKind = "root" | "fork";
 
@@ -120,6 +127,8 @@ export interface WorktreeStoragePaths {
   prsPath: string;
   artifactsPath: string;
   systemPromptPath: string;
+  /** The chat's system prompt, kept apart from the TUI's expanded one. */
+  acpSystemPromptPath: string;
   /** The ACP chat turn in flight, if any (see `AcpTurnMarker`). */
   acpTurnPath: string;
   /** The chat settings the user chose (see `AcpConfigChoice`). */

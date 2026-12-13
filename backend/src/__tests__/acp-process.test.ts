@@ -17,6 +17,7 @@ import {
 import { AGENT_ADAPTERS } from "../agents";
 import type { AgentAcpSpec } from "../agents/types";
 import { isProcessAlive } from "../lib/process";
+import { CLI_ACP_SPEC } from "./acp-spec-double";
 
 describe("CLI version check", () => {
   it("reads the version out of each CLI's --version output", () => {
@@ -49,13 +50,6 @@ describe("CLI version check", () => {
   });
 });
 
-const CLI_SPEC: AgentAcpSpec = {
-  launch: { kind: "cli", args: ["acp"] },
-  minCliVersion: null,
-  yoloMode: null,
-  systemPrompt: "launchEnv",
-};
-
 describe("checkAcpAdapterReady", () => {
   const claude = AGENT_ADAPTERS.claude;
 
@@ -80,8 +74,8 @@ describe("checkAcpAdapterReady", () => {
   });
 
   it("only needs the CLI for an agent that serves ACP itself", async () => {
-    expect(await checkAcpAdapterReady("sh", CLI_SPEC)).toBeNull();
-    expect(await checkAcpAdapterReady("webmux-no-such-cli", CLI_SPEC)).toBe(
+    expect(await checkAcpAdapterReady("sh", CLI_ACP_SPEC)).toBeNull();
+    expect(await checkAcpAdapterReady("webmux-no-such-cli", CLI_ACP_SPEC)).toBe(
       "webmux-no-such-cli is not installed (not found on PATH)",
     );
   });
@@ -100,7 +94,7 @@ describe("resolveAcpCommand", () => {
   });
 
   it("runs an agent that serves ACP itself as its CLI, marked by the whole command", () => {
-    expect(resolveAcpCommand(CLI_SPEC, "/usr/bin/opencode")).toEqual({
+    expect(resolveAcpCommand(CLI_ACP_SPEC, "/usr/bin/opencode")).toEqual({
       ok: true,
       data: { argv: ["/usr/bin/opencode", "acp"], marker: "/usr/bin/opencode acp" },
     });
@@ -139,7 +133,8 @@ describe("buildAcpLaunchEnv", () => {
     dir = await mkdtemp(join(tmpdir(), "webmux-acp-env-"));
     const calls: unknown[] = [];
     const spec: AgentAcpSpec = {
-      ...CLI_SPEC,
+      ...CLI_ACP_SPEC,
+      systemPrompt: "launchEnv",
       launchEnv: async (input) => {
         calls.push(input);
         return { AGENT_PROMPT: input.systemPromptPath ?? "" };
@@ -147,7 +142,7 @@ describe("buildAcpLaunchEnv", () => {
     };
     const env = await buildAcpLaunchEnv(launchInput(spec, dir), "/usr/bin/opencode");
     const webmuxDir = join(dir, "webmux");
-    const systemPromptPath = join(webmuxDir, "system-prompt.md");
+    const systemPromptPath = join(webmuxDir, "acp-system-prompt.md");
     expect(env).toEqual({ WEBMUX_WORKTREE_ID: "wt", AGENT_PROMPT: systemPromptPath });
     expect(calls).toEqual([{ systemPromptPath, yolo: true, cliPath: "/usr/bin/opencode", webmuxDir }]);
     expect(await Bun.file(systemPromptPath).text()).toBe("webmux rules");

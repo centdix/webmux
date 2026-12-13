@@ -22,7 +22,7 @@ export function resolveCreateAgentMode(input: {
   return { ok: true, mode: input.requested ?? input.profileDefault ?? (input.agentPane ? "chat" : "terminal") };
 }
 
-export const CANNOT_CHAT_MESSAGE = "Chat mode needs a host profile and the Claude or Codex agent";
+export const CANNOT_CHAT_MESSAGE = "Chat mode needs a host profile and an agent with chat support";
 
 /** The mode a worktree runs in: the stored one, as long as the agent can still chat (the profile may
  *  have changed). Worktrees from before modes have none stored: they run their TUI. */
