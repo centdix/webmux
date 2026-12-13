@@ -53,6 +53,8 @@ export class FakeAcpAgent {
   defaultModel = "sonnet";
   modes = ["default", "plan", "bypassPermissions"];
   models = ["sonnet", "haiku"];
+  /** Thrown by `session/new` while set, like an adapter whose agent is not logged in. */
+  newSessionError: Error | null = null;
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
     await context.update({
       sessionUpdate: "agent_message_chunk",
@@ -101,6 +103,7 @@ export class FakeAcpAgent {
     return agent({ name: "fake" })
       .onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true } }))
       .onRequest("session/new", ({ params }) => {
+        if (this.newSessionError) throw this.newSessionError;
         const systemPrompt = params.systemPrompt?.content
           .map((block) => (block.type === "text" ? block.text : ""))
           .join("");
