@@ -73,6 +73,15 @@ describe("attentionOf", () => {
     expect(attentionOf(createWorktree({ agentMode: null, mux: "" }), none)).toBe("closed");
   });
 
+  it("does not flag an idle chat as waiting: in chat mode only a pending request waits", () => {
+    const none = new Set<string>();
+    // The server reports a chat worktree as idle before its first turn, and keeps a TUI's idle after a switch.
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", status: "idle", agent: "waiting" }), none)).toBe(
+      "idle",
+    );
+    expect(attentionOf(createWorktree({ agentMode: "terminal", agent: "waiting" }), none)).toBe("waiting");
+  });
+
   it("labels the creation phase", () => {
     const creating = createWorktree({ creating: true, creationPhase: "preparing_runtime" });
     expect(attentionLabel("creating", creating)).toBe("Preparing runtime…");

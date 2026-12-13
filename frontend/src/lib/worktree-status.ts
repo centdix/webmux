@@ -1,6 +1,6 @@
 import type { PrEntry, WorktreeCreationPhase, WorktreeInfo } from "./types";
 import { worktreeCreationPhaseLabel } from "./utils";
-import { overflowStatusOf } from "./worktree-list";
+import { overflowStatusOf, rowShowsAgentStatus } from "./worktree-list";
 
 /** The single state a sidebar row shows at a glance, most urgent first. */
 export type Attention = "waiting" | "error" | "unread" | "working" | "creating" | "closed" | "idle";
@@ -10,7 +10,7 @@ export function attentionOf(worktree: WorktreeInfo, notified: ReadonlySet<string
   const overflow = overflowStatusOf(worktree, notified);
   if (overflow === "done-unread") return "unread";
   if (overflow) return overflow;
-  if (worktree.mux !== "✓" && worktree.agentMode !== "chat") return "closed";
+  if (!rowShowsAgentStatus(worktree)) return "closed";
   if (worktree.agent === "working") return "working";
   return "idle";
 }

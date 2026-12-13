@@ -48,7 +48,9 @@ export function overflowStatusOf(
   notifiedKeys: ReadonlySet<string>,
 ): OverflowStatusBarStatus | null {
   if (!rowShowsAgentStatus(worktree)) return null;
-  if (worktree.agentWaiting || worktree.agent === "waiting") return "waiting";
+  // A chat agent is idle until its first turn, or keeps its TUI's idle after a switch: only a pending
+  // permission or question means it waits.
+  if (worktree.agentMode === "chat" ? worktree.agentWaiting : worktree.agent === "waiting") return "waiting";
   if (worktree.agent === "error") return "error";
   if (worktree.agent === "done" && notifiedKeys.has(worktreeKey(worktree))) return "done-unread";
   return null;
