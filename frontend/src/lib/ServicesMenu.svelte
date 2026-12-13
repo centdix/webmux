@@ -13,9 +13,9 @@
   }
 </script>
 
-<TopBarMenu title="Services" bind:open>
+<TopBarMenu title="Services" {mobile} bind:open>
   {#snippet icon()}
-    <span class="flex items-center gap-1.5 text-xs font-medium">
+    <span class="flex items-center gap-1.5">
       <span class="h-[7px] w-[7px] rounded-full {running > 0 ? 'bg-success' : 'bg-muted'}"></span>
       {#if !mobile}<span>Services</span>{/if}
       <span class="rounded-full bg-hover px-1.5 text-[10.5px] leading-4 font-semibold text-primary"

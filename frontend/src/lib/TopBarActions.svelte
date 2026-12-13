@@ -5,6 +5,7 @@
   import IdeButton from "./IdeButton.svelte";
   import PrButton from "./PrButton.svelte";
   import ServicesMenu from "./ServicesMenu.svelte";
+  import TopBarButton from "./TopBarButton.svelte";
 
   /** The worktree's one-click actions: changes and PRs scroll sideways, services and the editor (artifacts on mobile) stay pinned. */
   let {
@@ -60,11 +61,8 @@
   >
     <div class="flex w-max items-center gap-1">
       {#if worktree.dirty || worktree.unpushed}
-        <button
-          type="button"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-lg font-medium whitespace-nowrap text-muted transition-colors hover:bg-hover hover:text-primary {mobile
-            ? 'h-10 px-3 text-[13px]'
-            : 'h-8 px-2.5 text-[12.5px]'}"
+        <TopBarButton
+          {mobile}
           title={worktree.dirty ? "Uncommitted changes — open diff" : "Unpushed commits — open diff"}
           onclick={ondirtyclick}
         >
@@ -87,7 +85,7 @@
               ? 'bg-warning/15 text-warning'
               : 'bg-accent/15 text-accent'}">{worktree.dirty ? "±" : "↑"}</span
           >
-        </button>
+        </TopBarButton>
       {/if}
       {#each prs as pr (`${pr.repo}#${pr.number}`)}
         <PrButton {pr} {mobile} {onCiClick} {onReviewsClick} />
@@ -106,6 +104,7 @@
       worktreeId={worktree.id}
       worktreeDir={worktree.dir}
       revision={artifactRevision}
+      mobile
       onselect={onartifactselect}
     />
   {/if}
