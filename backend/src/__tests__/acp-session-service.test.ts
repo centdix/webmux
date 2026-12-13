@@ -1223,6 +1223,46 @@ describe("AcpSessionService steer and queue", () => {
     await until(() => markers.markers.size === 0);
   });
 
+  it("sends a subagent's held text before the queued turn that drains at the turn's end", async () => {
+    const agent = new FakeAcpAgent();
+    let release: () => void = () => {};
+    agent.onPrompt = async (context) => {
+      if (agent.prompts.length > 1) return "end_turn";
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Look",
+        kind: "think",
+        status: "in_progress",
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await context.update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "found it" },
+        messageId: "m1",
+        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
+      });
+      return await new Promise<"end_turn">((resolve) => {
+        release = () => resolve("end_turn");
+      });
+    };
+    const { service, events } = setup({ agent });
+    await service.send(WORKTREE, "work");
+    await until(() => agent.prompts.length === 1);
+    await service.send(WORKTREE, "next", "queue");
+    release();
+    await until(() => agent.prompts.length === 2 && !session(service).running);
+
+    const order = events.flatMap((event) =>
+      event.type === "subagent_item" && event.item.type === "agent_message"
+        ? [`subagent:${event.item.text}`]
+        : event.type === "item" && event.item.type === "user_message"
+          ? [`user:${event.item.text}`]
+          : [],
+    );
+    expect(order).toEqual(["user:work", "subagent:found it", "user:next"]);
+  });
+
   it("ends a drained turn that could not start as a failed turn, holding the rest of the queue", async () => {
     let writes = 0;
     class FailingSecondWrite extends MemoryTurnMarkers {

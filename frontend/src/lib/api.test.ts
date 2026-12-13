@@ -207,7 +207,7 @@ describe("agent chat calls", () => {
       `${base}/mode`,
     ]);
     expect(fetchMock.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ mode: "terminal", interrupt: true }));
-    expect(fetchMock.mock.calls.slice(2, 6).map(([, init]) => [init?.method, init?.body])).toEqual([
+    expect(fetchMock.mock.calls.slice(3, 7).map(([, init]) => [init?.method, init?.body])).toEqual([
       ["POST", JSON.stringify({ text: "hi" })],
       ["POST", JSON.stringify({ text: "now", mode: "steer" })],
       ["PATCH", JSON.stringify({ text: "edited" })],
