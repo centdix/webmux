@@ -120,6 +120,16 @@ describe("AgentChatWorkspace", () => {
     expect(screen.getByLabelText("Message")).toHaveValue("half-written");
   });
 
+  it("focuses the message input when a worktree opens on desktop", () => {
+    renderWorkspace();
+    expect(screen.getByLabelText("Message")).toHaveFocus();
+  });
+
+  it("leaves the focus alone on mobile, where it would pop the keyboard", () => {
+    renderWorkspace({ isMobile: true });
+    expect(screen.getByLabelText("Message")).not.toHaveFocus();
+  });
+
   it("renders every item type of the stream", async () => {
     renderWorkspace();
     expect(screen.getByText(/Connecting to the Claude session/)).toBeInTheDocument();

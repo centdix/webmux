@@ -1078,6 +1078,7 @@
             if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
           }}
           onartifactlink={handleArtifactLink}
+          autofocus={mainView !== "acp-chat"}
           bind:this={terminalRef}
         />
       {/key}
