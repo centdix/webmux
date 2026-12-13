@@ -75,6 +75,26 @@ describe("AgentChatStore", () => {
     expect(fetchAgentChatHistory).toHaveBeenCalledTimes(1);
   });
 
+  it("drops an older page when a reconnect moved the loaded page meanwhile, instead of leaving a gap", async () => {
+    const store = new AgentChatStore("webmux", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [agentMessage(100, "a")], hasMore: true }) });
+    let resolvePage: (page: {
+      epoch: string;
+      items: ReturnType<typeof userMessage>[];
+      hasMore: boolean;
+    }) => void = () => {};
+    vi.mocked(fetchAgentChatHistory).mockReturnValue(new Promise((resolve) => (resolvePage = resolve)));
+
+    const loading = store.loadOlder();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [agentMessage(120, "b")], hasMore: true }) });
+    resolvePage({ epoch: "epoch-1", items: [userMessage(99, "old")], hasMore: true });
+    await loading;
+
+    expect(store.chat?.items.map((item) => item.seq)).toEqual([120]);
+    expect(store.chat?.hasMore).toBe(true);
+  });
+
   it("reconnects after the server closes the stream, and stops for good when closed", () => {
     vi.useFakeTimers();
     const store = new AgentChatStore("webmux", "wt-1");

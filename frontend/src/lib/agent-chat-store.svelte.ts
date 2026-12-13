@@ -79,7 +79,8 @@ export class AgentChatStore {
     this.loadingOlder = true;
     try {
       const page = await fetchAgentChatHistory(this.project, this.worktreeId, before);
-      this.chat = prependAgentChatHistory(this.chat, page);
+      // A snapshot that arrived meanwhile moved the loaded page: this one would leave a gap.
+      if (olderHistoryCursor(this.chat) === before) this.chat = prependAgentChatHistory(this.chat, page);
     } catch (error) {
       this.error = errorMessage(error);
     } finally {
