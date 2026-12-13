@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentChatSendModeSchema } from "./agent-mode";
 import { BuiltInAgentIdSchema } from "./schemas";
 
 /**
@@ -205,6 +206,12 @@ export const AgentChatStopReasonSchema = z.enum([
   "error",
 ]);
 
+/** A message waiting for the running turn to end, oldest first. */
+export const AgentChatQueuedMessageSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+});
+
 export const AgentChatSessionSchema = z.object({
   agent: AgentChatAgentSchema,
   /** The ACP session id, which is also the TUI's (`claude --resume`, `codex resume`). */
@@ -217,6 +224,14 @@ export const AgentChatSessionSchema = z.object({
   lastStopReason: AgentChatStopReasonSchema.nullable(),
   /** A permission or a question is waiting for the user. */
   waiting: z.boolean(),
+  /** The adapter takes a message into a running turn (`steer`); without it, a message sent while a turn
+   *  runs is queued. */
+  canSteer: z.boolean(),
+  /** Messages to send as the next turns, oldest first, one turn each. */
+  queued: z.array(AgentChatQueuedMessageSchema),
+  /** The queue is held after a turn the user stopped or that failed: it drains again after the next
+   *  message the user sends (or a queued one sent now). Server memory only: a server restart drops it. */
+  queuePaused: z.boolean(),
   configOptions: z.array(AgentChatConfigOptionSchema),
   commands: z.array(AgentChatCommandSchema),
 });
@@ -243,9 +258,30 @@ export const AgentChatHistoryResponseSchema = z.object({
   hasMore: z.boolean(),
 });
 
-export const AgentChatSendResponseSchema = z.object({
-  sessionId: z.string(),
-  turnId: z.string(),
+/** The longest chat message accepted, sent or queued. */
+export const AGENT_CHAT_MESSAGE_MAX_LENGTH = 100_000;
+
+/** `mode` only matters while a turn runs; it defaults to `steer` when the adapter can, else `queue`. */
+export const AgentChatSendRequestSchema = z.object({
+  text: z.string().trim().min(1).max(AGENT_CHAT_MESSAGE_MAX_LENGTH),
+  mode: AgentChatSendModeSchema.optional(),
+});
+
+/** `started`: the message opened a new turn. `steered`: it joined the running turn. `queued`: it waits in
+ *  `session.queued` as `queuedId`. */
+export const AgentChatSendResponseSchema = z.discriminatedUnion("delivery", [
+  z.object({ delivery: z.literal("started"), sessionId: z.string(), turnId: z.string() }),
+  z.object({ delivery: z.literal("steered"), sessionId: z.string(), turnId: z.string() }),
+  z.object({ delivery: z.literal("queued"), queuedId: z.string() }),
+]);
+
+export const AgentChatQueuedParamsSchema = z.object({
+  id: z.string().min(1),
+  queuedId: z.string().min(1),
+});
+
+export const AgentChatEditQueuedRequestSchema = z.object({
+  text: z.string().trim().min(1).max(AGENT_CHAT_MESSAGE_MAX_LENGTH),
 });
 
 export const AgentChatCancelResponseSchema = z.object({
@@ -302,6 +338,9 @@ export type AgentChatConfigOption = z.infer<typeof AgentChatConfigOptionSchema>;
 export type AgentChatCommand = z.infer<typeof AgentChatCommandSchema>;
 export type AgentChatAdapterState = z.infer<typeof AgentChatAdapterStateSchema>;
 export type AgentChatStopReason = z.infer<typeof AgentChatStopReasonSchema>;
+export type AgentChatQueuedMessage = z.infer<typeof AgentChatQueuedMessageSchema>;
+export type AgentChatSendRequest = z.infer<typeof AgentChatSendRequestSchema>;
+export type AgentChatEditQueuedRequest = z.infer<typeof AgentChatEditQueuedRequestSchema>;
 export type AgentChatSession = z.infer<typeof AgentChatSessionSchema>;
 export type AgentChatSnapshot = z.infer<typeof AgentChatSnapshotSchema>;
 export type AgentChatHistoryQuery = z.infer<typeof AgentChatHistoryQuerySchema>;

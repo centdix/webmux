@@ -7,6 +7,8 @@ import type {
   AgentChatHistoryResponse,
   AgentChatItem,
   AgentChatPermissionOption,
+  AgentChatSendMode,
+  AgentChatSession,
   AgentChatSnapshot,
 } from "./types";
 
@@ -78,6 +80,14 @@ export function matchSlashCommands(commands: AgentChatCommand[], text: string): 
   if (!match) return [];
   const query = (match[1] ?? "").toLowerCase();
   return commands.filter((command) => command.name.toLowerCase().startsWith(query));
+}
+
+/** How the composer sends: null starts a turn (nothing runs). While a turn runs, steer when the agent can,
+ *  else queue; `alternate` (mod+Enter) picks the other one when the agent can steer. */
+export function composerSendMode(session: AgentChatSession | null, alternate: boolean): AgentChatSendMode | null {
+  if (!session?.running) return null;
+  if (!session.canSteer) return "queue";
+  return alternate ? "queue" : "steer";
 }
 
 /** Allow options first, then refusals: the card's buttons, in order. */

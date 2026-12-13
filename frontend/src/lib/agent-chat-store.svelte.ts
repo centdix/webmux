@@ -2,14 +2,17 @@ import { SvelteSet } from "svelte/reactivity";
 import {
   answerAgentChatElicitation,
   answerAgentChatPermission,
+  cancelAgentChatQueuedMessage,
   cancelAgentChatTurn,
   connectAgentChatStream,
+  editAgentChatQueuedMessage,
   fetchAgentChatHistory,
   sendAgentChatMessage,
+  sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
 } from "./api";
 import { applyAgentChatEvent, olderHistoryCursor, prependAgentChatHistory } from "./agent-chat";
-import type { AgentChatElicitationAnswerRequest, AgentChatSnapshot } from "./types";
+import type { AgentChatElicitationAnswerRequest, AgentChatSendMode, AgentChatSnapshot } from "./types";
 import { errorMessage } from "./utils";
 
 const RECONNECT_BASE_MS = 1_000;
@@ -25,6 +28,8 @@ export class AgentChatStore {
   /** Permission and question ids whose answer is in flight. */
   readonly answering = new SvelteSet<string>();
 
+  /** Queued message ids whose send-now is in flight: a second click must not send it twice. */
+  readonly #sendingQueued = new Set<string>();
   #disconnect: (() => void) | null = null;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #reconnectAttempts = 0;
@@ -88,13 +93,14 @@ export class AgentChatStore {
     }
   }
 
-  /** Start a turn. The user message and the turn's progress arrive on the stream. */
-  async send(text: string): Promise<boolean> {
+  /** Start a turn, or while one runs steer it in or queue it (`mode`). The user message, the turn's
+   *  progress and the queue arrive on the stream. */
+  async send(text: string, mode?: AgentChatSendMode): Promise<boolean> {
     const trimmed = text.trim();
     if (trimmed.length === 0 || this.sending) return false;
     this.sending = true;
     try {
-      await sendAgentChatMessage(this.project, this.worktreeId, trimmed);
+      await sendAgentChatMessage(this.project, this.worktreeId, trimmed, mode);
       this.error = null;
       return true;
     } catch (error) {
@@ -102,6 +108,26 @@ export class AgentChatStore {
       return false;
     } finally {
       this.sending = false;
+    }
+  }
+
+  async editQueued(queuedId: string, text: string): Promise<boolean> {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return false;
+    return await this.#run(() => editAgentChatQueuedMessage(this.project, this.worktreeId, queuedId, trimmed));
+  }
+
+  async cancelQueued(queuedId: string): Promise<void> {
+    await this.#run(() => cancelAgentChatQueuedMessage(this.project, this.worktreeId, queuedId));
+  }
+
+  async sendQueuedNow(queuedId: string): Promise<void> {
+    if (this.#sendingQueued.has(queuedId)) return;
+    this.#sendingQueued.add(queuedId);
+    try {
+      await this.#run(() => sendAgentChatQueuedMessage(this.project, this.worktreeId, queuedId));
+    } finally {
+      this.#sendingQueued.delete(queuedId);
     }
   }
 
@@ -134,12 +160,14 @@ export class AgentChatStore {
     }
   }
 
-  async #run(call: () => Promise<unknown>): Promise<void> {
+  async #run(call: () => Promise<unknown>): Promise<boolean> {
     try {
       await call();
       this.error = null;
+      return true;
     } catch (error) {
       this.error = errorMessage(error);
+      return false;
     }
   }
 }

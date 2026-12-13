@@ -7,6 +7,11 @@ import { z } from "zod";
  */
 export const AgentModeSchema = z.enum(["chat", "terminal"]);
 
+/** How a chat message sent while a turn runs reaches the agent. `steer`: into the running turn, which the
+ *  agent takes in at its next tool boundary (only where the adapter supports it, see `canSteer`). `queue`:
+ *  held by the server and sent as the next turn once the running one ends. */
+export const AgentChatSendModeSchema = z.enum(["steer", "queue"]);
+
 export const SetWorktreeAgentModeRequestSchema = z.object({
   mode: AgentModeSchema,
   /** Switch even while the agent works: cancel the chat turn, or stop the TUI. Without it, 409. */
@@ -34,6 +39,7 @@ export const ActiveChatTurnsResponseSchema = z.object({
 });
 
 export type AgentMode = z.infer<typeof AgentModeSchema>;
+export type AgentChatSendMode = z.infer<typeof AgentChatSendModeSchema>;
 export type SetWorktreeAgentModeRequest = z.infer<typeof SetWorktreeAgentModeRequestSchema>;
 export type SetWorktreeAgentModeResponse = z.infer<typeof SetWorktreeAgentModeResponseSchema>;
 export type ActiveChatTurn = z.infer<typeof ActiveChatTurnSchema>;

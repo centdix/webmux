@@ -1,8 +1,11 @@
 import {
+  AgentChatEditQueuedRequestSchema,
   AgentChatElicitationAnswerRequestSchema,
   AgentChatHistoryQuerySchema,
   AgentChatPermissionAnswerRequestSchema,
+  AgentChatQueuedParamsSchema,
   AgentChatRequestParamsSchema,
+  AgentChatSendRequestSchema,
   AgentChatSetConfigRequestSchema,
   AgentsSendMessageRequestSchema,
   projectApiPaths,
@@ -88,10 +91,44 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
       POST: worktreeRoute("POST", projectApiPaths.sendAgentChatMessage, (id, req) =>
         withAcpWorktree(id, async (worktreeId) => {
           await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
-          const parsed = await parseJsonBody(req, AgentsSendMessageRequestSchema);
+          const parsed = await parseJsonBody(req, AgentChatSendRequestSchema);
           if (!parsed.ok) return parsed.response;
-          return resultResponse(await acpSessions.send(worktreeId, parsed.data.text));
+          return resultResponse(await acpSessions.send(worktreeId, parsed.data.text, parsed.data.mode));
         }),
+      ),
+    },
+    [projectApiPaths.agentChatQueuedMessage]: {
+      PATCH: paramsRoute(
+        "PATCH",
+        projectApiPaths.agentChatQueuedMessage,
+        AgentChatQueuedParamsSchema,
+        ({ id, queuedId }, req) =>
+          withAcpWorktree(id, async (worktreeId) => {
+            const parsed = await parseJsonBody(req, AgentChatEditQueuedRequestSchema);
+            if (!parsed.ok) return parsed.response;
+            return resultResponse(acpSessions.editQueued(worktreeId, queuedId, parsed.data.text), () => ({ ok: true }));
+          }),
+      ),
+      DELETE: paramsRoute(
+        "DELETE",
+        projectApiPaths.agentChatQueuedMessage,
+        AgentChatQueuedParamsSchema,
+        ({ id, queuedId }) =>
+          withAcpWorktree(id, async (worktreeId) =>
+            resultResponse(acpSessions.cancelQueued(worktreeId, queuedId), () => ({ ok: true })),
+          ),
+      ),
+    },
+    [projectApiPaths.sendAgentChatQueuedMessage]: {
+      POST: paramsRoute(
+        "POST",
+        projectApiPaths.sendAgentChatQueuedMessage,
+        AgentChatQueuedParamsSchema,
+        ({ id, queuedId }) =>
+          withAcpWorktree(id, async (worktreeId) => {
+            await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
+            return resultResponse(await acpSessions.sendQueuedNow(worktreeId, queuedId));
+          }),
       ),
     },
     [projectApiPaths.cancelAgentChatTurn]: {

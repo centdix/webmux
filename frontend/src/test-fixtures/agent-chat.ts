@@ -14,6 +14,9 @@ export function chatSession(overrides: Partial<AgentChatSession> = {}): AgentCha
     activeTurnId: null,
     lastStopReason: "end_turn",
     waiting: false,
+    canSteer: true,
+    queued: [],
+    queuePaused: false,
     configOptions: [
       {
         type: "select",

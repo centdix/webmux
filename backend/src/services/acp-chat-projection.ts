@@ -371,6 +371,17 @@ export class AcpChatProjection {
     return [this.push({ id: `user:${turnId}`, turnId, type: "user_message", text, attachments })];
   }
 
+  /** A message the user steered into the running turn: a user message of that turn. */
+  addSteer(turnId: string, text: string): AgentChatChange {
+    return this.push({
+      id: `user:steer:${this.items.length}`,
+      turnId,
+      type: "user_message",
+      text,
+      attachments: [],
+    });
+  }
+
   endTurn(): void {
     this.turnId = null;
   }

@@ -465,6 +465,14 @@ describe("parseSendCommandArgs", () => {
     expect(parseSendCommandArgs(["--help"])).toBeNull();
   });
 
+  it("parses --steer and --queue, one at a time", () => {
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--steer"])?.mode).toBe("steer");
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--queue"])?.mode).toBe("queue");
+    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "a", "--steer", "--queue"])).toThrow(
+      "Cannot use --steer with --queue",
+    );
+  });
+
   it("throws on missing branch", () => {
     expect(() => parseSendCommandArgs([])).toThrow("Missing required argument: <worktree>");
   });
@@ -1044,10 +1052,11 @@ describe("runWorktreeCommand", () => {
       stubProjectApi(() => Response.json({ ok: true, label: "Search" }));
       expect((await runJson("label", ["feature/search", "--text", "Search"])).json).toEqual({ label: "Search" });
 
-      stubProjectApi();
+      stubProjectApi(() => Response.json({ ok: true, delivery: "queued" }));
       expect((await runJson("send", ["feature/search", "--prompt", "hi"])).json).toEqual({
         sent: true,
         worktree: "wt_search",
+        delivery: "queued",
       });
     });
 
@@ -1681,6 +1690,33 @@ describe("runWorktreeCommand", () => {
           call: "POST /worktrees/wt_search/send",
           body: { text: "Fix the bug", preamble: "Be concise" },
         },
+      ]);
+    });
+
+    it("passes --steer / --queue and says how the prompt was delivered", async () => {
+      const calls = stubProjectApi((_call, body) =>
+        Response.json({
+          ok: true,
+          delivery:
+            typeof body === "object" && body !== null && "mode" in body && body.mode === "queue" ? "queued" : "steered",
+        }),
+      );
+      const stdout: string[] = [];
+      const run = (flag: string): Promise<number> =>
+        runWorktreeCommand(
+          { command: "send", args: ["feature/search", "--prompt", "Fix it", flag], projectDir: "/repo", port: 5111 },
+          { resolveServedProject: async () => "myproject", stdout: (msg) => stdout.push(msg) },
+        );
+
+      expect(await run("--steer")).toBe(0);
+      expect(await run("--queue")).toBe(0);
+      expect(calls.map(({ body }) => body)).toEqual([
+        { text: "Fix it", mode: "steer" },
+        { text: "Fix it", mode: "queue" },
+      ]);
+      expect(stdout).toEqual([
+        "Steered prompt into the running turn of feature/search",
+        "Queued prompt for feature/search: it is sent when the running turn ends",
       ]);
     });
 

@@ -27,6 +27,8 @@ export type {
   AgentChatHistoryResponse,
   AgentChatItem,
   AgentChatPermissionOption,
+  AgentChatQueuedMessage,
+  AgentChatSendMode,
   AgentChatSendResponse,
   AgentChatSession,
   AgentChatSnapshot,

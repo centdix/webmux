@@ -11,6 +11,7 @@ import {
 import {
   applyAgentChatEvent,
   buildElicitationContent,
+  composerSendMode,
   diffLines,
   matchSlashCommands,
   olderHistoryCursor,
@@ -105,6 +106,25 @@ describe("matchSlashCommands", () => {
   it("stops once the command has arguments or for plain text", () => {
     expect(matchSlashCommands(commands, "/review now")).toEqual([]);
     expect(matchSlashCommands(commands, "hello")).toEqual([]);
+  });
+});
+
+describe("composerSendMode", () => {
+  it("starts a turn while nothing runs", () => {
+    expect(composerSendMode(null, false)).toBeNull();
+    expect(composerSendMode(chatSession({ running: false }), true)).toBeNull();
+  });
+
+  it("steers by default while a turn runs, and queues with the alternate key", () => {
+    const running = chatSession({ running: true, canSteer: true });
+    expect(composerSendMode(running, false)).toBe("steer");
+    expect(composerSendMode(running, true)).toBe("queue");
+  });
+
+  it("always queues for an agent that cannot steer", () => {
+    const running = chatSession({ running: true, canSteer: false });
+    expect(composerSendMode(running, false)).toBe("queue");
+    expect(composerSendMode(running, true)).toBe("queue");
   });
 });
 
