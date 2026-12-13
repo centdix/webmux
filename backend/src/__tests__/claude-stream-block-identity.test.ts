@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  buildClaudeSessionFromText,
   parseClaudeStreamLine,
   type ClaudeCliGateway,
   type ClaudeCliRunCallbacks,
@@ -230,7 +231,132 @@ describe("Claude stream block identity (investigation)", () => {
   });
 });
 
+// A summarized-thinking turn, shaped like real `--thinking-display summarized`
+// output captured on 2026-12-13 against claude 2.1.346: the thinking block
+// opens empty, streams `thinking_delta`s, then lands as its own `assistant`
+// record; the text answer follows at index 1 of the same message.
+const THINKING_TURN: string[] = [
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "message_start", message: { id: "msg_THINK", role: "assistant" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "thinking_delta", thinking: "Checking ", estimated_tokens: null },
+    },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "thinking_delta", thinking: "n=40.", estimated_tokens: null },
+    },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+  }),
+  JSON.stringify({
+    type: "assistant",
+    session_id: "session-1",
+    uuid: "rec-thinking",
+    message: {
+      id: "msg_THINK",
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "Checking n=40.\n\n", signature: "sig" }],
+    },
+  }),
+  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_stop", index: 0 } }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+  }),
+  JSON.stringify({
+    type: "stream_event",
+    session_id: "session-1",
+    event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "40" } },
+  }),
+  JSON.stringify({
+    type: "assistant",
+    session_id: "session-1",
+    uuid: "rec-text",
+    message: { id: "msg_THINK", role: "assistant", content: [{ type: "text", text: "40" }] },
+  }),
+  JSON.stringify({ type: "stream_event", session_id: "session-1", event: { type: "content_block_stop", index: 1 } }),
+  JSON.stringify({ type: "result", session_id: "session-1", is_error: false, result: "40" }),
+];
+
+// Like the frontend: a delta for an unknown id opens a `text` message, a delta
+// for a known id appends and keeps its kind, an upsert replaces.
+function collectAssistantMessagesById(
+  events: AgentsUiConversationEvent[],
+): Map<string, { kind: string; text: string }> {
+  const byId = new Map<string, { kind: string; text: string }>();
+  for (const event of events) {
+    if (event.type === "messageDelta") {
+      const existing = byId.get(event.itemId);
+      byId.set(event.itemId, { kind: existing?.kind ?? "text", text: `${existing?.text ?? ""}${event.delta}` });
+      continue;
+    }
+    if (event.type === "messageUpsert" && event.message.role === "assistant") {
+      byId.set(event.message.id, { kind: event.message.kind, text: event.message.text });
+    }
+  }
+  return byId;
+}
+
+describe("Claude thinking block identity", () => {
+  it("streams thinking as a thinking message from the delta stream alone", () => {
+    const deltaOnly = THINKING_TURN.filter((line) => (JSON.parse(line) as { type?: string }).type === "stream_event");
+    const messages = collectAssistantMessagesById(runTurnEvents(deltaOnly));
+    expect(messages.get("msg_THINK:0")).toEqual({ kind: "thinking", text: "Checking n=40." });
+    expect(messages.get("msg_THINK:1")).toEqual({ kind: "text", text: "40" });
+  });
+
+  it("gives live thinking and text the same ids as the persisted transcript", () => {
+    const live = collectAssistantMessagesById(runTurnEvents(THINKING_TURN));
+    const persisted = buildClaudeSessionFromText({
+      path: "/tmp/session.jsonl",
+      sessionId: "session-1",
+      text: [
+        JSON.stringify({ type: "user", uuid: "user-1", message: { role: "user", content: "n^2+n+41?" } }),
+        ...THINKING_TURN.filter((line) => (JSON.parse(line) as { type?: string }).type === "assistant"),
+      ].join("\n"),
+    });
+    const persistedAssistant = persisted.messages
+      .filter((message) => message.role === "assistant")
+      .map((message): [string, { kind: string; text: string }] => [
+        message.id,
+        { kind: message.kind ?? "text", text: message.text },
+      ]);
+
+    expect(persistedAssistant).toEqual([
+      ["msg_THINK:0", { kind: "thinking", text: "Checking n=40." }],
+      ["msg_THINK:1", { kind: "text", text: "40" }],
+    ]);
+    expect([...live.entries()]).toEqual(persistedAssistant);
+  });
+});
+
 function runTurn(lines: string[]): string[] {
+  return [...collectAssistantTextsByItem(runTurnEvents(lines)).values()];
+}
+
+function runTurnEvents(lines: string[]): AgentsUiConversationEvent[] {
   const gateway = new FakeClaudeCliGateway();
   const service = new ClaudeConversationStreamService({ claude: gateway });
   const events: AgentsUiConversationEvent[] = [];
@@ -254,5 +380,5 @@ function runTurn(lines: string[]): string[] {
     replayLine(line, gateway.callbacks!, cursor);
   }
 
-  return [...collectAssistantTextsByItem(events).values()];
+  return events;
 }
