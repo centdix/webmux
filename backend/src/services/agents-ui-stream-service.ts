@@ -79,6 +79,7 @@ function orderSpanForItem(item: CodexAppServerThreadItem): number | null {
   switch (item.type) {
     case "userMessage":
     case "agentMessage":
+    case "reasoning":
     case "webSearch":
       return 1;
     case "commandExecution":
@@ -91,6 +92,23 @@ function orderSpanForItem(item: CodexAppServerThreadItem): number | null {
   }
 }
 
+function isMessageDeltaMethod(method: string): boolean {
+  return (
+    method === "item/agentMessage/delta" ||
+    method === "item/reasoning/summaryTextDelta" ||
+    method === "item/reasoning/summaryPartAdded"
+  );
+}
+
+function readMessageDelta(method: string, params: Record<string, unknown>): string | null {
+  // A new reasoning summary section starts on its own line, matching the completed item's joined text.
+  if (method === "item/reasoning/summaryPartAdded") {
+    const summaryIndex = readNumber(params.summaryIndex);
+    return summaryIndex !== null && summaryIndex > 0 ? "\n" : null;
+  }
+  return typeof params.delta === "string" ? params.delta : null;
+}
+
 export function readAgentsNotificationThreadId(notification: CodexAppServerNotification): string | null {
   const params = readNotificationParams(notification.params);
   if (!params) return null;
@@ -101,7 +119,7 @@ export function buildAgentsUiMessageDeltaEvent(
   notification: CodexAppServerNotification,
   order: number,
 ): AgentsUiConversationMessageDeltaPayload | null {
-  if (notification.method !== "item/agentMessage/delta") return null;
+  if (!isMessageDeltaMethod(notification.method)) return null;
 
   const params = readNotificationParams(notification.params);
   if (!params) return null;
@@ -109,7 +127,7 @@ export function buildAgentsUiMessageDeltaEvent(
   const threadId = readThreadId(params.threadId);
   const turnId = readThreadId(params.turnId);
   const itemId = readThreadId(params.itemId);
-  const delta = typeof params.delta === "string" ? params.delta : null;
+  const delta = readMessageDelta(notification.method, params);
 
   if (!threadId || !turnId || !itemId || delta === null) return null;
 
@@ -315,7 +333,7 @@ export class AgentsConversationStreamSession {
   }
 
   private orderForDeltaNotification(notification: CodexAppServerNotification): number | null {
-    if (notification.method !== "item/agentMessage/delta") return null;
+    if (!isMessageDeltaMethod(notification.method)) return null;
     const params = readNotificationParams(notification.params);
     if (!params) return null;
     const itemId = readThreadId(params.itemId);

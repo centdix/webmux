@@ -6,6 +6,7 @@ export type CodexAppServerApprovalPolicy = "untrusted" | "on-failure" | "on-requ
 export type CodexAppServerPersonality = "none" | "friendly" | "pragmatic";
 export type CodexAppServerSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
 export type CodexAppServerThreadSortKey = "created_at" | "updated_at";
+export type CodexAppServerReasoningSummary = "auto" | "concise" | "detailed" | "none";
 
 export interface CodexAppServerThreadStatus {
   type: string;
@@ -126,10 +127,16 @@ export interface CodexAppServerWebSearchItem {
   action: CodexAppServerWebSearchAction | null;
 }
 
+export interface CodexAppServerReasoningItem {
+  type: "reasoning";
+  id: string;
+  summary: string[];
+  content: string[];
+}
+
 export type CodexAppServerIgnoredItemType =
   | "hookPrompt"
   | "plan"
-  | "reasoning"
   | "collabAgentToolCall"
   | "imageView"
   | "imageGeneration"
@@ -157,6 +164,7 @@ export type CodexAppServerThreadItem =
   | CodexAppServerMcpToolCallItem
   | CodexAppServerDynamicToolCallItem
   | CodexAppServerWebSearchItem
+  | CodexAppServerReasoningItem
   | CodexAppServerIgnoredItem
   | CodexAppServerGenericItem;
 
@@ -250,7 +258,18 @@ export interface CodexAppServerTurnStartParams {
   approvalPolicy?: CodexAppServerApprovalPolicy;
   cwd?: string | null;
   input: CodexAppServerUserInput[];
+  summary?: CodexAppServerReasoningSummary | null;
   threadId: string;
+}
+
+export interface CodexAppServerConfigReadParams {
+  cwd?: string | null;
+}
+
+export interface CodexAppServerConfigReadResponse {
+  config: {
+    model_reasoning_summary?: CodexAppServerReasoningSummary | null;
+  };
 }
 
 export interface CodexAppServerTurnStartResponse {
@@ -268,6 +287,7 @@ export interface CodexAppServerNotification {
 }
 
 export interface CodexAppServerGateway {
+  configRead(params: CodexAppServerConfigReadParams): Promise<CodexAppServerConfigReadResponse>;
   threadList(params: CodexAppServerThreadListParams): Promise<CodexAppServerThreadListResponse>;
   threadRead(threadId: string, includeTurns: boolean): Promise<CodexAppServerThreadReadResponse>;
   threadResume(params: CodexAppServerThreadResumeParams): Promise<CodexAppServerThreadContext>;
@@ -409,11 +429,16 @@ const CodexAppServerWebSearchItemSchema: z.ZodType<CodexAppServerWebSearchItem, 
   query: z.string(),
   action: CodexAppServerWebSearchActionSchema.nullable(),
 });
+const CodexAppServerReasoningItemSchema: z.ZodType<CodexAppServerReasoningItem, z.ZodTypeDef, unknown> = z.object({
+  type: z.literal("reasoning"),
+  id: z.string(),
+  summary: z.array(z.string()).default([]),
+  content: z.array(z.string()).default([]),
+});
 const CodexAppServerIgnoredItemSchema: z.ZodType<CodexAppServerIgnoredItem, z.ZodTypeDef, unknown> = z.object({
   type: z.enum([
     "hookPrompt",
     "plan",
-    "reasoning",
     "collabAgentToolCall",
     "imageView",
     "imageGeneration",
@@ -435,6 +460,7 @@ const CodexAppServerThreadItemSchema: z.ZodType<CodexAppServerThreadItem, z.ZodT
   CodexAppServerMcpToolCallItemSchema,
   CodexAppServerDynamicToolCallItemSchema,
   CodexAppServerWebSearchItemSchema,
+  CodexAppServerReasoningItemSchema,
   CodexAppServerIgnoredItemSchema,
   CodexAppServerGenericItemSchema,
 ]);
@@ -526,6 +552,13 @@ const CodexAppServerTurnStartResponseSchema: z.ZodType<CodexAppServerTurnStartRe
   z.object({
     turn: CodexAppServerTurnSchema,
   });
+const CodexAppServerReasoningSummarySchema = z.enum(["auto", "concise", "detailed", "none"]);
+const CodexAppServerConfigReadResponseSchema: z.ZodType<CodexAppServerConfigReadResponse, z.ZodTypeDef, unknown> =
+  z.object({
+    config: z.object({
+      model_reasoning_summary: CodexAppServerReasoningSummarySchema.nullish(),
+    }),
+  });
 const CodexAppServerInitializeResponseSchema = z.object({
   userAgent: z.string(),
   codexHome: z.string(),
@@ -601,6 +634,10 @@ export class CodexAppServerClient implements CodexAppServerGateway {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  async configRead(params: CodexAppServerConfigReadParams): Promise<CodexAppServerConfigReadResponse> {
+    return await this.request("config/read", CodexAppServerConfigReadResponseSchema, params);
   }
 
   async threadList(params: CodexAppServerThreadListParams): Promise<CodexAppServerThreadListResponse> {
