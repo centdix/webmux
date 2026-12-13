@@ -12,6 +12,8 @@ import type {
   CodexAppServerMcpToolCallStatus,
   CodexAppServerPatchApplyStatus,
   CodexAppServerPersonality,
+  CodexAppServerReasoningItem,
+  CodexAppServerReasoningSummary,
   CodexAppServerSandboxMode,
   CodexAppServerThread,
   CodexAppServerThreadItem,
@@ -38,7 +40,7 @@ import type {
 import { log } from "../lib/log";
 import { isRecord } from "../lib/type-guards";
 import { buildAgentsUiWorktreeSummary } from "./agents-ui-service";
-import { readCodexSessionMessages } from "./codex-session-log-service";
+import { joinReasoningParts, readCodexSessionMessages } from "./codex-session-log-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
 export interface CodexAppServerLaunchContext {
@@ -55,7 +57,7 @@ export interface ResolveCodexAppServerLaunchContextInput {
 export interface WorktreeConversationServiceDependencies {
   appServer: Pick<
     import("../adapters/codex-app-server").CodexAppServerGateway,
-    "threadList" | "threadRead" | "threadResume" | "threadStart" | "turnStart" | "turnInterrupt"
+    "configRead" | "threadList" | "threadRead" | "threadResume" | "threadStart" | "turnStart" | "turnInterrupt"
   >;
   git: Pick<GitGateway, "resolveWorktreeGitDir">;
   resolveLaunchContext: (
@@ -152,6 +154,16 @@ function isDynamicToolCallItem(item: CodexAppServerThreadItem): item is CodexApp
 
 function isWebSearchItem(item: CodexAppServerThreadItem): item is CodexAppServerWebSearchItem {
   return item.type === "webSearch";
+}
+
+const CODEX_REASONING_SUMMARIES: readonly CodexAppServerReasoningSummary[] = ["auto", "concise", "detailed", "none"];
+
+function isCodexReasoningSummary(value: string | null | undefined): value is CodexAppServerReasoningSummary {
+  return CODEX_REASONING_SUMMARIES.some((summary) => summary === value);
+}
+
+function isReasoningItem(item: CodexAppServerThreadItem): item is CodexAppServerReasoningItem {
+  return item.type === "reasoning";
 }
 
 function extractUserText(item: CodexAppServerUserMessageItem): string {
@@ -533,6 +545,24 @@ export function buildCodexItemConversationMessages(input: {
     ];
   }
 
+  if (isReasoningItem(item)) {
+    const text = joinReasoningParts(item.summary) || joinReasoningParts(item.content);
+    if (text.length === 0 && !includeEmptyText) return [];
+    return [
+      {
+        id: item.id,
+        turnId,
+        order,
+        role: "assistant",
+        kind: "thinking",
+        phase: "analysis",
+        text,
+        status: isActiveTurnStatus(turnStatus) ? "inProgress" : "completed",
+        createdAt,
+      },
+    ];
+  }
+
   if (isCommandExecutionItem(item)) return buildCommandExecutionMessages({ item, turnId, createdAt, order });
   if (isFileChangeItem(item)) return buildFileChangeMessages({ item, turnId, createdAt, order });
   if (isMcpToolCallItem(item)) return buildMcpToolCallMessages({ item, turnId, createdAt, order });
@@ -654,6 +684,7 @@ export class WorktreeConversationService {
         threadId: thread.id,
         cwd: worktree.path,
         approvalPolicy: launchContext.approvalPolicy,
+        summary: await this.resolveReasoningSummary(worktree.path),
         input: [{ type: "text", text }],
       });
       return ok({
@@ -663,6 +694,17 @@ export class WorktreeConversationService {
         streaming: true,
       });
     });
+  }
+
+  // turn/start's summary overrides the user's config, and model catalogues can default it to "none".
+  private async resolveReasoningSummary(cwd: string): Promise<CodexAppServerReasoningSummary> {
+    try {
+      const { config } = await this.deps.appServer.configRead({ cwd });
+      return isCodexReasoningSummary(config.model_reasoning_summary) ? config.model_reasoning_summary : "auto";
+    } catch (error) {
+      log.warn(`[agents] codex config/read failed, using reasoning summary "auto" cwd=${cwd} error=${String(error)}`);
+      return "auto";
+    }
   }
 
   async interruptWorktreeConversation(

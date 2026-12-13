@@ -49,7 +49,7 @@ function compactJson(value: unknown): string {
   }
 }
 
-function readReasoningSummary(raw: unknown): string {
+export function joinReasoningParts(raw: unknown): string {
   if (!Array.isArray(raw)) return "";
   return raw
     .map((entry) => {
@@ -222,7 +222,7 @@ export function parseCodexSessionMessages(text: string): AgentsUiConversationMes
     const payloadType = readString(record.payload.type);
 
     if (payloadType === "reasoning") {
-      const summary = readReasoningSummary(record.payload.summary);
+      const summary = joinReasoningParts(record.payload.summary);
       if (summary.length === 0) continue;
       pushMessage(messages, {
         id: `reasoning:${currentTurnId}:${blockIndex}`,

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type {
+  CodexAppServerConfigReadParams,
+  CodexAppServerConfigReadResponse,
   CodexAppServerGateway,
   CodexAppServerThread,
   CodexAppServerThreadContext,
@@ -38,6 +40,14 @@ class FakeCodexAppServer implements CodexAppServerGateway {
   readonly threads = new Map<string, CodexAppServerThread>();
   nextStartedThreadId = "thread-created";
   nextStartedTurnId = "turn-created";
+  configuredReasoningSummary: string | null = null;
+  configReadError: Error | null = null;
+
+  async configRead(params: CodexAppServerConfigReadParams): Promise<CodexAppServerConfigReadResponse> {
+    this.calls.push(`configRead:${params.cwd}`);
+    if (this.configReadError) throw this.configReadError;
+    return { config: { model_reasoning_summary: this.configuredReasoningSummary } };
+  }
 
   async threadList(_params: CodexAppServerThreadListParams): Promise<CodexAppServerThreadListResponse> {
     this.calls.push("threadList");
@@ -143,6 +153,40 @@ class FakeCodexAppServer implements CodexAppServerGateway {
     if (!thread) throw new Error(`Thread not found: ${threadId}`);
     return thread;
   }
+}
+
+async function sendWithReasoningSummaryConfig(appServer: FakeCodexAppServer): Promise<string | null | undefined> {
+  const metaStore = new Map<string, WorktreeMeta>();
+  const worktree = makeWorktree();
+  metaStore.set(`${worktree.path}/.git`, {
+    ...makeMeta(),
+    conversation: makeCodexConversationMeta("thread-existing", worktree.path),
+  });
+  appServer.threads.set(
+    "thread-existing",
+    makeThread({
+      id: "thread-existing",
+      cwd: worktree.path,
+      updatedAt: 250,
+      statusType: "idle",
+      source: "cli",
+      turns: [],
+    }),
+  );
+
+  const service = new WorktreeConversationService({
+    appServer,
+    git: new FakeGitGateway(),
+    resolveLaunchContext: allowCodexLaunchContext,
+    readMeta: async (path) => structuredClone(metaStore.get(path) ?? null),
+    writeMeta: async (path, meta) => {
+      metaStore.set(path, structuredClone(meta));
+    },
+  });
+
+  const result = await service.sendWorktreeConversationMessage(worktree, "Ship it");
+  expect(result.ok).toBe(true);
+  return appServer.turnStartParams[0]?.summary;
 }
 
 function makeMeta(): WorktreeMeta {
@@ -359,6 +403,53 @@ describe("buildConversationState", () => {
         kind: "text",
         phase: "final_answer",
         text: "The newer app server uses message here.",
+        status: "completed",
+        createdAt: "1970-01-01T00:03:20.000Z",
+      },
+    ]);
+  });
+
+  it("maps reasoning items to thinking messages using the summary, falling back to content", () => {
+    const thread = makeThread({
+      id: "thread-reasoning",
+      cwd: "/tmp/worktree",
+      updatedAt: 120,
+      statusType: "idle",
+      source: "cli",
+      turns: [
+        makeTurn({
+          id: "turn-reasoning",
+          status: "completed",
+          startedAt: 111,
+          items: [
+            { type: "reasoning", id: "reasoning-summary", summary: ["**Plan**", "Read the diff."], content: ["raw"] },
+            { type: "reasoning", id: "reasoning-content", summary: [], content: ["Raw chain."] },
+            { type: "reasoning", id: "reasoning-empty", summary: [], content: [] },
+          ],
+        }),
+      ],
+    });
+
+    expect(buildConversationState(thread).messages).toEqual([
+      {
+        id: "reasoning-summary",
+        turnId: "turn-reasoning",
+        order: 0,
+        role: "assistant",
+        kind: "thinking",
+        phase: "analysis",
+        text: "**Plan**\nRead the diff.",
+        status: "completed",
+        createdAt: "1970-01-01T00:03:20.000Z",
+      },
+      {
+        id: "reasoning-content",
+        turnId: "turn-reasoning",
+        order: 1,
+        role: "assistant",
+        kind: "thinking",
+        phase: "analysis",
+        text: "Raw chain.",
         status: "completed",
         createdAt: "1970-01-01T00:03:20.000Z",
       },
@@ -1045,14 +1136,35 @@ describe("WorktreeConversationService", () => {
     expect(appServer.calls).toEqual([
       "threadRead:thread-existing:false",
       "threadRead:thread-existing:true",
+      `configRead:${worktree.path}`,
       "turnStart:thread-existing:Ship it",
     ]);
     expect(appServer.turnStartParams[0]).toEqual({
       threadId: "thread-existing",
       cwd: worktree.path,
       approvalPolicy: "never",
+      summary: "auto",
       input: [{ type: "text", text: "Ship it" }],
     });
+  });
+
+  it("passes the configured Codex reasoning summary through on turn start", async () => {
+    const appServer = new FakeCodexAppServer();
+    appServer.configuredReasoningSummary = "detailed";
+    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("detailed");
+  });
+
+  it("falls back to the auto reasoning summary when the configured value is unknown", async () => {
+    const appServer = new FakeCodexAppServer();
+    appServer.configuredReasoningSummary = "verbose";
+    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("auto");
+  });
+
+  it("still starts the Codex turn with the auto reasoning summary when config/read fails", async () => {
+    const appServer = new FakeCodexAppServer();
+    appServer.configReadError = new Error("Method not found: config/read");
+    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("auto");
+    expect(appServer.calls.at(-1)).toBe("turnStart:thread-existing:Ship it");
   });
 
   it("rejects Codex turns before app-server calls when launch context is unsupported", async () => {

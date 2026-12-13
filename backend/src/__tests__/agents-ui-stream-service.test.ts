@@ -44,6 +44,101 @@ describe("agents-ui-stream-service", () => {
     });
   });
 
+  it("builds message delta events from reasoning summary notifications", () => {
+    const params = { threadId: "thread-1", turnId: "turn-1", itemId: "reasoning-1" };
+    expect(
+      buildAgentsUiMessageDeltaEvent(
+        { method: "item/reasoning/summaryTextDelta", params: { ...params, delta: "Plan", summaryIndex: 0 } },
+        7,
+      ),
+    ).toMatchObject({ type: "messageDelta", itemId: "reasoning-1", order: 7, delta: "Plan", kind: "thinking" });
+    expect(
+      buildAgentsUiMessageDeltaEvent(
+        { method: "item/reasoning/summaryPartAdded", params: { ...params, summaryIndex: 0 } },
+        7,
+      ),
+    ).toBeNull();
+    expect(
+      buildAgentsUiMessageDeltaEvent(
+        { method: "item/reasoning/summaryPartAdded", params: { ...params, summaryIndex: 1 } },
+        7,
+      ),
+    ).toMatchObject({ type: "messageDelta", itemId: "reasoning-1", order: 7, delta: "\n" });
+  });
+
+  it("joins object-shaped reasoning summary parts", () => {
+    expect(
+      buildAgentsUiMessageUpsertEvents(
+        {
+          method: "item/completed",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            item: {
+              type: "reasoning",
+              id: "r-1",
+              summary: [{ type: "summary_text", text: "Legacy part" }],
+              content: [],
+            },
+          },
+        },
+        0,
+      ),
+    ).toMatchObject([{ message: { id: "r-1", kind: "thinking", text: "Legacy part" } }]);
+  });
+
+  it("streams a reasoning item as one thinking message from start to completion", () => {
+    const events: AgentsUiConversationEvent[] = [];
+    const session = new AgentsConversationStreamSession({
+      conversationId: "thread-1",
+      nextOrder: 4,
+      send: (event) => events.push(event),
+    });
+    const params = { threadId: "thread-1", turnId: "turn-1" };
+
+    session.handleNotification({
+      method: "item/started",
+      params: {
+        ...params,
+        startedAtMs: 1779965441194,
+        item: { type: "reasoning", id: "r-1", summary: [], content: [] },
+      },
+    });
+    session.handleNotification({
+      method: "item/reasoning/summaryTextDelta",
+      params: { ...params, itemId: "r-1", delta: "First", summaryIndex: 0 },
+    });
+    session.handleNotification({
+      method: "item/reasoning/summaryPartAdded",
+      params: { ...params, itemId: "r-1", summaryIndex: 1 },
+    });
+    session.handleNotification({
+      method: "item/reasoning/summaryTextDelta",
+      params: { ...params, itemId: "r-1", delta: "Second", summaryIndex: 1 },
+    });
+    session.handleNotification({
+      method: "item/completed",
+      params: {
+        ...params,
+        completedAtMs: 1779965441200,
+        item: { type: "reasoning", id: "r-1", summary: ["First", "Second"], content: [] },
+      },
+    });
+
+    expect(events).toHaveLength(5);
+    expect(events[0]).toMatchObject({
+      type: "messageUpsert",
+      message: { id: "r-1", order: 4, kind: "thinking", text: "", status: "inProgress" },
+    });
+    expect(events[1]).toMatchObject({ type: "messageDelta", itemId: "r-1", order: 4, delta: "First" });
+    expect(events[2]).toMatchObject({ type: "messageDelta", itemId: "r-1", order: 4, delta: "\n" });
+    expect(events[3]).toMatchObject({ type: "messageDelta", itemId: "r-1", order: 4, delta: "Second" });
+    expect(events[4]).toMatchObject({
+      type: "messageUpsert",
+      message: { id: "r-1", order: 4, kind: "thinking", text: "First\nSecond", status: "completed" },
+    });
+  });
+
   it("builds commentary upsert events as text messages", () => {
     expect(
       buildAgentsUiMessageUpsertEvents(
@@ -390,8 +485,8 @@ describe("agents-ui-stream-service", () => {
         turnId: "turn-1",
         startedAtMs: 1779965441194,
         item: {
-          type: "reasoning",
-          id: "reasoning-1",
+          type: "plan",
+          id: "plan-1",
         },
       },
     });
