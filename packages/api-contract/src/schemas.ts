@@ -400,7 +400,6 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
   activeTabId: z.string().nullable().default(null),
-  /** How the root agent runs (see `AgentModeSchema`). Default keeps older servers valid. */
   /** How the agent runs; null when the worktree cannot chat over ACP at all (flag off, docker, an agent
    *  without ACP, an armed oneshot): it runs its TUI the way it always did. */
   agentMode: AgentModeSchema.nullable().default(null),
