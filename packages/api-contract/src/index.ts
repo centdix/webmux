@@ -14,3 +14,4 @@ export { UNMANAGED_WORKTREE_ID_PREFIX, isUnmanagedWorktreeId } from "./worktree-
 export { AGENT_SETUP_PROMPT } from "./onboarding";
 export { DEFAULT_CONFIG_CREATED_NOTICE } from "./project-config";
 export * from "./schemas";
+export * from "./agent-chat";

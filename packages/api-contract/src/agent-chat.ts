@@ -1,0 +1,312 @@
+import { z } from "zod";
+
+/**
+ * Agent chat over ACP (server flag `WEBMUX_ACP=1`). One ACP session per worktree; every
+ * `session/update` the adapter sends is converted once, server-side, into these items.
+ * Items are ordered by `seq` inside one projection. A projection is rebuilt (new `epoch`,
+ * seqs start over) each time the server reloads the session from the adapter.
+ */
+
+export const AgentChatAgentSchema = z.enum(["claude", "codex"]);
+
+/** ACP tool kinds, as the adapter reports them. `switch_mode` is a plan-mode exit. */
+export const AgentChatToolKindSchema = z.enum([
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch_mode",
+  "other",
+]);
+
+/** ACP tool statuses plus `interrupted`: the call was cut by a server restart or an adapter crash. */
+export const AgentChatToolStatusSchema = z.enum(["pending", "in_progress", "completed", "failed", "interrupted"]);
+
+export const AgentChatToolContentSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  /** Always the latest diff the adapter sent for the call. `oldText` null = new file. */
+  z.object({ type: z.literal("diff"), path: z.string(), oldText: z.string().nullable(), newText: z.string() }),
+  /** Shell output streamed by the adapter (Codex). `exitCode`/`signal` stay null until it exits. */
+  z.object({
+    type: z.literal("terminal"),
+    terminalId: z.string(),
+    output: z.string(),
+    exitCode: z.number().int().nullable(),
+    signal: z.string().nullable(),
+  }),
+]);
+
+export const AgentChatToolLocationSchema = z.object({
+  path: z.string(),
+  line: z.number().int().nullable(),
+});
+
+export const AgentChatAttachmentSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("image"), mimeType: z.string() }),
+  z.object({ type: z.literal("resource"), uri: z.string(), name: z.string() }),
+]);
+
+export const AgentChatPlanEntrySchema = z.object({
+  content: z.string(),
+  priority: z.enum(["high", "medium", "low"]),
+  status: z.enum(["pending", "in_progress", "completed"]),
+});
+
+export const AgentChatPermissionOptionSchema = z.object({
+  optionId: z.string(),
+  name: z.string(),
+  kind: z.enum(["allow_once", "allow_always", "reject_once", "reject_always"]),
+});
+
+export const AgentChatElicitationOptionSchema = z.object({
+  value: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+});
+
+/** One question field. `options` empty = free entry; `multi_select` answers with a string array. */
+export const AgentChatElicitationFieldSchema = z.object({
+  key: z.string(),
+  kind: z.enum(["string", "number", "integer", "boolean", "multi_select"]),
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  required: z.boolean(),
+  options: z.array(AgentChatElicitationOptionSchema),
+});
+
+export const AgentChatElicitationValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+export const AgentChatElicitationContentSchema = z.record(AgentChatElicitationValueSchema);
+
+const itemBase = {
+  /** Stable within an epoch: `user:…`, `agent:…`, `tool:<toolCallId>`, a request id, … */
+  id: z.string(),
+  seq: z.number().int().nonnegative(),
+  /** null for updates the agent sent outside any turn (e.g. a Claude background task finishing). */
+  turnId: z.string().nullable(),
+};
+
+export const AgentChatItemSchema = z.discriminatedUnion("type", [
+  z.object({
+    ...itemBase,
+    type: z.literal("user_message"),
+    text: z.string(),
+    attachments: z.array(AgentChatAttachmentSchema),
+  }),
+  z.object({ ...itemBase, type: z.literal("agent_message"), text: z.string() }),
+  z.object({ ...itemBase, type: z.literal("thought"), text: z.string() }),
+  /** A tool call. An unknown tool is still a `tool_call`: render `rawInput` / `rawOutput` generically. */
+  z.object({
+    ...itemBase,
+    type: z.literal("tool_call"),
+    toolCallId: z.string(),
+    /** The agent's own tool name when it reports one (Claude: `Bash`, `Edit`, …). */
+    name: z.string().nullable(),
+    title: z.string(),
+    kind: AgentChatToolKindSchema,
+    status: AgentChatToolStatusSchema,
+    content: z.array(AgentChatToolContentSchema),
+    locations: z.array(AgentChatToolLocationSchema),
+    rawInput: z.unknown(),
+    rawOutput: z.unknown(),
+  }),
+  /** The agent's current plan for the turn; replaced in place on every update. */
+  z.object({
+    ...itemBase,
+    type: z.literal("plan"),
+    entries: z.array(AgentChatPlanEntrySchema),
+    markdown: z.string().nullable(),
+  }),
+  /** `session/request_permission`. `toolKind: "switch_mode"` is a plan approval, with the plan in `plan`. */
+  z.object({
+    ...itemBase,
+    type: z.literal("permission_request"),
+    toolCallId: z.string(),
+    title: z.string(),
+    toolKind: AgentChatToolKindSchema.nullable(),
+    content: z.array(AgentChatToolContentSchema),
+    rawInput: z.unknown(),
+    plan: z.string().nullable(),
+    options: z.array(AgentChatPermissionOptionSchema),
+    status: z.enum(["pending", "selected", "cancelled"]),
+    selectedOptionId: z.string().nullable(),
+  }),
+  /** `elicitation/create` in form mode: Claude's AskUserQuestion, Codex's request_user_input. */
+  z.object({
+    ...itemBase,
+    type: z.literal("elicitation"),
+    toolCallId: z.string().nullable(),
+    message: z.string(),
+    fields: z.array(AgentChatElicitationFieldSchema),
+    status: z.enum(["pending", "accepted", "declined", "cancelled"]),
+    answer: AgentChatElicitationContentSchema.nullable(),
+  }),
+  /** The turn was in flight when the server or the adapter went down. Offer "Continue" (a normal send). */
+  z.object({ ...itemBase, type: z.literal("turn_interrupted") }),
+  /** An adapter notice or a failed turn. */
+  z.object({
+    ...itemBase,
+    type: z.literal("notice"),
+    severity: z.enum(["info", "warning", "error"]),
+    text: z.string(),
+  }),
+]);
+
+export const AgentChatConfigSelectOptionSchema = z.object({
+  value: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  group: z.string().nullable(),
+});
+
+/** A session setting the adapter advertises (`configOptions`): mode, model, effort,
+ *  Codex `collaboration_mode`, … Only advertised options can be set. */
+export const AgentChatConfigOptionSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("select"),
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    category: z.string().nullable(),
+    currentValue: z.string(),
+    options: z.array(AgentChatConfigSelectOptionSchema),
+  }),
+  z.object({
+    type: z.literal("boolean"),
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    category: z.string().nullable(),
+    currentValue: z.boolean(),
+  }),
+]);
+
+export const AgentChatCommandSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  inputHint: z.string().nullable(),
+});
+
+/** `stopped`: no adapter process (never started, or stopped when idle; it restarts on demand).
+ *  `failed`: the adapter could not start; `error` says why. */
+export const AgentChatAdapterStateSchema = z.enum(["stopped", "starting", "ready", "failed"]);
+
+export const AgentChatStopReasonSchema = z.enum([
+  "end_turn",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal",
+  "cancelled",
+  "error",
+]);
+
+export const AgentChatSessionSchema = z.object({
+  agent: AgentChatAgentSchema,
+  /** The ACP session id, which is also the TUI's (`claude --resume`, `codex resume`). */
+  sessionId: z.string().nullable(),
+  adapter: AgentChatAdapterStateSchema,
+  error: z.string().nullable(),
+  running: z.boolean(),
+  activeTurnId: z.string().nullable(),
+  /** How the last finished turn ended; null before any turn of this epoch ends. */
+  lastStopReason: AgentChatStopReasonSchema.nullable(),
+  /** A permission or a question is waiting for the user. */
+  waiting: z.boolean(),
+  configOptions: z.array(AgentChatConfigOptionSchema),
+  commands: z.array(AgentChatCommandSchema),
+});
+
+export const AgentChatSnapshotSchema = z.object({
+  epoch: z.string(),
+  session: AgentChatSessionSchema,
+  /** The newest page of items, oldest first. */
+  items: z.array(AgentChatItemSchema),
+  /** Older items exist: fetch them with the history route (`before` = the first item's seq). */
+  hasMore: z.boolean(),
+  /** Every pending permission and question, even ones older than `items`. */
+  pending: z.array(AgentChatItemSchema),
+});
+
+export const AgentChatHistoryQuerySchema = z.object({
+  before: z.coerce.number().int().nonnegative(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export const AgentChatHistoryResponseSchema = z.object({
+  epoch: z.string(),
+  items: z.array(AgentChatItemSchema),
+  hasMore: z.boolean(),
+});
+
+export const AgentChatSendResponseSchema = z.object({
+  sessionId: z.string(),
+  turnId: z.string(),
+});
+
+export const AgentChatCancelResponseSchema = z.object({
+  /** false when no turn was running. */
+  cancelled: z.boolean(),
+});
+
+export const AgentChatRequestParamsSchema = z.object({
+  id: z.string().min(1),
+  requestId: z.string().min(1),
+});
+
+export const AgentChatPermissionAnswerRequestSchema = z.object({
+  optionId: z.string().min(1),
+});
+
+export const AgentChatElicitationAnswerRequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("accept"), content: AgentChatElicitationContentSchema }),
+  z.object({ action: z.literal("decline") }),
+  z.object({ action: z.literal("cancel") }),
+]);
+
+export const AgentChatSetConfigRequestSchema = z.object({
+  configId: z.string().min(1),
+  value: z.union([z.string().min(1), z.boolean()]),
+});
+
+/** Server → browser on `/ws/agents/worktrees/:id/chat`. The first event is always a `snapshot`;
+ *  a later `snapshot` (after the session was reloaded) replaces everything the client holds. */
+export const AgentChatEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("snapshot"), snapshot: AgentChatSnapshotSchema }),
+  /** A new item, or the new full state of an existing one (same `id`). */
+  z.object({ type: z.literal("item"), item: AgentChatItemSchema }),
+  /** Text appended to an `agent_message` or `thought` already sent. */
+  z.object({ type: z.literal("text_delta"), itemId: z.string(), delta: z.string() }),
+  z.object({ type: z.literal("session"), session: AgentChatSessionSchema }),
+]);
+
+export type AgentChatAgent = z.infer<typeof AgentChatAgentSchema>;
+export type AgentChatToolKind = z.infer<typeof AgentChatToolKindSchema>;
+export type AgentChatToolStatus = z.infer<typeof AgentChatToolStatusSchema>;
+export type AgentChatToolContent = z.infer<typeof AgentChatToolContentSchema>;
+export type AgentChatToolLocation = z.infer<typeof AgentChatToolLocationSchema>;
+export type AgentChatAttachment = z.infer<typeof AgentChatAttachmentSchema>;
+export type AgentChatPlanEntry = z.infer<typeof AgentChatPlanEntrySchema>;
+export type AgentChatPermissionOption = z.infer<typeof AgentChatPermissionOptionSchema>;
+export type AgentChatElicitationOption = z.infer<typeof AgentChatElicitationOptionSchema>;
+export type AgentChatElicitationField = z.infer<typeof AgentChatElicitationFieldSchema>;
+export type AgentChatElicitationValue = z.infer<typeof AgentChatElicitationValueSchema>;
+export type AgentChatElicitationContent = z.infer<typeof AgentChatElicitationContentSchema>;
+export type AgentChatItem = z.infer<typeof AgentChatItemSchema>;
+export type AgentChatConfigSelectOption = z.infer<typeof AgentChatConfigSelectOptionSchema>;
+export type AgentChatConfigOption = z.infer<typeof AgentChatConfigOptionSchema>;
+export type AgentChatCommand = z.infer<typeof AgentChatCommandSchema>;
+export type AgentChatAdapterState = z.infer<typeof AgentChatAdapterStateSchema>;
+export type AgentChatStopReason = z.infer<typeof AgentChatStopReasonSchema>;
+export type AgentChatSession = z.infer<typeof AgentChatSessionSchema>;
+export type AgentChatSnapshot = z.infer<typeof AgentChatSnapshotSchema>;
+export type AgentChatHistoryQuery = z.infer<typeof AgentChatHistoryQuerySchema>;
+export type AgentChatHistoryResponse = z.infer<typeof AgentChatHistoryResponseSchema>;
+export type AgentChatSendResponse = z.infer<typeof AgentChatSendResponseSchema>;
+export type AgentChatCancelResponse = z.infer<typeof AgentChatCancelResponseSchema>;
+export type AgentChatPermissionAnswerRequest = z.infer<typeof AgentChatPermissionAnswerRequestSchema>;
+export type AgentChatElicitationAnswerRequest = z.infer<typeof AgentChatElicitationAnswerRequestSchema>;
+export type AgentChatSetConfigRequest = z.infer<typeof AgentChatSetConfigRequestSchema>;
+export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>;
