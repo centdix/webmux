@@ -30,8 +30,21 @@ export function resolveAcpChatAgent(input: {
   return kind === "claude" || kind === "codex" ? kind : null;
 }
 
-function conversationProvider(agent: AgentChatAgent): WorktreeConversationMeta["provider"] {
+export function conversationProvider(agent: AgentChatAgent): WorktreeConversationMeta["provider"] {
   return agent === "claude" ? "claudeCode" : "codexAppServer";
+}
+
+/** The worktree's conversation as `agent`'s session `sessionId`, which the TUI resumes and the chat loads (D2). */
+export function buildAgentConversationMeta(
+  agent: AgentChatAgent,
+  sessionId: string,
+  cwd: string,
+  now: Date,
+): WorktreeConversationMeta {
+  const base = { conversationId: sessionId, cwd, lastSeenAt: now.toISOString() };
+  return agent === "claude"
+    ? { ...base, provider: "claudeCode", sessionId }
+    : { ...base, provider: "codexAppServer", threadId: sessionId };
 }
 
 export async function resolveAcpWorktreeTarget(input: {
@@ -43,6 +56,9 @@ export async function resolveAcpWorktreeTarget(input: {
 }): Promise<WorktreeConversationResult<AcpWorktreeTarget>> {
   const meta = await readWorktreeMeta(input.gitDir);
   if (!meta) return err(409, "Worktree metadata is missing");
+  // The meta on disk, not the runtime state a reconcile may not have caught up with: a switch to terminal
+  // stores its mode before it stops the chat, so a chat starting meanwhile is refused here.
+  if (meta.agentMode !== "chat") return err(409, "This worktree is not in chat mode");
   const profile = input.profiles[meta.profile];
   if (!profile) return err(409, `Profile is missing: ${meta.profile}`);
   const launch = await buildHostAgentLaunchContext({ meta, profile, worktreePath: input.worktreePath });
@@ -73,11 +89,7 @@ export async function resolveAcpWorktreeTarget(input: {
 export async function saveAcpSessionId(target: AcpWorktreeTarget, sessionId: string, now: Date): Promise<void> {
   const meta = await readWorktreeMeta(target.gitDir);
   if (!meta) return;
-  const base = { conversationId: sessionId, cwd: target.cwd, lastSeenAt: now.toISOString() };
-  const conversation: WorktreeConversationMeta =
-    target.agent === "claude"
-      ? { ...base, provider: "claudeCode", sessionId }
-      : { ...base, provider: "codexAppServer", threadId: sessionId };
+  const conversation = buildAgentConversationMeta(target.agent, sessionId, target.cwd, now);
   await writeWorktreeMeta(target.gitDir, { ...meta, conversation });
 }
 

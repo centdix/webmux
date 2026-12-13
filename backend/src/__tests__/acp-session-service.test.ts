@@ -396,6 +396,38 @@ describe("AcpSessionService", () => {
     ]);
   });
 
+  it("starts no adapter for a session stopped while a message to it was on its way", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 20 });
+    await service.attach(WORKTREE);
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+    const sending = service.send(WORKTREE, "hi");
+    await service.stop(WORKTREE);
+
+    expect((await sending).ok).toBe(false);
+    expect(agent.launches).toHaveLength(1);
+  });
+
+  it("starts no adapter once the worktree left chat mode, and forgets its session", async () => {
+    const agent = new FakeAcpAgent();
+    let chat = true;
+    const service = new AcpSessionService({
+      launch: agent.launcher,
+      resolveTarget: async () => (chat ? { ok: true, data: makeTarget() } : { ok: false, status: 409, error: "off" }),
+      saveSessionId: async () => {},
+      turnMarkers: new MemoryTurnMarkers(),
+      emitRuntimeEvent: () => {},
+      idleTimeoutMs: 20,
+    });
+    await service.attach(WORKTREE);
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+    chat = false;
+    expect((await service.send(WORKTREE, "hi")).ok).toBe(false);
+    expect(agent.launches).toHaveLength(1);
+    expect(service.snapshot(WORKTREE)).toBeNull();
+  });
+
   it("waits for the previous adapter's processes to exit before starting the next one (D3)", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     const exited = deferred();

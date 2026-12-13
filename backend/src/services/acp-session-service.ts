@@ -344,12 +344,20 @@ export class AcpSessionService {
   }
 
   private async start(session: AcpWorktreeSession): Promise<void> {
-    if (this.shuttingDown) return;
+    const { worktreeId } = session.target;
+    // A session `stop` forgot (a mode switch, a close) must not get an adapter next to the TUI.
+    if (this.shuttingDown || this.sessions.get(worktreeId) !== session) return;
     // The previous adapter's process group must be gone before anything loads the session (D3).
     await this.stopAdapter(session, "starting", null);
     this.publishSession(session);
-    const refreshed = await this.deps.resolveTarget(session.target.worktreeId);
-    if (refreshed.ok) session.target = refreshed.data;
+    const refreshed = await this.deps.resolveTarget(worktreeId);
+    if (!refreshed.ok) {
+      // The worktree left chat mode: forget the session, so a later chat starts from its current target.
+      if (this.sessions.get(worktreeId) === session) this.sessions.delete(worktreeId);
+      this.fail(session, refreshed.error);
+      return;
+    }
+    session.target = refreshed.data;
     const { target } = session;
     const generation = session.generation;
 
