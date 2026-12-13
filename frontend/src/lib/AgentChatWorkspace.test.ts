@@ -1,0 +1,226 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  agentMessage,
+  chatSession,
+  chatSnapshot,
+  colourQuestion,
+  editToolCall,
+  unknownToolCall,
+  userMessage,
+} from "../test-fixtures/agent-chat";
+import type { AgentChatEvent, WorktreeInfo } from "./types";
+
+vi.mock("./api", () => ({
+  answerAgentChatElicitation: vi.fn(),
+  answerAgentChatPermission: vi.fn(),
+  cancelAgentChatTurn: vi.fn(),
+  connectAgentChatStream: vi.fn(),
+  fetchAgentChatHistory: vi.fn(),
+  sendAgentChatMessage: vi.fn(),
+  setAgentChatConfigOption: vi.fn(),
+}));
+
+import AgentChatWorkspace from "./AgentChatWorkspace.svelte";
+import {
+  answerAgentChatElicitation,
+  cancelAgentChatTurn,
+  connectAgentChatStream,
+  sendAgentChatMessage,
+  setAgentChatConfigOption,
+} from "./api";
+
+let emit: (event: AgentChatEvent) => void = () => {};
+
+beforeEach(() => {
+  vi.mocked(connectAgentChatStream).mockImplementation((_project, _id, callbacks) => {
+    emit = callbacks.onEvent;
+    return () => {};
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function worktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
+  return {
+    project: "webmux",
+    id: "wt-1",
+    branch: "feature",
+    label: null,
+    archived: false,
+    agent: "waiting",
+    mux: "",
+    path: "/repo/feature",
+    dir: "/repo/feature",
+    dirty: false,
+    unpushed: false,
+    status: "idle",
+    elapsed: "1m",
+    profile: null,
+    agentName: "claude",
+    agentLabel: "Claude",
+    agentTerminalStale: false,
+    agentMode: "chat",
+    services: [],
+    paneCount: 0,
+    prs: [],
+    linearIssue: null,
+    creating: false,
+    creationPhase: null,
+    source: "ui",
+    oneshot: null,
+    tabs: [],
+    activeTabId: null,
+    ...overrides,
+  };
+}
+
+const terminal = createRawSnippet((pane: () => number | undefined) => ({
+  render: () => `<div data-testid="terminal">pane ${pane() ?? "-"}</div>`,
+}));
+
+function renderWorkspace(
+  props: { worktree?: WorktreeInfo; isMobile?: boolean; onselectpane?: (pane: number) => void } = {},
+) {
+  return render(AgentChatWorkspace, {
+    props: {
+      project: "webmux",
+      worktree: props.worktree ?? worktree(),
+      isMobile: props.isMobile ?? false,
+      terminal,
+      onselectpane: props.onselectpane ?? vi.fn(),
+    },
+  });
+}
+
+describe("AgentChatWorkspace", () => {
+  it("renders every item type of the stream", async () => {
+    renderWorkspace();
+    expect(screen.getByText(/Connecting to the Claude session/)).toBeInTheDocument();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        items: [
+          userMessage(0, "Add mul"),
+          { id: "thought:1", seq: 1, turnId: "turn-1", type: "thought", text: "Let me look" },
+          editToolCall(2),
+          unknownToolCall(3),
+          {
+            id: "plan:4",
+            seq: 4,
+            turnId: "turn-1",
+            type: "plan",
+            entries: [{ content: "Write mul", priority: "high", status: "in_progress" }],
+            markdown: null,
+          },
+          agentMessage(5, "Done **now**."),
+          { id: "interrupted:6", seq: 6, turnId: "turn-1", type: "turn_interrupted" },
+          { id: "notice:7", seq: 7, turnId: null, type: "notice", severity: "error", text: "The adapter crashed" },
+        ],
+      }),
+    });
+    expect(await screen.findByText("Add mul")).toBeInTheDocument();
+    expect(screen.getByText("Let me look")).toBeInTheDocument();
+    expect(screen.getByText("Edit math.ts")).toBeInTheDocument();
+    expect(screen.getByText("Write mul")).toBeInTheDocument();
+    expect(screen.getByText("now")).toBeInTheDocument();
+    expect(screen.getByText("Turn interrupted")).toBeInTheDocument();
+    expect(screen.getByText("The adapter crashed")).toBeInTheDocument();
+  });
+
+  it("continues an interrupted turn with a normal send", async () => {
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    renderWorkspace();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({ items: [{ id: "interrupted:0", seq: 0, turnId: "t0", type: "turn_interrupted" }] }),
+    });
+    await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "Continue");
+  });
+
+  it("answers a pending question pinned from before the loaded page", async () => {
+    vi.mocked(answerAgentChatElicitation).mockResolvedValue();
+    renderWorkspace();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({ items: [agentMessage(80, "recent")], hasMore: true, pending: [colourQuestion(3)] }),
+    });
+    await fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    expect(answerAgentChatElicitation).toHaveBeenCalledWith("webmux", "wt-1", "elicit:0", { action: "decline" });
+  });
+
+  it("sends from the composer, then offers Stop while the turn runs", async () => {
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    vi.mocked(cancelAgentChatTurn).mockResolvedValue(true);
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "hello" } });
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(sendAgentChatMessage).toHaveBeenCalledWith("webmux", "wt-1", "hello");
+
+    emit({ type: "session", session: chatSession({ running: true }) });
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(cancelAgentChatTurn).toHaveBeenCalledWith("webmux", "wt-1");
+  });
+
+  it("completes slash commands and sets advertised options", async () => {
+    vi.mocked(setAgentChatConfigOption).mockResolvedValue(chatSession());
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "/re" } });
+    expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(composer).toHaveValue("/review ");
+    expect(sendAgentChatMessage).not.toHaveBeenCalled();
+
+    await fireEvent.change(screen.getByLabelText("Model"), { target: { value: "sonnet" } });
+    expect(setAgentChatConfigOption).toHaveBeenCalledWith("webmux", "wt-1", "model", "sonnet");
+  });
+
+  it("has no terminal panel without a tmux window, and opens it when panes appear", async () => {
+    const { rerender } = renderWorkspace();
+    expect(screen.queryByTestId("terminal")).not.toBeInTheDocument();
+
+    await rerender({ worktree: worktree({ mux: "✓", paneCount: 1 }) });
+    expect(screen.getByTestId("chat-terminal-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("terminal")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Hide the terminal" }));
+    expect(screen.queryByTestId("terminal")).not.toBeInTheDocument();
+    await rerender({ worktree: worktree({ mux: "✓", paneCount: 2 }) });
+    expect(screen.queryByTestId("terminal")).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Show the terminal" }));
+    expect(screen.getByTestId("terminal")).toBeInTheDocument();
+
+    await rerender({ worktree: worktree({ mux: "", paneCount: 0 }) });
+    expect(screen.queryByRole("button", { name: "Show the terminal" })).not.toBeInTheDocument();
+    await rerender({ worktree: worktree({ mux: "✓", paneCount: 1 }) });
+    await waitFor(() => expect(screen.getByTestId("terminal")).toBeInTheDocument());
+  });
+
+  it("puts a Chat tab before the panes on mobile", async () => {
+    const onselectpane = vi.fn();
+    renderWorkspace({ worktree: worktree({ mux: "✓", paneCount: 2 }), isMobile: true, onselectpane });
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("terminal")).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "2" }));
+    expect(onselectpane).toHaveBeenCalledWith(1);
+    expect(screen.getByTestId("terminal")).toHaveTextContent("pane 1");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(screen.queryByTestId("terminal")).not.toBeInTheDocument();
+  });
+
+  it("shows no pane bar on mobile without a tmux window", () => {
+    renderWorkspace({ isMobile: true });
+    expect(screen.queryByRole("button", { name: "Chat" })).not.toBeInTheDocument();
+  });
+});

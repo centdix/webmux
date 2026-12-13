@@ -22,6 +22,7 @@ function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     agentName: "claude",
     agentLabel: "Claude",
     agentTerminalStale: false,
+    agentMode: null,
     services: [],
     paneCount: 1,
     prs: [],

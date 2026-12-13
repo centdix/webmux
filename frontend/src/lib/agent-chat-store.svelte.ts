@@ -1,0 +1,144 @@
+import { SvelteSet } from "svelte/reactivity";
+import {
+  answerAgentChatElicitation,
+  answerAgentChatPermission,
+  cancelAgentChatTurn,
+  connectAgentChatStream,
+  fetchAgentChatHistory,
+  sendAgentChatMessage,
+  setAgentChatConfigOption,
+} from "./api";
+import { applyAgentChatEvent, olderHistoryCursor, prependAgentChatHistory } from "./agent-chat";
+import type { AgentChatElicitationAnswerRequest, AgentChatSnapshot } from "./types";
+import { errorMessage } from "./utils";
+
+const RECONNECT_BASE_MS = 1_000;
+const RECONNECT_MAX_MS = 15_000;
+
+/** One worktree's ACP chat in the browser: the stream (snapshot, then events, reconnecting on
+ *  drops), older pages on demand, and the actions the user takes. */
+export class AgentChatStore {
+  chat = $state<AgentChatSnapshot | null>(null);
+  error = $state<string | null>(null);
+  loadingOlder = $state(false);
+  sending = $state(false);
+  /** Permission and question ids whose answer is in flight. */
+  readonly answering = new SvelteSet<string>();
+
+  #disconnect: (() => void) | null = null;
+  #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  #reconnectAttempts = 0;
+  #stopped = false;
+
+  constructor(
+    readonly project: string,
+    readonly worktreeId: string,
+  ) {}
+
+  /** Open the stream; the returned function closes it for good. */
+  connect(): () => void {
+    this.#stopped = false;
+    this.#open();
+    return () => {
+      this.#stopped = true;
+      if (this.#reconnectTimer) clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+      this.#disconnect?.();
+      this.#disconnect = null;
+    };
+  }
+
+  #open(): void {
+    this.#disconnect = connectAgentChatStream(this.project, this.worktreeId, {
+      onEvent: (event) => {
+        if (event.type === "snapshot") {
+          this.#reconnectAttempts = 0;
+          this.error = null;
+        }
+        this.chat = applyAgentChatEvent(this.chat, event);
+      },
+      onError: (message) => {
+        this.error = message;
+      },
+      onClose: () => {
+        this.#disconnect = null;
+        if (this.#stopped) return;
+        const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.#reconnectAttempts, RECONNECT_MAX_MS);
+        this.#reconnectAttempts += 1;
+        this.#reconnectTimer = setTimeout(() => {
+          this.#reconnectTimer = null;
+          if (!this.#stopped) this.#open();
+        }, delay);
+      },
+    });
+  }
+
+  async loadOlder(): Promise<void> {
+    const before = olderHistoryCursor(this.chat);
+    if (before === null || this.loadingOlder) return;
+    this.loadingOlder = true;
+    try {
+      const page = await fetchAgentChatHistory(this.project, this.worktreeId, before);
+      this.chat = prependAgentChatHistory(this.chat, page);
+    } catch (error) {
+      this.error = errorMessage(error);
+    } finally {
+      this.loadingOlder = false;
+    }
+  }
+
+  /** Start a turn. The user message and the turn's progress arrive on the stream. */
+  async send(text: string): Promise<boolean> {
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || this.sending) return false;
+    this.sending = true;
+    try {
+      await sendAgentChatMessage(this.project, this.worktreeId, trimmed);
+      this.error = null;
+      return true;
+    } catch (error) {
+      this.error = errorMessage(error);
+      return false;
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  async cancel(): Promise<void> {
+    await this.#run(() => cancelAgentChatTurn(this.project, this.worktreeId));
+  }
+
+  async answerPermission(requestId: string, optionId: string): Promise<void> {
+    await this.#answer(requestId, () => answerAgentChatPermission(this.project, this.worktreeId, requestId, optionId));
+  }
+
+  async answerElicitation(requestId: string, answer: AgentChatElicitationAnswerRequest): Promise<void> {
+    await this.#answer(requestId, () => answerAgentChatElicitation(this.project, this.worktreeId, requestId, answer));
+  }
+
+  async setConfigOption(configId: string, value: string | boolean): Promise<void> {
+    await this.#run(async () => {
+      const session = await setAgentChatConfigOption(this.project, this.worktreeId, configId, value);
+      if (this.chat) this.chat = { ...this.chat, session };
+    });
+  }
+
+  async #answer(requestId: string, call: () => Promise<void>): Promise<void> {
+    if (this.answering.has(requestId)) return;
+    this.answering.add(requestId);
+    try {
+      await this.#run(call);
+    } finally {
+      this.answering.delete(requestId);
+    }
+  }
+
+  async #run(call: () => Promise<unknown>): Promise<void> {
+    try {
+      await call();
+      this.error = null;
+    } catch (error) {
+      this.error = errorMessage(error);
+    }
+  }
+}

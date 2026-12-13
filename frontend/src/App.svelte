@@ -13,6 +13,7 @@
   import LinearPanel from "./lib/LinearPanel.svelte";
   import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
   import MobileChatSurface from "./lib/MobileChatSurface.svelte";
+  import AgentChatWorkspace from "./lib/AgentChatWorkspace.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
   import WorktreeProfileDialog from "./lib/WorktreeProfileDialog.svelte";
   import ProjectActionsMenu from "./lib/ProjectActionsMenu.svelte";
@@ -64,6 +65,7 @@
   import { buildProjectListRows, matchesWorktreeSearch, worktreeRowsOf } from "./lib/worktree-list";
   import { buildProjectRail } from "./lib/project-rail";
   import { supportsWorktreeChat, supportsWorktreeTabs } from "./lib/agent-capabilities";
+  import { paneTabs, resolveWorktreeMainView } from "./lib/agent-chat-layout";
   import { getTheme } from "./lib/themes";
   import type { ThemeKey } from "./lib/themes";
   import { setToastController } from "./lib/toast-context";
@@ -437,10 +439,11 @@
   let removeWorktree = $derived(removeRef ? store.find(removeRef) : undefined);
   let labelWorktree = $derived(labelRef ? store.find(labelRef) : undefined);
   let profileWorktree = $derived(profileRef ? store.find(profileRef) : undefined);
-  let canConnect = $derived(selectedWorktree?.mux === "✓" && !selectedWorktree.creating);
-  let showWebChat = $derived(useWebChatUi && canConnect && worktreeSupportsChat(selectedWorktree));
+  let mainView = $derived(
+    resolveWorktreeMainView(selectedWorktree, useWebChatUi && worktreeSupportsChat(selectedWorktree)),
+  );
   // Tabs are only meaningful for the built-in terminal agents that have a forkable session.
-  let showTabBar = $derived(canConnect && !showWebChat && worktreeSupportsTabs(selectedWorktree));
+  let showTabBar = $derived(mainView === "terminal" && worktreeSupportsTabs(selectedWorktree));
   let isSelectedOpening = $derived(selection.selected ? store.opening.has(selection.selected) : false);
   let isSelectedArchiving = $derived(selection.selected ? store.archiving.has(selection.selected) : false);
   let isSelectedAgentTerminalRefreshing = $derived(
@@ -580,13 +583,9 @@
 
   let paneBarPanes = $derived.by(() => {
     const count = selectedWorktree?.paneCount ?? 0;
-    if (count < 2) return [];
-    return Array.from({ length: count }, (_, i) => ({
-      index: i,
-      label: String(i + 1),
-    }));
+    return count < 2 ? [] : paneTabs(count);
   });
-  let showPaneBar = $derived(isMobile && canConnect && !showWebChat && paneBarPanes.length > 0);
+  let showPaneBar = $derived(isMobile && mainView === "terminal" && paneBarPanes.length > 0);
 
   function openCreateDialog(targetProject: string, issue: LinearIssue | null = null): void {
     // The dialog waits on the config: retry a failed load now, not after the throttle.
@@ -1058,10 +1057,40 @@
       onReviewsClick={(pr) => (commentReviewPr = pr)}
       onbellopen={() => notifications.markAllSeen()}
       onnotificationselect={selectNotification}
+      onagentmodeswitched={() => void store.refresh()}
       archiving={isSelectedArchiving}
     />
 
-    {#if showWebChat}
+    {#snippet terminalView(initialPane: number | undefined)}
+      {#key selectedTerminalKey}
+        <Terminal
+          project={activeProject}
+          worktreeId={selectedWorktree!.id}
+          {isMobile}
+          {initialPane}
+          {terminalTheme}
+          agentTerminalStale={mainView === "terminal" && (selectedWorktree?.agentTerminalStale ?? false)}
+          refreshingAgentTerminal={isSelectedAgentTerminalRefreshing}
+          onrefreshagentterminal={() => {
+            if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
+          }}
+          onartifactlink={handleArtifactLink}
+          bind:this={terminalRef}
+        />
+      {/key}
+    {/snippet}
+
+    {#if mainView === "acp-chat" && selectedWorktree}
+      {#key worktreeKey(selectedWorktree)}
+        <AgentChatWorkspace
+          project={activeProject}
+          worktree={selectedWorktree}
+          {isMobile}
+          terminal={terminalView}
+          onselectpane={handlePaneSelect}
+        />
+      {/key}
+    {:else if mainView === "legacy-chat"}
       {#key selectedTerminalKey}
         <MobileChatSurface
           project={activeProject}
@@ -1069,7 +1098,7 @@
           onConversationMessageSent={() => void store.refresh()}
         />
       {/key}
-    {:else if canConnect}
+    {:else if mainView === "terminal"}
       {#if showTabBar && selectedWorktree}
         <TabBar
           tabs={selectedWorktree.tabs}
@@ -1086,23 +1115,8 @@
           }}
         />
       {/if}
-      {#key selectedTerminalKey}
-        <Terminal
-          project={activeProject}
-          worktreeId={selectedWorktree!.id}
-          {isMobile}
-          initialPane={isMobile ? activePane : undefined}
-          {terminalTheme}
-          agentTerminalStale={selectedWorktree?.agentTerminalStale ?? false}
-          refreshingAgentTerminal={isSelectedAgentTerminalRefreshing}
-          onrefreshagentterminal={() => {
-            if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
-          }}
-          onartifactlink={handleArtifactLink}
-          bind:this={terminalRef}
-        />
-      {/key}
-    {:else if selectedWorktree?.creating}
+      {@render terminalView(isMobile ? activePane : undefined)}
+    {:else if mainView === "creating" && selectedWorktree}
       <div class="flex-1 flex items-center justify-center px-6">
         <div class="flex flex-col items-center gap-3 text-center">
           <span class="spinner" style="width: 24px; height: 24px; border-width: 2px;"></span>
@@ -1115,7 +1129,7 @@
           <p class="text-xs text-muted">{worktreeCreationPhaseLabel(selectedWorktree.creationPhase)}</p>
         </div>
       </div>
-    {:else if selectedWorktree}
+    {:else if mainView === "closed" && selectedWorktree}
       <div class="flex-1 flex items-center justify-center px-6">
         <div class="flex flex-col items-center gap-4 text-center">
           <div>

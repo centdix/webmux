@@ -28,6 +28,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: null,
     services: [],
     paneCount: 1,
     prs: [],
@@ -42,9 +43,14 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
   };
 }
 
-function renderTopBar(branch: string, overrides: Partial<WorktreeInfo> = {}): ReturnType<typeof render> {
+function renderTopBar(
+  branch: string,
+  overrides: Partial<WorktreeInfo> = {},
+  onagentmodeswitched?: () => void,
+): ReturnType<typeof render> {
   return render(TopBar, {
     props: {
+      onagentmodeswitched,
       name: branch,
       worktree: createWorktree(branch, overrides),
       sshHost: "",
@@ -64,6 +70,15 @@ function renderTopBar(branch: string, overrides: Partial<WorktreeInfo> = {}): Re
 
 describe("TopBar", () => {
   afterEach(cleanup);
+
+  it("shows the Chat / Terminal toggle only for worktrees with an agent mode", () => {
+    renderTopBar("feature/no-mode", {}, vi.fn());
+    expect(screen.queryByRole("group", { name: "Agent mode" })).not.toBeInTheDocument();
+    cleanup();
+    renderTopBar("feature/chat", { agentMode: "chat" }, vi.fn());
+    expect(screen.getByRole("group", { name: "Agent mode" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
+  });
 
   it("opens the PR url and selects the branch when a notification with a url is clicked", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);

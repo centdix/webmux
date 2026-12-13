@@ -168,6 +168,51 @@ function urlOf(input: string | URL | Request): string {
   return input.url;
 }
 
+describe("agent chat calls", () => {
+  it("addresses the ACP chat and mode routes by worktree id", async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      jsonResponse({ cancelled: true }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = await loadApi();
+    await api.attachAgentChat("myproject", "wt-1");
+    await api.fetchAgentChatHistory("myproject", "wt-1", 50, 20);
+    await api.sendAgentChatMessage("myproject", "wt-1", "hi");
+    await api.cancelAgentChatTurn("myproject", "wt-1");
+    await api.answerAgentChatPermission("myproject", "wt-1", "perm:1", "allow");
+    await api.answerAgentChatElicitation("myproject", "wt-1", "elicit:1", { action: "decline" });
+    await api.setAgentChatConfigOption("myproject", "wt-1", "mode", "plan");
+    await api.setWorktreeAgentMode("myproject", "wt-1", { mode: "terminal", interrupt: true });
+
+    const base = "/api/projects/myproject/agents/worktrees/wt-1";
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual([
+      `${base}/chat/attach`,
+      `${base}/chat/history?before=50&limit=20`,
+      `${base}/chat/messages`,
+      `${base}/chat/cancel`,
+      `${base}/chat/permissions/perm%3A1`,
+      `${base}/chat/elicitations/elicit%3A1`,
+      `${base}/chat/config`,
+      `${base}/mode`,
+    ]);
+    expect(fetchMock.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ mode: "terminal", interrupt: true }));
+  });
+
+  it("setWorktreeAgentMode throws an ApiError carrying the 409", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "A turn is running" }), { status: 409 })),
+    );
+    const api = await loadApi();
+    const { ApiError } = await import("@webmux/api-contract");
+
+    const failure = await api.setWorktreeAgentMode("myproject", "wt-1", { mode: "terminal" }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 409, message: "A turn is running" });
+  });
+});
+
 describe("addProject", () => {
   it("posts the path and returns the project with whether a default config was written", async () => {
     const response = {
@@ -283,6 +328,30 @@ describe("notifications", () => {
       ["alpha", null, ["alpha/main#wt-main"]],
       ["beta", "boom", []],
     ]);
+  });
+
+  it("fetchAllProjectWorktrees reads the agent mode when the server reports one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          projects: [
+            {
+              prefix: "alpha",
+              name: "Alpha",
+              worktrees: [{ ...snapshot("chat"), agentMode: "chat" }, snapshot("old")],
+              pendingCreations: [],
+              error: null,
+            },
+          ],
+        }),
+      ),
+    );
+    const api = await loadApi();
+
+    const projects = await api.fetchAllProjectWorktrees();
+
+    expect(projects[0]?.worktrees.map((w) => w.agentMode)).toEqual(["chat", null]);
   });
 
   it("fetchAllProjectWorktrees tags each creation still naming its branch with its project", async () => {

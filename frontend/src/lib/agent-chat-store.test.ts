@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentMessage, chatSnapshot, userMessage } from "../test-fixtures/agent-chat";
+import type { AgentChatEvent } from "./types";
+
+vi.mock("./api", () => ({
+  answerAgentChatElicitation: vi.fn(),
+  answerAgentChatPermission: vi.fn(),
+  cancelAgentChatTurn: vi.fn(),
+  connectAgentChatStream: vi.fn(),
+  fetchAgentChatHistory: vi.fn(),
+  sendAgentChatMessage: vi.fn(),
+  setAgentChatConfigOption: vi.fn(),
+}));
+
+import { AgentChatStore } from "./agent-chat-store.svelte";
+import { answerAgentChatPermission, connectAgentChatStream, fetchAgentChatHistory, sendAgentChatMessage } from "./api";
+
+type StreamCallbacks = Parameters<typeof connectAgentChatStream>[2];
+
+let streams: StreamCallbacks[] = [];
+const disconnect = vi.fn();
+
+beforeEach(() => {
+  streams = [];
+  vi.mocked(connectAgentChatStream).mockImplementation((_project, _id, callbacks) => {
+    streams.push(callbacks);
+    return disconnect;
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function emit(event: AgentChatEvent, stream = streams.at(-1)): void {
+  stream?.onEvent(event);
+}
+
+describe("AgentChatStore", () => {
+  it("builds the chat from the snapshot and the events that follow", () => {
+    const store = new AgentChatStore("webmux", "wt-1");
+    store.connect();
+    expect(connectAgentChatStream).toHaveBeenCalledWith("webmux", "wt-1", expect.any(Object));
+
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [agentMessage(1, "Hel")] }) });
+    emit({ type: "text_delta", itemId: "agent:1", delta: "lo" });
+    expect(store.chat?.items[0]).toMatchObject({ text: "Hello" });
+  });
+
+  it("replaces the chat when a snapshot of a new epoch arrives", () => {
+    const store = new AgentChatStore("webmux", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    emit({ type: "snapshot", snapshot: chatSnapshot({ epoch: "epoch-2", items: [userMessage(0, "replayed")] }) });
+    expect(store.chat?.epoch).toBe("epoch-2");
+    expect(store.chat?.items).toHaveLength(1);
+  });
+
+  it("loads older pages before the first loaded item", async () => {
+    const store = new AgentChatStore("webmux", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [agentMessage(50, "new")], hasMore: true }) });
+    vi.mocked(fetchAgentChatHistory).mockResolvedValue({
+      epoch: "epoch-1",
+      items: [userMessage(49, "old")],
+      hasMore: false,
+    });
+
+    await store.loadOlder();
+
+    expect(fetchAgentChatHistory).toHaveBeenCalledWith("webmux", "wt-1", 50);
+    expect(store.chat?.items.map((item) => item.seq)).toEqual([49, 50]);
+    await store.loadOlder();
+    expect(fetchAgentChatHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("reconnects after the server closes the stream, and stops for good when closed", () => {
+    vi.useFakeTimers();
+    const store = new AgentChatStore("webmux", "wt-1");
+    const close = store.connect();
+    streams[0]?.onClose();
+    vi.advanceTimersByTime(1_000);
+    expect(connectAgentChatStream).toHaveBeenCalledTimes(2);
+
+    close();
+    expect(disconnect).toHaveBeenCalled();
+    streams[1]?.onClose();
+    vi.advanceTimersByTime(60_000);
+    expect(connectAgentChatStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a failed send and keeps the text for a retry", async () => {
+    vi.mocked(sendAgentChatMessage).mockRejectedValue(new Error("The agent is already working on a turn"));
+    const store = new AgentChatStore("webmux", "wt-1");
+    expect(await store.send("  hi  ")).toBe(false);
+    expect(store.error).toBe("The agent is already working on a turn");
+
+    vi.mocked(sendAgentChatMessage).mockResolvedValue({ sessionId: "s", turnId: "t" });
+    expect(await store.send("  hi  ")).toBe(true);
+    expect(sendAgentChatMessage).toHaveBeenLastCalledWith("webmux", "wt-1", "hi");
+    expect(store.error).toBeNull();
+  });
+
+  it("marks a request busy while its answer is in flight", async () => {
+    let resolve: () => void = () => {};
+    vi.mocked(answerAgentChatPermission).mockReturnValue(new Promise<void>((r) => (resolve = r)));
+    const store = new AgentChatStore("webmux", "wt-1");
+    const answering = store.answerPermission("perm:1", "allow");
+    expect(store.answering.has("perm:1")).toBe(true);
+    resolve();
+    await answering;
+    expect(store.answering.has("perm:1")).toBe(false);
+  });
+});

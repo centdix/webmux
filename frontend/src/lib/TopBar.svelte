@@ -4,6 +4,7 @@
   import RepoGroup from "./RepoGroup.svelte";
   import Btn from "./Btn.svelte";
   import NotificationItem from "./NotificationItem.svelte";
+  import AgentModeToggle from "./AgentModeToggle.svelte";
   import ArtifactsMenu from "./ArtifactsMenu.svelte";
   import TopBarMenu from "./TopBarMenu.svelte";
   import { makeIdeUrl } from "./utils";
@@ -30,6 +31,7 @@
     onbellopen,
     onnotificationselect,
     onartifactselect,
+    onagentmodeswitched,
     archiving = false,
   }: {
     name: string | null;
@@ -52,6 +54,7 @@
     onbellopen?: () => void;
     onnotificationselect?: (notification: AppNotification) => void;
     onartifactselect?: (artifact: WorktreeArtifact) => void;
+    onagentmodeswitched?: () => void;
     archiving?: boolean;
   } = $props();
 
@@ -196,6 +199,17 @@
     <!-- Right: action buttons (pinned, vertically centered) -->
     <div class="shrink-0 flex gap-2 items-center px-4">
       {#if worktree}
+        {#if worktree.agentMode && !worktree.creating && onagentmodeswitched}
+          {#key worktree.id}
+            <AgentModeToggle
+              project={worktree.project}
+              worktreeId={worktree.id}
+              mode={worktree.agentMode}
+              compact={isMobile}
+              onswitched={onagentmodeswitched}
+            />
+          {/key}
+        {/if}
         {#if worktree.mux === "✓"}
           <Btn variant="default" onclick={onclose} title="Close worktree window">{isMobile ? "C" : "Close"}</Btn>
         {/if}

@@ -1,5 +1,7 @@
 import {
+  AgentChatEventSchema,
   AgentsUiConversationEventSchema,
+  ApiError,
   AppNotificationSchema,
   NotificationDismissalSchema,
   createHubApi,
@@ -13,6 +15,12 @@ import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
   AddProjectResponse,
+  AgentChatElicitationAnswerRequest,
+  AgentChatEvent,
+  AgentChatHistoryResponse,
+  AgentChatSendResponse,
+  AgentChatSession,
+  AgentChatSnapshot,
   AgentDetails,
   AgentResponse,
   AgentsUiConversationEvent,
@@ -28,8 +36,10 @@ import type {
   ProjectSummary,
   ProjectWorktreeList,
   ProjectWorktreeSnapshot,
+  SetWorktreeAgentModeRequest,
   UpsertCustomAgentRequest,
   ValidateCustomAgentResponse,
+  WorktreeAgentMode,
   WorktreeArtifact,
   WorktreeInfo,
   WorktreeTab,
@@ -68,6 +78,12 @@ function mapAgentStatus(status: string): string {
   }
 }
 
+/** The worktree's agent mode, once the server reports one (`agentMode` on the snapshot). */
+function readAgentMode(snapshot: ProjectWorktreeSnapshot): WorktreeAgentMode | null {
+  if (!("agentMode" in snapshot)) return null;
+  return snapshot.agentMode === "chat" || snapshot.agentMode === "terminal" ? snapshot.agentMode : null;
+}
+
 function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): WorktreeInfo {
   return {
     project,
@@ -88,6 +104,7 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
     agentName: snapshot.agentName,
     agentLabel: snapshot.agentLabel,
     agentTerminalStale: snapshot.agentTerminalStale,
+    agentMode: readAgentMode(snapshot),
     services: snapshot.services,
     paneCount: snapshot.paneCount,
     prs: snapshot.prs,
@@ -221,6 +238,79 @@ export function refreshWorktreeAgentTerminal(project: string, worktreeId: string
     .then(() => undefined);
 }
 
+/** Switch who drives the worktree's agent. Throws an `ApiError` with status 409 when a turn or
+ *  the agent is running and `interrupt` is not set. */
+export async function setWorktreeAgentMode(
+  project: string,
+  worktreeId: string,
+  body: SetWorktreeAgentModeRequest,
+): Promise<void> {
+  const res = await fetch(`${projectApiBasePath(project)}/agents/worktrees/${encodeURIComponent(worktreeId)}/mode`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return;
+  const data: { error?: string } = await res.json().catch(() => ({}));
+  throw new ApiError(data.error || `HTTP ${res.status}`, res.status);
+}
+
+export function attachAgentChat(project: string, worktreeId: string): Promise<AgentChatSnapshot> {
+  return projectApi(project).attachAgentChat({ params: { id: worktreeId } });
+}
+
+export function fetchAgentChatHistory(
+  project: string,
+  worktreeId: string,
+  before: number,
+  limit?: number,
+): Promise<AgentChatHistoryResponse> {
+  return projectApi(project).fetchAgentChatHistory({
+    params: { id: worktreeId },
+    query: { before, ...(limit !== undefined ? { limit } : {}) },
+  });
+}
+
+export function sendAgentChatMessage(
+  project: string,
+  worktreeId: string,
+  text: string,
+): Promise<AgentChatSendResponse> {
+  return projectApi(project).sendAgentChatMessage({ params: { id: worktreeId }, body: { text } });
+}
+
+export async function cancelAgentChatTurn(project: string, worktreeId: string): Promise<boolean> {
+  const response = await projectApi(project).cancelAgentChatTurn({ params: { id: worktreeId } });
+  return response.cancelled;
+}
+
+export async function answerAgentChatPermission(
+  project: string,
+  worktreeId: string,
+  requestId: string,
+  optionId: string,
+): Promise<void> {
+  await projectApi(project).answerAgentChatPermission({ params: { id: worktreeId, requestId }, body: { optionId } });
+}
+
+export async function answerAgentChatElicitation(
+  project: string,
+  worktreeId: string,
+  requestId: string,
+  answer: AgentChatElicitationAnswerRequest,
+): Promise<void> {
+  await projectApi(project).answerAgentChatElicitation({ params: { id: worktreeId, requestId }, body: answer });
+}
+
+export function setAgentChatConfigOption(
+  project: string,
+  worktreeId: string,
+  configId: string,
+  value: string | boolean,
+): Promise<AgentChatSession> {
+  return projectApi(project).setAgentChatConfigOption({ params: { id: worktreeId }, body: { configId, value } });
+}
+
 function withWorktreeId(path: string, worktreeId: string): string {
   return path.replace(":id", encodeURIComponent(worktreeId));
 }
@@ -265,6 +355,39 @@ export function connectWorktreeConversationStream(
     if (!closedByClient) {
       callbacks.onClose?.();
     }
+  });
+
+  return () => {
+    closedByClient = true;
+    socket.close();
+  };
+}
+
+/** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change. `onClose` fires only when
+ *  the server or the network closes the socket, not when the returned function does. */
+export function connectAgentChatStream(
+  project: string,
+  worktreeId: string,
+  callbacks: {
+    onEvent: (event: AgentChatEvent) => void;
+    onError: (message: string) => void;
+    onClose: () => void;
+  },
+): () => void {
+  const socket = new WebSocket(projectSocketUrl(project, withWorktreeId(projectApiPaths.streamAgentChat, worktreeId)));
+  let closedByClient = false;
+
+  socket.addEventListener("message", (event) => {
+    if (typeof event.data !== "string") return;
+    const parsed = AgentChatEventSchema.safeParse(JSON.parse(event.data));
+    if (parsed.success) callbacks.onEvent(parsed.data);
+    else callbacks.onError("Received malformed chat stream data");
+  });
+
+  socket.addEventListener("close", (event) => {
+    if (closedByClient) return;
+    if (event.reason) callbacks.onError(event.reason);
+    callbacks.onClose();
   });
 
   return () => {

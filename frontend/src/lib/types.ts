@@ -16,6 +16,20 @@ import type {
 
 export type {
   AddProjectResponse,
+  AgentChatCommand,
+  AgentChatConfigOption,
+  AgentChatElicitationAnswerRequest,
+  AgentChatElicitationContent,
+  AgentChatElicitationField,
+  AgentChatElicitationValue,
+  AgentChatEvent,
+  AgentChatHistoryResponse,
+  AgentChatItem,
+  AgentChatPermissionOption,
+  AgentChatSendResponse,
+  AgentChatSession,
+  AgentChatSnapshot,
+  AgentChatToolContent,
   AgentsUiConversationEvent,
   AgentsUiConversationMessage,
   AgentsUiConversationMessageDeltaEvent,
@@ -129,6 +143,16 @@ export interface WorktreeRef {
   id: string;
 }
 
+/** Who drives the worktree's root agent: the web chat over ACP, or the agent's TUI in tmux. */
+export type WorktreeAgentMode = "chat" | "terminal";
+
+/** `POST …/agents/worktrees/:id/mode`. Without `interrupt`, the server answers 409 while a turn
+ *  (chat) or the agent (terminal) is running; with it, the server stops that first. */
+export interface SetWorktreeAgentModeRequest {
+  mode: WorktreeAgentMode;
+  interrupt?: boolean;
+}
+
 export interface WorktreeInfo extends WorktreeRef {
   branch: string;
   label: string | null;
@@ -146,6 +170,8 @@ export interface WorktreeInfo extends WorktreeRef {
   agentName: AgentId | null;
   agentLabel: string | null;
   agentTerminalStale: boolean;
+  /** null when the server reports no mode: the worktree cannot chat over ACP (or the server predates modes). */
+  agentMode: WorktreeAgentMode | null;
   services: ServiceStatus[];
   paneCount: number;
   prs: PrEntry[];

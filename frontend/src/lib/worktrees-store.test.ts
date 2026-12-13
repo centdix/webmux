@@ -25,6 +25,7 @@ function worktree(project: string, branch: string, overrides: Partial<WorktreeIn
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: null,
     services: [],
     paneCount: 0,
     prs: [],

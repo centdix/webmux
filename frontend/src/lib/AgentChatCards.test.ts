@@ -1,0 +1,129 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  colourQuestion,
+  editPermission,
+  editToolCall,
+  planApproval,
+  unknownToolCall,
+} from "../test-fixtures/agent-chat";
+import AgentChatElicitationCard from "./AgentChatElicitationCard.svelte";
+import AgentChatInterruptedCard from "./AgentChatInterruptedCard.svelte";
+import AgentChatPermissionCard from "./AgentChatPermissionCard.svelte";
+import AgentChatToolCall from "./AgentChatToolCall.svelte";
+
+afterEach(() => cleanup());
+
+describe("AgentChatToolCall", () => {
+  it("shows an unknown tool's raw input and output", () => {
+    render(AgentChatToolCall, { props: { item: unknownToolCall(3) } });
+    expect(screen.getAllByText("mcp__linear__get_issue").length).toBeGreaterThan(0);
+    expect(screen.getByText("Input")).toBeInTheDocument();
+    expect(screen.getByText(/"issueId": "ENG-42"/)).toBeInTheDocument();
+    expect(screen.getByText("Output")).toBeInTheDocument();
+    expect(screen.getByText("Issue ENG-42: Fix the login form")).toBeInTheDocument();
+  });
+
+  it("shows an edit as a diff instead of its raw input", () => {
+    const { container } = render(AgentChatToolCall, { props: { item: editToolCall(2) } });
+    expect(screen.queryByText("Input")).not.toBeInTheDocument();
+    expect(screen.getByText("+ export function mul(a: number, b: number) {")).toBeInTheDocument();
+    expect(container.querySelector("details")?.open).toBe(false);
+  });
+
+  it("shows shell output with its exit code", () => {
+    render(AgentChatToolCall, {
+      props: {
+        item: editToolCall(2, {
+          kind: "execute",
+          name: null,
+          title: "bun test",
+          status: "failed",
+          content: [{ type: "terminal", terminalId: "t1", output: "1 failing", exitCode: 1, signal: null }],
+        }),
+      },
+    });
+    expect(screen.getByText("1 failing")).toBeInTheDocument();
+    expect(screen.getByText("exit 1")).toBeInTheDocument();
+  });
+});
+
+describe("AgentChatPermissionCard", () => {
+  it("answers with the option picked", async () => {
+    const onanswer = vi.fn();
+    render(AgentChatPermissionCard, { props: { item: editPermission(4), onanswer, oncancelturn: vi.fn() } });
+    expect(screen.getByText("Permission")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Always Allow" }));
+    expect(onanswer).toHaveBeenCalledWith("allow_always");
+    await fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(onanswer).toHaveBeenLastCalledWith("reject");
+  });
+
+  it("refuses by stopping the turn when the agent offers no reject option", async () => {
+    const oncancelturn = vi.fn();
+    const item = editPermission(4, { options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] });
+    render(AgentChatPermissionCard, { props: { item, onanswer: vi.fn(), oncancelturn } });
+    await fireEvent.click(screen.getByRole("button", { name: "Refuse" }));
+    expect(oncancelturn).toHaveBeenCalled();
+  });
+
+  it("renders a switch_mode request as a plan approval with its plan", async () => {
+    const onanswer = vi.fn();
+    render(AgentChatPermissionCard, { props: { item: planApproval(5), onanswer, oncancelturn: vi.fn() } });
+    expect(screen.getByText("Plan approval")).toBeInTheDocument();
+    expect(screen.getByText("mul(a, b)")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "No, keep planning" }));
+    expect(onanswer).toHaveBeenCalledWith("reject");
+  });
+
+  it("shows the outcome instead of the buttons once settled", () => {
+    const item = editPermission(4, { status: "selected", selectedOptionId: "allow" });
+    render(AgentChatPermissionCard, { props: { item, onanswer: vi.fn(), oncancelturn: vi.fn() } });
+    expect(screen.getByText("Allow")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentChatElicitationCard", () => {
+  it("submits the picked option and the optional note", async () => {
+    const onanswer = vi.fn();
+    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer } });
+    const submit = screen.getByRole("button", { name: "Submit answer" });
+    expect(submit).toBeDisabled();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Blue/ }));
+    await fireEvent.input(screen.getByPlaceholderText("Answer (optional)"), { target: { value: "navy" } });
+    await fireEvent.click(submit);
+    expect(onanswer).toHaveBeenCalledWith({
+      action: "accept",
+      content: { question_0: "Blue", question_0_custom: "navy" },
+    });
+  });
+
+  it("can always be declined", async () => {
+    const onanswer = vi.fn();
+    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer } });
+    await fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onanswer).toHaveBeenCalledWith({ action: "decline" });
+  });
+
+  it("shows the recorded answer once answered", () => {
+    const item = colourQuestion(6, { status: "accepted", answer: { question_0: "Red" } });
+    render(AgentChatElicitationCard, { props: { item, onanswer: vi.fn() } });
+    expect(screen.getByText("Answered")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Red/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentChatInterruptedCard", () => {
+  it("continues with a click, unless a turn is running", async () => {
+    const oncontinue = vi.fn();
+    const { rerender } = render(AgentChatInterruptedCard, { props: { oncontinue } });
+    expect(screen.getByText("Turn interrupted")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(oncontinue).toHaveBeenCalledTimes(1);
+    await rerender({ oncontinue, disabled: true });
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+});
