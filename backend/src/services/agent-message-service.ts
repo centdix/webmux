@@ -265,7 +265,8 @@ export class AgentMessageService {
       prompt: input.text,
       env: launchContext.env,
       permissionMode: launchContext.permissionMode,
-      ...(isNewSession ? { sessionId, systemPrompt: launchContext.systemPrompt } : { resumeSessionId: sessionId }),
+      systemPrompt: launchContext.systemPrompt,
+      ...(isNewSession ? { sessionId } : { resumeSessionId: sessionId }),
       onRunSettled: () => this.setAgentLifecycle(worktree, "stopped"),
     });
     if (!started.ok) return err(409, started.error);

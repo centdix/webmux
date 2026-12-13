@@ -8,11 +8,14 @@ import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "
 function buildClaudeInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";
   const yoloFlag = input.yolo ? " --dangerously-skip-permissions" : "";
+  const systemPromptFlag = input.systemPromptPath
+    ? ` --append-system-prompt ${shellFileContents(input.systemPromptPath)}`
+    : "";
   if (input.launchMode === "fork" && input.forkFromSessionId) {
     // Fork the parent into a NEW session, pinning the child id when provided so
     // the tab service can track it deterministically.
     const pin = input.pinSessionId ? ` --session-id ${quoteShell(input.pinSessionId)}` : "";
-    return `claude${yoloFlag} --resume ${quoteShell(input.forkFromSessionId)} --fork-session${pin}${promptSuffix}`;
+    return `claude${yoloFlag} --resume ${quoteShell(input.forkFromSessionId)} --fork-session${pin}${systemPromptFlag}${promptSuffix}`;
   }
   if (input.launchMode === "resume") {
     // `--resume <id>` restores a specific session (e.g. a fork on reopen); `--continue`
@@ -21,12 +24,9 @@ function buildClaudeInvocation(input: BuiltInLaunchInput): string {
     const resumeTarget = input.resumeConversationId
       ? ` --resume ${quoteShell(input.resumeConversationId)}`
       : " --continue";
-    return `claude${yoloFlag}${resumeTarget}${promptSuffix}`;
+    return `claude${yoloFlag}${resumeTarget}${systemPromptFlag}${promptSuffix}`;
   }
-  if (input.systemPromptPath) {
-    return `claude${yoloFlag} --append-system-prompt ${shellFileContents(input.systemPromptPath)}${promptSuffix}`;
-  }
-  return `claude${yoloFlag}${promptSuffix}`;
+  return `claude${yoloFlag}${systemPromptFlag}${promptSuffix}`;
 }
 
 async function listClaudeSessionIds(cwd: string): Promise<string[]> {

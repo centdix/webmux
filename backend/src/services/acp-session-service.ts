@@ -8,6 +8,7 @@ import {
   type RequestPermissionResponse,
   type SessionConfigOption,
   type SessionNotification,
+  type SystemPrompt,
 } from "@agentclientprotocol/sdk";
 import type {
   AgentChatAdapterState,
@@ -475,6 +476,10 @@ export class AcpSessionService {
     canLoad: boolean,
   ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
     const { target } = session;
+    // Both `session/new` and `session/load` take it: a loaded session gets it again, as a resumed TUI does.
+    const systemPrompt: SystemPrompt | undefined = target.systemPrompt
+      ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
+      : undefined;
     const knownSessionId = session.sessionId ?? target.sessionId;
     if (knownSessionId && canLoad) {
       session.projection = new AcpChatProjection();
@@ -485,6 +490,7 @@ export class AcpSessionService {
           sessionId: knownSessionId,
           cwd: target.cwd,
           mcpServers: [],
+          systemPrompt,
         });
         return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [] };
       } catch (error) {
@@ -498,9 +504,7 @@ export class AcpSessionService {
     const created = await adapter.agent.request("session/new", {
       cwd: target.cwd,
       mcpServers: [],
-      ...(target.systemPrompt
-        ? { systemPrompt: { mode: "append", content: [{ type: "text", text: target.systemPrompt }] } }
-        : {}),
+      systemPrompt,
     });
     return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
   }

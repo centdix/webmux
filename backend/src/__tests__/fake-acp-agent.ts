@@ -4,6 +4,7 @@ import {
   type SessionConfigOption,
   type SessionUpdate,
   type StopReason,
+  type SystemPrompt,
   agent,
 } from "@agentclientprotocol/sdk";
 import type { AcpAdapterConnection, AcpAdapterLauncher } from "../adapters/acp-process";
@@ -23,6 +24,10 @@ interface FakeSessionConfig {
   model: string;
 }
 
+function systemPromptText(systemPrompt: SystemPrompt | null | undefined): string | null {
+  return systemPrompt?.content.map((block) => (block.type === "text" ? block.text : "")).join("") ?? null;
+}
+
 function selectOption(id: string, name: string, currentValue: string, values: string[]): SessionConfigOption {
   return {
     id,
@@ -39,6 +44,8 @@ function selectOption(id: string, name: string, currentValue: string, values: st
 export class FakeAcpAgent {
   readonly newSessions: { cwd: string; systemPrompt: string | null }[] = [];
   readonly loads: string[] = [];
+  /** The system prompt each `session/load` carried, in order. */
+  readonly loadSystemPrompts: (string | null)[] = [];
   /** With the session's config when the prompt arrived. */
   readonly prompts: { sessionId: string; text: string; mode: string | null; model: string | null }[] = [];
   readonly configCalls: { configId: string; value: string | boolean }[] = [];
@@ -101,15 +108,13 @@ export class FakeAcpAgent {
     return agent({ name: "fake" })
       .onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true } }))
       .onRequest("session/new", ({ params }) => {
-        const systemPrompt = params.systemPrompt?.content
-          .map((block) => (block.type === "text" ? block.text : ""))
-          .join("");
-        this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPrompt ?? null });
+        this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPromptText(params.systemPrompt) });
         const sessionId = `session-${this.nextSession++}`;
         return { sessionId, configOptions: this.configOptions(openConfig(sessionId)) };
       })
       .onRequest("session/load", async ({ params, client }) => {
         this.loads.push(params.sessionId);
+        this.loadSystemPrompts.push(systemPromptText(params.systemPrompt));
         const history = this.history.get(params.sessionId);
         if (!history) throw new Error(`unknown session ${params.sessionId}`);
         for (const update of history) await client.notify("session/update", { sessionId: params.sessionId, update });
