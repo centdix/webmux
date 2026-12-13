@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { WorktreeInfo, AppNotification, PrEntry, LinkedRepoInfo, IdeKind, WorktreeArtifact } from "./types";
   import NotificationItem from "./NotificationItem.svelte";
-  import IdeButton from "./IdeButton.svelte";
+  import ArtifactsMenu from "./ArtifactsMenu.svelte";
   import MenuItem from "./MenuItem.svelte";
   import TopBarActions from "./TopBarActions.svelte";
   import TopBarMenu from "./TopBarMenu.svelte";
@@ -91,6 +91,7 @@
       {worktree}
       {mobile}
       {artifactRevision}
+      {ideUrl}
       {ondirtyclick}
       {onCiClick}
       {onReviewsClick}
@@ -100,7 +101,7 @@
 {/snippet}
 
 <header class="bg-topbar border-b border-edge">
-  <div class="flex min-h-12 items-center gap-2 {isMobile ? 'px-1.5 py-1' : 'px-4 py-2'}">
+  <div class="flex h-12 items-center gap-2 {isMobile ? 'px-1.5' : 'px-4'}">
     {#if isMobile && ontogglesidebar}
       <button
         type="button"
@@ -125,12 +126,14 @@
     {/if}
 
     <!-- Identity: the name shrinks last on mobile; on desktop it shrinks before the actions, down to 200px. -->
-    <div class="flex items-center gap-2 {isMobile ? 'min-w-0 flex-1' : 'min-w-[200px] shrink-[4]'}">
+    <div class="flex items-start gap-2 {isMobile ? 'min-w-0 flex-1' : 'min-w-[200px] shrink-[4]'}">
       {#if worktree && attention}
-        <span title={attentionLabel(attention, worktree)}><WorktreeStatusGlyph {attention} /></span>
+        <span class="flex h-5 items-center" title={attentionLabel(attention, worktree)}
+          ><WorktreeStatusGlyph {attention} /></span
+        >
       {/if}
       <div class="flex min-w-0 flex-col leading-tight">
-        <div class="flex min-w-0 items-center gap-2">
+        <div class="flex h-5 min-w-0 items-center gap-2">
           {#if worktree && oneditlabel}
             <button
               type="button"
@@ -200,11 +203,20 @@
     {#if !isMobile && worktree}
       <div class="ml-2 flex min-w-0 items-center">{@render actions(false)}</div>
     {/if}
-    <div class="flex-1"></div>
+    {#if !isMobile}
+      <div class="flex-1"></div>
+    {/if}
 
     <div class="flex shrink-0 items-center gap-1">
-      {#if !isMobile && ideUrl}
-        <IdeButton url={ideUrl} />
+      {#if !isMobile && worktree && onartifactselect}
+        <ArtifactsMenu
+          project={worktree.project}
+          worktreeId={worktree.id}
+          worktreeDir={worktree.dir}
+          revision={artifactRevision}
+          showLabel
+          onselect={onartifactselect}
+        />
       {/if}
 
       <TopBarMenu
@@ -298,6 +310,6 @@
   </div>
 
   {#if isMobile && worktree && (worktree.dirty || worktree.unpushed || worktree.prs.length > 0 || worktree.services.some((svc) => svc.port) || onartifactselect)}
-    <div class="px-1.5 pb-1.5">{@render actions(true)}</div>
+    <div class="flex h-12 items-center px-1.5"><div class="min-w-0 flex-1">{@render actions(true)}</div></div>
   {/if}
 </header>
