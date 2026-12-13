@@ -213,6 +213,7 @@ export const codexAdapter: AgentAdapter = {
     cliPathEnv: "CODEX_PATH",
     minCliVersion: null,
     yoloMode: "agent-full-access",
+    env: {},
   },
   supportsPinnedSessionId: false,
   buildCommand: buildCodexInvocation,

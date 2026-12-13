@@ -24,6 +24,7 @@ function makeTarget(overrides: Partial<AcpWorktreeTarget> = {}): AcpWorktreeTarg
       cliPathEnv: "FAKE_CLI",
       minCliVersion: null,
       yoloMode: "bypassPermissions",
+      env: {},
     },
     cwd: "/repo/wt-1",
     gitDir: "/repo/.git/worktrees/wt-1",
