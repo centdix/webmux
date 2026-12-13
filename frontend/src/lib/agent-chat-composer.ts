@@ -37,6 +37,15 @@ export function currentChoiceName(option: SelectOption): string {
   return option.options.find((choice) => choice.value === option.currentValue)?.name ?? option.currentValue;
 }
 
+const NAMED_BY_CHOICE = new Set(["model", "mode"]);
+
+/** What a select's chip reads: the choice alone when it names itself (a model, a mode),
+ *  else the option's name before it ("Thinking: Off"). */
+export function chipLabel(option: SelectOption): { name: string | null; choice: string } {
+  const choice = currentChoiceName(option);
+  return { name: option.category !== null && NAMED_BY_CHOICE.has(option.category) ? null : option.name, choice };
+}
+
 /** A permission's buttons: one refusal and one approval up front (the "once" kinds when
  *  offered), the other options as secondary buttons. */
 export function permissionActions(options: AgentChatPermissionOption[]): {
@@ -71,7 +80,7 @@ export function permissionOutcome(item: PermissionRequest): { label: string; all
 export function elicitationAnswerText(item: ElicitationRequest): string {
   return Object.values(item.answer ?? {})
     .flat()
-    .map(String)
+    .map((value) => (typeof value === "boolean" ? (value ? "Yes" : "No") : String(value)))
     .filter((value) => value !== "")
     .join(", ");
 }
@@ -105,8 +114,6 @@ export function elicitationShortcutTargets(
     .flatMap((field) => elicitationFieldOptions(field).map((option) => ({ fieldKey: field.key, value: option.value })))
     .slice(0, MAX_SHORTCUTS);
 }
-
-export const IS_MAC = typeof navigator !== "undefined" && /^Mac/.test(navigator.platform);
 
 /** The digit of a ⌘1…⌘9 (Ctrl elsewhere) press, or null for any other key. */
 export function shortcutDigit(

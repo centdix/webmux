@@ -121,7 +121,7 @@ describe("AgentChatElicitationCard", () => {
     const submit = screen.getByRole("button", { name: "Submit answer" });
     expect(submit).toBeDisabled();
 
-    await fireEvent.click(screen.getByRole("button", { name: /Blue/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: /Blue/ }));
     await fireEvent.input(screen.getByPlaceholderText("Answer (optional)"), { target: { value: "navy" } });
     await fireEvent.click(submit);
     expect(onanswer).toHaveBeenCalledWith({
@@ -137,27 +137,37 @@ describe("AgentChatElicitationCard", () => {
     expect(onanswer).toHaveBeenCalledWith({ action: "decline" });
   });
 
-  it("picks options with Ctrl+digit while pending", async () => {
+  it("picks options with Ctrl+digit pressed inside its shortcut scope", async () => {
     const onanswer = vi.fn();
-    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer } });
+    const scope = document.createElement("div");
+    document.body.append(scope);
+    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer, shortcutScope: scope } });
     expect(screen.getByText("Ctrl 2")).toBeInTheDocument();
-    await fireEvent.keyDown(window, { key: "2", ctrlKey: true });
-    expect(screen.getByRole("button", { name: /Blue/ })).toHaveAttribute("aria-pressed", "true");
-    await fireEvent.keyDown(window, { key: "1", ctrlKey: true });
-    expect(screen.getByRole("button", { name: /Red/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /Blue/ })).toHaveAttribute("aria-pressed", "false");
+    await fireEvent.keyDown(scope, { key: "2", ctrlKey: true });
+    expect(screen.getByRole("radio", { name: /Blue/ })).toHaveAttribute("aria-checked", "true");
+    await fireEvent.keyDown(scope, { key: "1", ctrlKey: true, repeat: true });
+    expect(screen.getByRole("radio", { name: /Red/ })).toHaveAttribute("aria-checked", "false");
+    await fireEvent.keyDown(document.body, { key: "1", ctrlKey: true });
+    expect(screen.getByRole("radio", { name: /Red/ })).toHaveAttribute("aria-checked", "false");
+    await fireEvent.keyDown(scope, { key: "1", ctrlKey: true });
+    expect(screen.getByRole("radio", { name: /Red/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: /Blue/ })).toHaveAttribute("aria-checked", "false");
+    scope.remove();
     await fireEvent.click(screen.getByRole("button", { name: "Submit answer" }));
     expect(onanswer).toHaveBeenCalledWith({ action: "accept", content: { question_0: "Red" } });
   });
 
-  it("shrinks to a one-line record with the answer once answered", async () => {
+  it("shrinks to a one-line record with the answer once answered", () => {
     const item = colourQuestion(6, { status: "accepted", answer: { question_0: "Red" } });
     render(AgentChatElicitationCard, { props: { item, onanswer: vi.fn() } });
     expect(screen.getByText("Answered")).toBeInTheDocument();
     expect(screen.getByText("Red")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
-    await fireEvent.keyDown(window, { key: "1", ctrlKey: true });
-    expect(screen.queryByRole("button", { name: /Red/ })).not.toBeInTheDocument();
+  });
+
+  it("shows no shortcut hints without a shortcut scope", () => {
+    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer: vi.fn() } });
+    expect(screen.queryByText("Ctrl 1")).not.toBeInTheDocument();
   });
 });
 

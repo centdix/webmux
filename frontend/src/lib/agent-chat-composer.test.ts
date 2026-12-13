@@ -8,6 +8,7 @@ import {
   planApproval,
 } from "../test-fixtures/agent-chat";
 import {
+  chipLabel,
   currentChoiceName,
   elicitationAnswerText,
   elicitationShortcutTargets,
@@ -61,6 +62,21 @@ describe("config choices", () => {
     expect(currentChoiceName(option)).toBe("Opus 5.5");
     expect(currentChoiceName({ ...option, currentValue: "haiku" })).toBe("haiku");
   });
+
+  it("labels a chip with its choice alone for a model or mode, else with the option's name", () => {
+    const option = selectOption();
+    expect(chipLabel({ ...option, category: "model" })).toEqual({ name: null, choice: "Opus 5.5" });
+    expect(chipLabel({ ...option, category: "mode" })).toEqual({ name: null, choice: "Opus 5.5" });
+    const thinking = {
+      ...option,
+      name: "Thinking",
+      category: "thought_level",
+      currentValue: "off",
+      options: [{ value: "off", name: "Off", description: null, group: null }],
+    };
+    expect(chipLabel(thinking)).toEqual({ name: "Thinking", choice: "Off" });
+    expect(chipLabel({ ...thinking, category: null })).toEqual({ name: "Thinking", choice: "Off" });
+  });
 });
 
 describe("permissionActions", () => {
@@ -97,6 +113,8 @@ describe("request records", () => {
     const item = colourQuestion(1, { status: "accepted", answer: { question_0: "Blue", question_0_custom: "navy" } });
     expect(elicitationAnswerText(item)).toBe("Blue, navy");
     expect(elicitationAnswerText(colourQuestion(1, { status: "declined" }))).toBe("");
+    const confirmed = colourQuestion(1, { status: "accepted", answer: { ok: true, skip: false, count: 3 } });
+    expect(elicitationAnswerText(confirmed)).toBe("Yes, No, 3");
   });
 });
 

@@ -18,6 +18,7 @@
   import { splitPendingRequests } from "./agent-chat-composer";
   import type { AgentChatStore } from "./agent-chat-store.svelte";
   import type { AgentChatItem } from "./types";
+  import { isTextEntryTarget } from "./utils";
 
   /** The ACP chat of a worktree: the transcript (older pages load on scroll-up), and the composer
    *  with the pending requests docked on it. Esc stops a running turn. */
@@ -27,6 +28,7 @@
   const STICK_TO_BOTTOM_PX = 80;
 
   let viewport = $state<HTMLDivElement | null>(null);
+  let panel = $state<HTMLElement | null>(null);
   let stickToBottom = true;
   /** Scrolled up away from the end: offer to jump back. */
   let awayFromEnd = $state(false);
@@ -69,12 +71,20 @@
     void chat?.epoch;
     void lastItem?.id;
     void lastTextLength;
-    void requests.pending.length;
     void running;
     const el = viewport;
     if (!el || !stickToBottom) return;
     void tick().then(() => el.scrollTo({ top: el.scrollHeight }));
   });
+
+  /** Stays at the end while the viewport shrinks (the composer grows, a request docks). */
+  function keepEndOnResize(el: HTMLElement): () => void {
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom) el.scrollTo({ top: el.scrollHeight });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }
 
   function scrollToEnd(): void {
     stickToBottom = true;
@@ -86,11 +96,12 @@
   }
 
   /** Esc anywhere in the panel stops a running turn, unless something inside (a menu, the
-   *  composer's popup) already took it. */
+   *  composer's popup) already took it, or it is typed in a field or the request dock. */
   function escapeCancels(node: HTMLElement): () => void {
     return on(node, "keydown", (event) => {
-      if (event.key !== "Escape" || !running || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest("[data-popup-menu]")) return;
+      if (event.key !== "Escape" || !running || event.defaultPrevented || event.isComposing) return;
+      if (isTextEntryTarget(event.target)) return;
+      if (event.target instanceof Element && event.target.closest("[data-popup-menu], [data-request-dock]")) return;
       event.preventDefault();
       void store.cancel();
     });
@@ -111,7 +122,11 @@
   />
 {/snippet}
 
-<section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface" {@attach escapeCancels}>
+<section
+  bind:this={panel}
+  class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
+  {@attach escapeCancels}
+>
   {#if store.error}
     <div class="mx-4 mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-primary" role="alert">
       {store.error}
@@ -126,6 +141,7 @@
   <div class="relative flex min-h-0 flex-1 flex-col">
     <div
       bind:this={viewport}
+      {@attach keepEndOnResize}
       onscroll={handleScroll}
       class="top-scroll-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain"
       data-testid="agent-chat-transcript"
@@ -183,6 +199,7 @@
       <AgentChatRequestDock
         requests={requests.pending}
         busy={(requestId) => store.answering.has(requestId)}
+        shortcutScope={panel}
         onpermission={(requestId, optionId) => void store.answerPermission(requestId, optionId)}
         onelicitation={(requestId, answer) => void store.answerElicitation(requestId, answer)}
         oncancelturn={() => void store.cancel()}

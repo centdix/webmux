@@ -1,7 +1,7 @@
 <script lang="ts">
   import ContextMenu from "./ContextMenu.svelte";
   import MenuItem from "./MenuItem.svelte";
-  import { currentChoiceName, groupConfigChoices } from "./agent-chat-composer";
+  import { chipLabel, currentChoiceName, groupConfigChoices } from "./agent-chat-composer";
   import type { AgentChatConfigOption } from "./types";
 
   /** The session settings the adapter advertises, as chips: a select opens a menu of its
@@ -43,6 +43,7 @@
 >
   {#each options as option (option.id)}
     {#if option.type === "select"}
+      {@const label = chipLabel(option)}
       <button
         type="button"
         class="{chip} {menu?.optionId === option.id ? 'bg-hover text-primary' : ''}"
@@ -52,7 +53,10 @@
         title={option.description ?? option.name}
         onclick={(event) => toggleMenu(event, option.id)}
       >
-        <span class="max-w-[10rem] truncate">{currentChoiceName(option)}</span>
+        <span class="max-w-[12rem] truncate">
+          {#if label.name}<span class="text-muted">{label.name}:</span>{/if}
+          {label.choice}
+        </span>
         <svg
           aria-hidden="true"
           class="shrink-0 opacity-60"
@@ -90,7 +94,7 @@
         </p>
       {/if}
       {#each group.choices as choice (choice.value)}
-        <MenuItem onclick={() => choose(option.id, choice.value)}>
+        <MenuItem checked={choice.value === option.currentValue} onclick={() => choose(option.id, choice.value)}>
           <span class="flex items-start gap-2">
             <svg
               aria-hidden="true"

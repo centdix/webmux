@@ -247,7 +247,9 @@ describe("AgentChatWorkspace", () => {
     emit({ type: "snapshot", snapshot: chatSnapshot() });
     await fireEvent.click(await screen.findByRole("button", { name: "Model: Opus 5.5" }));
     const menu = screen.getByRole("menu", { name: "Model" });
-    await fireEvent.click(within(menu).getByRole("menuitem", { name: /Sonnet 5.5/ }));
+    expect(within(menu).getByRole("menuitemradio", { name: /Opus 5.5/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(menu).getByRole("menuitemradio", { name: /Sonnet 5.5/ })).toHaveAttribute("aria-checked", "false");
+    await fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Sonnet 5.5/ }));
     expect(setAgentChatConfigOption).toHaveBeenCalledWith("webmux", "wt-1", "model", "sonnet");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
@@ -260,6 +262,50 @@ describe("AgentChatWorkspace", () => {
     expect(cancelAgentChatTurn).toHaveBeenCalledTimes(1);
     await fireEvent.keyDown(screen.getByTestId("agent-chat-transcript"), { key: "Escape" });
     expect(cancelAgentChatTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores Esc while no turn runs", async () => {
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    await fireEvent.keyDown(await screen.findByLabelText("Message"), { key: "Escape" });
+    await fireEvent.keyDown(screen.getByTestId("agent-chat-transcript"), { key: "Escape" });
+    expect(cancelAgentChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("closes an open chip menu with Esc without stopping the turn", async () => {
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session: chatSession({ running: true }) }) });
+    await fireEvent.click(await screen.findByRole("button", { name: "Model: Opus 5.5" }));
+    const menu = screen.getByRole("menu", { name: "Model" });
+    await fireEvent.keyDown(within(menu).getByRole("menuitemradio", { name: /Opus 5.5/ }), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(cancelAgentChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps Esc in the request dock from stopping the turn", async () => {
+    renderWorkspace();
+    const question = colourQuestion(2);
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({ session: chatSession({ running: true }), items: [question], pending: [question] }),
+    });
+    const dock = await screen.findByTestId("agent-chat-request-dock");
+    await fireEvent.keyDown(within(dock).getByPlaceholderText("Answer (optional)"), { key: "Escape" });
+    await fireEvent.keyDown(within(dock).getByRole("radio", { name: /Red/ }), { key: "Escape" });
+    await fireEvent.keyDown(within(dock).getByRole("button", { name: "Decline" }), { key: "Escape" });
+    expect(cancelAgentChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("picks a docked question's options with Ctrl+digit only from inside the chat", async () => {
+    renderWorkspace();
+    const question = colourQuestion(2);
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [question], pending: [question] }) });
+    const dock = await screen.findByTestId("agent-chat-request-dock");
+    const red = within(dock).getByRole("radio", { name: /Red/ });
+    await fireEvent.keyDown(document.body, { key: "1", ctrlKey: true });
+    expect(red).toHaveAttribute("aria-checked", "false");
+    await fireEvent.keyDown(screen.getByLabelText("Message"), { key: "1", ctrlKey: true });
+    expect(red).toHaveAttribute("aria-checked", "true");
   });
 
   it("docks a pending request on the composer, then records it in the transcript once answered", async () => {

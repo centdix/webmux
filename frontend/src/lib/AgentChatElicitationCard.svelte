@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
   import AgentChatRequestFrame from "./AgentChatRequestFrame.svelte";
   import AgentChatRequestRecord from "./AgentChatRequestRecord.svelte";
   import Btn from "./Btn.svelte";
   import ChoiceField from "./ChoiceField.svelte";
   import { buildElicitationContent } from "./agent-chat";
   import {
-    IS_MAC,
     elicitationAnswerText,
     elicitationFieldOptions,
     elicitationShortcutTargets,
@@ -15,19 +15,23 @@
     shortcutHint,
   } from "./agent-chat-composer";
   import type { AgentChatElicitationAnswerRequest, AgentChatElicitationField, AgentChatItem } from "./types";
+  import { IS_MAC } from "./utils";
 
   /** A question the agent asks (Claude's AskUserQuestion, Codex's request_user_input). Pending,
-   *  it docks on the composer and ⌘1…⌘9 pick its options; settled, it is a one-line record.
-   *  Always refusable: Decline answers without content. */
+   *  it docks on the composer and ⌘1…⌘9 pressed inside `shortcutScope` pick its options; settled,
+   *  it is a one-line record. Always refusable: Decline answers without content. */
   let {
     item,
     busy = false,
     aside,
+    shortcutScope = null,
     onanswer,
   }: {
     item: Extract<AgentChatItem, { type: "elicitation" }>;
     busy?: boolean;
     aside?: Snippet;
+    /** Where the ⌘1…⌘9 shortcuts listen (the chat panel); none without it. */
+    shortcutScope?: HTMLElement | null;
     onanswer: (answer: AgentChatElicitationAnswerRequest) => void;
   } = $props();
 
@@ -39,7 +43,12 @@
   let content = $derived(buildElicitationContent(item.fields, choices, texts));
   let targets = $derived(elicitationShortcutTargets(item.fields));
 
+  $effect(() => {
+    if (shortcutScope && pending) return on(shortcutScope, "keydown", handleShortcut);
+  });
+
   function hintsFor(field: AgentChatElicitationField): Array<string | null> {
+    if (!shortcutScope) return [];
     return elicitationFieldOptions(field).map((option) => {
       const index = targets.findIndex((target) => target.fieldKey === field.key && target.value === option.value);
       return index === -1 ? null : shortcutHint(index + 1, IS_MAC);
@@ -60,7 +69,7 @@
   }
 
   function handleShortcut(event: KeyboardEvent): void {
-    if (!pending || busy) return;
+    if (busy || event.repeat || event.defaultPrevented || event.isComposing) return;
     const digit = shortcutDigit(event, IS_MAC);
     const target = digit === null ? undefined : targets[digit - 1];
     const field = item.fields.find((entry) => entry.key === target?.fieldKey);
@@ -73,8 +82,6 @@
     if (content) onanswer({ action: "accept", content });
   }
 </script>
-
-<svelte:window onkeydown={handleShortcut} />
 
 {#snippet buttons()}
   <Btn variant="danger-outline" disabled={busy} onclick={() => onanswer({ action: "decline" })}>Decline</Btn>

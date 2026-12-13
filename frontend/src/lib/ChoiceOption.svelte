@@ -23,7 +23,8 @@
 <button
   type="button"
   class="group flex w-full min-w-0 items-start gap-2.5 rounded-md py-1.5 ps-2 pe-2 text-left transition-colors enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60"
-  aria-pressed={selected}
+  role={multiple ? "checkbox" : "radio"}
+  aria-checked={selected}
   {disabled}
   {onclick}
 >
@@ -59,6 +60,6 @@
     {/if}
   </span>
   {#if shortcut}
-    <kbd aria-hidden="true" class="mt-0.5 shrink-0 font-mono text-3xs text-muted/80">{shortcut}</kbd>
+    <kbd aria-hidden="true" class="mt-0.5 hidden shrink-0 md:inline font-mono text-3xs text-muted/80">{shortcut}</kbd>
   {/if}
 </button>

@@ -31,11 +31,27 @@
   let canSend = $derived(session !== null && !running && !sending && text.trim().length > 0);
   let commands = $derived(dismissedFor === text ? [] : matchSlashCommands(session?.commands ?? [], text));
 
+  function fitHeight(el: HTMLTextAreaElement): void {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }
+
   /** Grows the textarea with its text (CSS caps it). */
   function autoGrow(el: HTMLTextAreaElement): void {
     void text;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    fitHeight(el);
+  }
+
+  /** Refits it when its width changes: the same text wraps onto more or fewer lines. */
+  function refitOnResize(el: HTMLTextAreaElement): () => void {
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }
 
   async function send(): Promise<void> {
@@ -49,6 +65,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
     if (commands.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -81,7 +98,7 @@
 </script>
 
 <div
-  class="mx-auto w-full max-w-[46rem] px-3 sm:px-12"
+  class="mx-auto w-full max-w-[46rem] px-4 md:px-8"
   style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));"
 >
   {@render dock?.()}
@@ -117,9 +134,10 @@
     {/if}
     <textarea
       {@attach autoGrow}
+      {@attach refitOnResize}
       aria-label="Message"
       rows="2"
-      class="block max-h-[40vh] min-h-[3.25rem] w-full resize-none overflow-y-auto bg-transparent px-4 pb-2 pt-3.5 text-sm text-primary outline-none placeholder:text-muted/70"
+      class="block max-h-[30dvh] min-h-[3.25rem] md:max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-4 pb-2 pt-3.5 text-sm text-primary outline-none placeholder:text-muted/70"
       placeholder={session?.commands.length ? "Ask anything, / for commands" : "Ask anything"}
       bind:value={text}
       oninput={() => (highlighted = 0)}
