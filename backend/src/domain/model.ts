@@ -122,6 +122,8 @@ export interface WorktreeStoragePaths {
   systemPromptPath: string;
   /** The ACP chat turn in flight, if any (see `AcpTurnMarker`). */
   acpTurnPath: string;
+  /** The chat settings the user chose (see `AcpConfigChoice`). */
+  acpConfigPath: string;
 }
 
 export interface ControlEnvMap extends Record<string, string> {

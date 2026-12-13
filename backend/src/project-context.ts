@@ -14,6 +14,7 @@ import { AcpSessionService } from "./services/acp-session-service";
 import {
   resolveAcpChatAgent,
   resolveAcpWorktreeTarget,
+  fileConfigChoices,
   fileTurnMarkers,
   saveAcpSessionId,
 } from "./services/acp-worktree-target";
@@ -96,6 +97,7 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     resolveTarget: (worktreeId) => resolveContextAcpTarget(ctx, worktreeId),
     saveSessionId: (target, sessionId) => saveAcpSessionId(target, sessionId, new Date()),
     turnMarkers: fileTurnMarkers,
+    configChoices: fileConfigChoices,
     emitRuntimeEvent: (event) => {
       void publishRuntimeEvent(runtimeEventPublisher(ctx), event).catch((error: unknown) => {
         log.error(

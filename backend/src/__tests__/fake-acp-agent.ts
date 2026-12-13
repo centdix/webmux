@@ -17,16 +17,20 @@ export interface FakePromptContext {
   update(update: SessionUpdate): Promise<void>;
 }
 
-const MODE_OPTION_VALUES = ["default", "plan", "bypassPermissions"];
+/** A session's config, as an adapter holds it: in the process, so a fresh adapter starts from the defaults. */
+interface FakeSessionConfig {
+  mode: string;
+  model: string;
+}
 
-function modeOption(currentValue: string): SessionConfigOption {
+function selectOption(id: string, name: string, currentValue: string, values: string[]): SessionConfigOption {
   return {
-    id: "mode",
-    name: "Mode",
-    category: "mode",
+    id,
+    name,
+    category: id,
     type: "select",
     currentValue,
-    options: MODE_OPTION_VALUES.map((value) => ({ value, name: value })),
+    options: values.map((value) => ({ value, name: value })),
   };
 }
 
@@ -35,7 +39,8 @@ function modeOption(currentValue: string): SessionConfigOption {
 export class FakeAcpAgent {
   readonly newSessions: { cwd: string; systemPrompt: string | null }[] = [];
   readonly loads: string[] = [];
-  readonly prompts: { sessionId: string; text: string }[] = [];
+  /** With the session's config when the prompt arrived. */
+  readonly prompts: { sessionId: string; text: string; mode: string | null; model: string | null }[] = [];
   readonly configCalls: { configId: string; value: string | boolean }[] = [];
   readonly launches: string[] = [];
   stops = 0;
@@ -43,7 +48,11 @@ export class FakeAcpAgent {
   stopDelay: Promise<void> | null = null;
   /** Replayed by `session/load`, per session id. */
   readonly history = new Map<string, SessionUpdate[]>();
-  mode = "default";
+  /** What a session starts with, and what the adapter advertises. */
+  defaultMode = "default";
+  defaultModel = "sonnet";
+  modes = ["default", "plan", "bypassPermissions"];
+  models = ["sonnet", "haiku"];
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
     await context.update({
       sessionUpdate: "agent_message_chunk",
@@ -75,7 +84,20 @@ export class FakeAcpAgent {
     };
   }
 
+  private configOptions(config: FakeSessionConfig): SessionConfigOption[] {
+    return [
+      selectOption("mode", "Mode", config.mode, this.modes),
+      selectOption("model", "Model", config.model, this.models),
+    ];
+  }
+
   private build(): ReturnType<typeof agent> {
+    const configs = new Map<string, FakeSessionConfig>();
+    const openConfig = (sessionId: string): FakeSessionConfig => {
+      const config = { mode: this.defaultMode, model: this.defaultModel };
+      configs.set(sessionId, config);
+      return config;
+    };
     return agent({ name: "fake" })
       .onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true } }))
       .onRequest("session/new", ({ params }) => {
@@ -84,23 +106,36 @@ export class FakeAcpAgent {
           .join("");
         this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPrompt ?? null });
         const sessionId = `session-${this.nextSession++}`;
-        return { sessionId, configOptions: [modeOption(this.mode)] };
+        return { sessionId, configOptions: this.configOptions(openConfig(sessionId)) };
       })
       .onRequest("session/load", async ({ params, client }) => {
         this.loads.push(params.sessionId);
         const history = this.history.get(params.sessionId);
         if (!history) throw new Error(`unknown session ${params.sessionId}`);
         for (const update of history) await client.notify("session/update", { sessionId: params.sessionId, update });
-        return { configOptions: [modeOption(this.mode)] };
+        return { configOptions: this.configOptions(openConfig(params.sessionId)) };
       })
       .onRequest("session/set_config_option", ({ params }) => {
         this.configCalls.push({ configId: params.configId, value: params.value });
-        if (params.configId === "mode" && typeof params.value === "string") this.mode = params.value;
-        return { configOptions: [modeOption(this.mode)] };
+        const config = configs.get(params.sessionId);
+        if (!config) throw new Error(`unknown session ${params.sessionId}`);
+        const values = params.configId === "mode" ? this.modes : params.configId === "model" ? this.models : [];
+        if (typeof params.value !== "string" || !values.includes(params.value)) {
+          throw new Error(`invalid value for ${params.configId}`);
+        }
+        if (params.configId === "mode") config.mode = params.value;
+        else config.model = params.value;
+        return { configOptions: this.configOptions(config) };
       })
       .onRequest("session/prompt", async ({ params, client }) => {
         const text = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
-        this.prompts.push({ sessionId: params.sessionId, text });
+        const config = configs.get(params.sessionId);
+        this.prompts.push({
+          sessionId: params.sessionId,
+          text,
+          mode: config?.mode ?? null,
+          model: config?.model ?? null,
+        });
         const cancelled = new Promise<void>((resolve) => this.cancelWaiters.set(params.sessionId, resolve));
         const stopReason = await this.onPrompt({
           sessionId: params.sessionId,

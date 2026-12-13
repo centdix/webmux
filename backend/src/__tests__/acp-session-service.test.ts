@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 import {
+  type AcpConfigChoice,
+  type AcpConfigChoiceStore,
   type AcpTurnMarker,
   type AcpTurnMarkerStore,
   type AcpWorktreeTarget,
@@ -46,23 +48,36 @@ class MemoryTurnMarkers implements AcpTurnMarkerStore {
   }
 }
 
+class MemoryConfigChoices implements AcpConfigChoiceStore {
+  readonly choices = new Map<string, AcpConfigChoice[]>();
+  async read(gitDir: string): Promise<AcpConfigChoice[]> {
+    return this.choices.get(gitDir) ?? [];
+  }
+  async write(gitDir: string, choices: AcpConfigChoice[]): Promise<void> {
+    this.choices.set(gitDir, choices);
+  }
+}
+
 function setup(
   options: {
     target?: Partial<AcpWorktreeTarget>;
     idleTimeoutMs?: number;
     agent?: FakeAcpAgent;
     markers?: MemoryTurnMarkers;
+    choices?: MemoryConfigChoices;
   } = {},
 ): {
   service: AcpSessionService;
   agent: FakeAcpAgent;
   markers: MemoryTurnMarkers;
+  choices: MemoryConfigChoices;
   runtimeEvents: RuntimeEvent[];
   savedSessionIds: string[];
   events: AgentChatEvent[];
 } {
   const agent = options.agent ?? new FakeAcpAgent();
   const markers = options.markers ?? new MemoryTurnMarkers();
+  const choices = options.choices ?? new MemoryConfigChoices();
   const runtimeEvents: RuntimeEvent[] = [];
   const savedSessionIds: string[] = [];
   const events: AgentChatEvent[] = [];
@@ -73,11 +88,12 @@ function setup(
       savedSessionIds.push(sessionId);
     },
     turnMarkers: markers,
+    configChoices: choices,
     emitRuntimeEvent: (event) => runtimeEvents.push(event),
     ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
   });
   service.subscribe(WORKTREE, (event) => events.push(event));
-  return { service, agent, markers, runtimeEvents, savedSessionIds, events };
+  return { service, agent, markers, choices, runtimeEvents, savedSessionIds, events };
 }
 
 async function until(condition: () => boolean, timeoutMs = 2000): Promise<void> {
@@ -330,11 +346,124 @@ describe("AcpSessionService", () => {
 
   it("sets only advertised config options, with a valid value", async () => {
     const { service, agent } = setup();
-    expect(await service.setConfigOption(WORKTREE, "model", "x")).toMatchObject({ ok: false, status: 404 });
+    expect(await service.setConfigOption(WORKTREE, "effort", "x")).toMatchObject({ ok: false, status: 404 });
     expect(await service.setConfigOption(WORKTREE, "mode", "nope")).toMatchObject({ ok: false, status: 400 });
     const set = await service.setConfigOption(WORKTREE, "mode", "plan");
     expect(set.ok && set.data.configOptions[0]?.currentValue).toBe("plan");
     expect(agent.configCalls).toEqual([{ configId: "mode", value: "plan" }]);
+  });
+
+  it("keeps the user's config choices across an idle stop and re-applies them before the next prompt", async () => {
+    const { service, agent, choices } = setup({ idleTimeoutMs: 30 });
+    await service.attach(WORKTREE);
+    await service.setConfigOption(WORKTREE, "model", "haiku");
+    await service.setConfigOption(WORKTREE, "mode", "plan");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+    agent.history.set("session-1", []);
+    expect((await service.send(WORKTREE, "after reload")).ok).toBe(true);
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(agent.loads).toEqual(["session-1"]);
+    expect(agent.prompts.at(-1)).toMatchObject({ text: "after reload", model: "haiku", mode: "plan" });
+    const options = service.snapshot(WORKTREE)?.session.configOptions ?? [];
+    expect(options.map((option) => [option.id, option.currentValue])).toEqual([
+      ["mode", "plan"],
+      ["model", "haiku"],
+    ]);
+    expect(choices.choices.get(makeTarget().gitDir)).toEqual([
+      { configId: "model", value: "haiku" },
+      { configId: "mode", value: "plan" },
+    ]);
+  });
+
+  it("keeps the user's config choices across a server restart and a chat -> terminal -> chat round trip", async () => {
+    const agent = new FakeAcpAgent();
+    agent.history.set("session-1", []);
+    const choices = new MemoryConfigChoices();
+    const first = setup({ agent, choices });
+    await first.service.attach(WORKTREE);
+    await first.service.setConfigOption(WORKTREE, "model", "haiku");
+    await first.service.shutdown();
+
+    const restarted = setup({ agent, choices, target: { sessionId: "session-1" } });
+    const attached = await restarted.service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session.configOptions.find((option) => option.id === "model")).toMatchObject({
+      currentValue: "haiku",
+    });
+
+    await restarted.service.stop(WORKTREE);
+    const back = await restarted.service.attach(WORKTREE);
+    expect(back.ok && back.data.session.configOptions.find((option) => option.id === "model")).toMatchObject({
+      currentValue: "haiku",
+    });
+    expect(agent.loads).toEqual(["session-1", "session-1"]);
+  });
+
+  it("puts the user's mode choice before the profile's yolo mode, and keeps yolo when nothing was chosen", async () => {
+    const choices = new MemoryConfigChoices();
+    await choices.write(makeTarget().gitDir, [{ configId: "mode", value: "plan" }]);
+    const { service, agent } = setup({ choices, target: { yolo: true } });
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session.configOptions[0]?.currentValue).toBe("plan");
+    expect(agent.configCalls).toEqual([{ configId: "mode", value: "plan" }]);
+
+    await choices.write(makeTarget().gitDir, [{ configId: "model", value: "haiku" }]);
+    const { service: yolo } = setup({ choices, target: { yolo: true } });
+    const yoloAttached = await yolo.attach(WORKTREE);
+    expect(yoloAttached.ok && yoloAttached.data.session.configOptions.map((option) => option.currentValue)).toEqual([
+      "bypassPermissions",
+      "haiku",
+    ]);
+  });
+
+  it("skips a choice the adapter no longer offers, says so, and forgets it", async () => {
+    const choices = new MemoryConfigChoices();
+    await choices.write(makeTarget().gitDir, [
+      { configId: "model", value: "opus-retired" },
+      { configId: "effort", value: "max" },
+      { configId: "mode", value: "plan" },
+    ]);
+    const { service, agent } = setup({ choices });
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session.adapter).toBe("ready");
+    expect(attached.ok && attached.data.session.configOptions.map((option) => option.currentValue)).toEqual([
+      "plan",
+      "sonnet",
+    ]);
+    expect(agent.configCalls).toEqual([{ configId: "mode", value: "plan" }]);
+    const notice = attached.ok ? attached.data.items.find((item) => item.type === "notice") : undefined;
+    expect(notice).toMatchObject({ severity: "warning" });
+    expect(notice?.type === "notice" && notice.text).toContain("opus-retired");
+    expect(choices.choices.get(makeTarget().gitDir)).toEqual([{ configId: "mode", value: "plan" }]);
+  });
+
+  it("follows a chosen option the agent changes on its own, so a reload does not restore a stale value", async () => {
+    const { service, agent, choices } = setup({ idleTimeoutMs: 30 });
+    await service.attach(WORKTREE);
+    await service.setConfigOption(WORKTREE, "mode", "plan");
+    // e.g. the plan was approved: the adapter leaves plan mode.
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "config_option_update",
+        configOptions: [
+          {
+            id: "mode",
+            name: "Mode",
+            type: "select",
+            currentValue: "default",
+            options: [{ value: "default", name: "d" }],
+          },
+        ],
+      });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "implement");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    expect(choices.choices.get(makeTarget().gitDir)).toEqual([{ configId: "mode", value: "default" }]);
+
+    agent.history.set("session-1", []);
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session.configOptions[0]?.currentValue).toBe("default");
   });
 
   it("keeps the marker of a turn sent while the previous turn's marker is still being cleared", async () => {
@@ -416,6 +545,7 @@ describe("AcpSessionService", () => {
       resolveTarget: async () => (chat ? { ok: true, data: makeTarget() } : { ok: false, status: 409, error: "off" }),
       saveSessionId: async () => {},
       turnMarkers: new MemoryTurnMarkers(),
+      configChoices: new MemoryConfigChoices(),
       emitRuntimeEvent: () => {},
       idleTimeoutMs: 20,
     });
@@ -530,6 +660,7 @@ describe("AcpSessionService", () => {
       resolveTarget: async () => ({ ok: true, data: makeTarget() }),
       saveSessionId: async () => {},
       turnMarkers: new MemoryTurnMarkers(),
+      configChoices: new MemoryConfigChoices(),
       emitRuntimeEvent: () => {},
     });
     const attached = await service.attach(WORKTREE);

@@ -10,7 +10,13 @@ import { getAgentAdapter } from "../agents";
 import type { ProfileConfig, RuntimeKind } from "../domain/config";
 import { conversationSessionId, type WorktreeConversationMeta } from "../domain/model";
 import { isRecord } from "../lib/type-guards";
-import type { AcpTurnMarker, AcpTurnMarkerStore, AcpWorktreeTarget } from "./acp-session-service";
+import type {
+  AcpConfigChoice,
+  AcpConfigChoiceStore,
+  AcpTurnMarker,
+  AcpTurnMarkerStore,
+  AcpWorktreeTarget,
+} from "./acp-session-service";
 import type { AgentDefinition } from "./agent-registry";
 import { buildHostAgentLaunchContext } from "./claude-streaming-launch-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
@@ -113,5 +119,29 @@ export const fileTurnMarkers: AcpTurnMarkerStore = {
   },
   async clear(gitDir) {
     await rm(getWorktreeStoragePaths(gitDir).acpTurnPath, { force: true });
+  },
+};
+
+function parseConfigChoices(raw: unknown): AcpConfigChoice[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry: unknown): AcpConfigChoice[] => {
+    if (!isRecord(entry)) return [];
+    const { configId, value } = entry;
+    return typeof configId === "string" && (typeof value === "string" || typeof value === "boolean")
+      ? [{ configId, value }]
+      : [];
+  });
+}
+
+/** Chat settings in the worktree's webmux storage (`<gitDir>/webmux/acp-config.json`): they survive a restart
+ *  and a switch to the terminal, and go with the worktree's git dir when it is removed. */
+export const fileConfigChoices: AcpConfigChoiceStore = {
+  async read(gitDir) {
+    const file = Bun.file(getWorktreeStoragePaths(gitDir).acpConfigPath);
+    return (await file.exists()) ? parseConfigChoices(await file.json().catch(() => null)) : [];
+  },
+  async write(gitDir, choices) {
+    const { acpConfigPath } = await ensureWorktreeStorageDirs(gitDir);
+    await Bun.write(acpConfigPath, JSON.stringify(choices) + "\n");
   },
 };

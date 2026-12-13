@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { encodeClaudeProjectDir } from "../adapters/claude-cli";
 import { writeWorktreeMeta } from "../adapters/fs";
 import { WORKTREE_META_SCHEMA_VERSION, type WorktreeMeta } from "../domain/model";
-import { resolveAcpChatAgent, resolveAcpWorktreeTarget } from "../services/acp-worktree-target";
+import { fileConfigChoices, resolveAcpChatAgent, resolveAcpWorktreeTarget } from "../services/acp-worktree-target";
 import { getAgentDefinition } from "../services/agent-registry";
 
 describe("resolveAcpChatAgent", () => {
@@ -75,5 +75,24 @@ describe("resolveAcpWorktreeTarget", () => {
   it("starts a new session for a chat that never had one, not one an earlier worktree at its path left", async () => {
     const resolved = await resolveWithMeta({ agentMode: "chat" }, ["earlier-worktree-session"]);
     expect(resolved.ok && resolved.data.sessionId).toBeNull();
+  });
+});
+
+describe("fileConfigChoices", () => {
+  it("keeps the chat settings in the worktree's webmux storage, in order, and reads nothing it cannot use", async () => {
+    const gitDir = await mkdtemp(join(tmpdir(), "webmux-acp-config-"));
+    try {
+      expect(await fileConfigChoices.read(gitDir)).toEqual([]);
+      const choices = [
+        { configId: "model", value: "haiku" },
+        { configId: "fast", value: true },
+      ];
+      await fileConfigChoices.write(gitDir, choices);
+      expect(await fileConfigChoices.read(gitDir)).toEqual(choices);
+      await Bun.write(join(gitDir, "webmux", "acp-config.json"), JSON.stringify([{ configId: "mode" }, ...choices]));
+      expect(await fileConfigChoices.read(gitDir)).toEqual(choices);
+    } finally {
+      await rm(gitDir, { recursive: true, force: true });
+    }
   });
 });

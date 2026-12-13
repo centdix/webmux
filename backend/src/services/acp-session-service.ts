@@ -13,6 +13,7 @@ import type {
   AgentChatAdapterState,
   AgentChatAgent,
   AgentChatCancelResponse,
+  AgentChatConfigOption,
   AgentChatElicitationAnswerRequest,
   AgentChatEvent,
   AgentChatHistoryResponse,
@@ -65,11 +66,25 @@ export interface AcpTurnMarkerStore {
   clear(gitDir: string): Promise<void>;
 }
 
+/** A config option the user set in the chat (not an adapter default): restored after every start, because
+ *  a fresh adapter starts the loaded session from its own defaults. */
+export interface AcpConfigChoice {
+  configId: string;
+  value: string | boolean;
+}
+
+/** The worktree's choices in the order they were made, which is the order they are restored in. */
+export interface AcpConfigChoiceStore {
+  read(gitDir: string): Promise<AcpConfigChoice[]>;
+  write(gitDir: string, choices: AcpConfigChoice[]): Promise<void>;
+}
+
 export interface AcpSessionServiceDependencies {
   launch: AcpAdapterLauncher;
   resolveTarget(worktreeId: string): Promise<WorktreeConversationResult<AcpWorktreeTarget>>;
   saveSessionId(target: AcpWorktreeTarget, sessionId: string): Promise<void>;
   turnMarkers: AcpTurnMarkerStore;
+  configChoices: AcpConfigChoiceStore;
   /** Status, waiting and PR-opened of a worktree in an ACP session come from here, not from hooks (D10). */
   emitRuntimeEvent(event: RuntimeEvent): void;
   idleTimeoutMs?: number;
@@ -92,6 +107,7 @@ interface AcpWorktreeSession {
   state: AgentChatAdapterState;
   error: string | null;
   sessionId: string | null;
+  configChoices: AcpConfigChoice[];
   starting: Promise<void> | null;
   /** A `session/load` replay is running: updates build the projection without being streamed. */
   replaying: boolean;
@@ -116,8 +132,34 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function offersValue(option: AgentChatConfigOption, value: string | boolean): boolean {
+  return option.type === "boolean" ? typeof value === "boolean" : option.options.some((entry) => entry.value === value);
+}
+
+/** The chosen options the adapter moved on its own (a plan approved, a mode a model cannot run) take
+ *  the value it moved them to, so a restore does not bring back a stale one. */
+function followConfigChoices(choices: AcpConfigChoice[], options: AgentChatConfigOption[]): AcpConfigChoice[] {
+  return choices.map((choice) => {
+    const option = options.find((entry) => entry.id === choice.configId);
+    return option && option.currentValue !== choice.value ? { ...choice, value: option.currentValue } : choice;
+  });
+}
+
 function toElicitationResponse(answer: AgentChatElicitationAnswerRequest): CreateElicitationResponse {
   return answer.action === "accept" ? { action: "accept", content: answer.content } : { action: answer.action };
+}
+
+async function setConfigOption(
+  adapter: AcpAdapterConnection,
+  sessionId: string,
+  configId: string,
+  value: string | boolean,
+): Promise<SessionConfigOption[]> {
+  const response = await adapter.agent.request(
+    "session/set_config_option",
+    typeof value === "boolean" ? { sessionId, configId, type: "boolean", value } : { sessionId, configId, value },
+  );
+  return response.configOptions;
 }
 
 /**
@@ -133,6 +175,7 @@ export class AcpSessionService {
   /** Marker writes and clears of one worktree, in order: a turn's clear must not land after the next
    *  turn's write. */
   private readonly serializeMarker = createKeyedSerializer();
+  private readonly serializeConfigChoices = createKeyedSerializer();
 
   constructor(private readonly deps: AcpSessionServiceDependencies) {
     this.idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
@@ -249,16 +292,16 @@ export class AcpSessionService {
     }
     const option = session.projection.configOptions.find((entry) => entry.id === configId);
     if (!option) return err(404, `The agent does not advertise the setting: ${configId}`);
-    if (
-      option.type === "boolean" ? typeof value !== "boolean" : !option.options.some((entry) => entry.value === value)
-    ) {
-      return err(400, `Invalid value for ${configId}: ${String(value)}`);
-    }
-    const response = await adapter.agent.request(
-      "session/set_config_option",
-      typeof value === "boolean" ? { sessionId, configId, type: "boolean", value } : { sessionId, configId, value },
+    if (!offersValue(option, value)) return err(400, `Invalid value for ${configId}: ${String(value)}`);
+    this.publish(
+      session,
+      session.projection.setConfigOptions(await setConfigOption(adapter, sessionId, configId, value)),
     );
-    this.publish(session, session.projection.setConfigOptions(response.configOptions));
+    session.configChoices = followConfigChoices(
+      [...session.configChoices.filter((choice) => choice.configId !== configId), { configId, value }],
+      session.projection.configOptions,
+    );
+    await this.saveConfigChoices(session);
     return ok(this.buildSessionState(session));
   }
 
@@ -323,6 +366,7 @@ export class AcpSessionService {
       state: "stopped",
       error: null,
       sessionId: target.data.sessionId,
+      configChoices: [],
       starting: null,
       replaying: false,
       turnId: null,
@@ -403,7 +447,10 @@ export class AcpSessionService {
       await this.deps.saveSessionId(target, sessionId);
       const marker = await this.deps.turnMarkers.read(target.gitDir);
       if (marker?.sessionId === sessionId) session.projection.markInterrupted();
+      session.configChoices = await this.deps.configChoices.read(target.gitDir);
+      // Precedence: the user's choice, then the profile's yolo, then the adapter's default.
       if (target.yolo) await this.applyYoloMode(session, adapter, sessionId);
+      await this.restoreConfigChoices(session, adapter, sessionId);
       session.state = "ready";
       session.error = null;
     } catch (error) {
@@ -469,18 +516,65 @@ export class AcpSessionService {
       (option) => option.type === "select" && option.options.some((entry) => entry.value === yoloMode),
     );
     if (!mode || mode.currentValue === yoloMode) return;
-    const response = await adapter.agent.request("session/set_config_option", {
-      sessionId,
-      configId: mode.id,
-      value: yoloMode,
-    });
-    session.projection.setConfigOptions(response.configOptions);
+    if (session.configChoices.some((choice) => choice.configId === mode.id)) return;
+    session.projection.setConfigOptions(await setConfigOption(adapter, sessionId, mode.id, yoloMode));
+  }
+
+  /** Re-apply the user's choices, in the order they were made, before the first prompt. A choice the adapter
+   *  no longer offers is dropped, one it refuses is kept for the next start; either is reported in a notice. */
+  private async restoreConfigChoices(
+    session: AcpWorktreeSession,
+    adapter: AcpAdapterConnection,
+    sessionId: string,
+  ): Promise<void> {
+    const kept: AcpConfigChoice[] = [];
+    const unrestored: string[] = [];
+    for (const choice of session.configChoices) {
+      const option = session.projection.configOptions.find((entry) => entry.id === choice.configId);
+      const label = `${option?.name ?? choice.configId} = ${String(choice.value)}`;
+      if (!option || !offersValue(option, choice.value)) {
+        unrestored.push(`${label} (no longer offered)`);
+        continue;
+      }
+      kept.push(choice);
+      if (option.currentValue === choice.value) continue;
+      try {
+        session.projection.setConfigOptions(await setConfigOption(adapter, sessionId, choice.configId, choice.value));
+      } catch (error) {
+        log.warn(`[acp] worktreeId=${session.target.worktreeId} restoring ${label} failed: ${errorMessage(error)}`);
+        unrestored.push(`${label} (${errorMessage(error)})`);
+      }
+    }
+    if (kept.length !== session.configChoices.length) {
+      session.configChoices = kept;
+      await this.saveConfigChoices(session);
+    }
+    if (unrestored.length > 0) {
+      session.projection.addNotice("warning", `Some chat settings were not restored: ${unrestored.join("; ")}`);
+    }
+  }
+
+  private async saveConfigChoices(session: AcpWorktreeSession): Promise<void> {
+    const { gitDir, worktreeId } = session.target;
+    const choices = session.configChoices;
+    await this.serializeConfigChoices(gitDir, () => this.deps.configChoices.write(gitDir, choices)).catch(
+      (error: unknown) => {
+        log.warn(`[acp] worktreeId=${worktreeId} saving chat settings failed: ${errorMessage(error)}`);
+      },
+    );
   }
 
   private handleUpdate(session: AcpWorktreeSession, generation: number, notification: SessionNotification): void {
     if (generation !== session.generation) return;
     const changes = session.projection.applyUpdate(notification.update);
     if (session.replaying) return;
+    if (notification.update.sessionUpdate === "config_option_update" && session.state === "ready") {
+      const followed = followConfigChoices(session.configChoices, session.projection.configOptions);
+      if (followed.some((choice, index) => choice !== session.configChoices[index])) {
+        session.configChoices = followed;
+        void this.saveConfigChoices(session);
+      }
+    }
     this.publish(session, changes);
     this.reportOpenedPrs(session, changes);
     // Updates also arrive outside any turn (Claude background tasks); they count as activity.
