@@ -24,7 +24,7 @@ function shape(items: AgentChatItem[], liveTurnId: string | null): string[] {
 }
 
 describe("buildTimelineRows", () => {
-  it("folds every work group of a finished turn behind one row, keeping its messages", () => {
+  it("folds each work group of a finished turn in place, between its messages", () => {
     const items = [
       userMessage(0, "go", "t1"),
       thought(1, "t1"),
@@ -35,10 +35,11 @@ describe("buildTimelineRows", () => {
     ];
     expect(shape(items, null)).toEqual([
       "user:t1",
-      "fold:t1(3)",
-      "[thought:1 tool:2]@fold:t1",
+      "fold:t1:tool:2(2)",
+      "[thought:1 tool:2]@fold:t1:tool:2",
       "agent:3",
-      "[tool:4]@fold:t1",
+      "fold:t1:tool:4(1)",
+      "[tool:4]@fold:t1:tool:4",
       "agent:5",
     ]);
   });
@@ -54,12 +55,29 @@ describe("buildTimelineRows", () => {
     ];
     expect(shape(items, "t2")).toEqual([
       "user:t1",
-      "fold:t1(1)",
-      "[tool:1]@fold:t1",
+      "fold:t1:tool:1(1)",
+      "[tool:1]@fold:t1:tool:1",
       "agent:2",
       "user:t2",
       "[tool:4 tool:5]",
     ]);
+  });
+
+  it("gives adjacent work of two finished turns a fold each", () => {
+    expect(shape([tool(1, "t1"), tool(2, "t2")], null)).toEqual([
+      "fold:t1:tool:1(1)",
+      "[tool:1]@fold:t1:tool:1",
+      "fold:t2:tool:2(1)",
+      "[tool:2]@fold:t2:tool:2",
+    ]);
+  });
+
+  it("keeps a fold's key when older history grows its group at the front", () => {
+    const page = [tool(3, "t1"), message(4, "t1")];
+    expect(shape(page, null)[0]).toBe("fold:t1:tool:3(1)");
+    expect(shape([userMessage(0, "go", "t1"), thought(1, "t1"), tool(2, "t1"), ...page], null)[1]).toBe(
+      "fold:t1:tool:3(3)",
+    );
   });
 
   it("places messages among their neighbours, work aside", () => {

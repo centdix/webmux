@@ -19,26 +19,20 @@ export type TimelineRow =
   | { kind: "item"; key: string; seq: number; item: AgentChatItem; place: ItemPlace }
   /** Consecutive work items. `fold` is the key of the fold row hiding them, null while their turn runs. */
   | { kind: "work"; key: string; seq: number; items: WorkItem[]; fold: string | null }
-  /** "Worked · N steps": stands for every work group of a finished turn, just before the first. */
+  /** "Worked · N steps": stands for the work group of a finished turn right after it. */
   | { kind: "fold"; key: string; seq: number; steps: number };
 
 function isWork(item: AgentChatItem): item is WorkItem {
   return item.type === "tool_call" || item.type === "thought";
 }
 
-/** Groups consecutive work items, and folds the work of every turn but `liveTurnId` (the running one). */
+/** Groups consecutive work items, and folds each group in place unless its turn is `liveTurnId` (the running one). */
 export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | null): TimelineRow[] {
-  const steps = new Map<string, number>();
-  for (const item of items) {
-    if (isWork(item) && item.turnId !== null && item.turnId !== liveTurnId) {
-      steps.set(item.turnId, (steps.get(item.turnId) ?? 0) + 1);
-    }
-  }
-
   const messages = items.filter((item) => !isWork(item));
   const rows: TimelineRow[] = [];
-  const folded = new Set<string>();
   let group: Extract<TimelineRow, { kind: "work" }> | null = null;
+  let groupFold: Extract<TimelineRow, { kind: "fold" }> | null = null;
+  let groupTurn: string | null = null;
   let reply: string[] = [];
   let messageIndex = 0;
   for (const item of items) {
@@ -58,16 +52,22 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
       continue;
     }
     const foldTurn = item.turnId !== null && item.turnId !== liveTurnId ? item.turnId : null;
-    const fold = foldTurn === null ? null : `fold:${foldTurn}`;
-    if (group && group.fold === fold) {
+    // A fold is keyed by its group's last item: loading older history only grows a finished group at its front,
+    // so a fold the user opened stays open.
+    const foldKey = `fold:${foldTurn}:${item.id}`;
+    if (group && groupTurn === foldTurn) {
       group.items.push(item);
+      if (groupFold) {
+        groupFold.steps++;
+        groupFold.key = foldKey;
+        group.fold = foldKey;
+      }
       continue;
     }
-    if (foldTurn !== null && fold !== null && !folded.has(fold)) {
-      folded.add(fold);
-      rows.push({ kind: "fold", key: fold, seq: item.seq, steps: steps.get(foldTurn) ?? 0 });
-    }
-    group = { kind: "work", key: `work:${item.id}`, seq: item.seq, items: [item], fold };
+    groupTurn = foldTurn;
+    groupFold = foldTurn === null ? null : { kind: "fold", key: foldKey, seq: item.seq, steps: 1 };
+    if (groupFold) rows.push(groupFold);
+    group = { kind: "work", key: `work:${item.id}`, seq: item.seq, items: [item], fold: groupFold?.key ?? null };
     rows.push(group);
   }
   return rows;

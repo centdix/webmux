@@ -6,7 +6,7 @@
   import type { AgentChatItem } from "./types";
 
   /** The transcript's rows in a reading lane: messages, work-log groups, and "Worked · N steps"
-   *  folds over finished turns. Rows that arrive after the chat loaded step in. */
+   *  folds over the work groups of finished turns. Rows that arrive after the chat loaded step in. */
   let {
     rows,
     epoch,
