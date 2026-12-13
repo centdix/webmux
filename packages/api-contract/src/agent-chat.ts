@@ -344,15 +344,11 @@ export const AgentChatEventSchema = z.discriminatedUnion("type", [
   /** Text appended to an `agent_message` or `thought` already sent. */
   z.object({ type: z.literal("text_delta"), itemId: z.string(), delta: z.string() }),
   z.object({ type: z.literal("session"), session: AgentChatSessionSchema }),
-  /** A new item of the subagent launched by the tool call `parentToolCallId`, or its new full state. */
+  /** A new item of the subagent launched by the tool call `parentToolCallId`, or its new full state (its
+   *  messages and thoughts come whole, at most every few hundred ms, never as deltas). */
   z.object({ type: z.literal("subagent_item"), parentToolCallId: z.string(), item: AgentChatItemSchema }),
-  /** Text appended to a subagent's `agent_message` or `thought` already sent. */
-  z.object({
-    type: z.literal("subagent_text_delta"),
-    parentToolCallId: z.string(),
-    itemId: z.string(),
-    delta: z.string(),
-  }),
+  /** The new summary of the subagent launched by the tool call `parentToolCallId`: set it on that call. */
+  z.object({ type: z.literal("subagent_summary"), parentToolCallId: z.string(), subagent: AgentChatSubagentSchema }),
 ]);
 
 export type AgentChatAgent = z.infer<typeof AgentChatAgentSchema>;

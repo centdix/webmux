@@ -9,6 +9,7 @@ import {
   type AcpTurnMarkerStore,
   type AcpWorktreeTarget,
   AcpSessionService,
+  SUBAGENT_TEXT_THROTTLE_MS,
 } from "../services/acp-session-service";
 import { MAX_QUEUED_MESSAGES } from "../services/acp-message-queue";
 import { FakeAcpAgent } from "./fake-acp-agent";
@@ -406,6 +407,73 @@ describe("AcpSessionService", () => {
     expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
       { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/8" },
     ]);
+  });
+
+  it("sends a subagent's text whole and coalesced, before its next step and at the turn's end", async () => {
+    const { service, agent, events } = setup();
+    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
+    agent.onPrompt = async (context) => {
+      const say = (text: string): Promise<void> =>
+        context.update({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text },
+          messageId: "m1",
+          ...sub,
+        });
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-1",
+        title: "Look",
+        kind: "think",
+        status: "in_progress",
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      await say("a");
+      await say("b");
+      await say("c");
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c1",
+        title: "ls",
+        kind: "execute",
+        status: "in_progress",
+        ...sub,
+      });
+      await say("d");
+      await say("e");
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "go");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    const subagentEvents = events.flatMap((event) =>
+      event.type === "subagent_item"
+        ? [event.item.type === "agent_message" ? `text:${event.item.text}` : event.item.id]
+        : event.type === "subagent_summary"
+          ? [`summary:${event.subagent.steps}`]
+          : [],
+    );
+    expect(subagentEvents).toEqual(["text:abc", "tool:c1", "summary:1", "text:abcde"]);
+  });
+
+  it("flushes a subagent's held text after the throttle window", async () => {
+    const { service, agent, events } = setup();
+    let release: () => void = () => {};
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "thinking" },
+        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
+      });
+      await new Promise<void>((resolve) => (release = resolve));
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "go");
+    await until(() => events.some((event) => event.type === "subagent_item"), SUBAGENT_TEXT_THROTTLE_MS * 8);
+    expect(events.find((event) => event.type === "subagent_item")).toMatchObject({
+      item: { type: "thought", text: "thinking" },
+    });
+    release();
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
   });
 
   it("starts a yolo profile's session in the adapter's bypass mode", async () => {

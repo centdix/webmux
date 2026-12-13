@@ -32,7 +32,7 @@ export type AgentChatChange =
   | { type: "item"; item: AgentChatItem }
   | { type: "text_delta"; itemId: string; delta: string }
   | { type: "subagent_item"; parentToolCallId: string; item: AgentChatItem }
-  | { type: "subagent_text_delta"; parentToolCallId: string; itemId: string; delta: string }
+  | { type: "subagent_summary"; parentToolCallId: string; subagent: AgentChatSubagent }
   | { type: "session" };
 
 type ItemOf<T extends AgentChatItem["type"]> = Extract<AgentChatItem, { type: T }>;
@@ -387,10 +387,9 @@ class ItemLog {
     return this.itemChange(item);
   }
 
-  textDelta(itemId: string, delta: string): AgentChatChange {
-    return this.parentToolCallId === null
-      ? { type: "text_delta", itemId, delta }
-      : { type: "subagent_text_delta", parentToolCallId: this.parentToolCallId, itemId, delta };
+  /** Text appended to `item` (already replaced): a delta in the transcript, the whole item for a subagent. */
+  textChange(item: AgentChatItem, delta: string): AgentChatChange {
+    return this.parentToolCallId === null ? { type: "text_delta", itemId: item.id, delta } : this.itemChange(item);
   }
 
   /** Up to `limit` items before `before` (a seq), oldest first; the newest page when `before` is null. */
@@ -400,7 +399,22 @@ class ItemLog {
     return { items: this.items.slice(start, end), hasMore: start > 0 };
   }
 
-  private itemChange(item: AgentChatItem): AgentChatChange {
+  /** Its tool calls still running marked interrupted. */
+  interruptRunning(): AgentChatChange[] {
+    return this.items.flatMap((item) =>
+      item.type === "tool_call" && isRunning(item.status)
+        ? [
+            this.replace({
+              ...item,
+              status: "interrupted",
+              subagent: item.subagent && { ...item.subagent, currentStep: null },
+            }),
+          ]
+        : [],
+    );
+  }
+
+  itemChange(item: AgentChatItem): AgentChatChange {
     return this.parentToolCallId === null
       ? { type: "item", item }
       : { type: "subagent_item", parentToolCallId: this.parentToolCallId, item };
@@ -420,6 +434,8 @@ export class AcpChatProjection {
   private readonly subagentLogs = new Map<string, ItemLog>();
   /** The launching tool call of each subagent step's tool call; a nested subagent's steps go to the outermost one. */
   private readonly subagentOfStep = new Map<string, string>();
+  /** The SubagentHandback calls seen, whose later updates may lose their tool name. */
+  private readonly handbacks = new Set<string>();
   private turnId: string | null = null;
   private replaying = false;
   private replayTurns = 0;
@@ -444,17 +460,7 @@ export class AcpChatProjection {
   endReplay(): void {
     this.replaying = false;
     this.turnId = null;
-    for (const log of [this.log, ...this.subagentLogs.values()]) {
-      for (const item of log.items) {
-        if (item.type === "tool_call" && isRunning(item.status)) {
-          log.replace({
-            ...item,
-            status: "interrupted",
-            subagent: item.subagent && { ...item.subagent, currentStep: null },
-          });
-        }
-      }
-    }
+    for (const log of [this.log, ...this.subagentLogs.values()]) log.interruptRunning();
   }
 
   beginTurn(turnId: string, text: string, attachments: AgentChatAttachment[] = []): AgentChatChange[] {
@@ -503,7 +509,7 @@ export class AcpChatProjection {
         return this.applyTextChunk(this.log, "thought", update.content, update.messageId ?? null);
       case "tool_call":
       case "tool_call_update":
-        return [this.applyToolCall(this.log, update)];
+        return this.applyTranscriptToolCall(update);
       case "plan":
         return this.upsertPlan(update.entries, null);
       case "plan_update":
@@ -653,8 +659,10 @@ export class AcpChatProjection {
         );
       case "tool_call":
       case "tool_call_update": {
-        const handback = readToolName(update) === SUBAGENT_HANDBACK_TOOL;
+        const handback = readToolName(update) === SUBAGENT_HANDBACK_TOOL || this.handbacks.has(update.toolCallId);
         if (handback && directParentId === parentToolCallId) {
+          this.handbacks.add(update.toolCallId);
+          this.subagentOfStep.set(update.toolCallId, parentToolCallId);
           const message = isRecord(update.rawInput) ? readString(update.rawInput.message) : null;
           return message === null ? [] : this.updateSubagent(parentToolCallId, { report: message });
         }
@@ -673,13 +681,14 @@ export class AcpChatProjection {
     return { steps: calls.length, currentStep: running?.title ?? null };
   }
 
-  /** The launching call with its subagent summary changed; nothing when it already holds it. A launch the
-   *  projection never saw (its updates came before a reload) starts a generic one. */
+  /** The launching call's subagent summary changed, sent as a `subagent_summary`; nothing when it already
+   *  holds it. A launch the projection never saw (its updates came before a reload) starts a generic one. */
   private updateSubagent(toolCallId: string, changes: Partial<AgentChatSubagent>): AgentChatChange[] {
     const id = `tool:${toolCallId}`;
-    const started = this.find(id, "tool_call") ? [] : [this.applyToolCall(this.log, { toolCallId })];
+    const started = !this.find(id, "tool_call");
+    if (started) this.applyToolCall(this.log, { toolCallId });
     const call = this.find(id, "tool_call");
-    if (!call) return started;
+    if (!call) return [];
     const current = call.subagent ?? emptySubagent(null);
     const next = { ...current, ...changes };
     const same =
@@ -687,8 +696,24 @@ export class AcpChatProjection {
       next.steps === current.steps &&
       next.currentStep === current.currentStep &&
       next.report === current.report;
-    if (same && call.subagent) return started;
-    return [...started, this.replace({ ...call, subagent: next })];
+    if (same && call.subagent) return [];
+    const updated = { ...call, subagent: next };
+    this.replace(updated);
+    return [
+      started
+        ? this.log.itemChange(updated)
+        : { type: "subagent_summary", parentToolCallId: toolCallId, subagent: next },
+    ];
+  }
+
+  /** A tool call of the main agent. A launch that settles interrupts the steps its subagent left running. */
+  private applyTranscriptToolCall(update: ToolCallUpdate): AgentChatChange[] {
+    const change = this.applyToolCall(this.log, update);
+    const call = this.find(`tool:${update.toolCallId}`, "tool_call");
+    if (!call?.subagent || isRunning(call.status)) return [change];
+    const interrupted = this.subagentLogs.get(update.toolCallId)?.interruptRunning() ?? [];
+    if (call.subagent.currentStep === null) return [change, ...interrupted];
+    return [this.replace({ ...call, subagent: { ...call.subagent, currentStep: null } }), ...interrupted];
   }
 
   private applyUserChunk(content: ContentBlock, messageId: string | null): AgentChatChange[] {
@@ -742,8 +767,9 @@ export class AcpChatProjection {
         ? last
         : null;
     if (target) {
-      log.replace({ ...target, text: target.text + text });
-      return [log.textDelta(target.id, text)];
+      const updated = { ...target, text: target.text + text };
+      log.replace(updated);
+      return [log.textChange(updated, text)];
     }
     return [log.push({ id: `${type}:${messageId ?? log.items.length}`, turnId: this.turnId, type, text })];
   }

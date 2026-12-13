@@ -34,9 +34,20 @@ describe("agent chat subagents", () => {
       type: "subagent_item",
       item: { id: "tool:bash-1" },
     });
+    const summary = {
+      type: "subagent_summary",
+      parentToolCallId: "agent-1",
+      subagent: { agentType: null, steps: 3, currentStep: "ls", report: null },
+    };
+    expect(AgentChatEventSchema.parse(summary)).toEqual(summary);
     expect(
-      AgentChatEventSchema.parse({ type: "subagent_text_delta", parentToolCallId: "agent-1", itemId: "m", delta: "x" }),
-    ).toEqual({ type: "subagent_text_delta", parentToolCallId: "agent-1", itemId: "m", delta: "x" });
+      AgentChatEventSchema.safeParse({
+        type: "subagent_text_delta",
+        parentToolCallId: "agent-1",
+        itemId: "m",
+        delta: "x",
+      }).success,
+    ).toBe(false);
   });
 
   it("caps the subagent page size", () => {

@@ -7,6 +7,7 @@ import {
   colourQuestion,
   editPermission,
   editToolCall,
+  subagentToolCall,
   userMessage,
 } from "../test-fixtures/agent-chat";
 import {
@@ -37,35 +38,56 @@ describe("subagent steps", () => {
     expect(updated[PARENT]).toMatchObject([{ id: "tool:b1", status: "failed" }]);
   });
 
-  it("appends a subagent's text deltas and forgets every step on a snapshot", () => {
-    const steps = applySubagentEvent(
-      {},
-      {
-        type: "subagent_item",
-        parentToolCallId: PARENT,
-        item: agentMessage(0, "Fou", "agent_message:m1"),
-      },
-    );
-    const grown = applySubagentEvent(steps, {
-      type: "subagent_text_delta",
-      parentToolCallId: PARENT,
-      itemId: "agent_message:m1",
-      delta: "nd",
-    });
+  it("replaces a subagent's text whole and forgets every step on a snapshot", () => {
+    const message = (text: string) =>
+      ({ type: "subagent_item", parentToolCallId: PARENT, item: agentMessage(0, text, "agent_message:m1") }) as const;
+    const grown = applySubagentEvent(applySubagentEvent({}, message("Fou")), message("Found"));
     expect(grown[PARENT]).toMatchObject([{ text: "Found" }]);
-    expect(
-      applySubagentEvent(grown, { type: "subagent_text_delta", parentToolCallId: "other", itemId: "x", delta: "y" }),
-    ).toBe(grown);
     expect(applySubagentEvent(grown, { type: "snapshot", snapshot: chatSnapshot() })).toEqual({});
   });
 
-  it("merges a fetched page under the steps the stream brought meanwhile", () => {
-    const page = [bashToolCall(0, "b1", "ls"), bashToolCall(1, "b2", "pwd")];
-    const live = [{ ...bashToolCall(1, "b2", "pwd"), status: "failed" as const }, bashToolCall(2, "b3", "id")];
-    expect(mergeSubagentPage(live, page).map((item) => item.type === "tool_call" && [item.id, item.status])).toEqual([
-      ["tool:b1", "completed"],
-      ["tool:b2", "failed"],
-      ["tool:b3", "completed"],
+  it("sets a subagent's new summary on its launch, and ignores one whose launch is not loaded", () => {
+    const launch = subagentToolCall(1);
+    const state = chatSnapshot({ items: [userMessage(0, "go"), launch] });
+    const subagent = { agentType: "Explore", steps: 3, currentStep: "pwd", report: null };
+    const next = applyAgentChatEvent(state, {
+      type: "subagent_summary",
+      parentToolCallId: launch.toolCallId,
+      subagent,
+    });
+    expect(next?.items[1]).toEqual({ ...launch, subagent });
+    expect(next?.items[0]).toBe(state.items[0]);
+    expect(applyAgentChatEvent(state, { type: "subagent_summary", parentToolCallId: "gone", subagent })).toBe(state);
+  });
+
+  it("merges a fetched page with the streamed steps in seq order, each step at its newest", () => {
+    const page = [
+      bashToolCall(0, "b1", "ls"),
+      { ...bashToolCall(1, "b2", "pwd"), status: "in_progress" as const },
+      agentMessage(2, "Found it", "agent_message:m1"),
+      { ...bashToolCall(3, "b4", "id"), status: "completed" as const },
+    ];
+    const streamed = [
+      { ...bashToolCall(1, "b2", "pwd"), status: "failed" as const },
+      // Streamed before the page was read: older than the page's.
+      agentMessage(2, "Fou", "agent_message:m1"),
+      { ...bashToolCall(3, "b4", "id"), status: "in_progress" as const },
+      bashToolCall(4, "b5", "whoami"),
+    ];
+    const merged = mergeSubagentPage(streamed, page);
+    expect(merged.map((item) => [item.id, item.seq])).toEqual([
+      ["tool:b1", 0],
+      ["tool:b2", 1],
+      ["agent_message:m1", 2],
+      ["tool:b4", 3],
+      ["tool:b5", 4],
+    ]);
+    expect(merged).toMatchObject([
+      { status: "completed" },
+      { status: "failed" },
+      { text: "Found it" },
+      { status: "completed" },
+      { status: "completed" },
     ]);
     expect(mergeSubagentPage(undefined, page)).toEqual(page);
   });

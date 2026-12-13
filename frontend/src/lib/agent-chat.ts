@@ -35,11 +35,11 @@ function applyItem(state: AgentChatSnapshot, item: AgentChatItem): AgentChatSnap
   return { ...state, pending, items: beforePage ? state.items : upsertBySeq(state.items, item) };
 }
 
-function appendText(items: AgentChatItem[], itemId: string, delta: string): AgentChatItem[] {
-  const index = items.findIndex((entry) => entry.id === itemId);
-  const item = items[index];
-  if (!item || (item.type !== "agent_message" && item.type !== "thought")) return items;
-  return items.with(index, { ...item, text: item.text + delta });
+function applyTextDelta(state: AgentChatSnapshot, itemId: string, delta: string): AgentChatSnapshot {
+  const index = state.items.findIndex((entry) => entry.id === itemId);
+  const item = state.items[index];
+  if (!item || (item.type !== "agent_message" && item.type !== "thought")) return state;
+  return { ...state, items: state.items.with(index, { ...item, text: item.text + delta }) };
 }
 
 /** The client's chat after one stream event. A snapshot replaces everything (a reloaded session
@@ -50,14 +50,19 @@ export function applyAgentChatEvent(state: AgentChatSnapshot | null, event: Agen
   switch (event.type) {
     case "item":
       return applyItem(state, event.item);
-    case "text_delta": {
-      const items = appendText(state.items, event.itemId, event.delta);
-      return items === state.items ? state : { ...state, items };
-    }
+    case "text_delta":
+      return applyTextDelta(state, event.itemId, event.delta);
     case "session":
       return { ...state, session: event.session };
+    case "subagent_summary": {
+      const index = state.items.findIndex(
+        (entry) => entry.type === "tool_call" && entry.toolCallId === event.parentToolCallId,
+      );
+      const launch = state.items[index];
+      if (launch?.type !== "tool_call") return state;
+      return { ...state, items: state.items.with(index, { ...launch, subagent: event.subagent }) };
+    }
     case "subagent_item":
-    case "subagent_text_delta":
       return state;
   }
 }
@@ -72,18 +77,36 @@ export function applySubagentEvent(steps: SubagentSteps, event: AgentChatEvent):
       return {};
     case "subagent_item":
       return { ...steps, [event.parentToolCallId]: upsertBySeq(steps[event.parentToolCallId] ?? [], event.item) };
-    case "subagent_text_delta": {
-      const current = steps[event.parentToolCallId];
-      return current ? { ...steps, [event.parentToolCallId]: appendText(current, event.itemId, event.delta) } : steps;
-    }
     default:
       return steps;
   }
 }
 
-/** A fetched page of a subagent's steps merged with the ones the stream brought meanwhile, which are newer. */
+/** Where the fetch of a subagent's steps stands; `truncated`: fetched, but older steps were left out. */
+export type SubagentLoad = "loading" | "failed" | "loaded" | "truncated";
+
+const toolStatusRank: Record<Extract<AgentChatItem, { type: "tool_call" }>["status"], number> = {
+  pending: 0,
+  in_progress: 1,
+  completed: 2,
+  failed: 2,
+  interrupted: 2,
+};
+
+/** Whether `a` is a later state of the same step than `b`: text only grows, a call only moves on. */
+function isNewerStep(a: AgentChatItem, b: AgentChatItem): boolean {
+  if ((a.type === "agent_message" || a.type === "thought") && b.type === a.type) return a.text.length > b.text.length;
+  if (a.type === "tool_call" && b.type === "tool_call") return toolStatusRank[a.status] > toolStatusRank[b.status];
+  return false;
+}
+
+/** A fetched page of a subagent's steps merged with the ones the stream brought, in seq order. A step in
+ *  both keeps its newer state; on a tie the streamed one, which may have come after the page was read. */
 export function mergeSubagentPage(current: AgentChatItem[] | undefined, page: AgentChatItem[]): AgentChatItem[] {
-  return (current ?? []).reduce(upsertBySeq, page);
+  return (current ?? []).reduce((merged, streamed) => {
+    const fetched = merged.find((entry) => entry.id === streamed.id);
+    return fetched && isNewerStep(fetched, streamed) ? merged : upsertBySeq(merged, streamed);
+  }, page);
 }
 
 /** What a subagent came back with: the report it handed back, else its call's text result. */
