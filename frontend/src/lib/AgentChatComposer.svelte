@@ -97,10 +97,7 @@
   }
 </script>
 
-<div
-  class="mx-auto w-full max-w-[46rem] px-4 md:px-8"
-  style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));"
->
+<div class="chat-lane" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));">
   {@render dock?.()}
   <div
     class="relative rounded-2xl border border-edge/70 bg-topbar shadow-[0_14px_32px_-18px_rgb(0_0_0/75%)] transition-shadow duration-150 focus-within:ring-1 focus-within:ring-accent/40"
