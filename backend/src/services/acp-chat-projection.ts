@@ -295,6 +295,11 @@ export function findOpenedPr(item: AgentChatItem): { url: string | null } | null
   return { url: null };
 }
 
+/** The user message Claude writes into its transcript when a turn is cancelled, which a replay hands back
+ *  as if the user had typed it; and the reply it makes up for it when the session resumes. */
+const CLAUDE_INTERRUPT_MARKER = /^\[Request interrupted by user( for tool use)?\]$/;
+const CLAUDE_INTERRUPT_REPLY = "No response requested.";
+
 /**
  * The chat of one ACP session, rebuilt from scratch on every `session/load`: the single place
  * where `session/update`, permission requests and elicitations become contract items.
@@ -308,6 +313,8 @@ export class AcpChatProjection {
   private turnId: string | null = null;
   private replaying = false;
   private replayTurns = 0;
+  /** The last replayed update was Claude's interruption marker. */
+  private afterInterruptMarker = false;
 
   constructor(epoch: string = randomUUID()) {
     this.epoch = epoch;
@@ -349,6 +356,15 @@ export class AcpChatProjection {
   }
 
   applyUpdate(update: SessionUpdate): AgentChatChange[] {
+    const afterInterruptMarker = this.afterInterruptMarker;
+    this.afterInterruptMarker = false;
+    if (
+      afterInterruptMarker &&
+      update.sessionUpdate === "agent_message_chunk" &&
+      contentBlockText(update.content) === CLAUDE_INTERRUPT_REPLY
+    ) {
+      return [];
+    }
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         return this.applyUserChunk(update.content, update.messageId ?? null);
@@ -490,6 +506,10 @@ export class AcpChatProjection {
     const target = existing ?? (messageId === null && last?.type === "user_message" ? last : null);
     const attachment = contentBlockAttachment(content);
     const text = content.type === "text" ? content.text : "";
+    if (this.replaying && !target && CLAUDE_INTERRUPT_MARKER.test(text)) {
+      this.afterInterruptMarker = true;
+      return [this.addNotice("info", "Interrupted")];
+    }
     if (target) {
       return [
         this.replace({

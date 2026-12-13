@@ -237,6 +237,33 @@ describe("AcpChatProjection paging and pending requests", () => {
     expect(projection.get("p1")).toMatchObject({ status: "cancelled", selectedOptionId: null });
   });
 
+  it("replays Claude's interruption marker as a notice, dropping the synthetic reply that follows it", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.startReplay();
+    const text = (value: string) => ({ type: "text" as const, text: value });
+    projection.applyUpdate({ sessionUpdate: "user_message_chunk", content: text("run it"), messageId: "u1" });
+    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("Running"), messageId: "a1" });
+    projection.applyUpdate({
+      sessionUpdate: "user_message_chunk",
+      content: text("[Request interrupted by user for tool use]"),
+      messageId: "u2",
+    });
+    projection.applyUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: text("No response requested."),
+      messageId: "a2",
+    });
+    projection.applyUpdate({ sessionUpdate: "user_message_chunk", content: text("go on"), messageId: "u3" });
+    projection.endReplay();
+
+    expect(projection.page(null, 10).items.map((item) => [item.type, "text" in item ? item.text : null])).toEqual([
+      ["user_message", "run it"],
+      ["agent_message", "Running"],
+      ["notice", "Interrupted"],
+      ["user_message", "go on"],
+    ]);
+  });
+
   it("starts a generic block for an update about an unknown tool call", () => {
     const projection = new AcpChatProjection("epoch");
     projection.applyUpdate({
