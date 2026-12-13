@@ -42,7 +42,10 @@
   }
 </script>
 
-<nav class="flex w-12 shrink-0 flex-col items-center border-r border-edge bg-surface/40" aria-label="Projects">
+<nav
+  class="flex w-12 shrink-0 pointer-coarse:w-14 flex-col items-center border-r border-edge bg-surface/40"
+  aria-label="Projects"
+>
   <ul class="flex min-h-0 w-full flex-1 list-none flex-col items-center gap-3 overflow-y-auto py-2.5">
     {#each items as item (item.prefix)}
       {@const isCurrent = item.prefix === current}
@@ -59,7 +62,7 @@
           onclick={() => onselect(item.prefix)}
         >
           <span
-            class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[11px] font-semibold tracking-tight {item.error !==
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[11px] pointer-coarse:h-10 pointer-coarse:w-10 font-semibold tracking-tight {item.error !==
             null
               ? 'bg-danger/15 text-danger'
               : item.tint}"

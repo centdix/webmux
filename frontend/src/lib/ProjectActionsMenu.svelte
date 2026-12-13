@@ -50,7 +50,7 @@
     <IconBtn icon="more" label="Actions for {name}" title="Project actions" aria-expanded={open} onclick={toggle} />
     {#if open}
       <div
-        class="absolute top-7 right-1 z-20 min-w-40 rounded-md border border-edge bg-surface shadow-lg p-1 font-normal"
+        class="absolute top-full right-1 z-20 mt-1 min-w-40 rounded-md border border-edge bg-surface shadow-lg p-1 font-normal"
         data-popup-menu
       >
         {#each repos.filter((repo) => repo.repo !== null) as repo (repo.repo)}
