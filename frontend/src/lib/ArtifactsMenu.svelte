@@ -11,6 +11,7 @@
     worktreeDir,
     revision = null,
     showLabel = false,
+    mobile = false,
     onselect,
   }: {
     project: string;
@@ -20,6 +21,7 @@
     revision?: number | null;
     /** Writes "Artifacts" next to the icon. */
     showLabel?: boolean;
+    mobile?: boolean;
     onselect: (artifact: WorktreeArtifact) => void;
   } = $props();
 
@@ -55,7 +57,7 @@
   );
 </script>
 
-<TopBarMenu title="Artifacts" bind:open onopen={() => void load(project, worktreeId)} {badge}>
+<TopBarMenu title="Artifacts" {mobile} bind:open onopen={() => void load(project, worktreeId)} {badge}>
   {#snippet icon()}
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -73,7 +75,7 @@
       <path d="M8 13h8" />
       <path d="M8 17h5" />
     </svg>
-    {#if showLabel}<span class="text-xs font-medium">Artifacts</span>{/if}
+    {#if showLabel}<span>Artifacts</span>{/if}
   {/snippet}
 
   {#if artifacts.length === 0}

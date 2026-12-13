@@ -4,6 +4,7 @@
   import ArtifactsMenu from "./ArtifactsMenu.svelte";
   import MenuItem from "./MenuItem.svelte";
   import TopBarActions from "./TopBarActions.svelte";
+  import TopBarButton from "./TopBarButton.svelte";
   import TopBarMenu from "./TopBarMenu.svelte";
   import WorktreeStatusGlyph from "./WorktreeStatusGlyph.svelte";
   import { createCopyFeedback } from "./copyFeedback.svelte";
@@ -80,9 +81,6 @@
     moreOpen = false;
     action?.();
   }
-
-  const iconBtn =
-    "relative inline-flex shrink-0 items-center justify-center rounded-lg cursor-pointer bg-transparent border-none text-muted transition-colors hover:bg-hover hover:text-primary";
 </script>
 
 {#snippet actions(mobile: boolean)}
@@ -103,13 +101,7 @@
 <header class="bg-topbar border-b border-edge">
   <div class="flex h-12 items-center gap-2 {isMobile ? 'px-1.5' : 'px-4'}">
     {#if isMobile && ontogglesidebar}
-      <button
-        type="button"
-        class="{iconBtn} h-10 w-10"
-        onclick={ontogglesidebar}
-        title="Toggle sidebar"
-        aria-label="Toggle sidebar"
-      >
+      <TopBarButton mobile onclick={ontogglesidebar} title="Toggle sidebar" aria-label="Toggle sidebar">
         <svg
           width="18"
           height="18"
@@ -122,7 +114,7 @@
         >
           <path d="M3 6h18M3 12h18M3 18h18" />
         </svg>
-      </button>
+      </TopBarButton>
     {/if}
 
     <!-- Identity: the name shrinks last on mobile; on desktop it shrinks before the actions, down to 200px. -->
@@ -221,6 +213,7 @@
 
       <TopBarMenu
         title="Notifications"
+        mobile={isMobile}
         bind:open={bellOpen}
         onopen={onbellopen}
         badge={unreadCount > 0
@@ -265,7 +258,7 @@
         {/if}
       </TopBarMenu>
 
-      <TopBarMenu title={worktree ? "Worktree" : "Menu"} bind:open={moreOpen}>
+      <TopBarMenu title={worktree ? "Worktree" : "Menu"} mobile={isMobile} bind:open={moreOpen}>
         {#snippet icon()}
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
