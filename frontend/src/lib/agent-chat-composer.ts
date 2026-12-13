@@ -142,3 +142,16 @@ export function shortcutDigit(
 export function shortcutHint(digit: number, mac: boolean): string {
   return mac ? `⌘${digit}` : `Ctrl ${digit}`;
 }
+
+/** Unsent composer text by chat, kept while the page lives: the composer remounts on every
+ *  switch to another worktree. */
+const composerDrafts = new Map<string, string>();
+
+export function loadComposerDraft(key: string): string {
+  return composerDrafts.get(key) ?? "";
+}
+
+export function saveComposerDraft(key: string, text: string): void {
+  if (text) composerDrafts.set(key, text);
+  else composerDrafts.delete(key);
+}
