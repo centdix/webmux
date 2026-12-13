@@ -112,7 +112,7 @@ export function lastSeq(rows: TimelineRow[]): number {
 }
 
 export type ToolIconName =
-  "terminal" | "pen" | "eye" | "search" | "globe" | "brain" | "wrench" | "trash" | "move" | "list-checks";
+  "terminal" | "pen" | "eye" | "search" | "globe" | "brain" | "wrench" | "trash" | "move" | "list-checks" | "bot";
 
 const toolIcons: Record<AgentChatToolKind, ToolIconName> = {
   execute: "terminal",

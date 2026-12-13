@@ -3,6 +3,7 @@
   import { on } from "svelte/events";
   import AgentChatComposer from "./AgentChatComposer.svelte";
   import AgentChatItemView from "./AgentChatItemView.svelte";
+  import AgentChatSubagent from "./AgentChatSubagent.svelte";
   import AgentChatTimeline from "./AgentChatTimeline.svelte";
   import AgentChatWorkingRow from "./AgentChatWorkingRow.svelte";
   import ChatIcon from "./ChatIcon.svelte";
@@ -109,17 +110,27 @@
 </script>
 
 {#snippet itemView(item: AgentChatItem, place: ItemPlace = loosePlace)}
-  <AgentChatItemView
-    {item}
-    busy={store.answering.has(item.id)}
-    canContinue={!running && item.seq > lastUserSeq}
-    live={running && item.id === lastItem?.id}
-    {place}
-    onpermission={(requestId, optionId) => void store.answerPermission(requestId, optionId)}
-    onelicitation={(requestId, answer) => void store.answerElicitation(requestId, answer)}
-    oncancelturn={() => void store.cancel()}
-    oncontinue={cont}
-  />
+  {#if item.type === "tool_call" && item.subagent}
+    <AgentChatSubagent
+      {item}
+      subagent={item.subagent}
+      steps={store.subagentSteps[item.toolCallId]}
+      loading={store.loadingSubagents.has(item.toolCallId)}
+      onexpand={() => void store.loadSubagent(item.toolCallId)}
+    />
+  {:else}
+    <AgentChatItemView
+      {item}
+      busy={store.answering.has(item.id)}
+      canContinue={!running && item.seq > lastUserSeq}
+      live={running && item.id === lastItem?.id}
+      {place}
+      onpermission={(requestId, optionId) => void store.answerPermission(requestId, optionId)}
+      onelicitation={(requestId, answer) => void store.answerElicitation(requestId, answer)}
+      oncancelturn={() => void store.cancel()}
+      oncontinue={cont}
+    />
+  {/if}
 {/snippet}
 
 <section

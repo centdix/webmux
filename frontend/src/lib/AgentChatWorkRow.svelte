@@ -8,6 +8,7 @@
   let {
     icon,
     label,
+    meta = null,
     mono = false,
     live = false,
     failed = false,
@@ -17,6 +18,8 @@
   }: {
     icon: ToolIconName;
     label: string;
+    /** Muted text after the label (a subagent's type and step count). */
+    meta?: string | null;
     mono?: boolean;
     /** The work is in progress: the label shimmers. */
     live?: boolean;
@@ -52,6 +55,9 @@
           : 'text-muted transition-colors group-hover/row:text-primary'}"
       title={label}>{label}</span
     >
+    {#if meta}
+      <span class="shrink-0 text-xs text-muted/70 tabular-nums">{meta}</span>
+    {/if}
     {#if failed}
       <ChatIcon name="x" size={14} class="text-danger" />
     {/if}

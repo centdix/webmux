@@ -35,11 +35,11 @@ function applyItem(state: AgentChatSnapshot, item: AgentChatItem): AgentChatSnap
   return { ...state, pending, items: beforePage ? state.items : upsertBySeq(state.items, item) };
 }
 
-function applyTextDelta(state: AgentChatSnapshot, itemId: string, delta: string): AgentChatSnapshot {
-  const index = state.items.findIndex((entry) => entry.id === itemId);
-  const item = state.items[index];
-  if (!item || (item.type !== "agent_message" && item.type !== "thought")) return state;
-  return { ...state, items: state.items.with(index, { ...item, text: item.text + delta }) };
+function appendText(items: AgentChatItem[], itemId: string, delta: string): AgentChatItem[] {
+  const index = items.findIndex((entry) => entry.id === itemId);
+  const item = items[index];
+  if (!item || (item.type !== "agent_message" && item.type !== "thought")) return items;
+  return items.with(index, { ...item, text: item.text + delta });
 }
 
 /** The client's chat after one stream event. A snapshot replaces everything (a reloaded session
@@ -50,11 +50,57 @@ export function applyAgentChatEvent(state: AgentChatSnapshot | null, event: Agen
   switch (event.type) {
     case "item":
       return applyItem(state, event.item);
-    case "text_delta":
-      return applyTextDelta(state, event.itemId, event.delta);
+    case "text_delta": {
+      const items = appendText(state.items, event.itemId, event.delta);
+      return items === state.items ? state : { ...state, items };
+    }
     case "session":
       return { ...state, session: event.session };
+    case "subagent_item":
+    case "subagent_text_delta":
+      return state;
   }
+}
+
+/** The steps the client holds of each subagent, by the id of the tool call that launched it. */
+export type SubagentSteps = Record<string, AgentChatItem[]>;
+
+/** The subagents' steps after one stream event. A snapshot starts over: its seqs may be another epoch's. */
+export function applySubagentEvent(steps: SubagentSteps, event: AgentChatEvent): SubagentSteps {
+  switch (event.type) {
+    case "snapshot":
+      return {};
+    case "subagent_item":
+      return { ...steps, [event.parentToolCallId]: upsertBySeq(steps[event.parentToolCallId] ?? [], event.item) };
+    case "subagent_text_delta": {
+      const current = steps[event.parentToolCallId];
+      return current ? { ...steps, [event.parentToolCallId]: appendText(current, event.itemId, event.delta) } : steps;
+    }
+    default:
+      return steps;
+  }
+}
+
+/** A fetched page of a subagent's steps merged with the ones the stream brought meanwhile, which are newer. */
+export function mergeSubagentPage(current: AgentChatItem[] | undefined, page: AgentChatItem[]): AgentChatItem[] {
+  return (current ?? []).reduce(upsertBySeq, page);
+}
+
+/** What a subagent came back with: the report it handed back, else its call's text result. */
+export function subagentResult(item: Extract<AgentChatItem, { type: "tool_call" }>): string | null {
+  if (item.subagent?.report) return item.subagent.report;
+  const text = item.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
+  return text === "" ? null : text;
+}
+
+/** The first line of a subagent's result, for its collapsed row. */
+export function subagentPreview(result: string | null): string | null {
+  const line = result
+    ?.split("\n")
+    .map((entry) => entry.replace(/^[\s#>*-]+/, "").trim())
+    // A replayed Claude result can open with a harness tag (`<tools-used-before-summary>…`).
+    .find((entry) => entry !== "" && !entry.startsWith("```") && !/^<([\w-]+)>.*<\/\1>$/.test(entry));
+  return line ?? null;
 }
 
 /** Older items put in front of the loaded ones. A page from another epoch is stale: dropped. */

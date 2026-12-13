@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentMessage,
+  bashToolCall,
   chatSession,
   chatSnapshot,
   colourQuestion,
@@ -10,14 +11,82 @@ import {
 } from "../test-fixtures/agent-chat";
 import {
   applyAgentChatEvent,
+  applySubagentEvent,
   buildElicitationContent,
   composerSendMode,
   diffLines,
   matchSlashCommands,
+  mergeSubagentPage,
   olderHistoryCursor,
   prependAgentChatHistory,
   splitPermissionOptions,
+  subagentPreview,
+  subagentResult,
 } from "./agent-chat";
+
+describe("subagent steps", () => {
+  const PARENT = "agent-1";
+
+  it("keeps subagent items out of the transcript and files them by launching call", () => {
+    const state = chatSnapshot();
+    const event = { type: "subagent_item", parentToolCallId: PARENT, item: bashToolCall(0, "b1", "ls") } as const;
+    expect(applyAgentChatEvent(state, event)).toBe(state);
+    const steps = applySubagentEvent({}, event);
+    expect(steps[PARENT]?.map((item) => item.id)).toEqual(["tool:b1"]);
+    const updated = applySubagentEvent(steps, { ...event, item: { ...bashToolCall(0, "b1", "ls"), status: "failed" } });
+    expect(updated[PARENT]).toMatchObject([{ id: "tool:b1", status: "failed" }]);
+  });
+
+  it("appends a subagent's text deltas and forgets every step on a snapshot", () => {
+    const steps = applySubagentEvent(
+      {},
+      {
+        type: "subagent_item",
+        parentToolCallId: PARENT,
+        item: agentMessage(0, "Fou", "agent_message:m1"),
+      },
+    );
+    const grown = applySubagentEvent(steps, {
+      type: "subagent_text_delta",
+      parentToolCallId: PARENT,
+      itemId: "agent_message:m1",
+      delta: "nd",
+    });
+    expect(grown[PARENT]).toMatchObject([{ text: "Found" }]);
+    expect(
+      applySubagentEvent(grown, { type: "subagent_text_delta", parentToolCallId: "other", itemId: "x", delta: "y" }),
+    ).toBe(grown);
+    expect(applySubagentEvent(grown, { type: "snapshot", snapshot: chatSnapshot() })).toEqual({});
+  });
+
+  it("merges a fetched page under the steps the stream brought meanwhile", () => {
+    const page = [bashToolCall(0, "b1", "ls"), bashToolCall(1, "b2", "pwd")];
+    const live = [{ ...bashToolCall(1, "b2", "pwd"), status: "failed" as const }, bashToolCall(2, "b3", "id")];
+    expect(mergeSubagentPage(live, page).map((item) => item.type === "tool_call" && [item.id, item.status])).toEqual([
+      ["tool:b1", "completed"],
+      ["tool:b2", "failed"],
+      ["tool:b3", "completed"],
+    ]);
+    expect(mergeSubagentPage(undefined, page)).toEqual(page);
+  });
+
+  it("takes the handed back report, else the call's text result", () => {
+    const call = editToolCall(1, { content: [{ type: "text", text: "From the call" }] });
+    expect(subagentResult(call)).toBe("From the call");
+    expect(
+      subagentResult({ ...call, subagent: { agentType: null, steps: 0, currentStep: null, report: "Handed back" } }),
+    ).toBe("Handed back");
+    expect(subagentResult(editToolCall(1))).toBeNull();
+  });
+
+  it("previews a report by its first line of text", () => {
+    expect(subagentPreview("## Summary\n\nAll good")).toBe("Summary");
+    expect(subagentPreview("```\nls\n```")).toBe("ls");
+    expect(subagentPreview("<tools-used-before-summary>Bash</tools-used-before-summary>\nAll ran")).toBe("All ran");
+    expect(subagentPreview(null)).toBeNull();
+    expect(subagentPreview("  \n")).toBeNull();
+  });
+});
 
 describe("applyAgentChatEvent", () => {
   it("drops events before the first snapshot", () => {

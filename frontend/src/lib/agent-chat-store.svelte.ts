@@ -7,11 +7,19 @@ import {
   connectAgentChatStream,
   editAgentChatQueuedMessage,
   fetchAgentChatHistory,
+  fetchAgentChatSubagent,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
 } from "./api";
-import { applyAgentChatEvent, olderHistoryCursor, prependAgentChatHistory } from "./agent-chat";
+import {
+  applyAgentChatEvent,
+  applySubagentEvent,
+  mergeSubagentPage,
+  olderHistoryCursor,
+  prependAgentChatHistory,
+  type SubagentSteps,
+} from "./agent-chat";
 import type { AgentChatElicitationAnswerRequest, AgentChatSendMode, AgentChatSnapshot } from "./types";
 import { errorMessage } from "./utils";
 
@@ -27,6 +35,11 @@ export class AgentChatStore {
   sending = $state(false);
   /** Permission and question ids whose answer is in flight. */
   readonly answering = new SvelteSet<string>();
+  /** The steps of the subagents opened in this epoch, or whose steps the stream brought since. */
+  subagentSteps = $state<SubagentSteps>({});
+  /** Launching tool call ids whose steps are being fetched. */
+  readonly loadingSubagents = new SvelteSet<string>();
+  readonly #fetchedSubagents = new Set<string>();
 
   /** Queued message ids whose send-now is in flight: a second click must not send it twice. */
   readonly #sendingQueued = new Set<string>();
@@ -61,6 +74,8 @@ export class AgentChatStore {
           this.error = null;
         }
         this.chat = applyAgentChatEvent(this.chat, event);
+        this.subagentSteps = applySubagentEvent(this.subagentSteps, event);
+        if (event.type === "snapshot") this.#fetchedSubagents.clear();
       },
       onError: (message) => {
         this.error = message;
@@ -90,6 +105,26 @@ export class AgentChatStore {
       this.error = errorMessage(error);
     } finally {
       this.loadingOlder = false;
+    }
+  }
+
+  /** Fetch the steps of the subagent `toolCallId` launched, once per epoch: the stream keeps them current. */
+  async loadSubagent(toolCallId: string): Promise<void> {
+    const epoch = this.chat?.epoch;
+    if (!epoch || this.#fetchedSubagents.has(toolCallId) || this.loadingSubagents.has(toolCallId)) return;
+    this.loadingSubagents.add(toolCallId);
+    try {
+      const page = await fetchAgentChatSubagent(this.project, this.worktreeId, toolCallId);
+      if (page.epoch !== this.chat?.epoch) return;
+      this.#fetchedSubagents.add(toolCallId);
+      this.subagentSteps = {
+        ...this.subagentSteps,
+        [toolCallId]: mergeSubagentPage(this.subagentSteps[toolCallId], page.items),
+      };
+    } catch (error) {
+      this.error = errorMessage(error);
+    } finally {
+      this.loadingSubagents.delete(toolCallId);
     }
   }
 

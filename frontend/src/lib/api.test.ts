@@ -178,6 +178,7 @@ describe("agent chat calls", () => {
     const api = await loadApi();
     await api.attachAgentChat("myproject", "wt-1");
     await api.fetchAgentChatHistory("myproject", "wt-1", 50, 20);
+    await api.fetchAgentChatSubagent("myproject", "wt-1", "toolu_1");
     await api.sendAgentChatMessage("myproject", "wt-1", "hi");
     await api.sendAgentChatMessage("myproject", "wt-1", "now", "steer");
     await api.editAgentChatQueuedMessage("myproject", "wt-1", "q1", "edited");
@@ -193,6 +194,7 @@ describe("agent chat calls", () => {
     expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual([
       `${base}/chat/attach`,
       `${base}/chat/history?before=50&limit=20`,
+      `${base}/chat/subagents/toolu_1`,
       `${base}/chat/messages`,
       `${base}/chat/messages`,
       `${base}/chat/queue/q1`,
