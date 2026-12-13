@@ -1,0 +1,317 @@
+import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
+import type { AgentChatItem } from "@webmux/api-contract";
+import { AcpChatProjection, convertElicitationFields, findOpenedPr } from "../services/acp-chat-projection";
+import { isRecord } from "../lib/type-guards";
+
+interface FixtureMessage {
+  dir: "client->agent" | "agent->client";
+  msg: Record<string, unknown>;
+}
+
+async function readFixture(name: string): Promise<FixtureMessage[]> {
+  const text = await Bun.file(join(import.meta.dir, "fixtures", "acp", `${name}.jsonl`)).text();
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line): FixtureMessage => {
+      const parsed: unknown = JSON.parse(line);
+      if (!isRecord(parsed) || !isRecord(parsed.msg)) throw new Error(`bad fixture line in ${name}`);
+      return { dir: parsed.dir === "client->agent" ? "client->agent" : "agent->client", msg: parsed.msg };
+    });
+}
+
+/** Drives a projection through a recorded stream the way the session service does. The fixtures
+ *  are the adapters' real output, so the casts below only re-type recorded JSON. */
+async function project(name: string, options: { stopAfterLoad?: boolean } = {}): Promise<AcpChatProjection> {
+  const projection = new AcpChatProjection("epoch");
+  const pendingRequests = new Map<unknown, { kind: "permission" | "elicitation"; requestId: string }>();
+  const loadIds = new Set<unknown>();
+  let turns = 0;
+  for (const { dir, msg } of await readFixture(name)) {
+    const params = isRecord(msg.params) ? msg.params : {};
+    if (dir === "client->agent") {
+      if (msg.method === "session/load") {
+        loadIds.add(msg.id);
+        projection.startReplay();
+      } else if (msg.method === "session/prompt" && Array.isArray(params.prompt)) {
+        turns += 1;
+        const text = params.prompt
+          .map((block: unknown) => (isRecord(block) && typeof block.text === "string" ? block.text : ""))
+          .join("");
+        projection.beginTurn(`turn-${turns}`, text);
+      } else if (!msg.method && pendingRequests.has(msg.id) && isRecord(msg.result)) {
+        const pending = pendingRequests.get(msg.id);
+        pendingRequests.delete(msg.id);
+        const result = msg.result;
+        if (pending?.kind === "permission" && isRecord(result.outcome)) {
+          const optionId = typeof result.outcome.optionId === "string" ? result.outcome.optionId : null;
+          projection.settlePermission(pending.requestId, optionId);
+        } else if (pending?.kind === "elicitation" && result.action === "accept" && isRecord(result.content)) {
+          const content: Record<string, string> = {};
+          for (const [key, value] of Object.entries(result.content))
+            if (typeof value === "string") content[key] = value;
+          projection.settleElicitation(pending.requestId, { action: "accept", content });
+        }
+      }
+      continue;
+    }
+    if (msg.method === "session/update" && isRecord(params.update)) {
+      projection.applyUpdate(params.update as Parameters<AcpChatProjection["applyUpdate"]>[0]);
+    } else if (msg.method === "session/request_permission") {
+      const requestId = `perm-${pendingRequests.size}-${String(msg.id)}`;
+      pendingRequests.set(msg.id, { kind: "permission", requestId });
+      projection.addPermission(requestId, params as Parameters<AcpChatProjection["addPermission"]>[1]);
+    } else if (msg.method === "elicitation/create") {
+      const requestId = `elicit-${String(msg.id)}`;
+      pendingRequests.set(msg.id, { kind: "elicitation", requestId });
+      projection.addElicitation(requestId, {
+        message: typeof params.message === "string" ? params.message : "",
+        toolCallId: typeof params.toolCallId === "string" ? params.toolCallId : null,
+        requestedSchema: params.requestedSchema,
+      });
+    } else if (!msg.method && isRecord(msg.result)) {
+      if (loadIds.has(msg.id)) projection.endReplay();
+      else if (typeof msg.result.stopReason === "string") projection.endTurn();
+      if (Array.isArray(msg.result.configOptions)) {
+        projection.setConfigOptions(msg.result.configOptions as Parameters<AcpChatProjection["setConfigOptions"]>[0]);
+      }
+      if (loadIds.has(msg.id) && options.stopAfterLoad) return projection;
+    }
+  }
+  return projection;
+}
+
+function items(projection: AcpChatProjection): AgentChatItem[] {
+  return projection.page(null, 10_000).items;
+}
+
+function toolCalls(projection: AcpChatProjection): Extract<AgentChatItem, { type: "tool_call" }>[] {
+  return items(projection).filter((item) => item.type === "tool_call");
+}
+
+describe("AcpChatProjection on recorded adapter streams", () => {
+  it("keeps the latest Claude diff and groups message chunks by messageId", async () => {
+    const projection = await project("claude-tool-call-diff");
+    const edit = toolCalls(projection).find((call) => call.name === "Edit");
+    expect(edit?.status).toBe("completed");
+    expect(edit?.kind).toBe("edit");
+    expect(edit?.title).toBe("Edit math.ts");
+    const diff = edit?.content.find((block) => block.type === "diff");
+    // The first update carried only the old_string snippet; the last one is the full file.
+    expect(diff?.type === "diff" && diff.oldText?.startsWith("export function add")).toBe(true);
+    expect(diff?.type === "diff" && diff.newText.includes("export function sub")).toBe(true);
+
+    const bash = toolCalls(projection).find((call) => call.name === "Bash");
+    expect(bash?.title).toBe("cat -A math.ts | head -50");
+    expect(bash?.content.some((block) => block.type === "text" && block.text.includes("export function add"))).toBe(
+      true,
+    );
+
+    const messages = items(projection).filter((item) => item.type === "agent_message");
+    expect(messages.map((message) => message.type === "agent_message" && message.text)).toEqual(["DONE"]);
+    expect(items(projection)[0]).toMatchObject({ type: "user_message", turnId: "turn-1" });
+  });
+
+  it("reads Codex shell output from the terminal _meta deltas and its exit code", async () => {
+    const projection = await project("codex-tool-call-diff");
+    const [first, editCall, last] = toolCalls(projection);
+    expect(first?.kind).toBe("execute");
+    expect(first?.status).toBe("completed");
+    const terminal = first?.content[0];
+    expect(terminal?.type).toBe("terminal");
+    expect(terminal?.type === "terminal" && terminal.output).toContain("export function add");
+    expect(terminal?.type === "terminal" && terminal.exitCode).toBe(0);
+    expect(editCall?.content[0]?.type).toBe("diff");
+    expect(last?.content[0]?.type === "terminal" && last.content[0].output).toContain("diff --git a/math.ts");
+  });
+
+  it("accepts updates that arrive after the turn ended", async () => {
+    const projection = await project("codex-cancel-running-tool");
+    const [call] = toolCalls(projection).slice(-1);
+    expect(call?.status).toBe("failed");
+    const terminal = call?.content[0];
+    expect(terminal?.type === "terminal" && terminal.output).toContain("Read-only file system");
+    expect(terminal?.type === "terminal" && terminal.exitCode).toBe(1);
+  });
+
+  it("rebuilds a Claude replay as turns and marks the call left pending as interrupted", async () => {
+    const projection = await project("claude-kill-mid-permission-load", { stopAfterLoad: true });
+    expect(items(projection).map((item) => [item.type, item.turnId])).toEqual([
+      ["user_message", "replay:1"],
+      ["agent_message", "replay:1"],
+      ["user_message", "replay:2"],
+      ["tool_call", "replay:2"],
+    ]);
+    expect(projection.configOptions.find((option) => option.id === "mode")?.currentValue).toBe("default");
+    expect(projection.currentTurnId).toBeNull();
+
+    const changes = projection.markInterrupted();
+    expect(changes.map((change) => (change.type === "item" ? change.item.type : change.type))).toEqual([
+      "tool_call",
+      "turn_interrupted",
+    ]);
+    expect(toolCalls(projection)[0]?.status).toBe("interrupted");
+    expect(items(projection).at(-1)).toMatchObject({ type: "turn_interrupted", turnId: "replay:2" });
+  });
+
+  it("rebuilds a Codex replay, which drops the cut call, so only the marker shows the interruption", async () => {
+    const projection = await project("codex-kill-mid-permission-load", { stopAfterLoad: true });
+    expect(
+      items(projection)
+        .filter((item) => item.type !== "thought")
+        .map((item) => item.type),
+    ).toEqual(["user_message", "agent_message", "user_message", "agent_message"]);
+    expect(toolCalls(projection)).toEqual([]);
+    expect(projection.commands.length).toBeGreaterThan(0);
+  });
+
+  it("turns Claude's AskUserQuestion into an elicitation with its options and answer", async () => {
+    const projection = await project("claude-ask-user-question");
+    const question = items(projection).find((item) => item.type === "elicitation");
+    expect(question?.type === "elicitation" && question.fields).toEqual([
+      {
+        key: "question_0",
+        kind: "string",
+        title: "Colour",
+        description: null,
+        required: false,
+        options: [
+          { value: "Red", title: "Red", description: "Red is your favourite colour." },
+          { value: "Blue", title: "Blue", description: "Blue is your favourite colour." },
+        ],
+      },
+      {
+        key: "question_0_custom",
+        kind: "string",
+        title: "Other",
+        description: "Type your own answer, or add a note to the option you chose above (optional).",
+        required: false,
+        options: [],
+      },
+    ]);
+    expect(question).toMatchObject({ status: "accepted", answer: { question_0: "Blue" } });
+    expect(projection.pendingRequests()).toEqual([]);
+  });
+
+  it("turns Codex's request_user_input into an elicitation with a required field", async () => {
+    const projection = await project("codex-request-user-input");
+    const question = items(projection).find((item) => item.type === "elicitation");
+    expect(question?.type === "elicitation" && question.fields.map((field) => [field.key, field.required])).toEqual([
+      ["favourite_colour", true],
+      ["favourite_colour_note", false],
+    ]);
+  });
+
+  it("shows ExitPlanMode as a switch_mode permission carrying the plan", async () => {
+    const projection = await project("claude-exit-plan-mode");
+    const [plan, edit] = items(projection).filter((item) => item.type === "permission_request");
+    expect(plan).toMatchObject({ toolKind: "switch_mode", title: "Approve Plan", status: "selected" });
+    expect(plan?.type === "permission_request" && plan.plan).toContain("# Add `mul(a, b)` to math.ts");
+    expect(plan?.type === "permission_request" && plan.options.map((option) => option.kind)).toEqual([
+      "allow_once",
+      "allow_always",
+      "allow_always",
+      "reject_once",
+    ]);
+    expect(edit?.type === "permission_request" && edit.content[0]?.type).toBe("diff");
+  });
+});
+
+describe("AcpChatProjection paging and pending requests", () => {
+  it("pages from the newest item backwards", () => {
+    const projection = new AcpChatProjection("epoch");
+    for (let turn = 0; turn < 5; turn += 1) projection.beginTurn(`t${turn}`, `message ${turn}`);
+    expect(projection.page(null, 2)).toMatchObject({ hasMore: true, items: [{ seq: 3 }, { seq: 4 }] });
+    expect(projection.page(3, 2)).toMatchObject({ hasMore: true, items: [{ seq: 1 }, { seq: 2 }] });
+    expect(projection.page(1, 2)).toMatchObject({ hasMore: false, items: [{ seq: 0 }] });
+  });
+
+  it("lists a permission as pending until it is settled", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.beginTurn("t", "go");
+    projection.addPermission("p1", {
+      sessionId: "s",
+      toolCall: { toolCallId: "c1", title: "touch a", kind: "execute" },
+      options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+    });
+    expect(projection.pendingRequests().map((item) => item.id)).toEqual(["p1"]);
+    projection.settlePermission("p1", null);
+    expect(projection.pendingRequests()).toEqual([]);
+    expect(projection.get("p1")).toMatchObject({ status: "cancelled", selectedOptionId: null });
+  });
+
+  it("starts a generic block for an update about an unknown tool call", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.applyUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "x",
+      rawInput: { a: 1 },
+      rawOutput: "out",
+    });
+    expect(projection.get("tool:x")).toMatchObject({
+      type: "tool_call",
+      kind: "other",
+      title: "Tool call",
+      rawInput: { a: 1 },
+      rawOutput: "out",
+      turnId: null,
+    });
+  });
+});
+
+describe("convertElicitationFields", () => {
+  it("reads multi-select and scalar fields", () => {
+    expect(
+      convertElicitationFields({
+        type: "object",
+        properties: {
+          tags: { type: "array", items: { anyOf: [{ const: "a", title: "A" }] } },
+          count: { type: "integer", title: "Count" },
+        },
+        required: ["count"],
+      }),
+    ).toEqual([
+      {
+        key: "tags",
+        kind: "multi_select",
+        title: null,
+        description: null,
+        required: false,
+        options: [{ value: "a", title: "A", description: null }],
+      },
+      { key: "count", kind: "integer", title: "Count", description: null, required: true, options: [] },
+    ]);
+  });
+});
+
+describe("findOpenedPr", () => {
+  function shellCall(command: string, output: string, status: "completed" | "failed" = "completed"): AgentChatItem {
+    return {
+      id: "tool:1",
+      seq: 0,
+      turnId: "t",
+      type: "tool_call",
+      toolCallId: "1",
+      name: "Bash",
+      title: command,
+      kind: "execute",
+      status,
+      content: [{ type: "text", text: output }],
+      locations: [],
+      rawInput: { command },
+      rawOutput: undefined,
+    };
+  }
+
+  it("finds the PR url of a completed gh pr create", () => {
+    expect(findOpenedPr(shellCall("gh pr create --fill", "https://github.com/o/r/pull/12\n"))).toEqual({
+      url: "https://github.com/o/r/pull/12",
+    });
+  });
+
+  it("ignores other commands and failed calls", () => {
+    expect(findOpenedPr(shellCall("ls", "https://github.com/o/r/pull/12"))).toBeNull();
+    expect(findOpenedPr(shellCall("gh pr create", "", "failed"))).toBeNull();
+  });
+});

@@ -1,0 +1,640 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ClientCapabilities,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
+  PROTOCOL_VERSION,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type SessionConfigOption,
+  type SessionNotification,
+} from "@agentclientprotocol/sdk";
+import type {
+  AgentChatAdapterState,
+  AgentChatAgent,
+  AgentChatCancelResponse,
+  AgentChatElicitationAnswerRequest,
+  AgentChatEvent,
+  AgentChatHistoryResponse,
+  AgentChatSendResponse,
+  AgentChatSession,
+  AgentChatSnapshot,
+  AgentChatStopReason,
+} from "@webmux/api-contract";
+import { type AcpAdapterConnection, type AcpAdapterLauncher, createAcpClientApp } from "../adapters/acp-process";
+import type { AgentAcpSpec } from "../agents/types";
+import type { RuntimeEvent } from "../domain/events";
+import { log } from "../lib/log";
+import { AcpChatProjection, type AgentChatChange, findOpenedPr } from "./acp-chat-projection";
+import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
+
+/** Everything the service needs to run a worktree's chat session. */
+export interface AcpWorktreeTarget {
+  worktreeId: string;
+  agent: AgentChatAgent;
+  agentBinary: string;
+  spec: AgentAcpSpec;
+  cwd: string;
+  gitDir: string;
+  /** The webmux env (`WEBMUX_WORKTREE_ID`, `WEBMUX_BRANCH`, dotenv, …): the adapter's process env. */
+  env: Record<string, string>;
+  /** Appended to the agent's system prompt when a session is created; the agent persists it. */
+  systemPrompt: string;
+  yolo: boolean;
+  /** The session to load (saved for the worktree, else the newest on disk); null starts a new one. */
+  sessionId: string | null;
+}
+
+/** "A turn is in flight", persisted by webmux itself (D4): the replay cannot tell, Codex drops the cut call. */
+export interface AcpTurnMarker {
+  sessionId: string;
+  turnId: string;
+  startedAt: string;
+}
+
+export interface AcpTurnMarkerStore {
+  read(gitDir: string): Promise<AcpTurnMarker | null>;
+  write(gitDir: string, marker: AcpTurnMarker): Promise<void>;
+  clear(gitDir: string): Promise<void>;
+}
+
+export interface AcpSessionServiceDependencies {
+  launch: AcpAdapterLauncher;
+  resolveTarget(worktreeId: string): Promise<WorktreeConversationResult<AcpWorktreeTarget>>;
+  saveSessionId(target: AcpWorktreeTarget, sessionId: string): Promise<void>;
+  turnMarkers: AcpTurnMarkerStore;
+  /** Status, waiting and PR-opened of a worktree in an ACP session come from here, not from hooks (D10). */
+  emitRuntimeEvent(event: RuntimeEvent): void;
+  idleTimeoutMs?: number;
+}
+
+export type AgentChatListener = (event: AgentChatEvent) => void;
+
+type PendingRequest =
+  | { kind: "permission"; optionIds: string[]; settle(optionId: string | null): void }
+  | { kind: "elicitation"; settle(answer: AgentChatElicitationAnswerRequest): void };
+
+interface AcpWorktreeSession {
+  target: AcpWorktreeTarget;
+  projection: AcpChatProjection;
+  adapter: AcpAdapterConnection | null;
+  /** Bumped whenever an adapter is replaced, so callbacks from an older one are ignored. */
+  generation: number;
+  state: AgentChatAdapterState;
+  error: string | null;
+  sessionId: string | null;
+  starting: Promise<void> | null;
+  /** A `session/load` replay is running: updates build the projection without being streamed. */
+  replaying: boolean;
+  turnId: string | null;
+  lastStopReason: AgentChatStopReason | null;
+  pending: Map<string, PendingRequest>;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  reportedPrToolCalls: Set<string>;
+}
+
+export const AGENT_CHAT_PAGE_SIZE = 50;
+const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
+
+const CLIENT_CAPABILITIES: ClientCapabilities = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+  // Without it Claude disables AskUserQuestion.
+  elicitation: { form: {} },
+};
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function toElicitationResponse(answer: AgentChatElicitationAnswerRequest): CreateElicitationResponse {
+  return answer.action === "accept" ? { action: "accept", content: answer.content } : { action: answer.action };
+}
+
+/**
+ * One ACP session per worktree whose chat runs over ACP: adapter started on demand and stopped
+ * when idle, a projection rebuilt by `session/load`, permissions and questions held server-side,
+ * and the worktree's status derived from the ACP stream.
+ */
+export class AcpSessionService {
+  private readonly sessions = new Map<string, AcpWorktreeSession>();
+  private readonly listeners = new Map<string, Set<AgentChatListener>>();
+  private readonly idleTimeoutMs: number;
+  private shuttingDown = false;
+
+  constructor(private readonly deps: AcpSessionServiceDependencies) {
+    this.idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  }
+
+  /** Start the session if needed and return the chat as it stands. */
+  async attach(worktreeId: string): Promise<WorktreeConversationResult<AgentChatSnapshot>> {
+    const session = await this.resolveSession(worktreeId);
+    if (!session.ok) return session;
+    await this.ensureStarted(session.data);
+    return ok(this.buildSnapshot(session.data));
+  }
+
+  /** The chat as it stands, without starting anything; null before the first attach. */
+  snapshot(worktreeId: string): AgentChatSnapshot | null {
+    const session = this.sessions.get(worktreeId);
+    return session ? this.buildSnapshot(session) : null;
+  }
+
+  history(
+    worktreeId: string,
+    before: number,
+    limit: number = AGENT_CHAT_PAGE_SIZE,
+  ): WorktreeConversationResult<AgentChatHistoryResponse> {
+    const session = this.sessions.get(worktreeId);
+    if (!session) return err(409, "The chat is not attached: attach it first");
+    return ok({ epoch: session.projection.epoch, ...session.projection.page(before, limit) });
+  }
+
+  subscribe(worktreeId: string, listener: AgentChatListener): () => void {
+    const listeners = this.listeners.get(worktreeId) ?? new Set<AgentChatListener>();
+    listeners.add(listener);
+    this.listeners.set(worktreeId, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) this.listeners.delete(worktreeId);
+    };
+  }
+
+  async send(worktreeId: string, text: string): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+    const resolved = await this.resolveSession(worktreeId);
+    if (!resolved.ok) return resolved;
+    const session = resolved.data;
+    await this.ensureStarted(session);
+    const { adapter, sessionId } = session;
+    if (session.state !== "ready" || !adapter || !sessionId) {
+      return err(503, session.error ?? "The agent session is not running");
+    }
+    if (session.turnId !== null) return err(409, "The agent is already working on a turn");
+
+    const turnId = randomUUID();
+    session.turnId = turnId;
+    this.clearIdleTimer(session);
+    this.publish(session, session.projection.beginTurn(turnId, text));
+    this.publishSession(session);
+    this.emit(session, { type: "agent_status_changed", lifecycle: "running" });
+    await this.deps.turnMarkers.write(session.target.gitDir, {
+      sessionId,
+      turnId,
+      startedAt: new Date().toISOString(),
+    });
+
+    adapter.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }).then(
+      (response) => this.finishTurn(session, turnId, response.stopReason, null, adapter),
+      (error: unknown) => this.finishTurn(session, turnId, "error", errorMessage(error), adapter),
+    );
+    return ok({ sessionId, turnId });
+  }
+
+  async cancel(worktreeId: string): Promise<WorktreeConversationResult<AgentChatCancelResponse>> {
+    const session = this.sessions.get(worktreeId);
+    if (!session?.adapter || !session.sessionId || session.turnId === null) return ok({ cancelled: false });
+    await session.adapter.agent.notify("session/cancel", { sessionId: session.sessionId });
+    // The spec has the client answer every pending request `cancelled` once it cancels.
+    this.cancelPending(session);
+    return ok({ cancelled: true });
+  }
+
+  answerPermission(worktreeId: string, requestId: string, optionId: string): WorktreeConversationResult<null> {
+    const pending = this.sessions.get(worktreeId)?.pending.get(requestId);
+    if (pending?.kind !== "permission") return err(404, `No pending permission request: ${requestId}`);
+    if (!pending.optionIds.includes(optionId)) return err(400, `Unknown option for this request: ${optionId}`);
+    pending.settle(optionId);
+    return ok(null);
+  }
+
+  answerElicitation(
+    worktreeId: string,
+    requestId: string,
+    answer: AgentChatElicitationAnswerRequest,
+  ): WorktreeConversationResult<null> {
+    const pending = this.sessions.get(worktreeId)?.pending.get(requestId);
+    if (pending?.kind !== "elicitation") return err(404, `No pending question: ${requestId}`);
+    pending.settle(answer);
+    return ok(null);
+  }
+
+  /** Set an option the adapter advertises (mode, model, Codex collaboration_mode, …). */
+  async setConfigOption(
+    worktreeId: string,
+    configId: string,
+    value: string | boolean,
+  ): Promise<WorktreeConversationResult<AgentChatSession>> {
+    const resolved = await this.resolveSession(worktreeId);
+    if (!resolved.ok) return resolved;
+    const session = resolved.data;
+    await this.ensureStarted(session);
+    const { adapter, sessionId } = session;
+    if (session.state !== "ready" || !adapter || !sessionId) {
+      return err(503, session.error ?? "The agent session is not running");
+    }
+    const option = session.projection.configOptions.find((entry) => entry.id === configId);
+    if (!option) return err(404, `The agent does not advertise the setting: ${configId}`);
+    if (
+      option.type === "boolean" ? typeof value !== "boolean" : !option.options.some((entry) => entry.value === value)
+    ) {
+      return err(400, `Invalid value for ${configId}: ${String(value)}`);
+    }
+    const response = await adapter.agent.request(
+      "session/set_config_option",
+      typeof value === "boolean" ? { sessionId, configId, type: "boolean", value } : { sessionId, configId, value },
+    );
+    this.publish(session, session.projection.setConfigOptions(response.configOptions));
+    return ok(this.buildSessionState(session));
+  }
+
+  /** Server shutdown: cancel the turns in flight, kill every adapter. Turn markers are kept,
+   *  so after the restart the chat shows the turn as interrupted (D4). */
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    await Promise.allSettled(
+      [...this.sessions.values()].map(async (session) => {
+        if (session.adapter && session.sessionId && session.turnId !== null) {
+          await session.adapter.agent.notify("session/cancel", { sessionId: session.sessionId }).catch(() => {});
+        }
+        await this.stopAdapter(session, "stopped", null);
+      }),
+    );
+  }
+
+  private async resolveSession(worktreeId: string): Promise<WorktreeConversationResult<AcpWorktreeSession>> {
+    const existing = this.sessions.get(worktreeId);
+    if (existing) return ok(existing);
+    const target = await this.deps.resolveTarget(worktreeId);
+    if (!target.ok) return target;
+    const created = this.sessions.get(worktreeId) ?? {
+      target: target.data,
+      projection: new AcpChatProjection(),
+      adapter: null,
+      generation: 0,
+      state: "stopped",
+      error: null,
+      sessionId: target.data.sessionId,
+      starting: null,
+      replaying: false,
+      turnId: null,
+      lastStopReason: null,
+      pending: new Map(),
+      idleTimer: null,
+      reportedPrToolCalls: new Set(),
+    };
+    this.sessions.set(worktreeId, created);
+    return ok(created);
+  }
+
+  private async ensureStarted(session: AcpWorktreeSession): Promise<void> {
+    if (session.state === "ready" && session.adapter) return;
+    session.starting ??= this.start(session).finally(() => {
+      session.starting = null;
+    });
+    await session.starting;
+  }
+
+  private async start(session: AcpWorktreeSession): Promise<void> {
+    if (this.shuttingDown) return;
+    // The previous adapter's process group must be gone before anything loads the session (D3).
+    await this.stopAdapter(session, "starting", null);
+    this.publishSession(session);
+    const refreshed = await this.deps.resolveTarget(session.target.worktreeId);
+    if (refreshed.ok) session.target = refreshed.data;
+    const { target } = session;
+    const generation = session.generation;
+
+    const app = createAcpClientApp({
+      onSessionUpdate: (notification) => this.handleUpdate(session, generation, notification),
+      onPermissionRequest: (request, signal) => this.handlePermissionRequest(session, generation, request, signal),
+      onElicitation: (request, signal) => this.handleElicitation(session, generation, request, signal),
+    });
+    const launched = await this.deps.launch(
+      {
+        worktreeId: target.worktreeId,
+        agentBinary: target.agentBinary,
+        spec: target.spec,
+        cwd: target.cwd,
+        env: target.env,
+      },
+      app,
+    );
+    if (!launched.ok) {
+      this.fail(session, launched.error);
+      return;
+    }
+    const adapter = launched.data;
+    session.adapter = adapter;
+    void adapter.closed.then(() => this.handleAdapterClosed(session, adapter));
+
+    try {
+      const initialized = await adapter.agent.request("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: CLIENT_CAPABILITIES,
+        clientInfo: { name: "webmux", version: "0.0.0" },
+      });
+      if (initialized.protocolVersion !== PROTOCOL_VERSION) {
+        throw new Error(`The adapter speaks ACP v${initialized.protocolVersion}, webmux needs v${PROTOCOL_VERSION}`);
+      }
+      const { sessionId, configOptions } = await this.openSession(
+        session,
+        adapter,
+        initialized.agentCapabilities?.loadSession === true,
+      );
+      session.sessionId = sessionId;
+      session.projection.setConfigOptions(configOptions);
+      await this.deps.saveSessionId(target, sessionId);
+      const marker = await this.deps.turnMarkers.read(target.gitDir);
+      if (marker?.sessionId === sessionId) session.projection.markInterrupted();
+      if (target.yolo) await this.applyYoloMode(session, adapter, sessionId);
+      session.state = "ready";
+      session.error = null;
+    } catch (error) {
+      log.warn(`[acp] worktreeId=${target.worktreeId} session start failed: ${errorMessage(error)}`);
+      if (session.adapter === adapter) {
+        session.adapter = null;
+        session.generation += 1;
+      }
+      await adapter.stop();
+      this.fail(session, errorMessage(error));
+      return;
+    }
+    this.publishSnapshot(session);
+    this.scheduleIdle(session);
+  }
+
+  /** `session/load` the known session into a fresh projection, or `session/new` when there is none
+   *  (or it no longer loads). */
+  private async openSession(
+    session: AcpWorktreeSession,
+    adapter: AcpAdapterConnection,
+    canLoad: boolean,
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+    const { target } = session;
+    const knownSessionId = session.sessionId ?? target.sessionId;
+    if (knownSessionId && canLoad) {
+      session.projection = new AcpChatProjection();
+      session.projection.startReplay();
+      session.replaying = true;
+      try {
+        const loaded = await adapter.agent.request("session/load", {
+          sessionId: knownSessionId,
+          cwd: target.cwd,
+          mcpServers: [],
+        });
+        return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [] };
+      } catch (error) {
+        log.warn(`[acp] worktreeId=${target.worktreeId} session/load ${knownSessionId} failed: ${errorMessage(error)}`);
+      } finally {
+        session.replaying = false;
+        session.projection.endReplay();
+      }
+    }
+    session.projection = new AcpChatProjection();
+    const created = await adapter.agent.request("session/new", {
+      cwd: target.cwd,
+      mcpServers: [],
+      ...(target.systemPrompt
+        ? { systemPrompt: { mode: "append", content: [{ type: "text", text: target.systemPrompt }] } }
+        : {}),
+    });
+    return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
+  }
+
+  /** A yolo profile starts each session in the adapter's bypass mode (D9), when it is advertised. */
+  private async applyYoloMode(
+    session: AcpWorktreeSession,
+    adapter: AcpAdapterConnection,
+    sessionId: string,
+  ): Promise<void> {
+    const yoloMode = session.target.spec.yoloMode;
+    const mode = session.projection.configOptions.find(
+      (option) => option.type === "select" && option.options.some((entry) => entry.value === yoloMode),
+    );
+    if (!mode || mode.currentValue === yoloMode) return;
+    const response = await adapter.agent.request("session/set_config_option", {
+      sessionId,
+      configId: mode.id,
+      value: yoloMode,
+    });
+    session.projection.setConfigOptions(response.configOptions);
+  }
+
+  private handleUpdate(session: AcpWorktreeSession, generation: number, notification: SessionNotification): void {
+    if (generation !== session.generation) return;
+    const changes = session.projection.applyUpdate(notification.update);
+    if (session.replaying) return;
+    this.publish(session, changes);
+    this.reportOpenedPrs(session, changes);
+    // Updates also arrive outside any turn (Claude background tasks); they count as activity.
+    if (session.turnId === null) this.scheduleIdle(session);
+  }
+
+  private handlePermissionRequest(
+    session: AcpWorktreeSession,
+    generation: number,
+    request: RequestPermissionRequest,
+    signal: AbortSignal,
+  ): Promise<RequestPermissionResponse> {
+    if (generation !== session.generation) return Promise.resolve({ outcome: { outcome: "cancelled" } });
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      const settle = (optionId: string | null): void => {
+        if (!session.pending.delete(requestId)) return;
+        resolve({ outcome: optionId === null ? { outcome: "cancelled" } : { outcome: "selected", optionId } });
+        this.publish(session, session.projection.settlePermission(requestId, optionId));
+        this.afterRequestSettled(session);
+      };
+      session.pending.set(requestId, {
+        kind: "permission",
+        optionIds: request.options.map((option) => option.optionId),
+        settle,
+      });
+      signal.addEventListener("abort", () => settle(null), { once: true });
+      this.publish(session, session.projection.addPermission(requestId, request));
+      this.afterRequestOpened(session);
+    });
+  }
+
+  private handleElicitation(
+    session: AcpWorktreeSession,
+    generation: number,
+    request: CreateElicitationRequest,
+    signal: AbortSignal,
+  ): Promise<CreateElicitationResponse> {
+    // Only form questions are declared (`elicitation.form`); anything else is declined.
+    if (generation !== session.generation || !("requestedSchema" in request)) {
+      return Promise.resolve({ action: "decline" });
+    }
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      const settle = (answer: AgentChatElicitationAnswerRequest): void => {
+        if (!session.pending.delete(requestId)) return;
+        resolve(toElicitationResponse(answer));
+        this.publish(session, session.projection.settleElicitation(requestId, answer));
+        this.afterRequestSettled(session);
+      };
+      session.pending.set(requestId, { kind: "elicitation", settle });
+      signal.addEventListener("abort", () => settle({ action: "cancel" }), { once: true });
+      this.publish(
+        session,
+        session.projection.addElicitation(requestId, {
+          message: request.message,
+          toolCallId: "toolCallId" in request && typeof request.toolCallId === "string" ? request.toolCallId : null,
+          requestedSchema: request.requestedSchema,
+        }),
+      );
+      this.afterRequestOpened(session);
+    });
+  }
+
+  private afterRequestOpened(session: AcpWorktreeSession): void {
+    this.clearIdleTimer(session);
+    this.publishSession(session);
+    this.emit(session, { type: "agent_status_changed", lifecycle: "idle" });
+  }
+
+  private afterRequestSettled(session: AcpWorktreeSession): void {
+    this.publishSession(session);
+    if (session.pending.size > 0) return;
+    if (session.turnId !== null) this.emit(session, { type: "agent_status_changed", lifecycle: "running" });
+    else this.scheduleIdle(session);
+  }
+
+  private cancelPending(session: AcpWorktreeSession): void {
+    for (const pending of [...session.pending.values()]) {
+      if (pending.kind === "permission") pending.settle(null);
+      else pending.settle({ action: "cancel" });
+    }
+  }
+
+  private async finishTurn(
+    session: AcpWorktreeSession,
+    turnId: string,
+    stopReason: AgentChatStopReason,
+    failure: string | null,
+    adapter: AcpAdapterConnection,
+  ): Promise<void> {
+    if (session.turnId !== turnId) return;
+    session.turnId = null;
+    session.lastStopReason = stopReason;
+    session.projection.endTurn();
+    this.cancelPending(session);
+    // A turn cut by the adapter dying (or by a shutdown) keeps its marker: the next load shows it interrupted.
+    const adapterDied = adapter.signal.aborted || session.adapter !== adapter;
+    if (failure !== null && !adapterDied) {
+      this.publish(session, [session.projection.addNotice("error", `The turn failed: ${failure}`)]);
+    }
+    if (!this.shuttingDown && !adapterDied) await this.deps.turnMarkers.clear(session.target.gitDir);
+    this.publishSession(session);
+    if (failure === null) this.emit(session, { type: "agent_stopped" });
+    else this.emit(session, { type: "runtime_error", message: failure });
+    this.scheduleIdle(session);
+  }
+
+  private handleAdapterClosed(session: AcpWorktreeSession, adapter: AcpAdapterConnection): void {
+    if (session.adapter !== adapter) return;
+    log.warn(`[acp] worktreeId=${session.target.worktreeId} adapter exited unexpectedly`);
+    void this.stopAdapter(session, "stopped", "The agent adapter exited; it restarts on the next message");
+  }
+
+  /** Detach and kill the current adapter (waiting for its process group), then publish `state`. */
+  private async stopAdapter(
+    session: AcpWorktreeSession,
+    state: AgentChatAdapterState,
+    error: string | null,
+  ): Promise<void> {
+    this.clearIdleTimer(session);
+    const adapter = session.adapter;
+    session.generation += 1;
+    session.adapter = null;
+    session.state = state;
+    session.error = error;
+    this.cancelPending(session);
+    if (adapter) await adapter.stop();
+    this.publishSession(session);
+  }
+
+  private fail(session: AcpWorktreeSession, error: string): void {
+    session.state = "failed";
+    session.error = error;
+    this.publishSnapshot(session);
+  }
+
+  private scheduleIdle(session: AcpWorktreeSession): void {
+    this.clearIdleTimer(session);
+    if (session.state !== "ready" || session.turnId !== null || session.pending.size > 0) return;
+    session.idleTimer = setTimeout(() => {
+      session.idleTimer = null;
+      if (session.turnId !== null || session.pending.size > 0) return;
+      log.info(`[acp] worktreeId=${session.target.worktreeId} stopping idle adapter`);
+      void this.stopAdapter(session, "stopped", null);
+    }, this.idleTimeoutMs);
+  }
+
+  private clearIdleTimer(session: AcpWorktreeSession): void {
+    if (session.idleTimer) clearTimeout(session.idleTimer);
+    session.idleTimer = null;
+  }
+
+  private reportOpenedPrs(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
+    for (const change of changes) {
+      if (change.type !== "item" || change.item.type !== "tool_call") continue;
+      if (session.reportedPrToolCalls.has(change.item.toolCallId)) continue;
+      const opened = findOpenedPr(change.item);
+      if (!opened) continue;
+      session.reportedPrToolCalls.add(change.item.toolCallId);
+      this.emit(session, { type: "pr_opened", ...(opened.url ? { url: opened.url } : {}) });
+    }
+  }
+
+  private emit(session: AcpWorktreeSession, event: DistributiveOmitWorktree<RuntimeEvent>): void {
+    if (this.shuttingDown) return;
+    this.deps.emitRuntimeEvent({ ...event, worktreeId: session.target.worktreeId });
+  }
+
+  private buildSessionState(session: AcpWorktreeSession): AgentChatSession {
+    return {
+      agent: session.target.agent,
+      sessionId: session.sessionId,
+      adapter: session.state,
+      error: session.error,
+      running: session.turnId !== null,
+      activeTurnId: session.turnId,
+      lastStopReason: session.lastStopReason,
+      waiting: session.pending.size > 0,
+      configOptions: session.projection.configOptions,
+      commands: session.projection.commands,
+    };
+  }
+
+  private buildSnapshot(session: AcpWorktreeSession): AgentChatSnapshot {
+    return {
+      epoch: session.projection.epoch,
+      session: this.buildSessionState(session),
+      ...session.projection.page(null, AGENT_CHAT_PAGE_SIZE),
+      pending: session.projection.pendingRequests(),
+    };
+  }
+
+  private broadcast(session: AcpWorktreeSession, event: AgentChatEvent): void {
+    for (const listener of this.listeners.get(session.target.worktreeId) ?? []) listener(event);
+  }
+
+  private publish(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
+    for (const change of changes) {
+      if (change.type === "session") this.publishSession(session);
+      else this.broadcast(session, change);
+    }
+  }
+
+  private publishSession(session: AcpWorktreeSession): void {
+    this.broadcast(session, { type: "session", session: this.buildSessionState(session) });
+  }
+
+  private publishSnapshot(session: AcpWorktreeSession): void {
+    this.broadcast(session, { type: "snapshot", snapshot: this.buildSnapshot(session) });
+  }
+}
+
+type DistributiveOmitWorktree<T> = T extends unknown ? Omit<T, "worktreeId"> : never;

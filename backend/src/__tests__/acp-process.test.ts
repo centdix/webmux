@@ -1,0 +1,130 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  AcpAdapterRegistry,
+  compareVersions,
+  findDescendantGroups,
+  parseCliVersion,
+  resolveAdapterEntry,
+} from "../adapters/acp-process";
+import { AGENT_ADAPTERS } from "../agents";
+import { isProcessAlive } from "../lib/process";
+
+describe("CLI version check", () => {
+  it("reads the version out of each CLI's --version output", () => {
+    expect(parseCliVersion("2.1.346 (Claude Code)\n")).toBe("2.1.346");
+    expect(parseCliVersion("codex-cli 0.145.0\n")).toBe("0.145.0");
+    expect(parseCliVersion("unknown")).toBeNull();
+  });
+
+  it("compares versions numerically", () => {
+    expect(compareVersions("2.1.346", "2.1.328")).toBe(1);
+    expect(compareVersions("2.1.99", "2.1.328")).toBe(-1);
+    expect(compareVersions("2.1.328", "2.1.328")).toBe(0);
+  });
+});
+
+describe("adapters", () => {
+  it("resolves each ACP adapter from the backend's node_modules", async () => {
+    for (const adapter of Object.values(AGENT_ADAPTERS)) {
+      if (!adapter.acp) continue;
+      const entry = resolveAdapterEntry(adapter.acp);
+      expect(entry.ok).toBe(true);
+      expect(entry.ok && (await Bun.file(entry.data).exists())).toBe(true);
+    }
+  });
+
+  it("only claude and codex chat over ACP", () => {
+    expect(
+      Object.values(AGENT_ADAPTERS)
+        .filter((adapter) => adapter.acp)
+        .map((adapter) => adapter.id),
+    ).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("findDescendantGroups", () => {
+  it("finds groups started by the adapter's descendants outside its own group", () => {
+    const rows = [
+      { pid: 100, ppid: 1, pgid: 100, args: "bun claude-agent-acp" },
+      { pid: 101, ppid: 100, pgid: 100, args: "claude" },
+      { pid: 102, ppid: 101, pgid: 102, args: "codex-code-mode" },
+      { pid: 103, ppid: 102, pgid: 102, args: "helper child" },
+      { pid: 200, ppid: 1, pgid: 200, args: "tmux" },
+    ];
+    expect(findDescendantGroups(rows, 100)).toEqual([102]);
+  });
+});
+
+describe("AcpAdapterRegistry", () => {
+  let dir = "";
+  const spawned: number[] = [];
+
+  afterEach(async () => {
+    for (const pid of spawned) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // gone
+      }
+    }
+    spawned.length = 0;
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  function spawnDetached(args: string[]): number {
+    const proc = Bun.spawn(args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    spawned.push(proc.pid);
+    return proc.pid;
+  }
+
+  async function deadPid(): Promise<number> {
+    const proc = Bun.spawn(["true"]);
+    await proc.exited;
+    return proc.pid;
+  }
+
+  it("kills adapters a dead server left behind, and only real adapter groups", async () => {
+    dir = await mkdtemp(join(tmpdir(), "webmux-acp-"));
+    const pidFile = join(dir, "adapters-1.json");
+    const adapterPid = spawnDetached([
+      process.execPath,
+      "-e",
+      "setInterval(() => {}, 1000)",
+      "@agentclientprotocol/fake",
+    ]);
+    const unrelatedPid = spawnDetached(["sleep", "30"]);
+    const deadServer = await deadPid();
+    await Bun.sleep(100);
+    await Bun.write(
+      pidFile,
+      JSON.stringify([
+        { pid: adapterPid, serverPid: deadServer, worktreeId: "a", startedAt: "x" },
+        { pid: unrelatedPid, serverPid: deadServer, worktreeId: "b", startedAt: "x" },
+        { pid: 999_999, serverPid: process.pid, worktreeId: "mine", startedAt: "x" },
+      ]),
+    );
+
+    const registry = new AcpAdapterRegistry(pidFile);
+    expect(await registry.cleanupLeftovers()).toBe(1);
+    expect(isProcessAlive(adapterPid)).toBe(false);
+    // A pid that no longer belongs to an adapter (reused) is never signalled.
+    expect(isProcessAlive(unrelatedPid)).toBe(true);
+    // Entries of a live server (this one) are kept.
+    expect(await Bun.file(pidFile).json()).toEqual([
+      { pid: 999_999, serverPid: process.pid, worktreeId: "mine", startedAt: "x" },
+    ]);
+  });
+
+  it("records and forgets adapter pids", async () => {
+    dir = await mkdtemp(join(tmpdir(), "webmux-acp-"));
+    const pidFile = join(dir, "acp", "adapters-2.json");
+    const registry = new AcpAdapterRegistry(pidFile);
+    await registry.record(4242, "wt");
+    expect(await Bun.file(pidFile).json()).toMatchObject([{ pid: 4242, serverPid: process.pid, worktreeId: "wt" }]);
+    await registry.forget(4242);
+    expect(await Bun.file(pidFile).json()).toEqual([]);
+  });
+});

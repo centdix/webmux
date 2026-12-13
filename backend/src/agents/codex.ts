@@ -206,6 +206,13 @@ export const codexAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: "codex",
+  acp: {
+    adapterPackage: "@agentclientprotocol/codex-acp",
+    adapterEntry: "dist/index.js",
+    cliPathEnv: "CODEX_PATH",
+    minCliVersion: null,
+    yoloMode: "agent-full-access",
+  },
   supportsPinnedSessionId: false,
   buildCommand: buildCodexInvocation,
   generatedArtifactExcludes: [".codex/hooks.json"],

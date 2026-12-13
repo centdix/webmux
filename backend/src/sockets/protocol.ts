@@ -32,7 +32,16 @@ export interface AgentsWsData {
   unsubscribe: (() => void) | null;
 }
 
-export type WsData = TerminalWsData | AgentsWsData;
+/** The ACP chat stream of one worktree (`/ws/agents/worktrees/:id/chat`). */
+export interface AgentChatWsData {
+  kind: "chat";
+  prefix: string;
+  worktreeId: string;
+  /** Stops the socket's subscription; null once stopped. */
+  unsubscribe: (() => void) | null;
+}
+
+export type WsData = TerminalWsData | AgentsWsData | AgentChatWsData;
 
 export interface WsHandlers {
   open(ws: ServerWebSocket<WsData>): void;
@@ -130,23 +139,41 @@ export function closeWithInternalError(ws: Pick<WsClient, "close">, message: str
 export function composeWsHandlers(sockets: {
   terminal: SocketHandlers<TerminalWsData>;
   agents: SocketHandlers<AgentsWsData>;
+  chat: SocketHandlers<AgentChatWsData>;
 }): WsHandlers {
   return {
     open(ws) {
       const { data } = ws;
-      return data.kind === "terminal" ? sockets.terminal.open(ws, data) : sockets.agents.open(ws, data);
+      switch (data.kind) {
+        case "terminal":
+          return sockets.terminal.open(ws, data);
+        case "agents":
+          return sockets.agents.open(ws, data);
+        case "chat":
+          return sockets.chat.open(ws, data);
+      }
     },
     message(ws, message) {
       const { data } = ws;
-      return data.kind === "terminal"
-        ? sockets.terminal.message(ws, data, message)
-        : sockets.agents.message(ws, data, message);
+      switch (data.kind) {
+        case "terminal":
+          return sockets.terminal.message(ws, data, message);
+        case "agents":
+          return sockets.agents.message(ws, data, message);
+        case "chat":
+          return sockets.chat.message(ws, data, message);
+      }
     },
     close(ws, code, reason) {
       const { data } = ws;
-      return data.kind === "terminal"
-        ? sockets.terminal.close(data, code, reason)
-        : sockets.agents.close(data, code, reason);
+      switch (data.kind) {
+        case "terminal":
+          return sockets.terminal.close(data, code, reason);
+        case "agents":
+          return sockets.agents.close(data, code, reason);
+        case "chat":
+          return sockets.chat.close(data, code, reason);
+      }
     },
   };
 }

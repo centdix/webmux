@@ -160,6 +160,13 @@ export const claudeAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: "claude",
+  acp: {
+    adapterPackage: "@agentclientprotocol/claude-agent-acp",
+    adapterEntry: "dist/index.js",
+    cliPathEnv: "CLAUDE_CODE_EXECUTABLE",
+    minCliVersion: "2.1.328",
+    yoloMode: "bypassPermissions",
+  },
   supportsPinnedSessionId: true,
   buildCommand: buildClaudeInvocation,
   generatedArtifactExcludes: [".claude/settings.local.json"],

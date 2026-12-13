@@ -74,6 +74,7 @@ export function getWorktreeStoragePaths(gitDir: string): WorktreeStoragePaths {
     prsPath: join(webmuxDir, "prs.json"),
     artifactsPath: join(webmuxDir, "artifacts.json"),
     systemPromptPath: join(webmuxDir, "system-prompt.md"),
+    acpTurnPath: join(webmuxDir, "acp-turn.json"),
   };
 }
 

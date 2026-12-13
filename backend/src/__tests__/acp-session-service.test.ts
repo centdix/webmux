@@ -1,0 +1,430 @@
+import { describe, expect, it } from "bun:test";
+import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
+import type { RuntimeEvent } from "../domain/events";
+import {
+  type AcpTurnMarker,
+  type AcpTurnMarkerStore,
+  type AcpWorktreeTarget,
+  AcpSessionService,
+} from "../services/acp-session-service";
+import { FakeAcpAgent } from "./fake-acp-agent";
+
+const WORKTREE = "wt-1";
+
+function makeTarget(overrides: Partial<AcpWorktreeTarget> = {}): AcpWorktreeTarget {
+  return {
+    worktreeId: WORKTREE,
+    agent: "claude",
+    agentBinary: "claude",
+    spec: {
+      adapterPackage: "fake",
+      adapterEntry: "index.js",
+      cliPathEnv: "FAKE_CLI",
+      minCliVersion: null,
+      yoloMode: "bypassPermissions",
+    },
+    cwd: "/repo/wt-1",
+    gitDir: "/repo/.git/worktrees/wt-1",
+    env: { WEBMUX_WORKTREE_ID: WORKTREE },
+    systemPrompt: "webmux rules",
+    yolo: false,
+    sessionId: null,
+    ...overrides,
+  };
+}
+
+class MemoryTurnMarkers implements AcpTurnMarkerStore {
+  readonly markers = new Map<string, AcpTurnMarker>();
+  async read(gitDir: string): Promise<AcpTurnMarker | null> {
+    return this.markers.get(gitDir) ?? null;
+  }
+  async write(gitDir: string, marker: AcpTurnMarker): Promise<void> {
+    this.markers.set(gitDir, marker);
+  }
+  async clear(gitDir: string): Promise<void> {
+    this.markers.delete(gitDir);
+  }
+}
+
+function setup(
+  options: {
+    target?: Partial<AcpWorktreeTarget>;
+    idleTimeoutMs?: number;
+    agent?: FakeAcpAgent;
+    markers?: MemoryTurnMarkers;
+  } = {},
+): {
+  service: AcpSessionService;
+  agent: FakeAcpAgent;
+  markers: MemoryTurnMarkers;
+  runtimeEvents: RuntimeEvent[];
+  savedSessionIds: string[];
+  events: AgentChatEvent[];
+} {
+  const agent = options.agent ?? new FakeAcpAgent();
+  const markers = options.markers ?? new MemoryTurnMarkers();
+  const runtimeEvents: RuntimeEvent[] = [];
+  const savedSessionIds: string[] = [];
+  const events: AgentChatEvent[] = [];
+  const service = new AcpSessionService({
+    launch: agent.launcher,
+    resolveTarget: async () => ({ ok: true, data: makeTarget(options.target) }),
+    saveSessionId: async (_target, sessionId) => {
+      savedSessionIds.push(sessionId);
+    },
+    turnMarkers: markers,
+    emitRuntimeEvent: (event) => runtimeEvents.push(event),
+    ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
+  });
+  service.subscribe(WORKTREE, (event) => events.push(event));
+  return { service, agent, markers, runtimeEvents, savedSessionIds, events };
+}
+
+async function until(condition: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
+    await Bun.sleep(2);
+  }
+}
+
+function lastItem(events: AgentChatEvent[], type: AgentChatItem["type"]): AgentChatItem | null {
+  for (const event of [...events].reverse()) {
+    if (event.type === "item" && event.item.type === type) return event.item;
+  }
+  return null;
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = (): void => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("AcpSessionService", () => {
+  it("creates a session with the webmux system prompt on first attach and saves its id", async () => {
+    const { service, agent, savedSessionIds } = setup();
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session).toMatchObject({
+      adapter: "ready",
+      sessionId: "session-1",
+      running: false,
+    });
+    expect(attached.ok && attached.data.session.configOptions[0]).toMatchObject({
+      id: "mode",
+      currentValue: "default",
+    });
+    expect(agent.newSessions).toEqual([{ cwd: "/repo/wt-1", systemPrompt: "webmux rules" }]);
+    expect(savedSessionIds).toEqual(["session-1"]);
+  });
+
+  it("runs a turn: streams items, reports status from the stream, and clears the turn marker", async () => {
+    const { service, agent, markers, runtimeEvents, events } = setup();
+    const gate = deferred();
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "po" },
+        messageId: "m",
+      });
+      await gate.promise;
+      await context.update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "ng" },
+        messageId: "m",
+      });
+      return "end_turn";
+    };
+    const sent = await service.send(WORKTREE, "ping");
+    expect(sent.ok).toBe(true);
+    const turnId = sent.ok ? sent.data.turnId : "";
+    await until(() => lastItem(events, "agent_message") !== null);
+    expect(markers.markers.get("/repo/.git/worktrees/wt-1")).toMatchObject({ sessionId: "session-1", turnId });
+    expect(service.snapshot(WORKTREE)?.session).toMatchObject({ running: true, activeTurnId: turnId });
+
+    const busy = await service.send(WORKTREE, "again");
+    expect(busy).toMatchObject({ ok: false, status: 409 });
+
+    gate.resolve();
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(events.filter((event) => event.type === "text_delta")).toEqual([
+      { type: "text_delta", itemId: "agent_message:m", delta: "ng" },
+    ]);
+    const items = service.snapshot(WORKTREE)?.items ?? [];
+    expect(items.map((item) => [item.type, item.turnId])).toEqual([
+      ["user_message", turnId],
+      ["agent_message", turnId],
+    ]);
+    expect(items[1]).toMatchObject({ text: "pong" });
+    expect(service.snapshot(WORKTREE)?.session.lastStopReason).toBe("end_turn");
+    expect(runtimeEvents.map((event) => event.type)).toEqual(["agent_status_changed", "agent_stopped"]);
+    expect(markers.markers.size).toBe(0);
+  });
+
+  it("holds a permission server-side until it is answered, and reports the wait", async () => {
+    const { service, agent, runtimeEvents, events } = setup();
+    let outcome: unknown = null;
+    agent.onPrompt = async (context) => {
+      const response = await context.client.request("session/request_permission", {
+        sessionId: context.sessionId,
+        toolCall: { toolCallId: "call-1", title: "touch a.txt", kind: "execute", rawInput: { command: "touch a.txt" } },
+        options: [
+          { optionId: "allow", name: "Yes", kind: "allow_once" },
+          { optionId: "deny", name: "No", kind: "reject_once" },
+        ],
+      });
+      outcome = response.outcome;
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "touch it");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+
+    // Survives a page reload: a fresh snapshot still lists it.
+    const pending = service.snapshot(WORKTREE)?.pending ?? [];
+    expect(pending).toHaveLength(1);
+    const request = pending[0];
+    expect(request).toMatchObject({ type: "permission_request", status: "pending", title: "touch a.txt" });
+    expect(runtimeEvents.at(-1)).toMatchObject({ type: "agent_status_changed", lifecycle: "idle" });
+
+    const requestId = request?.id ?? "";
+    expect(service.answerPermission(WORKTREE, requestId, "nope")).toMatchObject({ ok: false, status: 400 });
+    expect(service.answerPermission(WORKTREE, "other", "allow")).toMatchObject({ ok: false, status: 404 });
+    expect(service.answerPermission(WORKTREE, requestId, "allow")).toEqual({ ok: true, data: null });
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(outcome).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(lastItem(events, "permission_request")).toMatchObject({ status: "selected", selectedOptionId: "allow" });
+    expect(
+      runtimeEvents.map((event) => (event.type === "agent_status_changed" ? event.lifecycle : event.type)),
+    ).toEqual(["running", "idle", "running", "agent_stopped"]);
+  });
+
+  it("cancels a turn with a pending permission: session/cancel, then the request answers cancelled", async () => {
+    const { service, agent } = setup();
+    let outcome: unknown = null;
+    agent.onPrompt = async (context) => {
+      const response = await context.client.request("session/request_permission", {
+        sessionId: context.sessionId,
+        toolCall: { toolCallId: "call-1", title: "rm -rf build", kind: "execute" },
+        options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+      });
+      outcome = response.outcome;
+      await context.cancelled;
+      return "cancelled";
+    };
+    await service.send(WORKTREE, "clean");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    expect(await service.cancel(WORKTREE)).toEqual({ ok: true, data: { cancelled: true } });
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(outcome).toEqual({ outcome: "cancelled" });
+    expect(service.snapshot(WORKTREE)?.session).toMatchObject({ waiting: false, lastStopReason: "cancelled" });
+    expect(await service.cancel(WORKTREE)).toEqual({ ok: true, data: { cancelled: false } });
+  });
+
+  it("answers a question (elicitation) with the user's form content", async () => {
+    const { service, agent } = setup();
+    let answer: unknown = null;
+    agent.onPrompt = async (context) => {
+      answer = await context.client.request("elicitation/create", {
+        mode: "form",
+        sessionId: context.sessionId,
+        message: "Colour?",
+        requestedSchema: {
+          type: "object",
+          properties: { colour: { type: "string", oneOf: [{ const: "Red", title: "Red" }] } },
+          required: ["colour"],
+        },
+      });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "ask me");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    const question = service.snapshot(WORKTREE)?.pending[0];
+    expect(question).toMatchObject({
+      type: "elicitation",
+      message: "Colour?",
+      fields: [{ key: "colour", required: true }],
+    });
+    expect(
+      service.answerElicitation(WORKTREE, question?.id ?? "", { action: "accept", content: { colour: "Red" } }),
+    ).toEqual({ ok: true, data: null });
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(answer).toEqual({ action: "accept", content: { colour: "Red" } });
+  });
+
+  it("reports a PR opened by a gh pr create tool call, once", async () => {
+    const { service, agent, runtimeEvents } = setup();
+    agent.onPrompt = async (context) => {
+      await context.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c1",
+        title: "gh pr create --fill",
+        kind: "execute",
+        status: "in_progress",
+        rawInput: { command: "gh pr create --fill" },
+      });
+      await context.update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "https://github.com/o/r/pull/7" } }],
+      });
+      await context.update({ sessionUpdate: "tool_call_update", toolCallId: "c1", title: "gh pr create --fill" });
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "open a PR");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
+      { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/7" },
+    ]);
+  });
+
+  it("starts a yolo profile's session in the adapter's bypass mode", async () => {
+    const { service, agent } = setup({ target: { yolo: true } });
+    const attached = await service.attach(WORKTREE);
+    expect(agent.configCalls).toEqual([{ configId: "mode", value: "bypassPermissions" }]);
+    expect(attached.ok && attached.data.session.configOptions[0]?.currentValue).toBe("bypassPermissions");
+  });
+
+  it("sets only advertised config options, with a valid value", async () => {
+    const { service, agent } = setup();
+    expect(await service.setConfigOption(WORKTREE, "model", "x")).toMatchObject({ ok: false, status: 404 });
+    expect(await service.setConfigOption(WORKTREE, "mode", "nope")).toMatchObject({ ok: false, status: 400 });
+    const set = await service.setConfigOption(WORKTREE, "mode", "plan");
+    expect(set.ok && set.data.configOptions[0]?.currentValue).toBe("plan");
+    expect(agent.configCalls).toEqual([{ configId: "mode", value: "plan" }]);
+  });
+
+  it("stops an idle adapter and reloads the session on the next message", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 30 });
+    await service.send(WORKTREE, "first");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    expect(agent.stops).toBe(1);
+
+    agent.history.set("session-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "first" }, messageId: "u1" },
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "pong" }, messageId: "m1" },
+    ]);
+    const epochBefore = service.snapshot(WORKTREE)?.epoch;
+    await service.send(WORKTREE, "second");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(agent.loads).toEqual(["session-1"]);
+    expect(agent.launches).toHaveLength(2);
+    const snapshot = service.snapshot(WORKTREE);
+    expect(snapshot?.epoch).not.toBe(epochBefore);
+    expect(snapshot?.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "agent_message",
+      "user_message",
+      "agent_message",
+    ]);
+  });
+
+  it("does not stop an adapter while a permission is pending", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 20 });
+    const gate = deferred();
+    agent.onPrompt = async (context) => {
+      await context.client.request("session/request_permission", {
+        sessionId: context.sessionId,
+        toolCall: { toolCallId: "c", title: "x" },
+        options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+      });
+      await gate.promise;
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "go");
+    await until(() => service.snapshot(WORKTREE)?.session.waiting === true);
+    await Bun.sleep(80);
+    expect(agent.stops).toBe(0);
+    gate.resolve();
+  });
+
+  it("rebuilds the chat after a restart and marks the turn that was in flight as interrupted", async () => {
+    const markers = new MemoryTurnMarkers();
+    const agent = new FakeAcpAgent();
+    agent.history.set("session-9", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "touch it" }, messageId: "u1" },
+      { sessionUpdate: "tool_call", toolCallId: "c1", title: "touch killed.txt", kind: "execute", status: "pending" },
+    ]);
+    await markers.write("/repo/.git/worktrees/wt-1", { sessionId: "session-9", turnId: "t-old", startedAt: "x" });
+    const { service, events } = setup({ agent, markers, target: { sessionId: "session-9" } });
+
+    const attached = await service.attach(WORKTREE);
+    expect(agent.loads).toEqual(["session-9"]);
+    expect(agent.newSessions).toEqual([]);
+    const items = attached.ok ? attached.data.items : [];
+    expect(items.map((item) => item.type)).toEqual(["user_message", "tool_call", "turn_interrupted"]);
+    expect(items[1]).toMatchObject({ status: "interrupted" });
+    // The replay is not streamed item by item: the client gets one snapshot.
+    expect(events.filter((event) => event.type === "item")).toEqual([]);
+    expect(events.filter((event) => event.type === "snapshot")).toHaveLength(1);
+
+    // "Continue" is a normal message; it replaces the marker.
+    const sent = await service.send(WORKTREE, "continue");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(sent.ok).toBe(true);
+    expect(markers.markers.size).toBe(0);
+  });
+
+  it("falls back to a new session when the saved one no longer loads", async () => {
+    const { service, agent } = setup({ target: { sessionId: "gone" } });
+    const attached = await service.attach(WORKTREE);
+    expect(agent.loads).toEqual(["gone"]);
+    expect(attached.ok && attached.data.session.sessionId).toBe("session-1");
+  });
+
+  it("on shutdown cancels the turn in flight, kills the adapter and keeps the turn marker", async () => {
+    const { service, agent, markers } = setup();
+    agent.onPrompt = async (context) => {
+      await context.cancelled;
+      return "cancelled";
+    };
+    await service.send(WORKTREE, "long job");
+    await until(() => agent.prompts.length === 1);
+    await service.shutdown();
+    expect(agent.stops).toBe(1);
+    expect(markers.markers.get("/repo/.git/worktrees/wt-1")).toMatchObject({ sessionId: "session-1" });
+    expect(service.snapshot(WORKTREE)?.session.adapter).toBe("stopped");
+  });
+
+  it("reports a launch failure in the snapshot and refuses to send", async () => {
+    const agent = new FakeAcpAgent();
+    const service = new AcpSessionService({
+      launch: async () => ({ ok: false, error: "claude 2.1.0 is too old for chat" }),
+      resolveTarget: async () => ({ ok: true, data: makeTarget() }),
+      saveSessionId: async () => {},
+      turnMarkers: new MemoryTurnMarkers(),
+      emitRuntimeEvent: () => {},
+    });
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session).toMatchObject({
+      adapter: "failed",
+      error: "claude 2.1.0 is too old for chat",
+    });
+    expect(await service.send(WORKTREE, "hi")).toMatchObject({ ok: false, status: 503 });
+    expect(agent.launches).toEqual([]);
+  });
+
+  it("pages older history", async () => {
+    const { service, agent } = setup();
+    agent.history.set(
+      "s",
+      Array.from({ length: 120 }, (_, index) => ({
+        sessionUpdate: "user_message_chunk" as const,
+        content: { type: "text" as const, text: `m${index}` },
+        messageId: `u${index}`,
+      })),
+    );
+    const { service: loaded } = setup({ agent, target: { sessionId: "s" } });
+    const attached = await loaded.attach(WORKTREE);
+    expect(attached.ok && [attached.data.items.length, attached.data.hasMore, attached.data.items[0]?.seq]).toEqual([
+      50,
+      true,
+      70,
+    ]);
+    const older = loaded.history(WORKTREE, 70, 60);
+    expect(older.ok && [older.data.items.length, older.data.hasMore, older.data.items[0]?.seq]).toEqual([60, true, 10]);
+    expect(service.history("other", 0)).toMatchObject({ ok: false, status: 409 });
+  });
+});

@@ -4,9 +4,11 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
+import { AcpAdapterRegistry, acpPidFilePath } from "./adapters/acp-process";
 import { createInstanceRegistry } from "./adapters/instance-registry";
 import { createProjectsRegistry } from "./adapters/projects-registry";
 import { cleanupStaleSessions } from "./adapters/terminal";
+import { webmuxRuntimeStateDir } from "./adapters/webmux-paths";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createHubRoutes } from "./hub-routes";
 import { startSerializedInterval } from "./lib/async";
@@ -112,6 +114,9 @@ const fetchHandler = createFetchHandler(state);
 // published by a second reloadRoutes().
 const server = bindServer(fetchHandler);
 const BOUND_PORT = server.port ?? PORT;
+/** Chat over ACP (layer 1 of the chat-first plan) is off unless `WEBMUX_ACP=1`. */
+const acpAdapters =
+  Bun.env.WEBMUX_ACP === "1" ? new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT)) : null;
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -130,6 +135,7 @@ const manager = new ProjectManager({
       portRegistrationService: state.portRegistrationService,
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,
+      acpAdapters,
     });
     state.apps.set(project.prefix, app);
     state.notificationHub.addSource(project.runtime.runtimeNotifications);
@@ -137,6 +143,7 @@ const manager = new ProjectManager({
       startLight: (): void => app.startLight(),
       stopLight: (): void => app.stopLight(),
       dispose: (): void => {
+        app.dispose();
         state.apps.delete(project.prefix);
         state.notificationHub.removeSource(project.prefix);
       },
@@ -159,6 +166,10 @@ reloadRoutes();
 
 ensureTmuxServer();
 await cleanupStaleSessions();
+if (acpAdapters) {
+  const killed = await acpAdapters.cleanupLeftovers();
+  if (killed > 0) log.info(`[acp] killed ${killed} adapter(s) left by a previous server`);
+}
 
 const cwdRoot = await cwdRepoRoot();
 manager.loadPersisted();
@@ -181,14 +192,23 @@ instanceRegistry.register({ port: BOUND_PORT, pid: process.pid });
 log.info(`[serve] registered instance port=${BOUND_PORT} projects=${manager.list().length}`);
 // process.exit() fires the `exit` event, so the signals deregister through it.
 process.on("exit", () => {
+  acpAdapters?.killAllSync();
   try {
     instanceRegistry.deregister(BOUND_PORT, process.pid);
   } catch {
     // best effort
   }
 });
-process.on("SIGINT", () => process.exit(0));
-process.on("SIGTERM", () => process.exit(0));
+/** Cancel the chat turns in flight and kill every ACP adapter group before exiting: the service runs
+ *  with systemd's `KillMode=process`, so adapters would otherwise survive as orphans (D3). */
+async function shutdown(): Promise<never> {
+  if (acpAdapters) {
+    await Promise.race([acpAdapters.shutdown(), Bun.sleep(5000)]);
+  }
+  process.exit(0);
+}
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
 
 log.info(`Dev Dashboard API running at http://localhost:${BOUND_PORT}`);
 const nets = networkInterfaces();

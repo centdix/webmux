@@ -138,6 +138,7 @@ export const piAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: null,
+  acp: null,
   supportsPinnedSessionId: true,
   buildCommand: buildPiInvocation,
   generatedArtifactExcludes: [],

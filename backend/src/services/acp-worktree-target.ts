@@ -1,0 +1,105 @@
+import { rm } from "node:fs/promises";
+import type { AgentChatAgent } from "@webmux/api-contract";
+import {
+  ensureWorktreeStorageDirs,
+  getWorktreeStoragePaths,
+  readWorktreeMeta,
+  writeWorktreeMeta,
+} from "../adapters/fs";
+import { getAgentAdapter } from "../agents";
+import type { ProfileConfig, RuntimeKind } from "../domain/config";
+import { conversationSessionId, type WorktreeConversationMeta } from "../domain/model";
+import { isRecord } from "../lib/type-guards";
+import type { AcpTurnMarker, AcpTurnMarkerStore, AcpWorktreeTarget } from "./acp-session-service";
+import type { AgentDefinition } from "./agent-registry";
+import { buildHostAgentLaunchContext } from "./claude-streaming-launch-service";
+import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
+
+/**
+ * Layer-1 seam for "this worktree's chat runs over ACP": the `WEBMUX_ACP=1` flag, a built-in
+ * agent with an ACP adapter, a host runtime. Layer 2 replaces it with the worktree's `agentMode`.
+ */
+export function resolveAcpChatAgent(input: {
+  enabled: boolean;
+  agent: AgentDefinition | null;
+  runtime: RuntimeKind | null;
+}): AgentChatAgent | null {
+  if (!input.enabled || input.runtime !== "host" || input.agent?.kind !== "builtin") return null;
+  const kind = input.agent.implementation.agent;
+  if (getAgentAdapter(kind).acp === null) return null;
+  return kind === "claude" || kind === "codex" ? kind : null;
+}
+
+function conversationProvider(agent: AgentChatAgent): WorktreeConversationMeta["provider"] {
+  return agent === "claude" ? "claudeCode" : "codexAppServer";
+}
+
+export async function resolveAcpWorktreeTarget(input: {
+  worktreeId: string;
+  agent: AgentChatAgent;
+  worktreePath: string;
+  gitDir: string;
+  profiles: Record<string, ProfileConfig>;
+}): Promise<WorktreeConversationResult<AcpWorktreeTarget>> {
+  const meta = await readWorktreeMeta(input.gitDir);
+  if (!meta) return err(409, "Worktree metadata is missing");
+  const profile = input.profiles[meta.profile];
+  if (!profile) return err(409, `Profile is missing: ${meta.profile}`);
+  const launch = await buildHostAgentLaunchContext({ meta, profile, worktreePath: input.worktreePath });
+  if (!launch) return err(409, "Chat over ACP is only available for host-runtime worktrees");
+
+  const adapter = getAgentAdapter(input.agent);
+  if (!adapter.acp) return err(409, `${adapter.label} has no ACP adapter`);
+  // The same session id as the TUI (D2): the one saved for the worktree, else the newest on disk.
+  const saved =
+    meta.conversation?.provider === conversationProvider(input.agent) ? conversationSessionId(meta.conversation) : null;
+  const sessionId = saved ?? (await adapter.listSessionIds(input.worktreePath))[0] ?? null;
+
+  return ok({
+    worktreeId: input.worktreeId,
+    agent: input.agent,
+    agentBinary: adapter.binary,
+    spec: adapter.acp,
+    cwd: input.worktreePath,
+    gitDir: input.gitDir,
+    env: launch.env,
+    systemPrompt: launch.systemPrompt,
+    yolo: launch.yolo,
+    sessionId,
+  });
+}
+
+/** Record the session as the worktree's conversation, so a switch to the TUI resumes it. */
+export async function saveAcpSessionId(target: AcpWorktreeTarget, sessionId: string, now: Date): Promise<void> {
+  const meta = await readWorktreeMeta(target.gitDir);
+  if (!meta) return;
+  const base = { conversationId: sessionId, cwd: target.cwd, lastSeenAt: now.toISOString() };
+  const conversation: WorktreeConversationMeta =
+    target.agent === "claude"
+      ? { ...base, provider: "claudeCode", sessionId }
+      : { ...base, provider: "codexAppServer", threadId: sessionId };
+  await writeWorktreeMeta(target.gitDir, { ...meta, conversation });
+}
+
+function parseTurnMarker(raw: unknown): AcpTurnMarker | null {
+  if (!isRecord(raw)) return null;
+  const { sessionId, turnId, startedAt } = raw;
+  return typeof sessionId === "string" && typeof turnId === "string" && typeof startedAt === "string"
+    ? { sessionId, turnId, startedAt }
+    : null;
+}
+
+/** Turn markers in the worktree's webmux storage (`<gitDir>/webmux/acp-turn.json`), so they survive a restart. */
+export const fileTurnMarkers: AcpTurnMarkerStore = {
+  async read(gitDir) {
+    const file = Bun.file(getWorktreeStoragePaths(gitDir).acpTurnPath);
+    return (await file.exists()) ? parseTurnMarker(await file.json().catch(() => null)) : null;
+  },
+  async write(gitDir, marker) {
+    const { acpTurnPath } = await ensureWorktreeStorageDirs(gitDir);
+    await Bun.write(acpTurnPath, JSON.stringify(marker) + "\n");
+  },
+  async clear(gitDir) {
+    await rm(getWorktreeStoragePaths(gitDir).acpTurnPath, { force: true });
+  },
+};

@@ -7,6 +7,7 @@ import type { ReconcileOptions } from "./services/reconciliation-service";
 import type { ProjectSnapshot } from "./domain/model";
 import type { WebmuxRuntime } from "./runtime";
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
+import { createAgentChatSocket } from "./sockets/agent-chat-socket";
 import { createAgentsSocket } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import { createProjectRoutes } from "./routes/project-routes";
@@ -21,6 +22,7 @@ import {
   openGuardedWorktree,
   loadWorktreeConversation,
   readProjectWorktrees,
+  resolveAcpRouteWorktree,
   resolveRouteWorktree,
   resolveTerminalWorktree,
   type ProjectAppDeps,
@@ -37,10 +39,13 @@ export interface ProjectApp {
   readWorktrees(reconcileOptions?: ReconcileOptions): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">>;
   startLight(): void;
   stopLight(): void;
+  /** The project stops being served: stop its ACP sessions. */
+  dispose(): void;
 }
 
 export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string, deps: ProjectAppDeps): ProjectApp {
   const ctx = createProjectContext(runtime, instancePrefix, deps);
+  const stopAcpShutdown = deps.acpAdapters?.onShutdown(() => ctx.acpSessions.shutdown()) ?? ((): void => {});
   const background = createProjectBackgroundService({
     ...ctx,
     listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),
@@ -73,12 +78,27 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     claudeStream: ctx.claudeConversationStreamService,
   });
 
+  const agentChatSocket = createAgentChatSocket({
+    prefix: instancePrefix,
+    resolve: async (id) => {
+      try {
+        return await resolveAcpRouteWorktree(ctx, id);
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    attach: (worktreeId) => ctx.acpSessions.attach(worktreeId),
+    snapshot: (worktreeId) => ctx.acpSessions.snapshot(worktreeId),
+    subscribe: (worktreeId, listener) => ctx.acpSessions.subscribe(worktreeId, listener),
+  });
+
   return {
     prefix: instancePrefix,
     routes: mergeRoutes(
       {
         [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,
         [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
+        [projectApiPaths.streamAgentChat]: agentChatSocket.upgrade,
       },
       createProjectRoutes(ctx, background),
       createWorktreeRoutes(ctx),
@@ -87,9 +107,17 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       createIntegrationRoutes(ctx, background),
       createAgentsRoutes(ctx),
     ),
-    wsHandlers: composeWsHandlers({ terminal: terminalSocket.handlers, agents: agentsSocket.handlers }),
+    wsHandlers: composeWsHandlers({
+      terminal: terminalSocket.handlers,
+      agents: agentsSocket.handlers,
+      chat: agentChatSocket.handlers,
+    }),
     readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),
     startLight: background.start,
     stopLight: background.stop,
+    dispose: () => {
+      stopAcpShutdown();
+      void ctx.acpSessions.shutdown();
+    },
   };
 }

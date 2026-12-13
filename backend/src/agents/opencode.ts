@@ -171,6 +171,7 @@ export const opencodeAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: null,
+  acp: null,
   supportsPinnedSessionId: false,
   buildCommand: buildOpencodeInvocation,
   generatedArtifactExcludes: [".opencode/plugin/webmux.js", ".opencode/webmux-sessions.jsonl"],

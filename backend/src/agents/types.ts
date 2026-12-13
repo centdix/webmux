@@ -45,6 +45,21 @@ export interface AgentSandboxSpec {
   authEnv: readonly string[];
 }
 
+/** How a chat session runs over ACP (`WEBMUX_ACP=1`): the pinned adapter package, launched
+ *  from node_modules and pointed at the agent CLI on the PATH, so chat and TUI share one binary. */
+export interface AgentAcpSpec {
+  /** npm package of the adapter, a pinned backend dependency. */
+  adapterPackage: string;
+  /** The package's bin entry, relative to the package root. */
+  adapterEntry: string;
+  /** Env var the adapter reads the agent CLI path from. */
+  cliPathEnv: string;
+  /** Lowest CLI version the adapter accepts, or null when it has no floor. */
+  minCliVersion: string | null;
+  /** The advertised `mode` value a yolo profile starts in. */
+  yoloMode: string;
+}
+
 /** Everything that differs between built-in agents lives behind this interface, one
  *  implementation per file in this directory. Register a new one in `./index.ts`. */
 export interface AgentAdapter {
@@ -56,6 +71,8 @@ export interface AgentAdapter {
   capabilities: AgentCapabilities;
   /** Conversation backend the dashboard chat runs on, or null when the agent has none. */
   chatProvider: "claude" | "codex" | null;
+  /** Chat over ACP, or null when the agent has no ACP adapter. */
+  acp: AgentAcpSpec | null;
   /** Whether a forked child can be launched with a session id we generate (see `pinSessionId`). */
   supportsPinnedSessionId: boolean;
   /** Shell command that launches the agent (without the runtime bootstrap). */

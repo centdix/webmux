@@ -33,6 +33,7 @@ function fakeApp(prefix: string): ProjectApp {
     readWorktrees: async () => ({ worktrees: [], pendingCreations: [] }),
     startLight: (): void => {},
     stopLight: (): void => {},
+    dispose: (): void => {},
   };
 }
 

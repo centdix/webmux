@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectApiPaths, projectContract } from "@webmux/api-contract";
+import { AcpAdapterRegistry } from "../adapters/acp-process";
 import { BunPortProbe, canBind } from "../adapters/port-probe";
 import { createPortRegistry } from "../adapters/port-registry";
 import { createProjectApp } from "../project-app";
@@ -19,7 +20,7 @@ describe("createProjectApp", () => {
     await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  async function makeApp() {
+  async function makeApp(options: { acp?: boolean } = {}) {
     const projectDir = await mkdtemp(join(tmpdir(), "webmux-project-app-"));
     dirs.push(projectDir);
     Bun.spawnSync(["git", "init", "-q"], { cwd: projectDir });
@@ -47,6 +48,7 @@ describe("createProjectApp", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      acpAdapters: options.acp ? new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")) : null,
     });
     return { runtime, routes };
   }
@@ -83,6 +85,37 @@ describe("createProjectApp", () => {
       expect(await response.json()).toMatchObject({ label: "app", port: expect.any(Number) });
     } finally {
       await server.stop(true);
+    }
+  });
+
+  it("serves the ACP chat routes only for worktrees chatting over ACP (WEBMUX_ACP on, host claude/codex)", async () => {
+    for (const acp of [false, true]) {
+      const { runtime, routes } = await makeApp({ acp });
+      runtime.projectRuntime.upsertWorktree({
+        worktreeId: "wt-chat",
+        branch: "feat",
+        path: "/tmp/wt-chat",
+        profile: "default",
+        agentName: "claude",
+      });
+      runtime.projectRuntime.upsertWorktree({
+        worktreeId: "wt-pi",
+        branch: "pi",
+        path: "/tmp/wt-pi",
+        profile: "default",
+        agentName: "pi",
+      });
+      const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
+      try {
+        const cancel = (id: string): Promise<Response> =>
+          fetch(`http://localhost:${server.port}/agents/worktrees/${id}/chat/cancel`, { method: "POST" });
+        const chat = await cancel("wt-chat");
+        expect(chat.status).toBe(acp ? 200 : 409);
+        if (acp) expect(await chat.json()).toEqual({ cancelled: false });
+        expect((await cancel("wt-pi")).status).toBe(409);
+      } finally {
+        await server.stop(true);
+      }
     }
   });
 });
