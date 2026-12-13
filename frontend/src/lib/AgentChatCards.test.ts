@@ -31,6 +31,15 @@ describe("AgentChatToolCall", () => {
     expect(container.querySelector("details")?.open).toBe(false);
   });
 
+  it("caps a huge diff instead of rendering every line", () => {
+    const newText = Array.from({ length: 5_000 }, (_, index) => `line ${index}`).join("\n");
+    const { container } = render(AgentChatToolCall, {
+      props: { item: editToolCall(2, { content: [{ type: "diff", path: "big.txt", oldText: null, newText }] }) },
+    });
+    expect(container.querySelectorAll("[data-diff-line]").length).toBeLessThanOrEqual(2_000);
+    expect(screen.getByText("3000 more lines not shown")).toBeInTheDocument();
+  });
+
   it("shows shell output with its exit code", () => {
     render(AgentChatToolCall, {
       props: {
