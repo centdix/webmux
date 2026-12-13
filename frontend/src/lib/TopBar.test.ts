@@ -456,4 +456,53 @@ describe("TopBar", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1);
   });
+
+  it("gives every top bar control the same height and radius", () => {
+    const worktree = createWorktree("feature/aligned", {
+      dirty: true,
+      services: [{ name: "web", port: 3000, running: true }],
+      prs: [
+        {
+          repo: "",
+          number: 9,
+          state: "open",
+          isDraft: false,
+          reviewDecision: "none",
+          url: "https://github.com/example/repo/pull/9",
+          updatedAt: "2026-03-23T12:00:00.000Z",
+          ciStatus: "success",
+          ciChecks: [{ name: "test", status: "success", url: null, runId: null }],
+          comments: [],
+        },
+      ],
+    });
+    render(TopBar, {
+      props: {
+        name: "feature/aligned",
+        worktree,
+        sshHost: "",
+        ide: "cursor",
+        onclose: vi.fn(),
+        onarchive: vi.fn(),
+        onremove: vi.fn(),
+        onsettings: vi.fn(),
+        onCiClick: vi.fn(),
+        onReviewsClick: vi.fn(),
+        onartifactselect: vi.fn(),
+      },
+    });
+
+    const controls = [
+      screen.getByTitle("Uncommitted changes — open diff"),
+      screen.getByTitle("Open PR #9").parentElement,
+      screen.getByTitle("Services"),
+      screen.getByTitle("Open in Cursor"),
+      screen.getByTitle("Artifacts"),
+      screen.getByTitle("Notifications"),
+      screen.getByTitle("Worktree"),
+    ];
+    for (const control of controls) {
+      expect(control).toHaveClass("h-8", "rounded-lg");
+    }
+  });
 });
