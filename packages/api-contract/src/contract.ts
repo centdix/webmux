@@ -12,6 +12,11 @@ import {
   AgentChatSnapshotSchema,
 } from "./agent-chat";
 import {
+  ActiveChatTurnsResponseSchema,
+  SetWorktreeAgentModeRequestSchema,
+  SetWorktreeAgentModeResponseSchema,
+} from "./agent-mode";
+import {
   AgentsSendMessageRequestSchema,
   AgentsUiInterruptResponseSchema,
   AgentsUiSendMessageResponseSchema,
@@ -91,6 +96,7 @@ export const hubApiPaths = {
   updateAgent: "/api/agents/:id",
   deleteAgent: "/api/agents/:id",
   validateAgent: "/api/agents/validate",
+  fetchActiveChatTurns: "/api/chat/turns",
 } as const;
 
 /** Mount point of one project's routes on the shared server. */
@@ -120,6 +126,7 @@ export const projectApiPaths = {
   answerAgentChatElicitation: "/agents/worktrees/:id/chat/elicitations/:requestId",
   setAgentChatConfigOption: "/agents/worktrees/:id/chat/config",
   streamAgentChat: "/ws/agents/worktrees/:id/chat",
+  setWorktreeAgentMode: "/agents/worktrees/:id/mode",
   fetchWorktrees: "/worktrees",
   createWorktree: "/worktrees",
   pruneWorktrees: "/worktrees/prune",
@@ -406,6 +413,16 @@ export const projectContract = c.router(
         ...commonErrorResponses,
       },
     },
+    setWorktreeAgentMode: {
+      method: "POST",
+      path: projectApiPaths.setWorktreeAgentMode,
+      pathParams: WorktreeIdParamsSchema,
+      body: SetWorktreeAgentModeRequestSchema,
+      responses: {
+        200: SetWorktreeAgentModeResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
     sendWorktreePrompt: {
       method: "POST",
       path: projectApiPaths.sendWorktreePrompt,
@@ -627,6 +644,14 @@ export const hubContract = c.router(
       responses: {
         200: AddProjectResponseSchema,
         400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchActiveChatTurns: {
+      method: "GET",
+      path: hubApiPaths.fetchActiveChatTurns,
+      responses: {
+        200: ActiveChatTurnsResponseSchema,
         500: ErrorResponseSchema,
       },
     },

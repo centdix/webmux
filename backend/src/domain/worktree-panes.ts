@@ -49,6 +49,14 @@ export function findAgentSlot(panes: WindowPane[], agentLabel: string): WindowPa
   return panes.find((pane) => pane.label === agentLabel) ?? panes.find((pane) => pane.index === 0) ?? panes[0];
 }
 
+/** The pane new `webmux pane add` panes open right of: the agent slot, or in chat mode (`agentLabel` null,
+ *  no agent slot, D7) the window's first profile pane, else its first pane. */
+export function findPaneAnchor(panes: WindowPane[], agentLabel: string | null): WindowPane | undefined {
+  if (agentLabel !== null) return findAgentSlot(panes, agentLabel);
+  const byIndex = [...panes].sort((a, b) => a.index - b.index);
+  return byIndex.find(isProfilePane) ?? byIndex[0];
+}
+
 /** Labels `add` and `rm` refuse: the profile's pane ids, and any labelled pane `add` did not start. */
 export function reservedPaneLabels(panes: WindowPane[], profilePaneIds: string[]): Set<string> {
   return new Set([...profilePaneIds, ...panes.filter(isProfilePane).map((pane) => pane.label)]);
@@ -67,7 +75,7 @@ function rightmostColumn(panes: WindowPane[]): WindowPane[] {
   return panes.filter((pane) => pane.left === left).sort((a, b) => a.top - b.top);
 }
 
-/** Where a new pane goes: a column right of the agent slot, opened at {@link NEW_COLUMN_SIZE_PCT}
+/** Where a new pane goes: a column right of the anchor (see {@link findPaneAnchor}), opened at {@link NEW_COLUMN_SIZE_PCT}
  *  of its width, then stacked under the column's bottom pane. */
 export function planPanePlacement(
   panes: WindowPane[],

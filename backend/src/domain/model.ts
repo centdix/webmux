@@ -1,3 +1,4 @@
+import type { AgentMode } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "./config";
 
 export const WORKTREE_META_SCHEMA_VERSION = 1;
@@ -79,6 +80,8 @@ export interface WorktreeMeta {
   activeTabId?: string;
   /** Monotonic fork numbering, never reused: deleting Fork 2 still yields Fork 4 next. */
   forkCounter?: number;
+  /** How the root agent runs. Absent on worktrees created before modes existed, which run their TUI: terminal. */
+  agentMode?: AgentMode;
 }
 
 export const ROOT_TAB_ID = "root";
@@ -261,6 +264,8 @@ export interface ManagedWorktreeRuntimeState {
   agentTerminalStale: boolean;
   tabs: WorktreeTab[];
   activeTabId: string | null;
+  /** The mode stored in the worktree's meta; the effective one also needs the agent to chat (`effectiveAgentMode`). */
+  agentMode: AgentMode;
   git: GitWorktreeRuntimeState;
   session: SessionRuntimeState;
   agent: AgentRuntimeState;
@@ -304,6 +309,9 @@ export interface WorktreeSnapshot {
   oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
+  /** null when the worktree cannot chat over ACP at all. */
+  agentMode: AgentMode | null;
+  agentWaiting: boolean;
 }
 
 export interface ProjectSnapshot {

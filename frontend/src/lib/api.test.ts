@@ -135,6 +135,8 @@ function snapshot(branch: string): ProjectWorktreeSnapshot {
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: "terminal",
+    agentWaiting: false,
     mux: false,
     dirty: false,
     unpushed: false,

@@ -41,6 +41,8 @@ export interface ProjectApp {
   stopLight(): void;
   /** The project stops being served: stop its ACP sessions. */
   dispose(): void;
+  /** The worktrees with a chat turn in flight, which a server restart would cut (D4). */
+  activeChatTurns(): Array<{ worktreeId: string; branch: string; waiting: boolean }>;
 }
 
 export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string, deps: ProjectAppDeps): ProjectApp {
@@ -115,6 +117,11 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),
     startLight: background.start,
     stopLight: background.stop,
+    activeChatTurns: () =>
+      ctx.acpSessions.activeTurns().map((turn) => ({
+        ...turn,
+        branch: ctx.projectRuntime.getWorktree(turn.worktreeId)?.branch ?? turn.worktreeId,
+      })),
     dispose: () => {
       stopAcpShutdown();
       void ctx.acpSessions.shutdown();

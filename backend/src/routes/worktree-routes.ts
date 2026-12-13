@@ -7,6 +7,7 @@ import {
   SendWorktreePromptRequestSchema,
   SetWorktreeArchivedRequestSchema,
   SetWorktreeLabelRequestSchema,
+  SetWorktreeAgentModeRequestSchema,
   SetWorktreeProfileRequestSchema,
   WorktreeTabParamsSchema,
 } from "@webmux/api-contract";
@@ -16,7 +17,7 @@ import { paramsRoute, route, worktreeRoute, type ProjectRoutes } from "../api-ro
 import { parseJsonBody, parseOptionalJsonBody } from "../api-validation";
 import type { WorktreeSnapshot } from "../domain/model";
 import { isValidBranchName } from "../domain/policies";
-import { errorResponse, jsonResponse } from "../lib/http";
+import { errorResponse, jsonResponse, resultResponse } from "../lib/http";
 import { log } from "../lib/log";
 import {
   ensureCreateTargetNotBusy,
@@ -24,6 +25,7 @@ import {
   resolveIdleRouteWorktree,
   resolveRouteWorktree,
   resolveTerminalWorktree,
+  resolveWorktreeAcpAgent,
   type ProjectContext,
 } from "../project-context";
 import { resolveAgentTerminalSubmitDelayMs } from "../services/agent-chat-service";
@@ -84,6 +86,18 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     return withRouteTabGuard(id, async ({ worktreeId }) => {
       await lifecycleService.refreshAgentTerminal(worktreeId);
       return jsonResponse({ ok: true });
+    });
+  }
+
+  async function apiSetWorktreeAgentMode(id: string, req: Request): Promise<Response> {
+    const parsed = await parseJsonBody(req, SetWorktreeAgentModeRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const { mode, interrupt = false } = parsed.data;
+    return withRouteTabGuard(id, async ({ worktreeId, branch }) => {
+      log.info(`[worktree:mode] branch=${branch} mode=${mode} interrupt=${interrupt}`);
+      const result = await lifecycleService.setAgentMode(worktreeId, mode, { interrupt });
+      if (result.changed) await disarmOneshotIfArmed(ctx, worktreeId, "agent-mode-switch");
+      return jsonResponse(result);
     });
   }
 
@@ -158,6 +172,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       ...(body.source ? { source: body.source } : {}),
       ...(oneshot ? { oneshot } : {}),
       ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
+      ...(body.agentMode ? { agentMode: body.agentMode } : {}),
     });
     log.info(
       `[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`,
@@ -311,6 +326,11 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     const { text, preamble } = parsed.data;
     log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
     await disarmOneshotIfArmed(ctx, worktreeId, "send-prompt");
+    // Chat mode has no agent pane to type into: the prompt is a turn of the ACP session (D8).
+    if (resolveWorktreeAcpAgent(ctx, worktreeId)) {
+      const sent = await ctx.acpSessions.send(worktreeId, preamble ? `${preamble}\n\n${text}` : text);
+      return resultResponse(sent, () => ({ ok: true }));
+    }
     const terminalWorktree = await resolveTerminalWorktree(ctx, worktreeId);
     const result = await sendTerminalPrompt(
       terminalWorktree.worktreeId,
@@ -363,6 +383,10 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
 
     [projectApiPaths.setWorktreeProfile]: {
       PUT: worktreeRoute("PUT", projectApiPaths.setWorktreeProfile, apiSetWorktreeProfile),
+    },
+
+    [projectApiPaths.setWorktreeAgentMode]: {
+      POST: worktreeRoute("POST", projectApiPaths.setWorktreeAgentMode, apiSetWorktreeAgentMode),
     },
 
     [projectApiPaths.sendWorktreePrompt]: {

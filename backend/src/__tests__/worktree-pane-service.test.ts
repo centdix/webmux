@@ -55,6 +55,18 @@ class FakePaneTmux implements TmuxPaneGateway {
     return this.panes?.map((entry) => ({ ...entry })) ?? null;
   }
 
+  async createIdleWindow(opts: {
+    sessionName: string;
+    windowName: string;
+    worktreeId: string;
+    cwd: string;
+  }): Promise<string> {
+    this.calls.push(`window ${opts.sessionName}:${opts.windowName} ${opts.worktreeId} ${opts.cwd}`);
+    const paneId = `%${this.nextId++}`;
+    this.panes = [pane({ paneId })];
+    return paneId;
+  }
+
   async splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string> {
     this.calls.push(`split ${opts.target} ${opts.split}${opts.sizePct ? ` ${opts.sizePct}%` : ""}`);
     const paneId = `%${this.nextId++}`;
@@ -90,6 +102,8 @@ class FakePaneTmux implements TmuxPaneGateway {
   async killPane(target: string): Promise<void> {
     this.calls.push(`kill ${target}`);
     if (this.panes) this.panes = this.panes.filter((entry) => entry.paneId !== target);
+    // tmux closes a window with its last pane.
+    if (this.panes?.length === 0) this.panes = null;
   }
 }
 
@@ -113,8 +127,11 @@ function makeDeps(
 }
 
 const hostWorktree: PaneWorktree = {
+  worktreeId: "wt-feature",
   branch: "feature",
   path: "/wt/feature",
+  sessionName: "wm-repo-12345678",
+  windowName: "wm-feature",
   windowTarget: WINDOW,
   runtime: "host",
   profilePaneIds: ["agent", "shell"],
@@ -363,6 +380,55 @@ describe("removeWorktreePane", () => {
   });
 });
 
+describe("panes of a chat-mode worktree", () => {
+  const chatWorktree: PaneWorktree = { ...hostWorktree, profilePaneIds: ["agent"], agentPaneId: null };
+
+  it("lists no pane while the worktree has no window", async () => {
+    expect(await listWorktreePanes(makeDeps(new FakePaneTmux(null)), chatWorktree)).toEqual({
+      ok: true,
+      data: { panes: [] },
+    });
+  });
+
+  it("creates the window with the first pane, then opens the next one right of it", async () => {
+    const tmux = new FakePaneTmux(null);
+    const deps = makeDeps(tmux);
+
+    const first = await addWorktreePane(deps, chatWorktree, { label: "web", command: "bun run dev" });
+    const second = await addWorktreePane(deps, chatWorktree, { label: "api", command: "bun run api" });
+
+    expect(first).toMatchObject({ ok: true, data: { label: "web", paneId: "%10", running: true } });
+    expect(second).toMatchObject({ ok: true, data: { label: "api", paneId: "%11" } });
+    expect(tmux.calls.filter((call) => !call.startsWith("capture"))).toEqual([
+      "window wm-repo-12345678:wm-feature wt-feature /wt/feature",
+      "split %10 right 35%",
+    ]);
+  });
+
+  it("anchors new panes on the profile's other panes, which stay without the agent", async () => {
+    const tmux = new FakePaneTmux([pane({ paneId: "%1", label: "shell" })]);
+    await addWorktreePane(
+      makeDeps(tmux),
+      { ...chatWorktree, profilePaneIds: ["agent", "shell"] },
+      {
+        label: "web",
+        command: "x",
+      },
+    );
+    expect(tmux.calls[0]).toBe("split %1 right 35%");
+  });
+
+  it("closes the window with its last pane", async () => {
+    const tmux = new FakePaneTmux(null);
+    const deps = makeDeps(tmux);
+    await addWorktreePane(deps, chatWorktree, { label: "web", command: "x" });
+
+    expect(await removeWorktreePane(deps, chatWorktree, "web")).toMatchObject({ ok: true });
+    expect(tmux.panes).toBeNull();
+    expect(await listWorktreePanes(deps, chatWorktree)).toEqual({ ok: true, data: { panes: [] } });
+  });
+});
+
 const isolatedTmuxScriptPath = new URL("../../../scripts/run-with-isolated-tmux.sh", import.meta.url).pathname;
 
 describe("worktree panes on a real tmux server", () => {
@@ -391,7 +457,7 @@ describe("worktree panes on a real tmux server", () => {
         "  terminateProcessGroup: (pgid: number) => terminateProcessGroup(pgid, { graceMs: 1000 }),",
         "  sleep: (ms: number) => Bun.sleep(ms),",
         "};",
-        'const worktree = { branch: "feature", path: worktreePath, windowTarget: "svc:=wm-feature", runtime: "host" as const, profilePaneIds: ["agent"], agentPaneId: "agent" };',
+        'const worktree = { worktreeId: "wt-feature", branch: "feature", path: worktreePath, sessionName: "svc", windowName: "wm-feature", windowTarget: "svc:=wm-feature", runtime: "host" as const, profilePaneIds: ["agent"], agentPaneId: "agent" };',
         "const added = [];",
         'for (const label of ["a", "b", "c", "d", "e"]) {',
         "  added.push(await panes.addWorktreePane(deps, worktree, { label, command: 'echo \"$WEBMUX_TEST_VALUE\"; sleep 1000 & sleep 1000' }));",
@@ -436,6 +502,67 @@ describe("worktree panes on a real tmux server", () => {
       expect(result.groupLeft).toBe("");
       expect(result.crashed).toMatchObject({ ok: true, data: { running: false, exitCode: 7, lines: ["oops"] } });
       expect(result.after).toEqual(["agent", "b", "c", "d", "e"]);
+    } finally {
+      await rm(testRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+describe("chat-mode worktree panes on a real tmux server", () => {
+  it("creates the worktree's window with its first pane and closes it with its last", async () => {
+    const testRoot = await mkdtemp(join(tmpdir(), "webmux-pane-chat-"));
+    const worktreePath = join(testRoot, "wt");
+    const runnerPath = join(testRoot, "runner.ts");
+    await mkdir(worktreePath, { recursive: true });
+    await Bun.write(join(worktreePath, "runtime.env"), "");
+    const moduleUrl = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
+    await Bun.write(
+      runnerPath,
+      [
+        `import { BunTmuxGateway } from ${moduleUrl("../adapters/tmux.ts")};`,
+        `import { terminateProcessGroup } from ${moduleUrl("../lib/process.ts")};`,
+        `import * as panes from ${moduleUrl("../services/worktree-pane-service.ts")};`,
+        "const worktreePath = process.argv[2];",
+        "const gateway = new BunTmuxGateway();",
+        "const deps = {",
+        "  tmux: gateway,",
+        "  runtimeEnvPath: async (path: string) => `${path}/runtime.env`,",
+        "  findContainer: async () => null,",
+        "  terminateProcessGroup: (pgid: number) => terminateProcessGroup(pgid, { graceMs: 1000 }),",
+        "  sleep: (ms: number) => Bun.sleep(ms),",
+        "};",
+        'const worktree = { worktreeId: "wt-feature", branch: "feature", path: worktreePath, sessionName: "svc", windowName: "wm-feature", windowTarget: "svc:=wm-feature", runtime: "host" as const, profilePaneIds: ["agent"], agentPaneId: null };',
+        "const before = await panes.listWorktreePanes(deps, worktree);",
+        'const a = await panes.addWorktreePane(deps, worktree, { label: "a", command: "sleep 1000" });',
+        'const b = await panes.addWorktreePane(deps, worktree, { label: "b", command: "sleep 1000" });',
+        'const during = ((await gateway.listPanes("svc:=wm-feature")) ?? []).map((pane) => pane.label);',
+        'const show = (option: string) => Bun.spawnSync(["tmux", "show-options", "-wqv", "-t", "svc:=wm-feature", option]).stdout.toString().trim();',
+        'const options = { worktreeId: show("@wm_worktree_id"), role: show("@wm_window_role") };',
+        'await panes.removeWorktreePane(deps, worktree, "a");',
+        'await panes.removeWorktreePane(deps, worktree, "b");',
+        'const after = await gateway.listPanes("svc:=wm-feature");',
+        'const sessionLeft = Bun.spawnSync(["tmux", "has-session", "-t", "svc"]).exitCode === 0;',
+        "console.log(JSON.stringify({ before, a: a.ok, b: b.ok, during, options, after, sessionLeft }));",
+      ].join("\n"),
+    );
+
+    try {
+      const proc = Bun.spawnSync(["bash", isolatedTmuxScriptPath, "bun", runnerPath, worktreePath], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+      const result = JSON.parse(proc.stdout.toString().trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
+
+      expect(result).toEqual({
+        before: { ok: true, data: { panes: [] } },
+        a: true,
+        b: true,
+        during: ["a", "b"],
+        options: { worktreeId: "wt-feature", role: "main" },
+        after: null,
+        sessionLeft: true,
+      });
     } finally {
       await rm(testRoot, { recursive: true, force: true });
     }

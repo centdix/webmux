@@ -103,6 +103,8 @@ function typedSnapshot(branch: string, overrides: Partial<ProjectWorktreeSnapsho
     oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
+    agentMode: "terminal",
+    agentWaiting: false,
     ...overrides,
   };
 }
@@ -252,6 +254,7 @@ describe("formatWorktreeDetails", () => {
       "baseBranch\t-",
       "profile\tdefault",
       "agentName\tcodex",
+      "agentMode\tterminal",
       "dirty\ttrue",
       "unpushed\tfalse",
       "archived\tfalse",

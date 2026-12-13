@@ -188,6 +188,8 @@ function makeWorktree(): WorktreeSnapshot {
     agentName: "codex",
     agentLabel: "Codex",
     agentTerminalStale: false,
+    agentMode: "terminal",
+    agentWaiting: false,
     mux: true,
     dirty: false,
     unpushed: false,

@@ -261,6 +261,38 @@ export class AcpSessionService {
     return ok(this.buildSessionState(session));
   }
 
+  /** Whether the worktree's session has a turn in flight, and waits for an approval or an answer; null
+   *  when the worktree has no session. */
+  activity(worktreeId: string): { running: boolean; waiting: boolean } | null {
+    const session = this.sessions.get(worktreeId);
+    return session ? { running: session.turnId !== null, waiting: session.pending.size > 0 } : null;
+  }
+
+  /** The worktrees with a chat turn in flight, which a server restart would cut (D4). */
+  activeTurns(): Array<{ worktreeId: string; waiting: boolean }> {
+    return [...this.sessions.values()]
+      .filter((session) => session.turnId !== null)
+      .map((session) => ({ worktreeId: session.target.worktreeId, waiting: session.pending.size > 0 }));
+  }
+
+  /** Stop the worktree's session for good (mode switch, close, remove): cancel the turn in flight, kill the
+   *  adapter's process group and wait for it to exit, then forget the session. The turn was stopped on
+   *  purpose, so it is not shown as interrupted on the next load. */
+  async stop(worktreeId: string): Promise<void> {
+    const session = this.sessions.get(worktreeId);
+    if (!session) return;
+    // A start in progress would otherwise attach a new adapter to the forgotten session.
+    if (session.starting) await session.starting;
+    this.sessions.delete(worktreeId);
+    const { adapter, sessionId } = session;
+    if (adapter && sessionId && session.turnId !== null) {
+      await adapter.agent.notify("session/cancel", { sessionId }).catch(() => {});
+    }
+    session.turnId = null;
+    await this.stopAdapter(session, "stopped", null);
+    await this.deps.turnMarkers.clear(session.target.gitDir);
+  }
+
   /** Server shutdown: cancel the turns in flight, kill every adapter. Turn markers are kept,
    *  so after the restart the chat shows the turn as interrupted (D4). */
   async shutdown(): Promise<void> {

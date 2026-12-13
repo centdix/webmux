@@ -11,7 +11,7 @@ import type { RuntimeKind } from "../domain/config";
 import { isValidPortLabel } from "../domain/port-registrations";
 import {
   decideAddPane,
-  findAgentSlot,
+  findPaneAnchor,
   isProfilePane,
   lastOutputLines,
   paneCommandLabel,
@@ -32,14 +32,19 @@ const STARTUP_CHECK_MS = 1000;
 
 /** The worktree a `webmux pane` call targets. */
 export interface PaneWorktree {
+  worktreeId: string;
   branch: string;
   path: string;
-  /** The worktree's tmux window, which exists only while the worktree is open. */
+  /** The worktree's tmux window: in terminal mode it exists only while the worktree is open; in chat mode
+   *  only while it holds a pane (D7), so `add` creates it. */
+  sessionName: string;
+  windowName: string;
   windowTarget: string;
   runtime: RuntimeKind;
-  /** Pane ids of the worktree's profile layout, and which one is the agent. */
+  /** Pane ids of the worktree's profile layout, and which one is the agent; null in chat mode, which has
+   *  no agent pane. */
   profilePaneIds: string[];
-  agentPaneId: string;
+  agentPaneId: string | null;
 }
 
 export interface WorktreePaneServiceDeps {
@@ -63,20 +68,22 @@ const fail = (error: string, status: number): { ok: false; error: string; status
 /** add, then rm, of one label must not interleave, nor two adds picking the same column slot. */
 const serializePaneChanges = createKeyedSerializer();
 
+/** The window's panes and the anchor new panes open next to. In chat mode a missing window is an empty one
+ *  (anchor undefined): `add` creates it. In terminal mode it means the worktree is closed: 409. */
 async function readWindowPanes(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
-): Promise<PaneResult<{ windowTarget: string; panes: WindowPane[]; agentSlot: WindowPane }>> {
+): Promise<PaneResult<{ windowTarget: string; panes: WindowPane[]; anchor: WindowPane | undefined }>> {
   const { windowTarget } = worktree;
   const panes = await deps.tmux.listPanes(windowTarget);
-  const agentSlot = panes ? findAgentSlot(panes, worktree.agentPaneId) : undefined;
-  if (!panes || !agentSlot) {
+  const anchor = panes ? findPaneAnchor(panes, worktree.agentPaneId) : undefined;
+  if (worktree.agentPaneId !== null && (!panes || !anchor)) {
     return fail(
       `Worktree ${worktree.branch} has no open tmux window; open it with: webmux open --no-focus ${worktree.branch}`,
       409,
     );
   }
-  return { ok: true, data: { windowTarget, panes, agentSlot } };
+  return { ok: true, data: { windowTarget, panes: panes ?? [], anchor } };
 }
 
 function toPaneView(pane: LabelledPane): WorktreePane {
@@ -164,7 +171,7 @@ export async function addWorktreePane(
   const started = await serializePaneChanges(worktree.path, async (): Promise<PaneResult<string>> => {
     const window = await readWindowPanes(deps, worktree);
     if (!window.ok) return window;
-    const { windowTarget, panes, agentSlot } = window.data;
+    const { windowTarget, panes, anchor } = window.data;
     const decision = decideAddPane(panes, label, reservedPaneLabels(panes, worktree.profilePaneIds));
     if (decision.kind === "reserved")
       return fail(`"${label}" is a pane of the worktree's profile; pick another label`, 409);
@@ -178,8 +185,16 @@ export async function addWorktreePane(
     let placement: PanePlacement | null = null;
     if (decision.kind === "replace") {
       paneId = decision.pane.paneId;
+    } else if (!anchor) {
+      // A chat-mode worktree with no pane yet: its window is created with this one (D7).
+      paneId = await deps.tmux.createIdleWindow({
+        sessionName: worktree.sessionName,
+        windowName: worktree.windowName,
+        worktreeId: worktree.worktreeId,
+        cwd: worktree.path,
+      });
     } else {
-      const planned = planPanePlacement(panes, agentSlot);
+      const planned = planPanePlacement(panes, anchor);
       if (!planned.ok) return fail(planned.error, 409);
       placement = planned.data;
       try {
@@ -238,6 +253,7 @@ export async function removeWorktreePane(
 
     // A dead pane's pid may since have been reused by an unrelated process group.
     const stopped = pane.dead ? true : await deps.terminateProcessGroup(pane.pid);
+    // The last pane takes the window with it, as chat mode wants (D7); terminal mode always keeps the agent's.
     await deps.tmux.killPane(pane.paneId);
     log.info(`[pane] rm label=${label} paneId=${pane.paneId} processesLeft=${!stopped}`);
     return { ok: true, data: { removed: label, processesLeft: !stopped } };

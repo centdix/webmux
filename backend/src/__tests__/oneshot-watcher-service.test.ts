@@ -40,6 +40,7 @@ function makeWorktree(overrides: {
     oneshot: overrides.oneshot ?? null,
     oneshotOutcome: null,
     agentTerminalStale: false,
+    agentMode: "terminal",
     git: { exists: true, branch: overrides.branch, dirty: false, aheadCount: 0, currentCommit: null },
     session: { exists: overrides.sessionExists ?? true, sessionName: null, windowName: overrides.branch, paneCount: 1 },
     agent: {

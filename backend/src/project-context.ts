@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { TmuxTarget } from "@webmux/api-contract";
-import type { AgentChatAgent } from "@webmux/api-contract";
+import type { AgentChatAgent, AgentMode } from "@webmux/api-contract";
 import { type AcpAdapterLauncher, type AcpAdapterRegistry, createAcpAdapterLauncher } from "./adapters/acp-process";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient } from "./adapters/codex-app-server";
@@ -141,15 +141,43 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     }),
     acpSessions,
   };
+  runtime.lifecycleService.bindAgentChat({
+    canChat: (agent, profile) =>
+      resolveAcpChatAgent({ enabled: deps.acpAdapters !== null, agent, runtime: profile.runtime }) !== null,
+    isRunning: (worktreeId) => acpSessions.activity(worktreeId)?.running === true,
+    stop: (worktreeId) => acpSessions.stop(worktreeId),
+    startTurn: (worktreeId, text) => {
+      void acpSessions.send(worktreeId, text).then(
+        (sent) => {
+          if (!sent.ok) log.warn(`[acp] worktreeId=${worktreeId} first turn not sent: ${sent.error}`);
+        },
+        (error: unknown) => {
+          log.error(
+            `[acp] worktreeId=${worktreeId} first turn failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+    },
+  });
   return ctx;
 }
 
 const acpDisabledLauncher: AcpAdapterLauncher = async () => ({ ok: false, error: "Chat over ACP is off" });
 
-/** The ACP agent a worktree's chat runs on, or null when it does not chat over ACP (see `resolveAcpChatAgent`). */
+/** The ACP agent a worktree's chat runs on, or null when the worktree is not in chat mode (its stored
+ *  `agentMode`, as long as the agent can chat: see `resolveAcpChatAgent` and `effectiveAgentMode`). */
 export function resolveWorktreeAcpAgent(ctx: ProjectContext, worktreeId: string): AgentChatAgent | null {
   const state = ctx.projectRuntime.getWorktree(worktreeId);
-  if (!state?.agentName) return null;
+  return state?.agentMode === "chat" ? resolveCapableAcpAgent(ctx, state) : null;
+}
+
+type AgentModeContext = Pick<ProjectContext, "projectRuntime" | "acpAdapters" | "customAgents" | "config"> & {
+  acpSessions: Pick<AcpSessionService, "activity">;
+};
+
+/** The ACP agent the worktree could chat with, whatever its mode; null when it cannot chat at all. */
+function resolveCapableAcpAgent(ctx: AgentModeContext, state: ManagedWorktreeRuntimeState): AgentChatAgent | null {
+  if (!state.agentName) return null;
   return resolveAcpChatAgent({
     enabled: ctx.acpAdapters !== null,
     agent: getAgentDefinition(ctx.customAgents.list(), state.agentName),
@@ -173,7 +201,20 @@ async function resolveContextAcpTarget(
   });
 }
 
-export const ACP_CHAT_OFF_MESSAGE = "This worktree does not chat over ACP (WEBMUX_ACP=1, host Claude or Codex)";
+export const ACP_CHAT_OFF_MESSAGE =
+  "This worktree is not in chat mode (it needs WEBMUX_ACP=1, a host profile, Claude or Codex, and: webmux mode <worktree> chat)";
+
+/** How the worktree's agent runs, and whether its chat waits for an approval or an answer. */
+export function resolveWorktreeAgentMode(
+  ctx: AgentModeContext,
+  worktreeId: string,
+): { agentMode: AgentMode | null; agentWaiting: boolean } {
+  const state = ctx.projectRuntime.getWorktree(worktreeId);
+  // An armed oneshot runs its TUI unattended: no mode to pick (D6).
+  if (!state || state.oneshot || !resolveCapableAcpAgent(ctx, state)) return { agentMode: null, agentWaiting: false };
+  if (state.agentMode !== "chat") return { agentMode: "terminal", agentWaiting: false };
+  return { agentMode: "chat", agentWaiting: ctx.acpSessions.activity(worktreeId)?.waiting === true };
+}
 
 /** The route's worktree id when its chat runs over ACP; 409 otherwise. Throws like `resolveRouteWorktree`. */
 export async function resolveAcpRouteWorktree(
@@ -329,6 +370,7 @@ export async function readProjectSnapshot(
       if (!agentId) return null;
       return getAgentDefinition(customAgents.list(), agentId)?.label ?? agentId;
     },
+    findAgentMode: (worktreeId) => resolveWorktreeAgentMode(ctx, worktreeId),
   });
 }
 

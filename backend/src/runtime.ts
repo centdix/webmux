@@ -17,6 +17,7 @@ import { PortRegistrationService } from "./services/port-registration-service";
 import { ProjectRuntime } from "./services/project-runtime";
 import { ReconciliationService } from "./services/reconciliation-service";
 import { WorktreeCreationTracker } from "./services/worktree-creation-service";
+import { terminatePaneJob } from "./lib/process";
 
 export interface WebmuxRuntimeOptions {
   projectDir: string;
@@ -101,6 +102,9 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     resetAgentLifecycle: (worktreeId) => projectRuntime.resetAgentLifecycle(worktreeId),
     hooks,
     autoName,
+    agentPanes: tmux,
+    isAgentRunning: (worktreeId) => projectRuntime.getWorktree(worktreeId)?.agent.lifecycle === "running",
+    terminatePaneJob,
     onCreateProgress: (progress) => {
       worktreeCreationTracker.set(progress);
     },

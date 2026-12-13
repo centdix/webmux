@@ -25,7 +25,7 @@ function fakeRegistry(): ProjectsRegistry {
   };
 }
 
-function fakeApp(prefix: string): ProjectApp {
+function fakeApp(prefix: string, turns: ReturnType<ProjectApp["activeChatTurns"]> = []): ProjectApp {
   return {
     prefix,
     routes: {},
@@ -34,6 +34,7 @@ function fakeApp(prefix: string): ProjectApp {
     startLight: (): void => {},
     stopLight: (): void => {},
     dispose: (): void => {},
+    activeChatTurns: () => turns,
   };
 }
 
@@ -178,6 +179,21 @@ describe("hub worktree listing", () => {
     });
 
     expect(state.dashboardActivity.origin()).toBe("https://vps.tailnet.ts.net:8443");
+  });
+});
+
+describe("hub chat turns", () => {
+  it("lists the chat turns in flight of every served project", async () => {
+    Bun.spawnSync(["git", "init", "-q", tempDir]);
+    await addProject(tempDir);
+    const prefix = manager.list()[0]?.prefix ?? "";
+    state.apps.set(prefix, fakeApp(prefix, [{ worktreeId: "wt-a", branch: "feature/a", waiting: true }]));
+
+    const res = await fetch(url("/api/chat/turns"));
+
+    expect(await res.json()).toEqual({
+      turns: [{ project: prefix, worktreeId: "wt-a", branch: "feature/a", waiting: true }],
+    });
   });
 });
 

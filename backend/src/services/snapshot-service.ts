@@ -36,6 +36,9 @@ function clonePrEntry(pr: PrEntry): PrEntry {
   };
 }
 
+/** How a worktree's agent runs, and whether its chat waits for an approval or an answer. */
+type FindAgentMode = (worktreeId: string) => Pick<WorktreeSnapshot, "agentMode" | "agentWaiting">;
+
 function mapCreationSnapshot(creating: CreatingWorktreeState | null): WorktreeSnapshot["creation"] {
   return creating
     ? {
@@ -51,6 +54,7 @@ function mapWorktreeSnapshot(
   isArchived: (path: string) => boolean,
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"],
   findAgentLabel?: (agentId: string | null) => string | null,
+  findAgentMode?: FindAgentMode,
 ): WorktreeSnapshot {
   return {
     id: creating?.worktreeId ?? state.worktreeId,
@@ -79,6 +83,7 @@ function mapWorktreeSnapshot(
     oneshotOutcome: state.oneshotOutcome,
     tabs: state.tabs.map((tab) => ({ ...tab })),
     activeTabId: state.activeTabId,
+    ...(findAgentMode?.(state.worktreeId) ?? { agentMode: null, agentWaiting: false }),
   };
 }
 
@@ -115,6 +120,8 @@ function mapCreatingWorktreeSnapshot(
     oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
+    agentMode: null,
+    agentWaiting: false,
   };
 }
 
@@ -133,6 +140,7 @@ interface BuildWorktreeSnapshotsInput {
   isArchived?: (path: string) => boolean;
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"];
   findAgentLabel?: (agentId: string | null) => string | null;
+  findAgentMode?: FindAgentMode;
   now?: () => Date;
 }
 
@@ -155,7 +163,15 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
   const worktrees = runtimeWorktrees.map((state) => {
     const creating = creatingById.get(state.worktreeId) ?? creatingByPath.get(state.path) ?? null;
     if (creating) mergedCreatingIds.add(creating.worktreeId);
-    return mapWorktreeSnapshot(state, now, creating, isArchived, input.findLinearIssue, input.findAgentLabel);
+    return mapWorktreeSnapshot(
+      state,
+      now,
+      creating,
+      isArchived,
+      input.findLinearIssue,
+      input.findAgentLabel,
+      input.findAgentMode,
+    );
   });
 
   for (const creating of creatingWorktrees) {

@@ -189,6 +189,9 @@ function parseProfile(raw: unknown, fallbackRuntime: "host" | "docker"): Profile
     runtime,
     envPassthrough,
     ...(raw.yolo === true ? { yolo: true } : {}),
+    ...(raw.defaultAgentMode === "chat" || raw.defaultAgentMode === "terminal"
+      ? { defaultAgentMode: raw.defaultAgentMode }
+      : {}),
     panes,
     ...(typeof raw.systemPrompt === "string" && raw.systemPrompt.length > 0 ? { systemPrompt: raw.systemPrompt } : {}),
     ...(image ? { image } : {}),

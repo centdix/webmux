@@ -7,8 +7,7 @@ import {
   buildProjectSessionName,
   buildWorktreeWindowName,
   WM_PANE_ID_OPTION,
-  WM_WINDOW_ROLE_OPTION,
-  WM_WORKTREE_ID_OPTION,
+  worktreeWindowOptions,
 } from "../adapters/tmux";
 
 export interface PaneCommandSet {
@@ -146,12 +145,9 @@ async function buildSessionLayout(tmux: TmuxGateway, plan: SessionLayoutPlan): P
       cwd: rootPane.cwd,
       command: plan.shellCommand,
     });
-    batch.setWindowOption(plan.sessionName, plan.windowName, "pane-base-index", "0");
-    batch.setWindowOption(plan.sessionName, plan.windowName, "automatic-rename", "off");
-    batch.setWindowOption(plan.sessionName, plan.windowName, "allow-rename", "off");
-    // Stable identity: the window name tracks the branch and drifts on rename, this does not.
-    batch.setWindowOption(plan.sessionName, plan.windowName, WM_WORKTREE_ID_OPTION, plan.worktreeId);
-    batch.setWindowOption(plan.sessionName, plan.windowName, WM_WINDOW_ROLE_OPTION, "main");
+    for (const [option, value] of worktreeWindowOptions(plan.worktreeId)) {
+      batch.setWindowOption(plan.sessionName, plan.windowName, option, value);
+    }
 
     for (const pane of plan.panes.slice(1)) {
       const target = `${plan.sessionName}:${plan.windowName}.${pane.index - 1}`;

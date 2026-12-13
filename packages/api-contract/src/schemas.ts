@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentModeSchema } from "./agent-mode";
 
 const BooleanLikeSchema = z.union([
   z.boolean(),
@@ -142,6 +143,8 @@ export const CreateWorktreeRequestSchema = z.object({
   oneshot: OneshotConfigSchema.optional(),
   /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
   worktreeId: z.string().uuid().optional(),
+  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else chat when the agent can. */
+  agentMode: AgentModeSchema.optional(),
 });
 
 export const OpenWorktreeRequestSchema = z.object({
@@ -397,6 +400,12 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
   activeTabId: z.string().nullable().default(null),
+  /** How the root agent runs (see `AgentModeSchema`). Default keeps older servers valid. */
+  /** How the agent runs; null when the worktree cannot chat over ACP at all (flag off, docker, an agent
+   *  without ACP, an armed oneshot): it runs its TUI the way it always did. */
+  agentMode: AgentModeSchema.nullable().default(null),
+  /** In chat mode, the agent waits for an approval or an answer. Default keeps older servers valid. */
+  agentWaiting: z.boolean().default(false),
 });
 
 /** A worktree creation still naming its branch: no branch or path yet. Its

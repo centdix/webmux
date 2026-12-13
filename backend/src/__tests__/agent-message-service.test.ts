@@ -218,6 +218,8 @@ function setup(options: HarnessOptions = {}): Harness {
       agentName: agent,
       agentLabel: null,
       agentTerminalStale: state.agentTerminalStale,
+      agentMode: "terminal",
+      agentWaiting: false,
       mux: options.mux ?? true,
       dirty: false,
       unpushed: false,

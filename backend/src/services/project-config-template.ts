@@ -140,6 +140,10 @@ profiles:
     # Agents in this profile run without permission prompts. Remove this line
     # to get the prompts back.
     yolo: true
+    # With WEBMUX_ACP=1 on the server, how Claude and Codex worktrees start:
+    # chat (driven from the web chat, the default) or terminal (the agent's TUI
+    # in its tmux pane). Switch one any time with \`webmux mode <worktree>\`.
+    # defaultAgentMode: chat
     # Panes define the tmux layout created for each worktree session.
     panes:
       # Main AI coding pane.
