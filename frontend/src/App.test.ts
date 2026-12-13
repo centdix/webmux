@@ -1833,6 +1833,7 @@ describe("App create selection", () => {
     renderApp();
 
     await screen.findByTitle("feature/active");
+    await fireEvent.click(screen.getByTitle("Worktree"));
     await fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
     await waitFor(() => {

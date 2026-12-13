@@ -12,13 +12,14 @@
     project,
     worktreeId,
     mode,
-    compact = false,
+    mobile = false,
     onswitched,
   }: {
     project: string;
     worktreeId: string;
     mode: AgentMode;
-    compact?: boolean;
+    /** Bigger touch targets. */
+    mobile?: boolean;
     onswitched: (mode: AgentMode) => void;
   } = $props();
 
@@ -53,36 +54,39 @@
   }
 </script>
 
-{#if compact}
-  {@const target = mode === "chat" ? "terminal" : "chat"}
-  <button
-    type="button"
-    class="shrink-0 rounded-md border border-edge px-2 py-1 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-    aria-label={`Switch to ${labels[target].toLowerCase()}`}
-    title={`Switch to ${labels[target].toLowerCase()}`}
-    disabled={switching}
-    onclick={() => select(target)}
-  >
-    {target === "chat" ? "Chat" : "Term"}
-  </button>
-{:else}
-  <div class="flex shrink-0 rounded-md border border-edge p-0.5" role="group" aria-label="Agent mode">
-    {#each ["chat", "terminal"] as const as option (option)}
-      <button
-        type="button"
-        class="rounded px-2 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed {mode === option
-          ? 'bg-accent text-white'
-          : 'text-muted hover:text-primary hover:bg-hover'}"
-        aria-pressed={mode === option}
-        disabled={switching}
-        title={`Drive the agent from the ${option === "chat" ? "web chat" : "terminal"}`}
-        onclick={() => select(option)}
+<div class="inline-flex shrink-0 items-center rounded-lg bg-hover/60 p-0.5" role="group" aria-label="Agent mode">
+  {#each ["chat", "terminal"] as const as option (option)}
+    <button
+      type="button"
+      class="inline-flex items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed {mobile
+        ? 'h-8 w-9'
+        : 'h-[22px] w-7'} {mode === option ? 'bg-accent/20 text-accent' : 'text-muted hover:text-primary'}"
+      aria-pressed={mode === option}
+      aria-label={labels[option]}
+      disabled={switching}
+      title={`Drive the agent from the ${option === "chat" ? "web chat" : "terminal"}`}
+      onclick={() => select(option)}
+    >
+      <svg
+        width={mobile ? 15 : 13}
+        height={mobile ? 15 : 13}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
       >
-        {labels[option]}
-      </button>
-    {/each}
-  </div>
-{/if}
+        {#if option === "chat"}
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        {:else}
+          <path d="m4 17 6-6-6-6M12 19h8" />
+        {/if}
+      </svg>
+    </button>
+  {/each}
+</div>
 
 {#if confirmTarget}
   <ConfirmDialog

@@ -12,7 +12,22 @@
 {:else}
   <a
     href={url}
-    class="shrink-0 text-[9px] px-1.5 py-0.5 rounded border border-accent/40 text-accent font-medium no-underline hover:opacity-80"
-    title="Open in {label}">{label}</a
+    class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-edge px-1.5 text-[11.5px] font-medium text-muted no-underline transition-colors hover:bg-hover hover:text-primary"
+    title="Open in {label}"
   >
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
+    </svg>
+    {label}
+  </a>
 {/if}

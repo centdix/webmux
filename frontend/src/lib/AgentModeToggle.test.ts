@@ -12,8 +12,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderToggle(onswitched = vi.fn(), compact = false) {
-  render(AgentModeToggle, { props: { project: "webmux", worktreeId: "wt-1", mode: "chat", compact, onswitched } });
+function renderToggle(onswitched = vi.fn()) {
+  render(AgentModeToggle, { props: { project: "webmux", worktreeId: "wt-1", mode: "chat", onswitched } });
   return onswitched;
 }
 
@@ -47,14 +47,6 @@ describe("AgentModeToggle", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Interrupt and switch/ }));
     await waitFor(() => expect(onswitched).toHaveBeenCalledWith("terminal"));
     expect(setWorktreeAgentMode).toHaveBeenLastCalledWith("webmux", "wt-1", { mode: "terminal", interrupt: true });
-  });
-
-  it("is a single switch-to button when compact", async () => {
-    vi.mocked(setWorktreeAgentMode).mockResolvedValue({ mode: "terminal", changed: true });
-    const onswitched = renderToggle(vi.fn(), true);
-    expect(screen.queryByRole("group", { name: "Agent mode" })).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Switch to terminal" }));
-    await waitFor(() => expect(onswitched).toHaveBeenCalledWith("terminal"));
   });
 
   it("does nothing more when the user keeps the agent running", async () => {
