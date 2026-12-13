@@ -10,6 +10,7 @@
     worktreeId,
     worktreeDir,
     revision = null,
+    showLabel = false,
     onselect,
   }: {
     project: string;
@@ -17,6 +18,8 @@
     worktreeDir: string | null;
     /** Changes when an artifact is added to this worktree, to reload the list. */
     revision?: number | null;
+    /** Writes "Artifacts" next to the icon. */
+    showLabel?: boolean;
     onselect: (artifact: WorktreeArtifact) => void;
   } = $props();
 
@@ -70,6 +73,7 @@
       <path d="M8 13h8" />
       <path d="M8 17h5" />
     </svg>
+    {#if showLabel}<span class="text-xs font-medium">Artifacts</span>{/if}
   {/snippet}
 
   {#if artifacts.length === 0}

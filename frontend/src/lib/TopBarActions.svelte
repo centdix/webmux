@@ -99,6 +99,7 @@
       worktreeId={worktree.id}
       worktreeDir={worktree.dir}
       revision={artifactRevision}
+      showLabel={!mobile}
       onselect={onartifactselect}
     />
   {/if}

@@ -127,8 +127,8 @@
       </button>
     {/if}
 
-    <!-- Identity: the name shrinks last on mobile, keeps 200px beside the actions on desktop. -->
-    <div class="flex flex-1 items-center gap-2 {isMobile ? 'min-w-0' : 'min-w-[200px]'}">
+    <!-- Identity: the name shrinks last on mobile; on desktop it shrinks before the actions, down to 200px. -->
+    <div class="flex items-center gap-2 {isMobile ? 'min-w-0 flex-1' : 'min-w-[200px] shrink-[4]'}">
       {#if worktree && attention}
         <span title={attentionLabel(attention, worktree)}><WorktreeStatusGlyph {attention} /></span>
       {/if}
@@ -201,9 +201,9 @@
     </div>
 
     {#if !isMobile && worktree}
-      {@render actions(false)}
-      <span class="h-5 w-px shrink-0 bg-edge" aria-hidden="true"></span>
+      <div class="ml-2 flex min-w-0 items-center">{@render actions(false)}</div>
     {/if}
+    <div class="flex-1"></div>
 
     <div class="flex shrink-0 items-center gap-1">
       {#if !isMobile && ideUrl}
