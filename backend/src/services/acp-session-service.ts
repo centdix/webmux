@@ -46,7 +46,8 @@ export interface AcpWorktreeTarget {
   gitDir: string;
   /** The webmux env (`WEBMUX_WORKTREE_ID`, `WEBMUX_BRANCH`, dotenv, …): the adapter's process env. */
   env: Record<string, string>;
-  /** Appended to the agent's system prompt when a session is created; the agent persists it. */
+  /** Appended to the agent's system prompt when a session is created (or given at launch, see
+   *  `AgentAcpSpec.systemPrompt`); the agent persists it. */
   systemPrompt: string;
   yolo: boolean;
   /** The session to load (saved for the worktree, else the newest on disk); null starts a new one. */
@@ -416,7 +417,10 @@ export class AcpSessionService {
         agentBinary: target.agentBinary,
         spec: target.spec,
         cwd: target.cwd,
+        gitDir: target.gitDir,
         env: target.env,
+        systemPrompt: target.systemPrompt,
+        yolo: target.yolo,
       },
       app,
     );
@@ -498,7 +502,7 @@ export class AcpSessionService {
     const created = await adapter.agent.request("session/new", {
       cwd: target.cwd,
       mcpServers: [],
-      ...(target.systemPrompt
+      ...(target.systemPrompt && target.spec.systemPrompt === "session"
         ? { systemPrompt: { mode: "append", content: [{ type: "text", text: target.systemPrompt }] } }
         : {}),
     });
@@ -512,6 +516,7 @@ export class AcpSessionService {
     sessionId: string,
   ): Promise<void> {
     const yoloMode = session.target.spec.yoloMode;
+    if (yoloMode === null) return;
     const mode = session.projection.configOptions.find(
       (option) => option.type === "select" && option.options.some((entry) => entry.value === yoloMode),
     );
