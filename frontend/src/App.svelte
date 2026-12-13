@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Component } from "svelte";
+  import IconBtn from "./lib/IconBtn.svelte";
   import WorktreeList from "./lib/WorktreeList.svelte";
   import TopBar from "./lib/TopBar.svelte";
   import Terminal from "./lib/Terminal.svelte";
@@ -932,13 +933,7 @@
               onremove={() => removal.start({ prefix: activeProject, name: activeProjectName })}
             />
             {#if isMobile}
-              <button
-                type="button"
-                class="h-6 w-6 shrink-0 rounded flex items-center justify-center text-muted hover:text-primary hover:bg-hover cursor-pointer"
-                onclick={() => (sidebarOpen = false)}
-                title="Close sidebar"
-                aria-label="Close sidebar">&times;</button
-              >
+              <IconBtn icon="close" label="Close sidebar" onclick={() => (sidebarOpen = false)} />
             {/if}
           </div>
           <div class="relative">
@@ -957,7 +952,7 @@
               type="search"
               bind:this={worktreeSearchInput}
               bind:value={searchQuery}
-              class="w-full h-7 rounded-md border border-edge bg-surface pl-7 pr-6 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-accent"
+              class="w-full h-7 pointer-coarse:h-10 rounded-md border border-edge bg-surface pl-7 pr-6 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-accent"
               placeholder="Search worktrees"
               aria-label="Search worktrees"
             />
