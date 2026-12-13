@@ -484,11 +484,12 @@ export class LifecycleService {
         agentMode === "chat" &&
         options.rebuildChatWindow !== true &&
         findWindow(await this.listTmuxWindows(), sessionName, resolved.worktreeId, branch) !== null;
+      let systemPromptPath: string | undefined;
       if (!keepWindow) {
         // Drop the windows found by id first: after an in-worktree branch rename they keep the
         // old name, which the new layout (named after the current branch) would not replace.
         await this.killWorktreeWindows(resolved.worktreeId, branch);
-        await this.materializeRuntimeSession({
+        systemPromptPath = await this.materializeRuntimeSession({
           branch,
           profileName,
           profile,
@@ -518,6 +519,7 @@ export class LifecycleService {
           profileName,
           agent,
           runtimeEnvPath: initialized.paths.runtimeEnvPath,
+          systemPromptPath,
         });
       }
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
@@ -586,7 +588,7 @@ export class LifecycleService {
       // Drop the windows found by id first: after an in-worktree branch rename they keep the
       // old name, which the new layout (named after the current branch) would not replace.
       await this.killWorktreeWindows(resolved.worktreeId, branch);
-      await this.materializeRuntimeSession({
+      const systemPromptPath = await this.materializeRuntimeSession({
         branch,
         profileName,
         profile,
@@ -613,6 +615,7 @@ export class LifecycleService {
         profileName,
         agent,
         runtimeEnvPath: initialized.paths.runtimeEnvPath,
+        systemPromptPath,
       });
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
 
@@ -648,6 +651,7 @@ export class LifecycleService {
         branch: ctx.branch,
         profileName: ctx.profileName,
         yolo: ctx.profile.yolo === true,
+        systemPromptPath: await this.writeLaunchSystemPrompt({ profile: ctx.profile, initialized: ctx.initialized }),
         launchMode: "fork",
         forkFromSessionId: rootSessionId,
         pinSessionId,
@@ -817,6 +821,7 @@ export class LifecycleService {
     profileName: string;
     agent: AgentDefinition;
     runtimeEnvPath: string;
+    systemPromptPath?: string;
   }): Promise<void> {
     if (input.profile.runtime === "docker") return;
     if (input.agent.kind !== "builtin") return;
@@ -852,6 +857,7 @@ export class LifecycleService {
         branch: input.branch,
         profileName: input.profileName,
         yolo: input.profile.yolo === true,
+        systemPromptPath: input.systemPromptPath,
         launchMode: "resume",
         resumeConversationId: fork.sessionId,
       });
@@ -1129,7 +1135,7 @@ export class LifecycleService {
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
     const window = findWindow(await this.listTmuxWindows(), sessionName, worktreeId, branch);
     if (!window) {
-      await this.materializeRuntimeSession({
+      const systemPromptPath = await this.materializeRuntimeSession({
         branch,
         profileName,
         profile,
@@ -1148,6 +1154,7 @@ export class LifecycleService {
         profileName,
         agent,
         runtimeEnvPath: initialized.paths.runtimeEnvPath,
+        systemPromptPath,
       });
       return;
     }
@@ -1155,8 +1162,7 @@ export class LifecycleService {
     // The window holds the profile's other panes and `webmux pane` panes: put the agent pane back at its
     // left edge rather than rebuilding the window, which would kill them.
     this.deps.resetAgentLifecycle(worktreeId);
-    const systemPrompt = launchMode === "fresh" ? this.buildSystemPrompt({ profile, initialized, launchMode }) : "";
-    const systemPromptPath = systemPrompt ? await writeSystemPrompt(gitDir, systemPrompt) : undefined;
+    const systemPromptPath = await this.writeLaunchSystemPrompt({ profile, initialized });
     const agentCommand = buildAgentPaneCommand({
       agent,
       runtimeEnvPath: initialized.paths.runtimeEnvPath,
@@ -1560,12 +1566,9 @@ export class LifecycleService {
     source?: WorktreeSource;
     resumeConversationId?: string;
     agentMode: AgentMode;
-  }): Promise<void> {
+  }): Promise<string> {
     this.deps.resetAgentLifecycle(input.initialized.meta.worktreeId);
-    const systemPrompt = this.buildSystemPrompt(input);
-    const systemPromptPath = systemPrompt
-      ? await writeSystemPrompt(input.initialized.paths.gitDir, systemPrompt)
-      : undefined;
+    const systemPromptPath = await this.writeLaunchSystemPrompt(input);
     if (isDockerProfile(input.profile)) {
       const containerName = await this.deps.docker.launchContainer({
         branch: input.branch,
@@ -1593,12 +1596,12 @@ export class LifecycleService {
           templates: input.profile.panes,
         }),
       );
-      return;
+      return systemPromptPath;
     }
 
     const templates = windowPaneTemplates(input.profile.panes, input.agentMode);
     // Chat mode with no other pane in the profile: the window waits for the first `webmux pane add` (D7).
-    if (templates.length === 0) return;
+    if (templates.length === 0) return systemPromptPath;
     await ensureSessionLayout(
       this.deps.tmux,
       this.buildSessionLayout({
@@ -1617,25 +1620,25 @@ export class LifecycleService {
         systemPromptPath,
       }),
     );
+    return systemPromptPath;
   }
 
-  private buildSystemPrompt(input: {
+  /** Every launch gets the system prompt, resumes and forks included: most agents
+   *  (pi, opencode, custom ones) only see it for the process it is passed to. */
+  private async writeLaunchSystemPrompt(input: {
     profile: ProfileConfig;
     initialized: InitializeManagedWorktreeResult;
-    launchMode: AgentLaunchMode;
     source?: WorktreeSource;
-  }): string | undefined {
-    const baseSystemPrompt =
-      input.launchMode === "fresh" && input.profile.systemPrompt
-        ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
-        : undefined;
-    const oneshotPrompt =
-      input.launchMode === "fresh" && input.source === "oneshot" ? this.deps.config.oneshot.systemPrompt : undefined;
-    const webmuxCliPrompt = input.launchMode === "fresh" ? buildWebmuxCliSystemPrompt() : undefined;
-    const systemPromptParts = [baseSystemPrompt, webmuxCliPrompt, oneshotPrompt].filter(
+  }): Promise<string> {
+    const baseSystemPrompt = input.profile.systemPrompt
+      ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
+      : undefined;
+    const isOneshot = input.source === "oneshot" || input.initialized.meta.oneshot !== undefined;
+    const oneshotPrompt = isOneshot ? this.deps.config.oneshot.systemPrompt : undefined;
+    const systemPromptParts = [baseSystemPrompt, buildWebmuxCliSystemPrompt(), oneshotPrompt].filter(
       (part): part is string => part !== undefined && part.length > 0,
     );
-    return systemPromptParts.length > 0 ? systemPromptParts.join("\n\n") : undefined;
+    return writeSystemPrompt(input.initialized.paths.gitDir, systemPromptParts.join("\n\n"));
   }
 
   private buildSessionLayout(input: {

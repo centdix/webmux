@@ -313,7 +313,7 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
     expect(h.terminalStale()).toEqual({ meta: true, runtime: true });
   });
 
-  it("resumes an existing session without a system prompt", async () => {
+  it("resumes an existing session with the system prompt again", async () => {
     const h = setup({ conversationId: "claude-session-1" });
 
     const data = expectOk(await h.service.sendMessage(WORKTREE_ID, "Continue"));
@@ -321,7 +321,7 @@ describe("AgentMessageService.sendMessage through an owned Claude run", () => {
     expect(data.conversationId).toBe("claude-session-1");
     expect(h.claude.params?.resumeSessionId).toBe("claude-session-1");
     expect(h.claude.params?.sessionId).toBeUndefined();
-    expect(h.claude.params?.systemPrompt).toBeUndefined();
+    expect(h.claude.params?.systemPrompt?.startsWith("Be brief.")).toBe(true);
   });
 
   it("rejects a message while the run is busy, and accepts one again once it settles", async () => {

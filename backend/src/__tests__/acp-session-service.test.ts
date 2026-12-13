@@ -604,6 +604,7 @@ describe("AcpSessionService", () => {
 
     const attached = await service.attach(WORKTREE);
     expect(agent.loads).toEqual(["session-9"]);
+    expect(agent.loadSystemPrompts).toEqual(["webmux rules"]);
     expect(agent.newSessions).toEqual([]);
     const items = attached.ok ? attached.data.items : [];
     expect(items.map((item) => item.type)).toEqual(["user_message", "tool_call", "turn_interrupted"]);
