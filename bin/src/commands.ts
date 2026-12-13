@@ -192,7 +192,7 @@ export const COMMANDS = [
     usage: ["webmux update [--force]"],
     description: [
       "Pulls the webmux git checkout the CLI runs from (fast-forward only), runs bun install and bun run build, then regenerates and restarts every installed webmux service. Refuses to run when the checkout has uncommitted changes.",
-      "A restart cuts the chat turns in flight (chat mode, WEBMUX_ACP=1): while the service runs any, update stops before restarting it and lists them, unless --force is passed.",
+      "A restart cuts the chat turns in flight (chat mode): while the service runs any, update stops before restarting it and lists them, unless --force is passed.",
     ],
     flags: [forceRestartFlag],
     exitCodes: [
@@ -219,7 +219,7 @@ export const COMMANDS = [
         name: "mode",
         value: "chat|terminal",
         help: [
-          "How the agent runs (WEBMUX_ACP=1, host Claude or Codex): chat from",
+          "How the agent runs (host Claude or Codex): chat from",
           "the dashboard, or terminal in its tmux pane. Defaults to the",
           "profile's defaultAgentMode, else chat. See: webmux help mode",
         ],
@@ -388,7 +388,7 @@ export const COMMANDS = [
     usage: ["webmux mode <worktree> [chat|terminal] [--interrupt]"],
     description: [
       "Without a mode, prints the current one (null in JSON when chat is not available). Chat",
-      "mode (server started with WEBMUX_ACP=1, host profile, Claude or Codex, no armed oneshot)",
+      "mode (host profile, Claude or Codex, no armed oneshot)",
       "drives the agent from the dashboard chat and has no agent pane; terminal mode runs its",
       "TUI in the tmux window. Both use the same session, so switching keeps the conversation.",
       "Switching to terminal adds the agent pane (creating the window if needed); switching",

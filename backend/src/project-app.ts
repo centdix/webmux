@@ -47,7 +47,7 @@ export interface ProjectApp {
 
 export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string, deps: ProjectAppDeps): ProjectApp {
   const ctx = createProjectContext(runtime, instancePrefix, deps);
-  const stopAcpShutdown = deps.acpAdapters?.onShutdown(() => ctx.acpSessions.shutdown()) ?? ((): void => {});
+  const stopAcpShutdown = deps.acpAdapters.onShutdown(() => ctx.acpSessions.shutdown());
   const background = createProjectBackgroundService({
     ...ctx,
     listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),

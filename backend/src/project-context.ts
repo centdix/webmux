@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import type { TmuxTarget } from "@webmux/api-contract";
 import type { AgentChatAgent, AgentMode } from "@webmux/api-contract";
-import { type AcpAdapterLauncher, type AcpAdapterRegistry, createAcpAdapterLauncher } from "./adapters/acp-process";
+import { type AcpAdapterRegistry, checkAcpAdapterReady, createAcpAdapterLauncher } from "./adapters/acp-process";
+import { getAgentAdapter } from "./agents";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient } from "./adapters/codex-app-server";
 import type { TerminalAttachTarget } from "./adapters/terminal";
@@ -50,8 +51,8 @@ export interface ProjectAppDeps {
   portRegistrationService: PortRegistrationService;
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
-  /** The server's ACP adapters; null when chat over ACP is off (`WEBMUX_ACP` unset). */
-  acpAdapters: AcpAdapterRegistry | null;
+  /** The server's ACP adapters. */
+  acpAdapters: AcpAdapterRegistry;
 }
 
 /** The dependencies of one project, built once by `createProjectContext` and
@@ -93,7 +94,7 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
   });
   const claudeCliClient = new ClaudeCliClient();
   const acpSessions = new AcpSessionService({
-    launch: deps.acpAdapters ? createAcpAdapterLauncher(deps.acpAdapters) : acpDisabledLauncher,
+    launch: createAcpAdapterLauncher(deps.acpAdapters),
     resolveTarget: (worktreeId) => resolveContextAcpTarget(ctx, worktreeId),
     saveSessionId: (target, sessionId) => saveAcpSessionId(target, sessionId, new Date()),
     turnMarkers: fileTurnMarkers,
@@ -144,8 +145,11 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     acpSessions,
   };
   runtime.lifecycleService.bindAgentChat({
-    canChat: (agent, profile) =>
-      resolveAcpChatAgent({ enabled: deps.acpAdapters !== null, agent, runtime: profile.runtime }) !== null,
+    canChat: (agent, profile) => resolveAcpChatAgent({ agent, runtime: profile.runtime }) !== null,
+    chatBlocker: async (agent) => {
+      const adapter = agent.kind === "builtin" ? getAgentAdapter(agent.implementation.agent) : null;
+      return adapter?.acp ? await checkAcpAdapterReady(adapter.binary, adapter.acp) : null;
+    },
     isRunning: (worktreeId) => acpSessions.activity(worktreeId)?.running === true,
     stop: (worktreeId) => acpSessions.stop(worktreeId),
     startTurn: (worktreeId, text) => {
@@ -164,8 +168,6 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
   return ctx;
 }
 
-const acpDisabledLauncher: AcpAdapterLauncher = async () => ({ ok: false, error: "Chat over ACP is off" });
-
 /** The ACP agent a worktree's chat runs on, or null when the worktree is not in chat mode (its stored
  *  `agentMode`, as long as the agent can chat: see `resolveAcpChatAgent` and `effectiveAgentMode`). */
 export function resolveWorktreeAcpAgent(ctx: ProjectContext, worktreeId: string): AgentChatAgent | null {
@@ -173,7 +175,7 @@ export function resolveWorktreeAcpAgent(ctx: ProjectContext, worktreeId: string)
   return state?.agentMode === "chat" ? resolveCapableAcpAgent(ctx, state) : null;
 }
 
-type AgentModeContext = Pick<ProjectContext, "projectRuntime" | "acpAdapters" | "customAgents" | "config"> & {
+type AgentModeContext = Pick<ProjectContext, "projectRuntime" | "customAgents" | "config"> & {
   acpSessions: Pick<AcpSessionService, "activity">;
 };
 
@@ -181,7 +183,6 @@ type AgentModeContext = Pick<ProjectContext, "projectRuntime" | "acpAdapters" | 
 function resolveCapableAcpAgent(ctx: AgentModeContext, state: ManagedWorktreeRuntimeState): AgentChatAgent | null {
   if (!state.agentName) return null;
   return resolveAcpChatAgent({
-    enabled: ctx.acpAdapters !== null,
     agent: getAgentDefinition(ctx.customAgents.list(), state.agentName),
     runtime: state.profile ? (ctx.config.profiles[state.profile]?.runtime ?? null) : null,
   });
@@ -204,7 +205,7 @@ async function resolveContextAcpTarget(
 }
 
 export const ACP_CHAT_OFF_MESSAGE =
-  "This worktree is not in chat mode (it needs WEBMUX_ACP=1, a host profile, Claude or Codex, and: webmux mode <worktree> chat)";
+  "This worktree is not in chat mode (it needs a host profile and the Claude or Codex agent; switch with: webmux mode <worktree> chat)";
 
 /** How the worktree's agent runs, and whether its chat waits for an approval or an answer. */
 export function resolveWorktreeAgentMode(

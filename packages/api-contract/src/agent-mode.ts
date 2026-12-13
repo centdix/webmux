@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 /**
- * How a worktree's root agent runs (server flag `WEBMUX_ACP=1`): `chat` drives it from the web chat
+ * How a worktree's root agent runs: `chat` drives it from the web chat
  * over an ACP session, with no agent pane in tmux; `terminal` runs its TUI in the agent pane.
- * Only one of the two writes to the session at a time. Without the flag every worktree is `terminal`.
+ * Only one of the two writes to the session at a time. Worktrees from before modes were stored are `terminal`.
  */
 export const AgentModeSchema = z.enum(["chat", "terminal"]);
 

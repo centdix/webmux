@@ -22,15 +22,14 @@ import { buildHostAgentLaunchContext } from "./claude-streaming-launch-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
 /**
- * Layer-1 seam for "this worktree's chat runs over ACP": the `WEBMUX_ACP=1` flag, a built-in
- * agent with an ACP adapter, a host runtime. Layer 2 replaces it with the worktree's `agentMode`.
+ * Whether an agent's chat can run over ACP: a built-in agent with an ACP adapter, on a host
+ * runtime. The worktree's `agentMode` says whether it does.
  */
 export function resolveAcpChatAgent(input: {
-  enabled: boolean;
   agent: AgentDefinition | null;
   runtime: RuntimeKind | null;
 }): AgentChatAgent | null {
-  if (!input.enabled || input.runtime !== "host" || input.agent?.kind !== "builtin") return null;
+  if (input.runtime !== "host" || input.agent?.kind !== "builtin") return null;
   const kind = input.agent.implementation.agent;
   if (getAgentAdapter(kind).acp === null) return null;
   return kind === "claude" || kind === "codex" ? kind : null;

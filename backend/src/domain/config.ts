@@ -54,7 +54,7 @@ export interface ProfileConfig {
   systemPrompt?: string;
   envPassthrough: string[];
   yolo?: boolean;
-  /** Mode of the worktrees created with this profile when the request names none (`WEBMUX_ACP=1`). */
+  /** Mode of the worktrees created with this profile when the request names none. */
   defaultAgentMode?: AgentMode;
   panes: PaneTemplate[];
   image?: string;

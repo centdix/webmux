@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 
-/** End to end: a real server (WEBMUX_ACP=1) on its own tmux socket, driven by the real CLI. The server runs
+/** End to end: a real server on its own tmux socket, driven by the real CLI. The server runs
  *  through run-with-isolated-tmux.sh; the CLI runs outside it with TMUX unset and `tmux` shimmed to the same
- *  socket, so nothing reaches the default tmux server. A fake `claude` stands in for the TUI. */
+ *  socket, so nothing reaches the default tmux server. A fake `claude` stands in for the TUI (and answers `--version`, which the chat check reads). */
 
 const REPO_ROOT = new URL("../..", import.meta.url).pathname;
 const ISOLATED_TMUX = join(REPO_ROOT, "scripts/run-with-isolated-tmux.sh");
@@ -152,7 +152,7 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     // The TUI the server launches in terminal mode: it only has to keep running.
     await writeExecutable(
       join(root, "fakebin", "claude"),
-      "#!/usr/bin/env bash\nexec -a fake-claude-marker sleep 600\n",
+      '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }\nexec -a fake-claude-marker sleep 600\n',
     );
     await writeExecutable(
       join(root, "shim", "tmux"),
@@ -182,7 +182,6 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
       env: {
         ...baseEnv,
         PORT: String(port),
-        WEBMUX_ACP: "1",
         WEBMUX_ISOLATED_TMUX_SOCKET_NAME: SOCKET,
         WEBMUX_E2E_FAKEBIN: join(root, "fakebin"),
         WEBMUX_E2E_SERVER: SERVER,

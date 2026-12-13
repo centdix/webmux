@@ -45,7 +45,7 @@ export interface AgentSandboxSpec {
   authEnv: readonly string[];
 }
 
-/** How a chat session runs over ACP (`WEBMUX_ACP=1`): the pinned adapter package, launched
+/** How a chat session runs over ACP : the pinned adapter package, launched
  *  from node_modules and pointed at the agent CLI on the PATH, so chat and TUI share one binary. */
 export interface AgentAcpSpec {
   /** npm package of the adapter, a pinned backend dependency. */

@@ -103,6 +103,15 @@ export function resolveAdapterEntry(spec: AgentAcpSpec): AcpResult<string> {
   }
 }
 
+/** Why chat cannot start for this agent right now, or null when it can: the adapter package missing (the npm
+ *  bundle ships no node_modules), the agent CLI missing or older than the adapter accepts (D1). */
+export async function checkAcpAdapterReady(binary: string, spec: AgentAcpSpec): Promise<string | null> {
+  const entry = resolveAdapterEntry(spec);
+  if (!entry.ok) return entry.error;
+  const cli = await resolveAgentCli(binary, spec.minCliVersion);
+  return cli.ok ? null : cli.error;
+}
+
 interface ProcessRow {
   pid: number;
   ppid: number;

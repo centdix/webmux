@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Agent chat over ACP (server flag `WEBMUX_ACP=1`). One ACP session per worktree; every
+ * Agent chat over ACP. One ACP session per worktree; every
  * `session/update` the adapter sends is converted once, server-side, into these items.
  * Items are ordered by `seq` inside one projection. A projection is rebuilt (new `epoch`,
  * seqs start over) each time the server reloads the session from the adapter.

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AcpAdapterRegistry,
+  checkAcpAdapterReady,
   compareVersions,
   findDescendantGroups,
   parseCliVersion,
@@ -23,6 +24,29 @@ describe("CLI version check", () => {
     expect(compareVersions("2.1.346", "2.1.328")).toBe(1);
     expect(compareVersions("2.1.99", "2.1.328")).toBe(-1);
     expect(compareVersions("2.1.328", "2.1.328")).toBe(0);
+  });
+});
+
+describe("checkAcpAdapterReady", () => {
+  const claude = AGENT_ADAPTERS.claude;
+
+  it("is null when the adapter package resolves and the CLI needs no floor", async () => {
+    if (!claude.acp) throw new Error("claude has no ACP spec");
+    expect(await checkAcpAdapterReady("sh", { ...claude.acp, minCliVersion: null })).toBeNull();
+  });
+
+  it("says the adapter is not installed when its package cannot be resolved (a bundle without node_modules)", async () => {
+    if (!claude.acp) throw new Error("claude has no ACP spec");
+    expect(await checkAcpAdapterReady("sh", { ...claude.acp, adapterPackage: "@webmux/no-such-adapter" })).toBe(
+      "ACP adapter @webmux/no-such-adapter is not installed",
+    );
+  });
+
+  it("says the CLI is missing when it is not on the PATH", async () => {
+    if (!claude.acp) throw new Error("claude has no ACP spec");
+    expect(await checkAcpAdapterReady("webmux-no-such-cli", claude.acp)).toBe(
+      "webmux-no-such-cli is not installed (not found on PATH)",
+    );
   });
 });
 

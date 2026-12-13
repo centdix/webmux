@@ -235,8 +235,10 @@ export interface LifecycleServiceDependencies {
 /** The worktrees' ACP chat sessions, as the lifecycle drives them. Bound by the project context once its
  *  session service exists ({@link LifecycleService.bindAgentChat}); until then nothing can chat. */
 export interface LifecycleAgentChat {
-  /** Whether `agent` can chat over ACP under `profile` (`WEBMUX_ACP=1`, host runtime, Claude or Codex). */
+  /** Whether `agent` can chat over ACP under `profile` (host runtime, Claude or Codex). */
   canChat(agent: AgentDefinition, profile: ProfileConfig): boolean;
+  /** Why `agent`'s chat cannot start on this server (adapter or CLI missing or too old), or null (D1). */
+  chatBlocker(agent: AgentDefinition): Promise<string | null>;
   /** Whether the worktree's chat has a turn in flight. */
   isRunning(worktreeId: string): boolean;
   /** Cancel the turn in flight, kill the adapter's process group and wait for it to exit. */
@@ -247,6 +249,7 @@ export interface LifecycleAgentChat {
 
 const NO_AGENT_CHAT: LifecycleAgentChat = {
   canChat: () => false,
+  chatBlocker: async () => null,
   isRunning: () => false,
   stop: async () => {},
   startTurn: () => {},
@@ -1054,7 +1057,7 @@ export class LifecycleService {
     }
   }
 
-  /** Switch how the worktree's agent runs (`WEBMUX_ACP=1`). To terminal: stop the ACP adapter, then start
+  /** Switch how the worktree's agent runs. To terminal: stop the ACP adapter, then start
    *  the TUI on the same session in a new agent pane (the window is created if needed). To chat: stop the
    *  TUI and remove its pane; the adapter starts on demand. A busy agent is only stopped with `interrupt`. */
   async setAgentMode(
@@ -1071,6 +1074,7 @@ export class LifecycleService {
       const agent = this.resolveAgentDefinition(resolved.meta.agent);
       const canChat = this.agentChat.canChat(agent, profile);
       const current = effectiveAgentMode(resolved.meta.agentMode, canChat);
+      if (mode === "chat" && current !== "chat" && canChat) await this.assertChatCanStart(agent);
       const plan = planAgentModeSwitch({
         current,
         target: mode,
@@ -1092,6 +1096,11 @@ export class LifecycleService {
     } catch (error) {
       throw this.wrapOperationError(error);
     }
+  }
+
+  private async assertChatCanStart(agent: AgentDefinition): Promise<void> {
+    const blocker = await this.agentChat.chatBlocker(agent);
+    if (blocker) throw new LifecycleError(blocker, 409);
   }
 
   private async switchToTerminal(
@@ -1908,11 +1917,15 @@ export class LifecycleService {
     const agent = this.resolveAgentDefinition(input.agent);
     const createProgressBase = this.createProgressBase(input);
     const { baseBranch, path: worktreePath, source } = createProgressBase;
+    const canChat = this.agentChat.canChat(agent, profile);
+    const chatBlocker = canChat ? await this.agentChat.chatBlocker(agent) : null;
+    if (chatBlocker && input.agentMode === "chat") throw new LifecycleError(chatBlocker, 409);
+    if (chatBlocker) log.warn(`[worktree:mode] branch=${input.branch} starts in terminal mode: ${chatBlocker}`);
     const resolvedMode = resolveCreateAgentMode({
       requested: input.agentMode,
       profileDefault: profile.defaultAgentMode,
       oneshot: source === "oneshot" || input.oneshot !== undefined,
-      canChat: this.agentChat.canChat(agent, profile),
+      canChat: canChat && chatBlocker === null,
     });
     if (!resolvedMode.ok) throw new LifecycleError(resolvedMode.error, 400);
     const agentMode = resolvedMode.mode;

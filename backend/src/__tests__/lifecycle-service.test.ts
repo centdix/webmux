@@ -3354,6 +3354,7 @@ describe("LifecycleService", () => {
         agentPanes?: () => WindowPane[];
         sessionIds?: string[];
         chatEnabled?: () => boolean;
+        chatBlocker?: () => string | null;
       } = {},
     ) {
       const events: string[] = [];
@@ -3390,6 +3391,7 @@ describe("LifecycleService", () => {
       lifecycle.bindAgentChat({
         canChat: (agent, profile) =>
           (opts.chatEnabled?.() ?? true) && agent.id === "claude" && profile.runtime === "host",
+        chatBlocker: async () => opts.chatBlocker?.() ?? null,
         isRunning: () => opts.chatBusy === true,
         stop: async (id) => {
           events.push(`stop chat ${id}`);
@@ -3434,6 +3436,26 @@ describe("LifecycleService", () => {
       await expect(
         lifecycle.createWorktree({ branch: "boxed", profile: "sandbox", agentMode: "chat" }),
       ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("creates in terminal when the chat cannot start, and refuses an explicit chat request or a switch to chat", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const runtime = new ProjectRuntime();
+      const reason = "ACP adapter @agentclientprotocol/claude-agent-acp is not installed";
+      const { lifecycle, events } = makeChatLifecycle(repoRoot, tmux, runtime, { chatBlocker: () => reason });
+
+      const { worktreeId } = await lifecycle.createWorktree({ branch: "fallback", prompt: "go" });
+      expect((await metaOf(repoRoot, "fallback"))?.agentMode).toBe("terminal");
+      expect(events).toEqual([]);
+      expect(tmux.snapshotWindows()[0]?.paneCount).toBe(2);
+
+      await expect(lifecycle.createWorktree({ branch: "wanted", agentMode: "chat" })).rejects.toMatchObject({
+        status: 409,
+        message: reason,
+      });
+      await expect(lifecycle.setAgentMode(worktreeId, "chat")).rejects.toMatchObject({ status: 409, message: reason });
+      expect((await metaOf(repoRoot, "fallback"))?.agentMode).toBe("terminal");
     });
 
     it("switches to terminal by stopping the chat and putting the agent pane back at the window's left", async () => {

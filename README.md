@@ -16,6 +16,12 @@ Spin up new worktrees with one click. Pick a profile, type a prompt, and webmux 
 
 View and interact with your agents directly in the browser. Each worktree gets its own terminal session, streamed live via WebSocket. You can watch agents work, send prompts, and switch between worktrees instantly — no need to juggle tmux windows manually.
 
+### Chat Mode
+
+Claude and Codex worktrees on a host profile start in chat mode: you talk to the agent from a chat view in the dashboard (messages, tool calls, approvals, questions) instead of its terminal. The agent runs through its ACP adapter and shares one session with its TUI, so the Chat/Terminal toggle in the dashboard switches without losing the conversation. Pick the mode for a new worktree with `webmux add --mode chat|terminal` or `defaultAgentMode` in a profile, and change it later with `webmux mode <worktree> [chat|terminal]`. Existing worktrees stay in terminal mode until you switch them. `oneshot` runs and Docker, Pi, OpenCode and custom-agent worktrees always use the terminal.
+
+A server restart interrupts a chat turn in flight: `webmux update` and `webmux service restart` list the running turns and stop, unless you pass `--force`. If the adapter or a recent enough `claude`/`codex` CLI is not available, new worktrees start in terminal mode and a switch to chat is refused with the reason.
+
 ### Mobile-Friendly Agents Chat
 
 webmux also serves a second, simplified agents UI on a separate port. It is primarily meant to give you a much better mobile UX: a worktree list, a simple chat screen, and quick access to service and PR badges without trying to squeeze a full terminal dashboard onto a phone.
@@ -328,7 +334,7 @@ When `auto_name` is enabled, `webmux` runs the provider's CLI (`claude -p` or `c
 The CLI drives the same server as the dashboard. `webmux help` lists the commands, `webmux help <command>` shows one command's options, and `webmux help --json` describes the whole CLI for scripts and agents.
 
 ```bash
-webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>; --focus/--no-focus)
+webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>, --mode chat|terminal; --focus/--no-focus)
 webmux oneshot <branch> --prompt "…"    # run start to finish, streaming logs (resumes the worktree if it exists)
 webmux list [--search x] [--all-projects]
 webmux show <worktree>                  # one worktree with its ports and artifacts
@@ -336,6 +342,7 @@ webmux open <worktree> [--no-focus]     # --focus (default) switches tmux to the
 webmux close <worktree>
 webmux label <worktree> --text "…"      # or --clear
 webmux send <worktree> --prompt "…"     # to a running agent
+webmux mode <worktree> [chat|terminal]  # show or switch how the agent runs; see "Chat Mode"
 webmux remove <worktree> [--force] [--keep-branch]
 webmux prune [--dry-run] [--yes]        # remove closed worktrees
 webmux port get|ls|rm                   # see "Dev server ports"

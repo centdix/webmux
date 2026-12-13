@@ -114,9 +114,7 @@ const fetchHandler = createFetchHandler(state);
 // published by a second reloadRoutes().
 const server = bindServer(fetchHandler);
 const BOUND_PORT = server.port ?? PORT;
-/** Chat over ACP (layer 1 of the chat-first plan) is off unless `WEBMUX_ACP=1`. */
-const acpAdapters =
-  Bun.env.WEBMUX_ACP === "1" ? new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT)) : null;
+const acpAdapters = new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT));
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -166,10 +164,8 @@ reloadRoutes();
 
 ensureTmuxServer();
 await cleanupStaleSessions();
-if (acpAdapters) {
-  const killed = await acpAdapters.cleanupLeftovers();
-  if (killed > 0) log.info(`[acp] killed ${killed} adapter(s) left by a previous server`);
-}
+const killedAdapters = await acpAdapters.cleanupLeftovers();
+if (killedAdapters > 0) log.info(`[acp] killed ${killedAdapters} adapter(s) left by a previous server`);
 
 const cwdRoot = await cwdRepoRoot();
 manager.loadPersisted();
@@ -192,7 +188,7 @@ instanceRegistry.register({ port: BOUND_PORT, pid: process.pid });
 log.info(`[serve] registered instance port=${BOUND_PORT} projects=${manager.list().length}`);
 // process.exit() fires the `exit` event, so the signals deregister through it.
 process.on("exit", () => {
-  acpAdapters?.killAllSync();
+  acpAdapters.killAllSync();
   try {
     instanceRegistry.deregister(BOUND_PORT, process.pid);
   } catch {
@@ -202,9 +198,7 @@ process.on("exit", () => {
 /** Cancel the chat turns in flight and kill every ACP adapter group before exiting: the service runs
  *  with systemd's `KillMode=process`, so adapters would otherwise survive as orphans (D3). */
 async function shutdown(): Promise<never> {
-  if (acpAdapters) {
-    await Promise.race([acpAdapters.shutdown(), Bun.sleep(5000)]);
-  }
+  await Promise.race([acpAdapters.shutdown(), Bun.sleep(5000)]);
   process.exit(0);
 }
 process.on("SIGINT", () => void shutdown());
