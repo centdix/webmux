@@ -200,6 +200,7 @@
   </div>
 
   <AgentChatComposer
+    draftKey={`${store.project}/${store.worktreeId}`}
     {session}
     sending={store.sending}
     onsend={(text, mode) => store.send(text, mode)}

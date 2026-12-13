@@ -107,6 +107,19 @@ function renderWorkspace(
 }
 
 describe("AgentChatWorkspace", () => {
+  it("keeps each worktree's unsent message across a switch to another worktree", async () => {
+    const first = renderWorkspace({ worktree: worktree({ id: "wt-draft-a" }) });
+    await fireEvent.input(screen.getByLabelText("Message"), { target: { value: "half-written" } });
+    first.unmount();
+
+    const second = renderWorkspace({ worktree: worktree({ id: "wt-draft-b" }) });
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    second.unmount();
+
+    renderWorkspace({ worktree: worktree({ id: "wt-draft-a" }) });
+    expect(screen.getByLabelText("Message")).toHaveValue("half-written");
+  });
+
   it("renders every item type of the stream", async () => {
     renderWorkspace();
     expect(screen.getByText(/Connecting to the Claude session/)).toBeInTheDocument();

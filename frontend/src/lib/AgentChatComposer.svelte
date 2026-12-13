@@ -3,12 +3,14 @@
   import AgentChatConfigChips from "./AgentChatConfigChips.svelte";
   import AgentChatQueue from "./AgentChatQueue.svelte";
   import { composerSendMode, matchSlashCommands } from "./agent-chat";
+  import { loadComposerDraft, saveComposerDraft } from "./agent-chat-composer";
   import type { AgentChatQueuedMessage, AgentChatSendMode, AgentChatSession } from "./types";
 
   /** The ACP chat composer, a card under the transcript: send, or while a turn runs steer or queue
    *  (mod+Enter for the other) and stop (Esc), the queue, slash commands, the settings the adapter
    *  advertises, and `dock` (the pending requests) attached on top. */
   let {
+    draftKey,
     session,
     sending,
     dock,
@@ -19,6 +21,8 @@
     onremovequeued,
     onsendqueued,
   }: {
+    /** Identifies the chat whose unsent message the composer keeps across remounts. */
+    draftKey: string;
     /** null until the first snapshot. */
     session: AgentChatSession | null;
     sending: boolean;
@@ -34,7 +38,8 @@
 
   const MOD_KEY = /^Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
 
-  let text = $state("");
+  // svelte-ignore state_referenced_locally
+  let text = $state(loadComposerDraft(draftKey));
   let highlighted = $state(0);
   let dismissedFor = $state<string | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -87,6 +92,11 @@
     observer.observe(el);
     return () => observer.disconnect();
   }
+
+  // While a queued message is edited, the user's own draft is the one to keep.
+  $effect(() => {
+    saveComposerDraft(draftKey, editingId === null ? text : draft);
+  });
 
   // The edited message left the queue: back to the draft, rather than sending the edit as a new message.
   $effect(() => {
