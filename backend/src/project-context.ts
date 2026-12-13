@@ -205,7 +205,7 @@ async function resolveContextAcpTarget(
 }
 
 export const ACP_CHAT_OFF_MESSAGE =
-  "This worktree is not in chat mode (it needs a host profile and the Claude or Codex agent; switch with: webmux mode <worktree> chat)";
+  "This worktree is not in chat mode (it needs a host profile and an agent with chat support; switch with: webmux mode <worktree> chat)";
 
 /** How the worktree's agent runs, and whether its chat waits for an approval or an answer. */
 export function resolveWorktreeAgentMode(

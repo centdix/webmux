@@ -1,4 +1,4 @@
-import { projectApiPaths, type AgentChatAgent, type AgentMode } from "@webmux/api-contract";
+import { projectApiPaths, type AgentMode } from "@webmux/api-contract";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -72,7 +72,7 @@ import {
   buildDockerShellCommand,
   buildManagedShellCommand,
 } from "./agent-service";
-import { buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
+import { acpAgentOf, buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
 import type { ReconciliationService } from "./reconciliation-service";
@@ -125,16 +125,9 @@ function resolveCodexResumeConversationId(
   return meta.conversation.threadId;
 }
 
-/** The agent as the chat names it; null for an agent that has no chat. */
-function chatAgentOf(agent: AgentDefinition): AgentChatAgent | null {
-  if (agent.kind !== "builtin") return null;
-  const kind = agent.implementation.agent;
-  return kind === "claude" || kind === "codex" ? kind : null;
-}
-
 /** The session the worktree's chat ran on, for the TUI to resume (D2); null when the chat never started one. */
 function chatSessionIdFor(agent: AgentDefinition, meta: WorktreeMeta): string | null {
-  const chatAgent = chatAgentOf(agent);
+  const chatAgent = acpAgentOf(agent);
   return chatAgent && meta.conversation?.provider === conversationProvider(chatAgent)
     ? conversationSessionId(meta.conversation)
     : null;
@@ -235,7 +228,7 @@ export interface LifecycleServiceDependencies {
 /** The worktrees' ACP chat sessions, as the lifecycle drives them. Bound by the project context once its
  *  session service exists ({@link LifecycleService.bindAgentChat}); until then nothing can chat. */
 export interface LifecycleAgentChat {
-  /** Whether `agent` can chat over ACP under `profile` (host runtime, Claude or Codex). */
+  /** Whether `agent` can chat over ACP under `profile` (host runtime, an agent with an ACP adapter). */
   canChat(agent: AgentDefinition, profile: ProfileConfig): boolean;
   /** Why `agent`'s chat cannot start on this server (adapter or CLI missing or too old), or null (D1). */
   chatBlocker(agent: AgentDefinition): Promise<string | null>;
@@ -559,20 +552,12 @@ export class LifecycleService {
       }
 
       const conversation = initialized.meta.conversation;
-      if (!conversation) {
+      const resumeConversationId =
+        conversation?.provider === conversationProvider(agent.implementation.agent)
+          ? conversationSessionId(conversation)
+          : null;
+      if (!resumeConversationId) {
         throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-      }
-      let resumeConversationId: string;
-      if (agent.implementation.agent === "codex") {
-        if (conversation.provider !== "codexAppServer") {
-          throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-        }
-        resumeConversationId = conversation.threadId;
-      } else {
-        if (conversation.provider !== "claudeCode") {
-          throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-        }
-        resumeConversationId = conversation.sessionId;
       }
 
       await ensureAgentRuntimeArtifacts({
@@ -1232,7 +1217,7 @@ export class LifecycleService {
     meta: WorktreeMeta,
     worktreePath: string,
   ): Promise<WorktreeConversationMeta | null> {
-    const chatAgent = chatAgentOf(agent);
+    const chatAgent = acpAgentOf(agent);
     if (!chatAgent) return null;
     const forkSessions = new Set(meta.tabs?.filter((tab) => tab.kind === "fork").map((tab) => tab.sessionId));
     const sessionIds = await this.deps.sessionDiscovery.listSessionIds(chatAgent, worktreePath);

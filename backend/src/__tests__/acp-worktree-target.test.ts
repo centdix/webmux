@@ -1,12 +1,19 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import type { AgentChatAgent } from "@webmux/api-contract";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeClaudeProjectDir } from "../adapters/claude-cli";
 import { writeWorktreeMeta } from "../adapters/fs";
 import { WORKTREE_META_SCHEMA_VERSION, type WorktreeMeta } from "../domain/model";
-import { fileConfigChoices, resolveAcpChatAgent, resolveAcpWorktreeTarget } from "../services/acp-worktree-target";
+import {
+  buildAgentConversationMeta,
+  fileConfigChoices,
+  resolveAcpChatAgent,
+  resolveAcpWorktreeTarget,
+} from "../services/acp-worktree-target";
 import { getAgentDefinition } from "../services/agent-registry";
+import { withAcpSpec } from "./acp-spec-double";
 
 describe("resolveAcpChatAgent", () => {
   const claude = getAgentDefinition({}, "claude");
@@ -26,6 +33,36 @@ describe("resolveAcpChatAgent", () => {
     expect(resolveAcpChatAgent({ agent: custom, runtime: "host" })).toBeNull();
     expect(resolveAcpChatAgent({ agent: null, runtime: "host" })).toBeNull();
   });
+
+  it("is any built-in agent whose adapter has an ACP spec", async () => {
+    const opencode = getAgentDefinition({}, "opencode");
+    expect(await withAcpSpec("opencode", () => resolveAcpChatAgent({ agent: opencode, runtime: "host" }))).toBe(
+      "opencode",
+    );
+  });
+});
+
+describe("buildAgentConversationMeta", () => {
+  it("saves each agent's session under its own provider", () => {
+    const now = new Date("2026-12-01T00:00:00.000Z");
+    const base = { conversationId: "s-1", cwd: "/wt", lastSeenAt: now.toISOString() };
+    expect(buildAgentConversationMeta("claude", "s-1", "/wt", now)).toEqual({
+      ...base,
+      provider: "claudeCode",
+      sessionId: "s-1",
+    });
+    expect(buildAgentConversationMeta("codex", "s-1", "/wt", now)).toEqual({
+      ...base,
+      provider: "codexAppServer",
+      threadId: "s-1",
+    });
+    expect(buildAgentConversationMeta("opencode", "s-1", "/wt", now)).toEqual({
+      ...base,
+      provider: "opencode",
+      sessionId: "s-1",
+    });
+    expect(buildAgentConversationMeta("pi", "s-1", "/wt", now)).toEqual({ ...base, provider: "pi", sessionId: "s-1" });
+  });
 });
 
 describe("resolveAcpWorktreeTarget", () => {
@@ -35,7 +72,11 @@ describe("resolveAcpWorktreeTarget", () => {
     await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  async function resolveWithMeta(overrides: Partial<WorktreeMeta>, diskSessionIds: string[] = []) {
+  async function resolveWithMeta(
+    overrides: Partial<WorktreeMeta>,
+    diskSessionIds: string[] = [],
+    agent: AgentChatAgent = "claude",
+  ) {
     const dir = await mkdtemp(join(tmpdir(), "webmux-acp-target-"));
     dirs.push(dir);
     const home = Bun.env.HOME;
@@ -50,7 +91,7 @@ describe("resolveAcpWorktreeTarget", () => {
       branch: "feature",
       createdAt: "2026-12-01T00:00:00.000Z",
       profile: "default",
-      agent: "claude",
+      agent,
       runtime: "host",
       startupEnvValues: {},
       ...overrides,
@@ -58,7 +99,7 @@ describe("resolveAcpWorktreeTarget", () => {
     try {
       return await resolveAcpWorktreeTarget({
         worktreeId: "wt-1",
-        agent: "claude",
+        agent,
         worktreePath: join(dir, "worktree"),
         gitDir,
         profiles: { default: { runtime: "host", envPassthrough: [], panes: [] } },
@@ -77,6 +118,22 @@ describe("resolveAcpWorktreeTarget", () => {
   it("starts a new session for a chat that never had one, not one an earlier worktree at its path left", async () => {
     const resolved = await resolveWithMeta({ agentMode: "chat" }, ["earlier-worktree-session"]);
     expect(resolved.ok && resolved.data.sessionId).toBeNull();
+  });
+
+  it("loads the session the chat saved for an agent that only chats over ACP", async () => {
+    const conversation = { conversationId: "ses_1", cwd: "/wt", lastSeenAt: "x", sessionId: "ses_1" };
+    const resolve = (provider: "opencode" | "claudeCode") =>
+      withAcpSpec("opencode", () =>
+        resolveWithMeta({ agentMode: "chat", conversation: { ...conversation, provider } }, [], "opencode"),
+      );
+    const resolved = await resolve("opencode");
+    expect(resolved.ok && resolved.data).toMatchObject({
+      agent: "opencode",
+      agentBinary: "opencode",
+      sessionId: "ses_1",
+    });
+    const other = await resolve("claudeCode");
+    expect(other.ok && other.data.sessionId).toBeNull();
   });
 });
 

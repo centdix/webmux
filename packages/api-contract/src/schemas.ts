@@ -429,7 +429,7 @@ export const ProjectSnapshotSchema = z.object({
   notifications: z.array(AppNotificationSchema),
 });
 
-export const WorktreeConversationProviderSchema = z.enum(["codexAppServer", "claudeCode"]);
+export const WorktreeConversationProviderSchema = z.enum(["codexAppServer", "claudeCode", "opencode", "pi"]);
 
 export const CodexWorktreeConversationRefSchema = z.object({
   provider: z.literal("codexAppServer"),
@@ -447,9 +447,18 @@ export const ClaudeWorktreeConversationRefSchema = z.object({
   sessionId: z.string(),
 });
 
+export const AgentSessionWorktreeConversationRefSchema = z.object({
+  provider: z.enum(["opencode", "pi"]),
+  conversationId: z.string(),
+  cwd: z.string(),
+  lastSeenAt: z.string(),
+  sessionId: z.string(),
+});
+
 export const WorktreeConversationRefSchema = z.discriminatedUnion("provider", [
   CodexWorktreeConversationRefSchema,
   ClaudeWorktreeConversationRefSchema,
+  AgentSessionWorktreeConversationRefSchema,
 ]);
 
 export const AgentsUiWorktreeSummarySchema = z.object({
