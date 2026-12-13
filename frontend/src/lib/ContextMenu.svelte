@@ -12,6 +12,7 @@
     y,
     label,
     role = "menu",
+    above = false,
     trigger = null,
     onclose,
     children,
@@ -22,6 +23,8 @@
     /** Shown on top and as the menu's name. */
     label: string;
     role?: "menu" | "dialog";
+    /** Opens upward: `y` is the menu's bottom edge. */
+    above?: boolean;
     /** What opened it: focus goes back to it when the menu closes from inside,
      *  and clicks on it are left to its own handler (to toggle the menu). */
     trigger?: HTMLElement | null;
@@ -39,7 +42,8 @@
     function clamp(): void {
       const rect = node.getBoundingClientRect();
       left = Math.max(MARGIN, Math.min(x, window.innerWidth - rect.width - MARGIN));
-      top = Math.max(MARGIN, Math.min(y, window.innerHeight - rect.height - MARGIN));
+      const wanted = above ? y - rect.height : y;
+      top = Math.max(MARGIN, Math.min(wanted, window.innerHeight - rect.height - MARGIN));
     }
     clamp();
     window.addEventListener("resize", clamp);

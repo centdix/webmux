@@ -1,51 +1,49 @@
 <script lang="ts">
-  import ActionCard from "./ActionCard.svelte";
+  import type { Snippet } from "svelte";
+  import AgentChatRequestFrame from "./AgentChatRequestFrame.svelte";
+  import AgentChatRequestRecord from "./AgentChatRequestRecord.svelte";
   import Btn from "./Btn.svelte";
   import ChoiceField from "./ChoiceField.svelte";
   import { buildElicitationContent } from "./agent-chat";
+  import {
+    IS_MAC,
+    elicitationAnswerText,
+    elicitationFieldOptions,
+    elicitationShortcutTargets,
+    elicitationTakesText,
+    shortcutDigit,
+    shortcutHint,
+  } from "./agent-chat-composer";
   import type { AgentChatElicitationAnswerRequest, AgentChatElicitationField, AgentChatItem } from "./types";
 
-  /** A question the agent asks (Claude's AskUserQuestion, Codex's request_user_input). Always
-   *  refusable: Decline answers without content. */
+  /** A question the agent asks (Claude's AskUserQuestion, Codex's request_user_input). Pending,
+   *  it docks on the composer and ⌘1…⌘9 pick its options; settled, it is a one-line record.
+   *  Always refusable: Decline answers without content. */
   let {
     item,
     busy = false,
+    aside,
     onanswer,
   }: {
     item: Extract<AgentChatItem, { type: "elicitation" }>;
     busy?: boolean;
+    aside?: Snippet;
     onanswer: (answer: AgentChatElicitationAnswerRequest) => void;
   } = $props();
 
   let choices = $state<Record<string, string[]>>({});
   let texts = $state<Record<string, string>>({});
 
-  const statusLabels = { pending: null, accepted: "Answered", declined: "Declined", cancelled: "Cancelled" };
-  let settled = $derived(item.status !== "pending");
-  let disabled = $derived(settled || busy);
+  const outcomes = { accepted: "Answered", declined: "Declined", cancelled: "Cancelled" };
+  let pending = $derived(item.status === "pending");
   let content = $derived(buildElicitationContent(item.fields, choices, texts));
+  let targets = $derived(elicitationShortcutTargets(item.fields));
 
-  function fieldOptions(
-    field: AgentChatElicitationField,
-  ): Array<{ value: string; label: string; description: string | null }> {
-    if (field.kind === "boolean") {
-      return [
-        { value: "true", label: "Yes", description: null },
-        { value: "false", label: "No", description: null },
-      ];
-    }
-    return field.options.map((option) => ({
-      value: option.value,
-      label: option.title,
-      description: option.description,
-    }));
-  }
-
-  /** What the field shows as picked: the user's choice, or the recorded answer once settled. */
-  function pickedOf(field: AgentChatElicitationField): string[] {
-    const answered = item.answer?.[field.key];
-    if (settled && answered !== undefined) return Array.isArray(answered) ? answered : [String(answered)];
-    return choices[field.key] ?? [];
+  function hintsFor(field: AgentChatElicitationField): Array<string | null> {
+    return elicitationFieldOptions(field).map((option) => {
+      const index = targets.findIndex((target) => target.fieldKey === field.key && target.value === option.value);
+      return index === -1 ? null : shortcutHint(index + 1, IS_MAC);
+    });
   }
 
   function toggle(field: AgentChatElicitationField, value: string): void {
@@ -61,10 +59,14 @@
     choices = { ...choices, [field.key]: next };
   }
 
-  function takesText(field: AgentChatElicitationField): boolean {
-    return (
-      field.kind === "number" || field.kind === "integer" || (field.kind === "string" && field.options.length === 0)
-    );
+  function handleShortcut(event: KeyboardEvent): void {
+    if (!pending || busy) return;
+    const digit = shortcutDigit(event, IS_MAC);
+    const target = digit === null ? undefined : targets[digit - 1];
+    const field = item.fields.find((entry) => entry.key === target?.fieldKey);
+    if (!target || !field) return;
+    event.preventDefault();
+    toggle(field, target.value);
   }
 
   function submit(): void {
@@ -72,26 +74,39 @@
   }
 </script>
 
-{#snippet actions()}
-  <Btn variant="danger-outline" {disabled} onclick={() => onanswer({ action: "decline" })}>Decline</Btn>
-  <Btn variant="cta" disabled={disabled || content === null} onclick={submit}>Submit answer</Btn>
+<svelte:window onkeydown={handleShortcut} />
+
+{#snippet buttons()}
+  <Btn variant="danger-outline" disabled={busy} onclick={() => onanswer({ action: "decline" })}>Decline</Btn>
+  <Btn variant="cta" disabled={busy || content === null} onclick={submit}>Submit answer</Btn>
 {/snippet}
 
-<ActionCard label="Question" status={statusLabels[item.status]} {actions}>
-  {#if item.message}
-    <div class="text-sm text-primary whitespace-pre-wrap break-words">{item.message}</div>
-  {/if}
-  {#each item.fields as field (field.key)}
-    <ChoiceField
-      header={field.title}
-      prompt={field.description}
-      options={takesText(field) ? [] : fieldOptions(field)}
-      selected={pickedOf(field)}
-      {disabled}
-      ontoggle={(value) => toggle(field, value)}
-      custom={settled ? String(item.answer?.[field.key] ?? "") : (texts[field.key] ?? "")}
-      customPlaceholder={field.required ? "Answer (required)" : "Answer (optional)"}
-      oncustom={takesText(field) ? (value) => (texts = { ...texts, [field.key]: value }) : undefined}
-    />
-  {/each}
-</ActionCard>
+{#if item.status !== "pending"}
+  <AgentChatRequestRecord
+    outcome={outcomes[item.status]}
+    title={item.message || "Question"}
+    detail={elicitationAnswerText(item)}
+    positive={item.status === "accepted"}
+  />
+{:else}
+  <AgentChatRequestFrame kind="question" label="Question" {aside} actions={buttons}>
+    {#if item.message}
+      <div class="whitespace-pre-wrap break-words text-sm text-primary">{item.message}</div>
+    {/if}
+    {#each item.fields as field (field.key)}
+      <ChoiceField
+        header={field.title}
+        prompt={field.description}
+        options={elicitationFieldOptions(field)}
+        selected={choices[field.key] ?? []}
+        multiple={field.kind === "multi_select"}
+        shortcuts={hintsFor(field)}
+        disabled={busy}
+        ontoggle={(value) => toggle(field, value)}
+        custom={texts[field.key] ?? ""}
+        customPlaceholder={field.required ? "Answer (required)" : "Answer (optional)"}
+        oncustom={elicitationTakesText(field) ? (value) => (texts = { ...texts, [field.key]: value }) : undefined}
+      />
+    {/each}
+  </AgentChatRequestFrame>
+{/if}

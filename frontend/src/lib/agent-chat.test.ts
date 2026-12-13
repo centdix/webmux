@@ -14,7 +14,6 @@ import {
   diffLines,
   matchSlashCommands,
   olderHistoryCursor,
-  pendingOutsidePage,
   prependAgentChatHistory,
   splitPermissionOptions,
 } from "./agent-chat";
@@ -92,13 +91,6 @@ describe("history paging", () => {
     const state = chatSnapshot({ epoch: "epoch-2", items: [agentMessage(5, "x")], hasMore: true });
     const next = prependAgentChatHistory(state, { epoch: "epoch-1", items: [userMessage(1, "stale")], hasMore: false });
     expect(next).toBe(state);
-  });
-
-  it("pins pending requests that sit before the loaded page", () => {
-    const question = colourQuestion(3);
-    const state = chatSnapshot({ items: [agentMessage(60, "x")], hasMore: true, pending: [question] });
-    expect(pendingOutsidePage(state)).toEqual([question]);
-    expect(pendingOutsidePage({ ...state, items: [question, ...state.items] })).toEqual([]);
   });
 });
 

@@ -92,6 +92,7 @@
       prompt={question.question}
       options={question.options.map((option) => ({ ...option, value: option.label }))}
       selected={selections[qIndex] ?? []}
+      multiple={question.multiSelect}
       {disabled}
       ontoggle={(label) => toggleOption(qIndex, label)}
       custom={customText[qIndex] ?? ""}

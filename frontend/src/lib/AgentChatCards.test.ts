@@ -105,10 +105,11 @@ describe("AgentChatPermissionCard", () => {
     expect(onanswer).toHaveBeenCalledWith("reject");
   });
 
-  it("shows the outcome instead of the buttons once settled", () => {
+  it("shrinks to a one-line record once settled", () => {
     const item = editPermission(4, { status: "selected", selectedOptionId: "allow" });
     render(AgentChatPermissionCard, { props: { item, onanswer: vi.fn(), oncancelturn: vi.fn() } });
-    expect(screen.getByText("Allow")).toBeInTheDocument();
+    expect(screen.getByText("Allowed")).toBeInTheDocument();
+    expect(screen.getByText("Edit math.ts")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
 });
@@ -136,12 +137,27 @@ describe("AgentChatElicitationCard", () => {
     expect(onanswer).toHaveBeenCalledWith({ action: "decline" });
   });
 
-  it("shows the recorded answer once answered", () => {
+  it("picks options with Ctrl+digit while pending", async () => {
+    const onanswer = vi.fn();
+    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer } });
+    expect(screen.getByText("Ctrl 2")).toBeInTheDocument();
+    await fireEvent.keyDown(window, { key: "2", ctrlKey: true });
+    expect(screen.getByRole("button", { name: /Blue/ })).toHaveAttribute("aria-pressed", "true");
+    await fireEvent.keyDown(window, { key: "1", ctrlKey: true });
+    expect(screen.getByRole("button", { name: /Red/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Blue/ })).toHaveAttribute("aria-pressed", "false");
+    await fireEvent.click(screen.getByRole("button", { name: "Submit answer" }));
+    expect(onanswer).toHaveBeenCalledWith({ action: "accept", content: { question_0: "Red" } });
+  });
+
+  it("shrinks to a one-line record with the answer once answered", async () => {
     const item = colourQuestion(6, { status: "accepted", answer: { question_0: "Red" } });
     render(AgentChatElicitationCard, { props: { item, onanswer: vi.fn() } });
     expect(screen.getByText("Answered")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Red/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Red")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+    await fireEvent.keyDown(window, { key: "1", ctrlKey: true });
+    expect(screen.queryByRole("button", { name: /Red/ })).not.toBeInTheDocument();
   });
 });
 
