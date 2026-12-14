@@ -125,6 +125,34 @@ export function textContent(text: string): ToolCallContent[] {
   return text ? [{ type: "content", content: { type: "text", text } }] : [];
 }
 
+type DiffContent = Extract<ToolCallContent, { type: "diff" }>;
+
+/** An edit's unified patch as a diff of the hunks it changed: the lines around the change, not the whole file. */
+function patchDiff(path: string, patch: string): DiffContent | null {
+  let oldText = "";
+  let newText = "";
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("---") || line.startsWith("+++") || line.startsWith("@@") || line.startsWith("\\")) continue;
+    if (line.startsWith(" ") || line.startsWith("-")) oldText += `${line.slice(1)}\n`;
+    if (line.startsWith(" ") || line.startsWith("+")) newText += `${line.slice(1)}\n`;
+  }
+  return oldText === newText ? null : { type: "diff", path, oldText, newText };
+}
+
+/** A file change from what pi stored: a write's content, an edit's patch (`details.patch`). */
+export function storedDiff(toolName: string, args: unknown, result: unknown, cwd: string): DiffContent | null {
+  const path = toolPath(args, cwd);
+  if (path === null) return null;
+  if (toolName === "write") {
+    return isRecord(args) && typeof args.content === "string"
+      ? { type: "diff", path, oldText: null, newText: args.content }
+      : null;
+  }
+  const details = isRecord(result) ? result.details : undefined;
+  if (toolName !== "edit" || !isRecord(details) || typeof details.patch !== "string") return null;
+  return patchDiff(path, details.patch);
+}
+
 /** A finished tool call: what the live stream shows once it ends, from its arguments and result. */
 function finishedToolCall(input: {
   toolCallId: string;
@@ -141,14 +169,14 @@ function finishedToolCall(input: {
     const exitCode = bashExitCode(result, isError);
     return [start, bashOutputUpdate({ toolCallId, delta: toolResultText(result), status, exitCode })];
   }
+  const diff = isError ? null : storedDiff(toolName, args, result, cwd);
   return [
     start,
     {
       sessionUpdate: "tool_call_update",
       toolCallId,
       status,
-      content: textContent(toolResultText(result)),
-      rawOutput: result,
+      ...(diff ? { content: [diff] } : { content: textContent(toolResultText(result)), rawOutput: result }),
     },
   ];
 }
@@ -163,14 +191,22 @@ function userContent(message: AgentMessage): ContentBlock[] {
   );
 }
 
-/** The updates that show a stored session again: its messages in order, each tool call when its result is in. */
+/** The updates that show a stored session again: its messages in order, each tool call when its result is in. A
+ *  call that never got one (its run was stopped) shows as failed once the conversation moves on. */
 export function replayUpdates(entries: readonly SessionEntry[], cwd: string): SessionUpdate[] {
   const updates: SessionUpdate[] = [];
-  const toolArgs = new Map<string, unknown>();
+  const pending = new Map<string, { toolName: string; args: unknown }>();
+  const failPending = (): void => {
+    for (const [toolCallId, { toolName, args }] of pending) {
+      updates.push(toolCallStart({ toolCallId, toolName, args, status: "failed", cwd }));
+    }
+    pending.clear();
+  };
   for (const entry of entries) {
     if (entry.type !== "message") continue;
     const { message } = entry;
     const messageId = entry.id;
+    if (message.role === "user" || message.role === "assistant") failPending();
     if (message.role === "user") {
       for (const content of userContent(message)) {
         updates.push({ sessionUpdate: "user_message_chunk", content, messageId });
@@ -190,7 +226,7 @@ export function replayUpdates(entries: readonly SessionEntry[], cwd: string): Se
             messageId,
           });
         } else if (block.type === "toolCall") {
-          toolArgs.set(block.id, block.arguments);
+          pending.set(block.id, { toolName: block.name, args: block.arguments });
         }
       }
     } else if (message.role === "toolResult") {
@@ -198,14 +234,16 @@ export function replayUpdates(entries: readonly SessionEntry[], cwd: string): Se
         ...finishedToolCall({
           toolCallId: message.toolCallId,
           toolName: message.toolName,
-          args: toolArgs.get(message.toolCallId),
+          args: pending.get(message.toolCallId)?.args,
           result: message,
           isError: message.isError,
           cwd,
         }),
       );
+      pending.delete(message.toolCallId);
     }
   }
+  failPending();
   return updates;
 }
 
@@ -249,7 +287,7 @@ export function configOptions(input: {
     name: "Thinking",
     description: "Set the reasoning effort for this session",
     currentValue: thinkingLevel,
-    options: input.thinkingLevels.map((level) => ({ value: level, name: `Thinking: ${level}` })),
+    options: input.thinkingLevels.map((level) => ({ value: level, name: level })),
   };
   if (!model) return [thinking];
   return [

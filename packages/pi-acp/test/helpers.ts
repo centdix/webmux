@@ -10,16 +10,17 @@ import { type ClientConnection, type SessionNotification, type SessionUpdate, cl
 import type { FauxProviderHandle } from "@earendil-works/pi-ai";
 import { createPiAcpAgent } from "../src/agent";
 
-const agentDir = mkdtempSync(join(tmpdir(), "pi-acp-agent-"));
+export const PI_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-acp-agent-"));
 writeFileSync(
-  join(agentDir, "settings.json"),
+  join(PI_AGENT_DIR, "settings.json"),
   JSON.stringify({ defaultProvider: "faux", defaultModel: "faux-1", cacheWarming: "off" }),
 );
-Bun.env.PI_CODING_AGENT_DIR = agentDir;
+Bun.env.PI_CODING_AGENT_DIR = PI_AGENT_DIR;
 delete Bun.env.PI_CODING_AGENT_SESSION_DIR;
 
 export const PI_CLI = join(import.meta.dir, "..", "node_modules", ".bin", "pi");
-const FAUX_EXTENSION = join(import.meta.dir, "fixtures", "faux-provider.ts");
+export const FIXTURES = join(import.meta.dir, "fixtures");
+const FAUX_EXTENSION = join(FIXTURES, "faux-provider.ts");
 
 export function tempCwd(): string {
   return mkdtempSync(join(tmpdir(), "pi-acp-cwd-"));
@@ -44,13 +45,14 @@ export interface TestClient {
   close(): void;
 }
 
-export async function connect(): Promise<TestClient> {
+/** `extensionPaths` load on top of the faux provider, as webmux's own extensions. */
+export async function connect(extensionPaths: readonly string[] = []): Promise<TestClient> {
   const updates: SessionNotification[] = [];
   const connection = client({ name: "test" })
     .onNotification("session/update", ({ params }) => {
       updates.push(params);
     })
-    .connect(createPiAcpAgent({ cliPath: PI_CLI, extensionPaths: [FAUX_EXTENSION] }));
+    .connect(createPiAcpAgent({ cliPath: PI_CLI, extensionPaths: [FAUX_EXTENSION, ...extensionPaths] }).app);
   await connection.agent.request("initialize", { protocolVersion: 1 });
   return {
     connection,

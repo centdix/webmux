@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PiModel } from "../src/pi-sdk";
-import { configOptions, promptToPi, usageUpdate } from "../src/translate";
+import type { PiModel, SessionEntry } from "../src/pi-sdk";
+import { configOptions, promptToPi, replayUpdates, usageUpdate } from "../src/translate";
 
 function model(provider: string, id: string, name: string): PiModel {
   return {
@@ -67,8 +67,8 @@ describe("configOptions", () => {
         description: "Set the reasoning effort for this session",
         currentValue: "high",
         options: [
-          { value: "off", name: "Thinking: off" },
-          { value: "high", name: "Thinking: high" },
+          { value: "off", name: "off" },
+          { value: "high", name: "high" },
         ],
       },
     ]);
@@ -85,5 +85,68 @@ test("promptToPi inlines links and keeps images", () => {
   ).toEqual({
     text: "look at\n[Context] file:///a.ts",
     images: [{ type: "image", data: "AAAA", mimeType: "image/png" }],
+  });
+});
+
+describe("replayUpdates", () => {
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const base = { parentId: null, timestamp: "2026-12-14T00:00:00.000Z" };
+
+  test("shows a write as a new file, and a call left without a result as failed", () => {
+    const entries: SessionEntry[] = [
+      { ...base, id: "u1", type: "message", message: { role: "user", content: "write it", timestamp: 1 } },
+      {
+        ...base,
+        id: "a1",
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "w1", name: "write", arguments: { path: "new.txt", content: "hello\n" } },
+            { type: "toolCall", id: "b1", name: "bash", arguments: { command: "sleep 9" } },
+          ],
+          api: "faux",
+          provider: "faux",
+          model: "faux-1",
+          usage,
+          stopReason: "aborted",
+          timestamp: 2,
+        },
+      },
+      {
+        ...base,
+        id: "r1",
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId: "w1",
+          toolName: "write",
+          content: [{ type: "text", text: "Wrote new.txt" }],
+          isError: false,
+          timestamp: 3,
+        },
+      },
+      { ...base, id: "u2", type: "message", message: { role: "user", content: "stop", timestamp: 4 } },
+    ];
+    const updates = replayUpdates(entries, "/repo");
+    expect(updates.map((update) => update.sessionUpdate)).toEqual([
+      "user_message_chunk",
+      "tool_call",
+      "tool_call_update",
+      "tool_call",
+      "user_message_chunk",
+    ]);
+    expect(updates[2]).toMatchObject({
+      status: "completed",
+      content: [{ type: "diff", path: "/repo/new.txt", oldText: null, newText: "hello\n" }],
+    });
+    expect(updates[3]).toMatchObject({ toolCallId: "b1", kind: "execute", status: "failed", title: "sleep 9" });
   });
 });

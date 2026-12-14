@@ -35,10 +35,18 @@ function appendedSystemPrompt(systemPrompt: SystemPrompt | null | undefined): st
   return systemPrompt.content.map((block) => (block.type === "text" ? block.text : "")).join("") || null;
 }
 
-export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
+export interface PiAcpAgent {
+  app: AgentApp;
+  /** Shuts every open session down. */
+  dispose(): Promise<void>;
+}
+
+export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
   let loaded: Promise<Pi> | null = null;
+  // A failed load is retried by the next request: pi may have been installed meanwhile.
   const loadedPi = (): Promise<Pi> =>
     (loaded ??= loadPi(options.cliPath).catch((error: unknown) => {
+      loaded = null;
       throw toRequestError(error);
     }));
   const sessions = new Map<string, PiAcpSession>();
@@ -48,9 +56,10 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
     if (!found) throw RequestError.sessionNotFound(sessionId);
     return found;
   };
-  const close = (sessionId: string): void => {
-    sessions.get(sessionId)?.dispose();
+  const close = async (sessionId: string): Promise<void> => {
+    const closing = sessions.get(sessionId);
     sessions.delete(sessionId);
+    await closing?.dispose();
   };
   const sessionOptions = (cwd: string, systemPrompt: SystemPrompt | null | undefined): PiSessionOptions => ({
     cwd,
@@ -58,7 +67,7 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
     appendSystemPrompt: appendedSystemPrompt(systemPrompt),
   });
 
-  return agent({ name: packageJson.name })
+  const app = agent({ name: packageJson.name })
     .onRequest("initialize", () => ({
       protocolVersion: PROTOCOL_VERSION,
       agentInfo: { name: packageJson.name, title: "pi", version: packageJson.version },
@@ -72,13 +81,13 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
     .onRequest("session/new", async ({ params, client }) => {
       try {
         const pi = await loadedPi();
-        const piSession = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt));
-        if (!piSession) throw new Error("pi did not create a session");
-        if (!piSession.model) {
-          piSession.dispose();
+        const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt));
+        if (!runtime) throw new Error("pi did not create a session");
+        if (!runtime.session.model) {
+          await runtime.dispose();
           throw RequestError.authRequired(undefined, "pi has no model it can use.");
         }
-        const created = new PiAcpSession(piSession.sessionId, piSession, client, params.cwd);
+        const created = new PiAcpSession(runtime.session.sessionId, runtime, client, params.cwd);
         sessions.set(created.id, created);
         const configOptions = await created.configOptions();
         // After the response: until then the client does not know the session.
@@ -90,13 +99,13 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
     })
     .onRequest("session/load", async ({ params, client }) => {
       try {
-        close(params.sessionId);
+        await close(params.sessionId);
         const pi = await loadedPi();
-        const piSession = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt), params.sessionId);
-        if (!piSession) throw RequestError.sessionNotFound(params.sessionId);
-        const loaded = new PiAcpSession(params.sessionId, piSession, client, params.cwd);
+        const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt), params.sessionId);
+        if (!runtime) throw RequestError.sessionNotFound(params.sessionId);
+        const loaded = new PiAcpSession(params.sessionId, runtime, client, params.cwd);
         sessions.set(loaded.id, loaded);
-        await loaded.replay(pi.branchEntries(piSession));
+        await loaded.replay(pi.branchEntries(runtime.session));
         const configOptions = await loaded.configOptions();
         setTimeout(() => loaded.publishUsage(), 0);
         return { configOptions };
@@ -118,8 +127,8 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
         nextCursor: start + LIST_PAGE_SIZE < all.length ? String(start + LIST_PAGE_SIZE) : null,
       };
     })
-    .onRequest("session/close", ({ params }) => {
-      close(params.sessionId);
+    .onRequest("session/close", async ({ params }) => {
+      await close(params.sessionId);
       return {};
     })
     .onRequest("session/prompt", async ({ params }) => ({
@@ -134,4 +143,10 @@ export function createPiAcpAgent(options: PiAcpOptions): AgentApp {
     .onRequest("_session/steering", steeringParams, ({ params }) =>
       session(params.sessionId).steer(params.prompt, params._meta?.steering?.idleBehavior),
     );
+  return {
+    app,
+    async dispose() {
+      await Promise.all([...sessions.keys()].map(close));
+    },
+  };
 }

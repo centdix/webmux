@@ -11,7 +11,7 @@ import {
   type ToolCallContent,
   type ToolCallStatus,
 } from "@agentclientprotocol/sdk";
-import type { AgentMessage, AgentSession, AgentSessionEvent, SessionEntry } from "./pi-sdk";
+import type { AgentMessage, AgentSession, AgentSessionEvent, AgentSessionRuntime, SessionEntry } from "./pi-sdk";
 import {
   bashExitCode,
   bashOutputUpdate,
@@ -22,6 +22,7 @@ import {
   modelValue,
   promptToPi,
   replayUpdates,
+  storedDiff,
   textContent,
   THOUGHT_LEVEL_CONFIG_ID,
   toolCallStart,
@@ -67,21 +68,30 @@ export class PiAcpSession {
   private readonly bashOutput = new Map<string, string>();
   /** The file an edit or write changes, as it was before. */
   private readonly fileSnapshots = new Map<string, { path: string; oldText: string | null }>();
+  /** The arguments of each running tool, which pi's end event does not repeat. */
+  private readonly toolArgs = new Map<string, unknown>();
+  /** A compaction that failed during the turn: pi gives up on the turn with it. */
+  private compactionError: string | null = null;
   private lastUsage: string | null = null;
+  private readonly session: AgentSession;
   private readonly unsubscribe: () => void;
 
   constructor(
     readonly id: string,
-    private readonly session: AgentSession,
+    private readonly runtime: AgentSessionRuntime,
     private readonly client: AgentContext,
     private readonly cwd: string,
   ) {
-    this.unsubscribe = session.subscribe((event) => this.handle(event));
+    this.session = runtime.session;
+    this.unsubscribe = this.session.subscribe((event) => this.handle(event));
   }
 
-  dispose(): void {
+  /** Shuts the session down as pi does on quit. A running prompt ends `cancelled`, waiting ones never run. */
+  async dispose(): Promise<void> {
+    this.generation += 1;
+    if (this.running) this.cancelled = true;
+    await this.runtime.dispose();
     this.unsubscribe();
-    this.session.dispose();
   }
 
   /** Shows the stored history again, as `session/load` does before it answers. */
@@ -92,7 +102,9 @@ export class PiAcpSession {
 
   prompt(blocks: readonly ContentBlock[]): Promise<StopReason> {
     const generation = this.generation;
-    const turn = this.turns.then(() => (generation === this.generation ? this.runTurn(blocks) : "cancelled"));
+    const turn = this.turns.then(() =>
+      generation === this.generation ? this.runTurn(blocks, generation) : "cancelled",
+    );
     this.turns = turn.catch(() => undefined);
     return turn;
   }
@@ -160,7 +172,11 @@ export class PiAcpSession {
     this.emit(update);
   }
 
-  private async runTurn(blocks: readonly ContentBlock[]): Promise<StopReason> {
+  private async runTurn(blocks: readonly ContentBlock[], generation: number): Promise<StopReason> {
+    // A run an extension started (a `sendUserMessage`, a custom message that triggers a turn) goes first: pi takes
+    // no prompt while it streams.
+    while (!this.session.isIdle) await this.session.waitForIdle();
+    if (generation !== this.generation) return "cancelled";
     const { text, images } = promptToPi(blocks);
     this.beginTurn();
     let failure: unknown = null;
@@ -175,6 +191,7 @@ export class PiAcpSession {
     await this.sent;
     if (this.cancelled) return "cancelled";
     if (failure !== null) throw RequestError.internalError(undefined, errorMessage(failure));
+    if (this.compactionError !== null) throw RequestError.internalError(undefined, this.compactionError);
     const last = this.lastAssistant;
     switch (last?.stopReason) {
       case "error":
@@ -191,6 +208,7 @@ export class PiAcpSession {
   private beginTurn(): void {
     this.cancelled = false;
     this.lastAssistant = null;
+    this.compactionError = null;
     this.running = true;
   }
 
@@ -202,6 +220,15 @@ export class PiAcpSession {
 
   private handle(event: AgentSessionEvent): void {
     switch (event.type) {
+      case "agent_start":
+        // pi cannot abort a prompt still in its preflight (input hooks, credentials): stop it as its run starts.
+        if (this.running && this.cancelled) void this.session.abort();
+        break;
+      case "compaction_end":
+        if (this.running && event.errorMessage !== undefined && !event.willRetry) {
+          this.compactionError = `Compaction failed: ${event.errorMessage}`;
+        }
+        break;
       case "message_start":
         if (event.message.role === "assistant") this.messageId = randomUUID();
         break;
@@ -260,6 +287,7 @@ export class PiAcpSession {
   }
 
   private startToolExecution(toolCallId: string, toolName: string, args: unknown): void {
+    this.toolArgs.set(toolCallId, args);
     if (isFileMutation(toolName)) {
       const path = toolPath(args, this.cwd);
       if (path !== null) this.fileSnapshots.set(toolCallId, { path, oldText: readText(path) });
@@ -285,7 +313,9 @@ export class PiAcpSession {
       const delta = this.bashDelta(toolCallId, result);
       this.emit(bashOutputUpdate({ toolCallId, delta, status, exitCode: bashExitCode(result, isError) }));
     } else {
-      const diff = isError ? null : this.fileDiff(toolCallId);
+      const diff = isError
+        ? null
+        : (this.fileDiff(toolCallId) ?? storedDiff(toolName, this.toolArgs.get(toolCallId), result, this.cwd));
       const line = isRecord(result) && isRecord(result.details) ? result.details.firstChangedLine : undefined;
       this.emit({
         sessionUpdate: "tool_call_update",
@@ -299,6 +329,7 @@ export class PiAcpSession {
     this.toolCalls.delete(toolCallId);
     this.bashOutput.delete(toolCallId);
     this.fileSnapshots.delete(toolCallId);
+    this.toolArgs.delete(toolCallId);
   }
 
   /** pi reports bash output whole each time; the client takes what is new. */
@@ -325,5 +356,6 @@ export class PiAcpSession {
     this.toolCalls.clear();
     this.bashOutput.clear();
     this.fileSnapshots.clear();
+    this.toolArgs.clear();
   }
 }

@@ -280,8 +280,8 @@ describe("config options", () => {
     expect(model.configOptions.find((option) => option.id === "model")?.currentValue).toBe("faux/faux-2");
     await test.waitFor((update) => update.sessionUpdate === "usage_update" && update.size === 50_000);
 
-    expect(set("model", "faux/nope")).rejects.toThrow("Unknown model");
-    expect(set("color", "blue")).rejects.toThrow("Unknown config option");
+    await expect(set("model", "faux/nope")).rejects.toThrow("Unknown model");
+    await expect(set("color", "blue")).rejects.toThrow("Unknown config option");
   });
 });
 
@@ -345,6 +345,9 @@ describe("sessions", () => {
       terminal_output: { terminal_id: "cat-1", data: "a\n" },
       terminal_exit: { terminal_id: "cat-1", exit_code: 0, signal: null },
     });
+    expect(second.updatesOf(sessionId, "tool_call_update")[1]?.content).toEqual([
+      { type: "diff", path: join(cwd, "notes.txt"), oldText: "a\n", newText: "b\n" },
+    ]);
 
     faux().setResponses([fauxAssistantMessage("Still here.")]);
     expect(await prompt(second, sessionId, "again")).toEqual({ stopReason: "end_turn" });
@@ -358,6 +361,6 @@ describe("sessions", () => {
       cwd: tempCwd(),
       mcpServers: [],
     });
-    expect(loading).rejects.toThrow("Resource not found");
+    await expect(loading).rejects.toThrow("Resource not found");
   });
 });
