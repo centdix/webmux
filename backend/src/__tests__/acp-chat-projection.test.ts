@@ -680,8 +680,8 @@ describe("AcpChatProjection subagents", () => {
         inBackground: false,
       });
       const steps = projection.subagentPage(PI_LAUNCH, 200).items;
-      expect(steps.map((item) => item.type)).toEqual(["tool_call", "tool_call", "agent_message"]);
-      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual(["completed", "completed", false]);
+      // The subagent's last answer is its report, not a step too.
+      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual(["completed", "completed"]);
       expect(items(projection).map((item) => item.type)).toEqual([
         "user_message",
         "tool_call",
@@ -689,8 +689,38 @@ describe("AcpChatProjection subagents", () => {
         "notice",
         "agent_message",
       ]);
-      expect(items(projection).at(-1)).toMatchObject({
-        text: "The explore agent finished: the repo holds one file, a.txt.",
+      expect(items(projection).at(-1)).toMatchObject({ text: "The agent reported back." });
+    });
+
+    it("fails with its launch call when it does not end done, without the launch's own result", () => {
+      const projection = new AcpChatProjection("epoch");
+      projection.applyUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: "pi-bg",
+        name: "agent_start",
+        title: "agent_start",
+        kind: "other",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: 'Started a1 "explore". Log: /tmp/a1.log' } }],
+      });
+      projection.applyUpdate({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pi-bg",
+        title: "explore",
+        _meta: { webmux: { subagent: { agentType: null, inBackground: true, report: null } } },
+      });
+      projection.applyUpdate({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pi-bg",
+        status: "failed",
+        content: [],
+        _meta: { webmux: { subagent: { agentType: null, inBackground: false, report: null } } },
+      });
+      expect(toolCalls(projection)[0]).toMatchObject({
+        title: "explore",
+        status: "failed",
+        content: [],
+        subagent: { inBackground: false, report: null, currentStep: null },
       });
     });
   });
