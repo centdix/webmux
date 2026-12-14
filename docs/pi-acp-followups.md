@@ -27,3 +27,7 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 - **Tool calls held by a dialog.** pi-acp showed the running tool calls as `pending` while an extension dialog was open (a `tool_call` hook asking for approval). The adapter does not.
 - **A cancel dismisses dialogs until the next turn**, including those an extension opens outside a turn (from a timer or an event) in between.
 - **Dialogs before the `session/new` answer.** A dialog an extension opens in `session_start` goes out before the client knows the session.
+
+## From layer 3 (`pi-acp-3-switch`)
+
+- **Docker sandbox.** Chat over ACP only runs for host-runtime worktrees (`resolveAcpChatAgent`), so the adapter never has to find a container's pi; a sandboxed pi worktree stays in the terminal, as with `pi-acp`.
