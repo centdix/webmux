@@ -16,6 +16,7 @@ import type {
   InlineExtension,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { SUBAGENT_CHANNELS, type SubagentChannel } from "./subagents";
 
 export type {
   AgentSession,
@@ -57,6 +58,18 @@ export interface PiSessionOptions {
   extensionPaths: readonly string[];
   /** Appended to pi's system prompt, like `pi --append-system-prompt`. */
   appendSystemPrompt: string | null;
+  /** Gets what the user's extensions tell of their subagents on pi's event bus. */
+  onSubagent(channel: SubagentChannel, data: unknown): void;
+}
+
+/** Listens on pi's event bus, which extensions share, for what they tell of their subagents. */
+function subagentListener(onSubagent: PiSessionOptions["onSubagent"]): InlineExtension {
+  return {
+    name: "webmux-subagents",
+    factory: (pi) => {
+      for (const channel of SUBAGENT_CHANNELS) pi.events.on(channel, (data) => onSubagent(channel, data));
+    },
+  };
 }
 
 export interface PiSessionSummary {
@@ -128,7 +141,7 @@ function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtens
             resourceLoaderOptions: {
               additionalExtensionPaths: [...options.extensionPaths],
               appendSystemPrompt: options.appendSystemPrompt ? [options.appendSystemPrompt] : undefined,
-              extensionFactories: [...builtInExtensions],
+              extensionFactories: [...builtInExtensions, subagentListener(options.onSubagent)],
             },
           });
           // webmux's own extensions must load; the user's are theirs to fix, and the session runs without them.
