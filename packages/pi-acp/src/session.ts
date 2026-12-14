@@ -90,8 +90,9 @@ export class PiAcpSession {
   /** A compaction that failed during the turn: pi gives up on the turn with it. */
   private compactionError: string | null = null;
   private lastUsage: string | null = null;
-  /** Dismisses the extension dialogs open; replaced each time. */
+  /** Dismisses the extension dialogs: aborted by a cancel until the next turn starts, and for good on dispose. */
   private dialogs = new AbortController();
+  private disposed = false;
   private readonly session: AgentSession;
   private readonly unsubscribe: () => void;
 
@@ -125,6 +126,7 @@ export class PiAcpSession {
   /** Sends what the client shows of a session it just got: the context usage, the `/` commands a prompt can run, and
    *  the user's extensions that failed to load. */
   announce(): void {
+    if (this.disposed) return;
     this.publishUsage();
     this.emit(availableCommandsUpdate(sessionCommands(this.session)));
     for (const { path, error } of extensionLoadErrors(this.runtime)) {
@@ -136,7 +138,9 @@ export class PiAcpSession {
   async dispose(): Promise<void> {
     this.generation += 1;
     if (this.running) this.cancelled = true;
-    this.dismissDialogs();
+    this.disposed = true;
+    // Also dismisses the dialogs extensions open while they shut down (`session_shutdown`).
+    this.dialogs.abort();
     await this.runtime.dispose();
     this.unsubscribe();
   }
@@ -158,7 +162,8 @@ export class PiAcpSession {
 
   async cancel(): Promise<void> {
     this.generation += 1;
-    this.dismissDialogs();
+    // The cancelled turn's extensions may open more dialogs before they stop: those are dismissed too.
+    this.dialogs.abort();
     if (!this.running) return;
     this.cancelled = true;
     this.session.clearQueue();
@@ -177,12 +182,7 @@ export class PiAcpSession {
       }
     }
     if (idleBehavior === "promptRequired") return { outcome: "promptRequired", reason: "noRunningTurn" };
-    this.prompt(blocks).catch((error: unknown) =>
-      this.emit({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: `Error: ${errorMessage(error)}` },
-      }),
-    );
+    this.prompt(blocks).catch((error: unknown) => this.notice(errorMessage(error), "error"));
     return { outcome: "startedNewTurn", detached: true };
   }
 
@@ -256,15 +256,11 @@ export class PiAcpSession {
   }
 
   private beginTurn(): void {
+    if (this.dialogs.signal.aborted && !this.disposed) this.dialogs = new AbortController();
     this.cancelled = false;
     this.lastAssistant = null;
     this.compactionError = null;
     this.running = true;
-  }
-
-  private dismissDialogs(): void {
-    this.dialogs.abort();
-    this.dialogs = new AbortController();
   }
 
   private notice(text: string, severity: NoticeSeverity): void {

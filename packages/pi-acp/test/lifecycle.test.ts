@@ -2,17 +2,13 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { FIXTURES, PI_AGENT_DIR, type TestClient, chunkText, faux, prompt, tempCwd, useClients } from "./helpers";
+import { FIXTURES, PI_AGENT_DIR, chunkText, faux, newSession, prompt, tempCwd, useClients } from "./helpers";
 
 const client = useClients();
 
-async function newSession(test: TestClient, cwd = tempCwd()): Promise<string> {
-  return (await test.connection.agent.request("session/new", { cwd, mcpServers: [] })).sessionId;
-}
-
 test("a prompt sent while an extension's own run streams waits for it", async () => {
   const test = await client({ extensionPaths: [join(FIXTURES, "background-extension.ts")] });
-  const sessionId = await newSession(test);
+  const { sessionId } = await newSession(test);
   faux().setResponses([
     fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 0.5" }, { id: "bg-sleep" })], {
       stopReason: "toolUse",
@@ -33,7 +29,7 @@ test("a prompt sent while an extension's own run streams waits for it", async ()
 test("a cancel during the prompt's preflight stops the run before its tools", async () => {
   const test = await client({ extensionPaths: [join(FIXTURES, "background-extension.ts")] });
   const cwd = tempCwd();
-  const sessionId = await newSession(test, cwd);
+  const { sessionId } = await newSession(test, cwd);
   faux().setResponses([
     fauxAssistantMessage([fauxToolCall("bash", { command: "echo RAN > ran.txt" }, { id: "late" })], {
       stopReason: "toolUse",
@@ -49,7 +45,7 @@ test("a cancel during the prompt's preflight stops the run before its tools", as
 
 test("closing a session shuts it down as pi does, and ends its running prompt cancelled", async () => {
   const test = await client({ extensionPaths: [join(FIXTURES, "shutdown-extension.ts")] });
-  const sessionId = await newSession(test);
+  const { sessionId } = await newSession(test);
   faux().setResponses([
     fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 30" }, { id: "slow" })], { stopReason: "toolUse" }),
   ]);
@@ -71,7 +67,7 @@ test("a user extension that fails to load is skipped, one of webmux's fails the 
   await Bun.write(join(userExtensions, "broken.ts"), 'throw new Error("broken user extension");\n');
   try {
     const test = await client();
-    const sessionId = await newSession(test);
+    const { sessionId } = await newSession(test);
     const notice = await test.waitFor((update) => update.sessionUpdate === "agent_message_chunk");
     expect(chunkText([notice])).toStartWith(`pi could not load the extension ${join(userExtensions, "broken.ts")}:`);
     expect(test.updatesOf(sessionId, "agent_message_chunk")[0]?._meta).toEqual({

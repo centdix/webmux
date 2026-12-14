@@ -63,6 +63,15 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
     sessions.delete(sessionId);
     await closing?.dispose();
   };
+  /** Runs `step` on a session the client does not have yet, which is shut down if it fails. */
+  const disposeOnFailure = async (opened: PiAcpSession, step: () => Promise<void>): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      await opened.dispose();
+      throw error;
+    }
+  };
   const sessionOptions = (cwd: string, systemPrompt: SystemPrompt | null | undefined): PiSessionOptions => ({
     cwd,
     extensionPaths: options.extensionPaths,
@@ -89,7 +98,7 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt));
         if (!runtime) throw new Error("pi did not create a session");
         const created = new PiAcpSession(runtime.session.sessionId, runtime, client, params.cwd, canElicit);
-        await created.start();
+        await disposeOnFailure(created, () => created.start());
         if (!runtime.session.model) {
           await created.dispose();
           throw RequestError.authRequired(undefined, "pi has no model it can use.");
@@ -110,9 +119,12 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt), params.sessionId);
         if (!runtime) throw RequestError.sessionNotFound(params.sessionId);
         const loaded = new PiAcpSession(params.sessionId, runtime, client, params.cwd, canElicit);
+        // The history first, then what the extensions show as they start.
+        await disposeOnFailure(loaded, async () => {
+          await loaded.replay(pi.branchEntries(runtime.session));
+          await loaded.start();
+        });
         sessions.set(loaded.id, loaded);
-        await loaded.start();
-        await loaded.replay(pi.branchEntries(runtime.session));
         const configOptions = await loaded.configOptions();
         setTimeout(() => loaded.announce(), 0);
         return { configOptions };

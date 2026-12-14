@@ -1,6 +1,7 @@
 /**
- * The dialogs extensions open (`ctx.ui`), shown to the ACP client: a choice is a permission request, text to type is
- * a form elicitation, a notification is a notice.
+ * The dialogs extensions open (`ctx.ui`), shown to the ACP client: a choice or text to type is a form elicitation (a
+ * choice falls back on a permission request when the client takes no elicitations), a confirmation is a permission
+ * request, a notification is a notice.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -47,6 +48,18 @@ export function createDialogs(host: DialogHost): PiDialogs {
       ...(opts?.timeout ? [AbortSignal.timeout(opts.timeout)] : []),
     ]);
 
+  /** Sends a request once the client has the updates before it; null when the dialog was dismissed meanwhile. */
+  const ask = async <T>(signal: AbortSignal, request: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
+    if (signal.aborted) return null;
+    await host.flush();
+    if (signal.aborted) return null;
+    try {
+      return await request(signal);
+    } catch {
+      return null;
+    }
+  };
+
   /** The option the user picked, or null when the dialog was dismissed. */
   const askPermission = async (
     method: string,
@@ -55,9 +68,6 @@ export function createDialogs(host: DialogHost): PiDialogs {
     options: PermissionOption[],
     opts: ExtensionUIDialogOptions | undefined,
   ): Promise<string | null> => {
-    const signal = signalFor(opts);
-    if (signal.aborted) return null;
-    await host.flush();
     const toolCall: ToolCallUpdate = {
       toolCallId: `pi-ui-${randomUUID()}`,
       title,
@@ -66,49 +76,68 @@ export function createDialogs(host: DialogHost): PiDialogs {
       rawInput: { method, title, ...details },
       ...(details.message ? { content: textContent(details.message) } : {}),
     };
-    try {
-      const response = await host.client.request(
+    const response = await ask(signalFor(opts), (signal) =>
+      host.client.request(
         "session/request_permission",
         { sessionId: host.sessionId, toolCall, options },
         { cancellationSignal: signal, stopWaitingOnCancel: true },
-      );
-      return response.outcome.outcome === "selected" ? response.outcome.optionId : null;
-    } catch {
-      return null;
-    }
+      ),
+    );
+    return response?.outcome.outcome === "selected" ? response.outcome.optionId : null;
   };
 
-  /** The text the user typed, or undefined when they did not answer. */
-  const askText = async (
+  /** The answer to a one-field form: the field's value, "" for an accepted form left empty, undefined otherwise. */
+  const askForm = async (
     title: string,
     field: ElicitationPropertySchema,
+    required: boolean,
     opts: ExtensionUIDialogOptions | undefined,
   ): Promise<string | undefined> => {
-    const signal = signalFor(opts);
-    if (!host.canElicit || signal.aborted) return undefined;
-    await host.flush();
-    try {
-      const response = await host.client.request(
+    const response = await ask(signalFor(opts), (signal) =>
+      host.client.request(
         "elicitation/create",
         {
           mode: "form",
           sessionId: host.sessionId,
           message: title,
-          requestedSchema: { type: "object", properties: { [VALUE_FIELD]: field }, required: [VALUE_FIELD] },
+          requestedSchema: {
+            type: "object",
+            properties: { [VALUE_FIELD]: field },
+            ...(required ? { required: [VALUE_FIELD] } : {}),
+          },
         },
         { cancellationSignal: signal, stopWaitingOnCancel: true },
-      );
-      if (response.action !== "accept" || !isRecord(response.content)) return undefined;
-      const value = response.content[VALUE_FIELD];
-      return typeof value === "string" ? value : undefined;
-    } catch {
-      return undefined;
+      ),
+    );
+    if (response?.action !== "accept") return undefined;
+    const value = isRecord(response.content) ? response.content[VALUE_FIELD] : undefined;
+    return typeof value === "string" ? value : "";
+  };
+
+  /** Text to type: a form whose field may be left empty. */
+  const askText = (
+    title: string,
+    field: ElicitationPropertySchema,
+    opts: ExtensionUIDialogOptions | undefined,
+  ): Promise<string | undefined> => {
+    if (!host.canElicit) {
+      host.notify(`An extension asked "${title}", which needs an answer this client cannot give.`, "warning");
+      return Promise.resolve(undefined);
     }
+    return askForm(title, field, false, opts);
   };
 
   return {
     async select(title, options, opts) {
       if (options.length === 0) return undefined;
+      if (host.canElicit) {
+        const field: ElicitationPropertySchema = {
+          type: "string",
+          oneOf: options.map((option) => ({ const: option, title: option })),
+        };
+        const picked = await askForm(title, field, true, opts);
+        return picked !== undefined && options.includes(picked) ? picked : undefined;
+      }
       const choices = options.map((name, index) => ({
         optionId: `${CHOICE_PREFIX}${index}`,
         name,

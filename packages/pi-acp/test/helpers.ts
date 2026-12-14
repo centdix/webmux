@@ -62,12 +62,17 @@ export interface TestClient {
   updates: SessionNotification[];
   permissions: RequestPermissionRequest[];
   elicitations: CreateElicitationRequest[];
-  /** How the client answers permission requests; by default it cancels them. */
+  /** How the client answers permission requests; by default it cancels them. `signal` aborts when the adapter
+   *  withdraws the request. */
   answerPermission: (
     request: RequestPermissionRequest,
+    signal: AbortSignal,
   ) => RequestPermissionResponse | Promise<RequestPermissionResponse>;
   /** How the client answers elicitations; by default it cancels them. */
-  answerElicitation: (request: CreateElicitationRequest) => CreateElicitationResponse;
+  answerElicitation: (
+    request: CreateElicitationRequest,
+    signal: AbortSignal,
+  ) => CreateElicitationResponse | Promise<CreateElicitationResponse>;
   /** The updates of one session, of one kind. */
   updatesOf<K extends SessionUpdate["sessionUpdate"]>(
     sessionId: string,
@@ -90,13 +95,13 @@ export async function connect(options: ConnectOptions = {}): Promise<TestClient>
     .onNotification("session/update", ({ params }) => {
       updates.push(params);
     })
-    .onRequest("session/request_permission", ({ params }) => {
+    .onRequest("session/request_permission", ({ params, signal }) => {
       test.permissions.push(params);
-      return test.answerPermission(params);
+      return test.answerPermission(params, signal);
     })
-    .onRequest("elicitation/create", ({ params }) => {
+    .onRequest("elicitation/create", ({ params, signal }) => {
       test.elicitations.push(params);
-      return test.answerElicitation(params);
+      return test.answerElicitation(params, signal);
     })
     .connect(
       createPiAcpAgent({ cliPath: PI_CLI, extensionPaths: [...EXTENSIONS, ...(options.extensionPaths ?? [])] }).app,
@@ -152,7 +157,7 @@ export function useClients(): (options?: ConnectOptions) => Promise<TestClient> 
 
 export async function newSession(
   test: TestClient,
-  cwd: string,
+  cwd = tempCwd(),
   systemPrompt?: string,
 ): Promise<{ sessionId: string; configOptions: unknown }> {
   const response = await test.connection.agent.request("session/new", {

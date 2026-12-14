@@ -257,9 +257,7 @@ export function customMessageNotice(
 ): SessionUpdate | null {
   if (!message.display) return null;
   const text = (
-    typeof message.content === "string"
-      ? message.content
-      : message.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("")
+    typeof message.content === "string" ? message.content : toolResultText({ content: message.content })
   ).trim();
   return text ? noticeUpdate(text, { severity: "info", customType: message.customType }, messageId) : null;
 }
