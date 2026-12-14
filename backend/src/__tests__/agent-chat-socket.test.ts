@@ -21,6 +21,7 @@ function snapshot(epoch: string): AgentChatSnapshot {
       queuePaused: false,
       configOptions: [],
       commands: [],
+      usage: null,
     },
     items: [],
     hasMore: false,

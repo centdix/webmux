@@ -19,6 +19,7 @@ import {
   shortcutHint,
   splitConfigOptions,
   splitPendingRequests,
+  usageSummary,
 } from "./agent-chat-composer";
 import type { AgentChatConfigOption } from "./types";
 
@@ -154,5 +155,28 @@ describe("shortcuts", () => {
     expect(shortcutDigit({ ...press, key: "0", ctrlKey: true }, false)).toBeNull();
     expect(shortcutHint(3, true)).toBe("⌘3");
     expect(shortcutHint(3, false)).toBe("Ctrl 3");
+  });
+});
+
+describe("usage", () => {
+  it("shows the context filled and the session cost", () => {
+    expect(usageSummary({ used: 84_000, size: 200_000, costUsd: 1.234 })).toEqual({
+      context: "42%/200k",
+      level: "normal",
+      cost: "$1.23",
+      title: "Context: 84k of 200k tokens",
+    });
+  });
+
+  it("shows the context alone when the adapter reports no cost", () => {
+    expect(usageSummary({ used: 150_000, size: 200_000, costUsd: null }).cost).toBeNull();
+  });
+
+  it("warns as the context fills up", () => {
+    expect(usageSummary({ used: 150_000, size: 200_000, costUsd: null }).level).toBe("warning");
+    expect(usageSummary({ used: 950_000, size: 1_000_000, costUsd: null })).toMatchObject({
+      context: "95%/1.0M",
+      level: "danger",
+    });
   });
 });

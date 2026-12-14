@@ -5,6 +5,7 @@ import type {
   AgentChatItem,
   AgentChatPermissionOption,
   AgentChatSnapshot,
+  AgentChatUsage,
 } from "./types";
 
 type SelectOption = Extract<AgentChatConfigOption, { type: "select" }>;
@@ -154,4 +155,28 @@ export function loadComposerDraft(key: string): string {
 export function saveComposerDraft(key: string, text: string): void {
   if (text) composerDrafts.set(key, text);
   else composerDrafts.delete(key);
+}
+
+function formatTokens(count: number): string {
+  if (count < 1000) return String(count);
+  if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
+  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
+  return `${(count / 1_000_000).toFixed(1)}M`;
+}
+
+/** The composer's usage readout: context filled out of the window ("42%/200k", warning past 70%,
+ *  danger past 90%) and the session cost when the adapter reports one. */
+export function usageSummary(usage: AgentChatUsage): {
+  context: string;
+  level: "normal" | "warning" | "danger";
+  cost: string | null;
+  title: string;
+} {
+  const percent = (usage.used / usage.size) * 100;
+  return {
+    context: `${Math.round(percent)}%/${formatTokens(usage.size)}`,
+    level: percent > 90 ? "danger" : percent > 70 ? "warning" : "normal",
+    cost: usage.costUsd === null ? null : `$${usage.costUsd.toFixed(2)}`,
+    title: `Context: ${formatTokens(usage.used)} of ${formatTokens(usage.size)} tokens`,
+  };
 }

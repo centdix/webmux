@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import AgentChatConfigChips from "./AgentChatConfigChips.svelte";
   import AgentChatQueue from "./AgentChatQueue.svelte";
+  import AgentChatUsage from "./AgentChatUsage.svelte";
   import { composerSendMode, matchSlashCommands } from "./agent-chat";
   import { loadComposerDraft, saveComposerDraft } from "./agent-chat-composer";
   import type { AgentChatQueuedMessage, AgentChatSendMode, AgentChatSession } from "./types";
@@ -260,6 +261,9 @@
         <AgentChatConfigChips options={session.configOptions} {onconfig} />
       {:else}
         <div class="flex-1"></div>
+      {/if}
+      {#if session?.usage}
+        <AgentChatUsage usage={session.usage} />
       {/if}
       {#if running}
         <button

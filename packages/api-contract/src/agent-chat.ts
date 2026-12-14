@@ -209,6 +209,14 @@ export const AgentChatCommandSchema = z.object({
   inputHint: z.string().nullable(),
 });
 
+/** The context window and session cost the adapter last reported (`usage_update`). `costUsd` is null
+ *  when the adapter reports no cost (Codex) or one in another currency. */
+export const AgentChatUsageSchema = z.object({
+  used: z.number().int().nonnegative(),
+  size: z.number().int().positive(),
+  costUsd: z.number().nonnegative().nullable(),
+});
+
 /** `stopped`: no adapter process (never started, or stopped when idle; it restarts on demand).
  *  `failed`: the adapter could not start; `error` says why. */
 export const AgentChatAdapterStateSchema = z.enum(["stopped", "starting", "ready", "failed"]);
@@ -250,6 +258,8 @@ export const AgentChatSessionSchema = z.object({
   queuePaused: z.boolean(),
   configOptions: z.array(AgentChatConfigOptionSchema),
   commands: z.array(AgentChatCommandSchema),
+  /** Null until the adapter first reports usage. */
+  usage: AgentChatUsageSchema.nullable(),
 });
 
 export const AgentChatSnapshotSchema = z.object({
@@ -369,6 +379,7 @@ export type AgentChatItem = z.infer<typeof AgentChatItemSchema>;
 export type AgentChatConfigSelectOption = z.infer<typeof AgentChatConfigSelectOptionSchema>;
 export type AgentChatConfigOption = z.infer<typeof AgentChatConfigOptionSchema>;
 export type AgentChatCommand = z.infer<typeof AgentChatCommandSchema>;
+export type AgentChatUsage = z.infer<typeof AgentChatUsageSchema>;
 export type AgentChatAdapterState = z.infer<typeof AgentChatAdapterStateSchema>;
 export type AgentChatStopReason = z.infer<typeof AgentChatStopReasonSchema>;
 export type AgentChatQueuedMessage = z.infer<typeof AgentChatQueuedMessageSchema>;
