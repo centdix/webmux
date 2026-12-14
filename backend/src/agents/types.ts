@@ -45,12 +45,13 @@ export interface AgentSandboxSpec {
   authEnv: readonly string[];
 }
 
-/** An adapter package, a pinned backend dependency, run from node_modules and pointed at the agent CLI. */
+/** An adapter package, a backend dependency (pinned from npm, or a workspace package), run from node_modules and
+ *  pointed at the agent CLI. */
 export interface AcpPackageLaunch {
   kind: "package";
-  /** npm package of the adapter. */
+  /** Package name of the adapter. */
   adapterPackage: string;
-  /** The package's bin entry, relative to the package root. */
+  /** The script bun runs, relative to the package root. */
   adapterEntry: string;
   /** Env var the adapter reads the agent CLI path from. */
   cliPathEnv: string;
@@ -63,7 +64,8 @@ export interface AcpCliLaunch {
 }
 
 export interface AcpLaunchEnvInput {
-  /** The worktree's system prompt file, or null when there is no prompt or the agent takes it on `session/new`. */
+  /** The worktree's system prompt file, or null when there is no prompt or the agent takes it on `session/new`
+   *  and `session/load`. */
   systemPromptPath: string | null;
   yolo: boolean;
   /** The agent CLI on the PATH, the binary the TUI runs too. */

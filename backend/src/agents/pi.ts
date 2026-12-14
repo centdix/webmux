@@ -1,5 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
+import { PI_ACP_ENV } from "@webmux/pi-acp/src/launch-env";
 import { isRecord } from "../lib/type-guards";
 import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
@@ -12,7 +13,7 @@ export function piExtensionPath(webmuxDir: string): string {
   return join(webmuxDir, PI_EXTENSION_FILENAME);
 }
 
-/** The extension files webmux runs pi with, in the TUI (`-e`) and in chat (`WEBMUX_PI_EXTENSIONS`). */
+/** The extension files webmux runs pi with, in the TUI (`-e`) and in chat (`PI_ACP_ENV.extensions`). */
 function piWebmuxExtensions(webmuxDir: string): string[] {
   return [piExtensionPath(webmuxDir)];
 }
@@ -47,7 +48,7 @@ function buildPiInvocation(input: BuiltInLaunchInput): string {
 /** Our adapter (`packages/pi-acp`) runs pi in its process with the TUI's extensions; the system prompt goes on
  *  `session/new`. pi has no permission prompts, so `yolo` changes nothing. */
 async function piAcpLaunchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>> {
-  return { WEBMUX_PI_EXTENSIONS: piWebmuxExtensions(input.webmuxDir).join(delimiter) };
+  return { [PI_ACP_ENV.extensions]: piWebmuxExtensions(input.webmuxDir).join(delimiter) };
 }
 
 /** pi stores sessions under `<agent dir>/sessions/--<cwd with separators as dashes>--/`. */
@@ -161,9 +162,10 @@ export const piAdapter: AgentAdapter = {
       kind: "package",
       adapterPackage: "@webmux/pi-acp",
       adapterEntry: "src/main.ts",
-      cliPathEnv: "WEBMUX_PI_CLI",
+      cliPathEnv: PI_ACP_ENV.cli,
     },
-    // The first pi whose SDK has everything the adapter uses; the adapter does not check it again.
+    // The first pi whose SDK has everything the adapter uses. The adapter does not check pi's version itself,
+    // so this is the only floor.
     minCliVersion: "1.10.0",
     yoloMode: null,
     env: {},
