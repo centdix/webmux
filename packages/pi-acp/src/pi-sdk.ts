@@ -1,0 +1,150 @@
+/**
+ * The only module that touches pi's SDK. The adapter runs the pi the user installed (the one the TUI runs), so
+ * sessions, settings and extensions are the TUI's; the devDependency is only there for its types.
+ */
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type * as PiModule from "@earendil-works/pi-coding-agent";
+import type { AgentSession, AgentSessionRuntime, InlineExtension, SessionEntry } from "@earendil-works/pi-coding-agent";
+
+export type { AgentSession, AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+export type AgentMessage = AgentSession["messages"][number];
+export type PiModel = NonNullable<AgentSession["model"]>;
+export type PiImage = NonNullable<NonNullable<Parameters<AgentSession["prompt"]>[1]>["images"]>[number];
+export type ThinkingLevel = AgentSession["thinkingLevel"];
+
+const PI_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
+
+async function readPackageName(dir: string): Promise<unknown> {
+  const file = Bun.file(join(dir, "package.json"));
+  return (await file.exists()) ? ((await file.json()) as { name?: unknown }).name : null;
+}
+
+/** The root of the pi package the `pi` binary belongs to: the binary's real path, then up to the package root. */
+export async function findPiPackageRoot(cliPath: string): Promise<string> {
+  let dir = dirname(realpathSync(cliPath));
+  while (true) {
+    if ((await readPackageName(dir)) === PI_PACKAGE_NAME) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`${cliPath} is not part of an ${PI_PACKAGE_NAME} install`);
+    dir = parent;
+  }
+}
+
+function expandHome(path: string): string {
+  return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path;
+}
+
+export interface PiSessionOptions {
+  cwd: string;
+  /** Extension files loaded on top of the user's, like `pi -e`. */
+  extensionPaths: readonly string[];
+  /** Appended to pi's system prompt, like `pi --append-system-prompt`. */
+  appendSystemPrompt: string | null;
+}
+
+export interface PiSessionSummary {
+  id: string;
+  cwd: string;
+  name: string | undefined;
+  firstMessage: string;
+  modified: Date;
+}
+
+export type { AgentSessionRuntime };
+
+export interface Pi {
+  /** A new session, or the stored session `sessionId` of `cwd`; null when there is no such session. The runtime's
+   *  `dispose` shuts the session down as pi does on quit (`session_shutdown`, then pending credential writes). */
+  openSession(options: PiSessionOptions, sessionId?: string): Promise<AgentSessionRuntime | null>;
+  listSessions(cwd: string | null): Promise<PiSessionSummary[]>;
+  /** The entries of the session's active branch, oldest first: what the TUI shows on resume. */
+  branchEntries(session: AgentSession): SessionEntry[];
+}
+
+/** Loads the pi package `cliPath` belongs to. Its version is checked before launch (the agent's `minCliVersion`). */
+export async function loadPi(cliPath: string): Promise<Pi> {
+  const root = await findPiPackageRoot(cliPath);
+  const load = (path: string): Promise<unknown> => import(pathToFileURL(join(root, "dist", path)).href);
+  // A validated boundary: the package is the pi `findPiPackageRoot` found.
+  const sdk = (await load("index.js")) as typeof PiModule;
+  // The CLI's built-in extensions (codemode, tool search, MCP, ...), which SDK sessions only get when asked for.
+  const builtins = ((await load("extensions/index.js")) as { builtInExtensions: InlineExtension[] }).builtInExtensions;
+  return createPi(sdk, builtins);
+}
+
+function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtension[]): Pi {
+  const agentDir = sdk.getAgentDir();
+  const sessionDir = (cwd: string): string | undefined => {
+    const fromEnv = Bun.env.PI_CODING_AGENT_SESSION_DIR;
+    return fromEnv ? expandHome(fromEnv) : sdk.SettingsManager.create(cwd, agentDir).getSessionDir();
+  };
+
+  /** Project trust as pi decides it without a UI (`pi --mode rpc`): remembered, else the `defaultProjectTrust` setting. */
+  const isProjectTrusted = (cwd: string): boolean => {
+    const remembered = new sdk.ProjectTrustStore(agentDir).get(cwd);
+    if (remembered !== null) return remembered;
+    if (!sdk.hasTrustRequiringProjectResources(cwd)) return true;
+    return sdk.SettingsManager.create(cwd, agentDir).getDefaultProjectTrust() === "always";
+  };
+
+  return {
+    async openSession(options, sessionId) {
+      const { cwd } = options;
+      let sessionManager: PiModule.SessionManager;
+      if (sessionId === undefined) {
+        sessionManager = sdk.SessionManager.create(cwd, sessionDir(cwd));
+      } else {
+        const path = sdk.SessionManager.findById(cwd, sessionId, sessionDir(cwd));
+        if (!path) return null;
+        sessionManager = sdk.SessionManager.open(path, sessionDir(cwd), cwd);
+      }
+      const ownExtensions = new Set(options.extensionPaths.map((path) => resolve(path)));
+      const runtime = await sdk.createAgentSessionRuntime(
+        async (target) => {
+          const services = await sdk.createAgentSessionServices({
+            cwd: target.cwd,
+            agentDir: target.agentDir,
+            settingsManager: sdk.SettingsManager.create(target.cwd, target.agentDir, {
+              projectTrusted: isProjectTrusted(target.cwd),
+            }),
+            resourceLoaderOptions: {
+              additionalExtensionPaths: [...options.extensionPaths],
+              appendSystemPrompt: options.appendSystemPrompt ? [options.appendSystemPrompt] : undefined,
+              extensionFactories: [...builtInExtensions],
+            },
+          });
+          // webmux's own extensions must load; the user's are theirs to fix, and the session runs without them.
+          for (const { path, error } of services.resourceLoader.getExtensions().errors) {
+            if (ownExtensions.has(resolve(path))) throw new Error(`pi could not load ${path}: ${error}`);
+            console.error(`pi could not load the extension ${path}: ${error}`);
+          }
+          // pi checks the credentials of providers that extensions register in the background, and restores a
+          // stored session's model only from a provider it already knows to be configured: wait for that check.
+          await services.modelRuntime.getAvailable();
+          const created = await sdk.createAgentSessionFromServices({
+            services,
+            sessionManager: target.sessionManager,
+            sessionStartEvent: target.sessionStartEvent,
+          });
+          return { ...created, services, diagnostics: services.diagnostics };
+        },
+        { cwd, agentDir, sessionManager },
+      );
+      await runtime.session.bindExtensions({ mode: "rpc" });
+      return runtime;
+    },
+    async listSessions(cwd) {
+      const sessions =
+        cwd === null
+          ? await sdk.SessionManager.listAll(sessionDir(process.cwd()))
+          : await sdk.SessionManager.list(cwd, sessionDir(cwd));
+      return sessions.map(({ id, cwd, name, firstMessage, modified }) => ({ id, cwd, name, firstMessage, modified }));
+    },
+    branchEntries(session) {
+      return session.sessionManager.getBranch();
+    },
+  };
+}
