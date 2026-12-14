@@ -34,8 +34,9 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 
 ## From layer 4 (`pi-acp-4-subagents`)
 
-- **Contract with `agents.ts`** (pi-config, branch `personal`): `subagent:start { toolCallId, id, name, model? }`, `subagent:event { toolCallId, id, event }` (the child's parsed RPC event), `subagent:end { toolCallId, id, state, report }` on `pi.events`. `test/fixtures/subagents-extension.ts` copies it. The launch call takes the agent's `name` as its title and its `model` pattern as `agentType` (null without one).
+- **Contract with `agents.ts`** (pi-config, branch `personal`): `subagent:start { toolCallId, id, name, model? }`, `subagent:event { toolCallId, id, event }` (the child's parsed RPC event), `subagent:end { toolCallId, id, state, report }` on `pi.events`. `test/fixtures/subagents-extension.ts` copies it. The launch call takes the agent's `name` as its title and its `model` pattern as `agentType` (null without one). A subagent that does not end `done` fails its launch call; its last answer is its report, not a step too. `test/record/background-subagent.ts` re-records `pi-background-subagent.jsonl`.
 - **No card after a reload.** A replayed `agent_start` is a plain tool call: its steps and its `_meta.webmux.subagent` are live only. The report stays visible in the "agent-done" notice (layer 5).
 - **Only the child's text, thinking and tool calls** are shown; its retries, compactions and custom messages are dropped.
 - **Child edit diffs** come from a snapshot the adapter takes when the child's `tool_execution_start` reaches it, which may be after the child wrote the file; the stored patch is the fallback.
 - **A subagent stopped by the session's shutdown** sends no `subagent:end` (the session is gone).
+- **The adapter stays up while a background subagent works** (Claude's too): webmux's idle stop waits for its report. A server restart or crash ends it as interrupted.
