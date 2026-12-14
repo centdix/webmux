@@ -20,6 +20,7 @@ import type {
   AgentChatSendMode,
   AgentChatSendResponse,
   AgentChatSession,
+  AgentChatSessionListResponse,
   AgentChatSnapshot,
   AgentDetails,
   AgentResponse,
@@ -337,6 +338,23 @@ export function setAgentChatConfigOption(
   value: string | boolean,
 ): Promise<AgentChatSession> {
   return projectApi(project).setAgentChatConfigOption({ params: { id: worktreeId }, body: { configId, value } });
+}
+
+/** Start a fresh session; any running turn is cancelled. */
+export function newAgentChatSession(project: string, worktreeId: string): Promise<AgentChatSnapshot> {
+  return projectApi(project).newAgentChatSession({ params: { id: worktreeId } });
+}
+
+export function fetchAgentChatSessions(project: string, worktreeId: string): Promise<AgentChatSessionListResponse> {
+  return projectApi(project).fetchAgentChatSessions({ params: { id: worktreeId } });
+}
+
+export function resumeAgentChatSession(
+  project: string,
+  worktreeId: string,
+  sessionId: string,
+): Promise<AgentChatSnapshot> {
+  return projectApi(project).resumeAgentChatSession({ params: { id: worktreeId }, body: { sessionId } });
 }
 
 function withWorktreeId(path: string, worktreeId: string): string {

@@ -14,15 +14,18 @@ import {
   applyAgentChatEvent,
   applySubagentEvent,
   buildElicitationContent,
+  chatSlashCommands,
   composerSendMode,
   diffLines,
   matchSlashCommands,
   mergeSubagentPage,
   olderHistoryCursor,
+  pastSessionLabel,
   prependAgentChatHistory,
   splitPermissionOptions,
   subagentPreview,
   subagentResult,
+  webmuxChatCommand,
 } from "./agent-chat";
 
 describe("subagent steps", () => {
@@ -197,6 +200,30 @@ describe("matchSlashCommands", () => {
   it("stops once the command has arguments or for plain text", () => {
     expect(matchSlashCommands(commands, "/review now")).toEqual([]);
     expect(matchSlashCommands(commands, "hello")).toEqual([]);
+  });
+});
+
+describe("webmux slash commands", () => {
+  it("follows the adapter's commands, and replaces one of the same name", () => {
+    const adapter = [...chatSession().commands, { name: "clear", description: "Adapter clear", inputHint: null }];
+    const commands = chatSlashCommands(adapter);
+    expect(commands.map((c) => c.name)).toEqual(["plan", "review", "status", "new", "clear", "resume"]);
+    expect(commands.find((c) => c.name === "clear")?.description).toBe("Start a new session (same as /new)");
+    expect(matchSlashCommands(commands, "/ne").map((c) => c.name)).toEqual(["new"]);
+  });
+
+  it("recognizes /new, /clear and /resume alone, not with arguments", () => {
+    expect(webmuxChatCommand(" /new ")).toBe("new");
+    expect(webmuxChatCommand("/clear")).toBe("new");
+    expect(webmuxChatCommand("/resume")).toBe("resume");
+    expect(webmuxChatCommand("/new thing")).toBeNull();
+    expect(webmuxChatCommand("/review")).toBeNull();
+  });
+
+  it("names a past session by its title, else the start of its id", () => {
+    const past = { sessionId: "0123456789abcdef", title: null, updatedAt: null, current: false };
+    expect(pastSessionLabel(past)).toBe("01234567");
+    expect(pastSessionLabel({ ...past, title: "Fix the build" })).toBe("Fix the build");
   });
 });
 

@@ -6,6 +6,7 @@ import type {
   AgentChatEvent,
   AgentChatHistoryResponse,
   AgentChatItem,
+  AgentChatPastSession,
   AgentChatPermissionOption,
   AgentChatSendMode,
   AgentChatSession,
@@ -141,6 +142,36 @@ export function prependAgentChatHistory(
 export function olderHistoryCursor(state: AgentChatSnapshot | null): number | null {
   if (!state?.hasMore) return null;
   return state.items[0]?.seq ?? null;
+}
+
+/** Slash commands webmux runs itself instead of sending them to the agent. */
+export type WebmuxChatCommand = "new" | "resume";
+
+const WEBMUX_COMMANDS: Array<AgentChatCommand & { action: WebmuxChatCommand }> = [
+  { name: "new", description: "Start a new session", inputHint: null, action: "new" },
+  { name: "clear", description: "Start a new session (same as /new)", inputHint: null, action: "new" },
+  { name: "resume", description: "Resume a past session", inputHint: null, action: "resume" },
+];
+
+/** The composer's slash commands: the adapter's, then webmux's own, which replace an adapter command
+ *  of the same name. */
+export function chatSlashCommands(adapterCommands: AgentChatCommand[]): AgentChatCommand[] {
+  const own = new Set(WEBMUX_COMMANDS.map((command) => command.name));
+  return [
+    ...adapterCommands.filter((command) => !own.has(command.name)),
+    ...WEBMUX_COMMANDS.map(({ name, description, inputHint }) => ({ name, description, inputHint })),
+  ];
+}
+
+/** The webmux command a composer message is (`/new`, `/clear`, `/resume` alone), or null when it goes to the agent. */
+export function webmuxChatCommand(text: string): WebmuxChatCommand | null {
+  const trimmed = text.trim();
+  return WEBMUX_COMMANDS.find((command) => `/${command.name}` === trimmed)?.action ?? null;
+}
+
+/** What the resume picker calls a past session: its title, else the start of its id. */
+export function pastSessionLabel(session: AgentChatPastSession): string {
+  return session.title?.trim() || session.sessionId.slice(0, 8);
 }
 
 /** The slash commands matching what the composer holds, while it is still a bare `/name`. */

@@ -214,6 +214,9 @@
     oneditqueued={(queuedId, text) => store.editQueued(queuedId, text)}
     onremovequeued={(queuedId) => void store.cancelQueued(queuedId)}
     onsendqueued={(queuedId) => void store.sendQueuedNow(queuedId)}
+    onnewsession={() => store.newSession()}
+    listsessions={() => store.listSessions()}
+    onresumesession={(sessionId) => void store.resumeSession(sessionId)}
   >
     {#snippet dock()}
       <AgentChatRequestDock

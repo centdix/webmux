@@ -7,7 +7,10 @@ import {
   connectAgentChatStream,
   editAgentChatQueuedMessage,
   fetchAgentChatHistory,
+  fetchAgentChatSessions,
   fetchAgentChatSubagent,
+  newAgentChatSession,
+  resumeAgentChatSession,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
@@ -21,7 +24,13 @@ import {
   type SubagentLoad,
   type SubagentSteps,
 } from "./agent-chat";
-import type { AgentChatElicitationAnswerRequest, AgentChatSendMode, AgentChatSnapshot } from "./types";
+import type {
+  AgentChatElicitationAnswerRequest,
+  AgentChatEvent,
+  AgentChatSendMode,
+  AgentChatSessionListResponse,
+  AgentChatSnapshot,
+} from "./types";
 import { errorMessage } from "./utils";
 
 const RECONNECT_BASE_MS = 1_000;
@@ -73,9 +82,7 @@ export class AgentChatStore {
           this.#reconnectAttempts = 0;
           this.error = null;
         }
-        this.chat = applyAgentChatEvent(this.chat, event);
-        this.subagentSteps = applySubagentEvent(this.subagentSteps, event);
-        if (event.type === "snapshot") this.subagentLoads.clear();
+        this.#apply(event);
       },
       onError: (message) => {
         this.error = message;
@@ -91,6 +98,17 @@ export class AgentChatStore {
         }, delay);
       },
     });
+  }
+
+  #apply(event: AgentChatEvent): void {
+    this.chat = applyAgentChatEvent(this.chat, event);
+    this.subagentSteps = applySubagentEvent(this.subagentSteps, event);
+    if (event.type === "snapshot") this.subagentLoads.clear();
+  }
+
+  /** A snapshot an action returned, unless the stream already brought this epoch's (and maybe newer events). */
+  #applySnapshot(snapshot: AgentChatSnapshot): void {
+    if (this.chat?.epoch !== snapshot.epoch) this.#apply({ type: "snapshot", snapshot });
   }
 
   async loadOlder(): Promise<void> {
@@ -189,6 +207,22 @@ export class AgentChatStore {
       const session = await setAgentChatConfigOption(this.project, this.worktreeId, configId, value);
       if (this.chat) this.chat = { ...this.chat, session };
     });
+  }
+
+  /** `/new`: a fresh session (cancelling any running turn). */
+  async newSession(): Promise<boolean> {
+    return await this.#run(async () => this.#applySnapshot(await newAgentChatSession(this.project, this.worktreeId)));
+  }
+
+  /** The agent's past sessions in this worktree, for `/resume`; the picker shows a failure itself. */
+  listSessions(): Promise<AgentChatSessionListResponse> {
+    return fetchAgentChatSessions(this.project, this.worktreeId);
+  }
+
+  async resumeSession(sessionId: string): Promise<void> {
+    await this.#run(async () =>
+      this.#applySnapshot(await resumeAgentChatSession(this.project, this.worktreeId, sessionId)),
+    );
   }
 
   async #answer(requestId: string, call: () => Promise<void>): Promise<void> {
