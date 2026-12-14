@@ -123,7 +123,13 @@ export function subagentToolCall(seq: number, overrides: Partial<ItemOf<"tool_ca
     locations: [],
     rawInput: { description: "Inspect repo", subagent_type: "general-purpose" },
     rawOutput: undefined,
-    subagent: { agentType: "general-purpose", steps: 2, currentStep: "wc -l README.md", report: null },
+    subagent: {
+      agentType: "general-purpose",
+      steps: 2,
+      currentStep: "wc -l README.md",
+      report: null,
+      inBackground: false,
+    },
     ...overrides,
   };
 }

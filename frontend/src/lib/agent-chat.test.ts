@@ -49,7 +49,7 @@ describe("subagent steps", () => {
   it("sets a subagent's new summary on its launch, and ignores one whose launch is not loaded", () => {
     const launch = subagentToolCall(1);
     const state = chatSnapshot({ items: [userMessage(0, "go"), launch] });
-    const subagent = { agentType: "Explore", steps: 3, currentStep: "pwd", report: null };
+    const subagent = { agentType: "Explore", steps: 3, currentStep: "pwd", report: null, inBackground: false };
     const next = applyAgentChatEvent(state, {
       type: "subagent_summary",
       parentToolCallId: launch.toolCallId,
@@ -96,7 +96,10 @@ describe("subagent steps", () => {
     const call = editToolCall(1, { content: [{ type: "text", text: "From the call" }] });
     expect(subagentResult(call)).toBe("From the call");
     expect(
-      subagentResult({ ...call, subagent: { agentType: null, steps: 0, currentStep: null, report: "Handed back" } }),
+      subagentResult({
+        ...call,
+        subagent: { agentType: null, steps: 0, currentStep: null, report: "Handed back", inBackground: false },
+      }),
     ).toBe("Handed back");
     expect(subagentResult(editToolCall(1))).toBeNull();
   });

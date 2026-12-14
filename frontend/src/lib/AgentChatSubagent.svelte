@@ -32,7 +32,7 @@
   let list = $state<HTMLDivElement | null>(null);
   /** The step list is scrolled to its end: it stays there as steps come. */
   let followEnd = true;
-  let running = $derived(isLiveTool(item));
+  let running = $derived(isLiveTool(item) || subagent.inBackground);
   let result = $derived(running ? null : subagentResult(item));
   let detail = $derived(running ? subagent.currentStep : subagentPreview(result));
   let meta = $derived(

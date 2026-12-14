@@ -15,7 +15,7 @@ const launch = {
   locations: [],
   rawInput: { description: "Inspect repo" },
   rawOutput: undefined,
-  subagent: { agentType: "general-purpose", steps: 2, currentStep: "ls", report: null },
+  subagent: { agentType: "general-purpose", steps: 2, currentStep: "ls", report: null, inBackground: false },
 };
 
 describe("agent chat subagents", () => {
@@ -37,7 +37,7 @@ describe("agent chat subagents", () => {
     const summary = {
       type: "subagent_summary",
       parentToolCallId: "agent-1",
-      subagent: { agentType: null, steps: 3, currentStep: "ls", report: null },
+      subagent: { agentType: null, steps: 3, currentStep: "ls", report: null, inBackground: false },
     };
     expect(AgentChatEventSchema.parse(summary)).toEqual(summary);
     expect(

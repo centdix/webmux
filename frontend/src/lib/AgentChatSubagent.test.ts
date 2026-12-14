@@ -31,6 +31,18 @@ describe("AgentChatSubagent", () => {
     expect(row()).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("shows a background subagent as running on its current step, not on its launch's result", () => {
+    renderRow(
+      subagentToolCall(1, {
+        status: "completed",
+        content: [{ type: "text", text: "Async agent launched successfully." }],
+        subagent: { agentType: null, steps: 2, currentStep: "sleep 8", report: null, inBackground: true },
+      }),
+    );
+    expect(screen.getByText("sleep 8")).toBeInTheDocument();
+    expect(screen.queryByText("Async agent launched successfully.")).not.toBeInTheDocument();
+  });
+
   it("asks for its steps when opened without them", async () => {
     const onexpand = vi.fn();
     renderRow(subagentToolCall(1), undefined, onexpand);
@@ -44,7 +56,13 @@ describe("AgentChatSubagent", () => {
     const onexpand = vi.fn();
     const done = subagentToolCall(1, {
       status: "completed",
-      subagent: { agentType: "Explore", steps: 2, currentStep: null, report: "## Found it\n\nThe answer is 42." },
+      subagent: {
+        agentType: "Explore",
+        steps: 2,
+        currentStep: null,
+        report: "## Found it\n\nThe answer is 42.",
+        inBackground: false,
+      },
     });
     renderRow(done, [bashToolCall(0, "b1", "ls"), agentMessage(1, "Looking around")], onexpand);
     expect(screen.getByText("Found it")).toBeInTheDocument();
@@ -90,7 +108,7 @@ describe("AgentChatSubagent", () => {
 
   it("says how many steps a truncated list leaves out", async () => {
     const item = subagentToolCall(1, {
-      subagent: { agentType: null, steps: 250, currentStep: null, report: null },
+      subagent: { agentType: null, steps: 250, currentStep: null, report: null, inBackground: false },
     });
     renderRow(
       item,
@@ -134,7 +152,7 @@ describe("AgentChatSubagent", () => {
       subagentToolCall(1, {
         status: "failed",
         content: [{ type: "text", text: "Subagent crashed" }],
-        subagent: { agentType: null, steps: 0, currentStep: null, report: null },
+        subagent: { agentType: null, steps: 0, currentStep: null, report: null, inBackground: false },
       }),
       [],
     );

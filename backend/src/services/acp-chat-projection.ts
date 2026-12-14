@@ -137,13 +137,16 @@ const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 const SUBAGENT_HANDBACK_TOOL = "SubagentHandback";
 
 function emptySubagent(agentType: string | null): AgentChatSubagent {
-  return { agentType, steps: 0, currentStep: null, report: null };
+  return { agentType, steps: 0, currentStep: null, report: null, inBackground: false };
 }
 
-/** A launch call's summary, with the subagent type its input names (Claude's `subagent_type`). */
-function withAgentType(subagent: AgentChatSubagent | null, rawInput: unknown): AgentChatSubagent {
+/** A launch call's summary, with the subagent type its input names (Claude's `subagent_type`), running in the
+ *  background from the update whose input asks for it until it hands back. */
+function withLaunchInput(subagent: AgentChatSubagent | null, rawInput: unknown): AgentChatSubagent {
   const agentType = (isRecord(rawInput) ? readString(rawInput.subagent_type) : null) ?? subagent?.agentType ?? null;
-  return subagent ? { ...subagent, agentType } : emptySubagent(agentType);
+  const base = subagent ?? emptySubagent(agentType);
+  const launchedInBackground = isRecord(rawInput) && rawInput.run_in_background === true && base.report === null;
+  return { ...base, agentType, inBackground: base.inBackground || launchedInBackground };
 }
 
 function isRunning(status: ToolCallItem["status"]): boolean {
@@ -408,15 +411,15 @@ class ItemLog {
     return { items: this.items.slice(start, end), hasMore: start > 0 };
   }
 
-  /** Its tool calls still running marked interrupted. */
+  /** Its tool calls still running marked interrupted, and its background subagents stopped. */
   interruptRunning(): AgentChatChange[] {
     return this.items.flatMap((item) =>
-      item.type === "tool_call" && isRunning(item.status)
+      item.type === "tool_call" && (isRunning(item.status) || item.subagent?.inBackground)
         ? [
             this.replace({
               ...item,
-              status: "interrupted",
-              subagent: item.subagent && { ...item.subagent, currentStep: null },
+              status: isRunning(item.status) ? "interrupted" : item.status,
+              subagent: item.subagent && { ...item.subagent, currentStep: null, inBackground: false },
             }),
           ]
         : [],
@@ -677,7 +680,9 @@ export class AcpChatProjection {
           this.handbacks.add(update.toolCallId);
           this.subagentOfStep.set(update.toolCallId, parentToolCallId);
           const message = isRecord(update.rawInput) ? readString(update.rawInput.message) : null;
-          return message === null ? [] : this.updateSubagent(parentToolCallId, { report: message });
+          return message === null
+            ? []
+            : this.updateSubagent(parentToolCallId, { report: message, currentStep: null, inBackground: false });
         }
         this.subagentOfStep.set(update.toolCallId, parentToolCallId);
         const step = this.applyToolCall(log, update);
@@ -708,7 +713,8 @@ export class AcpChatProjection {
       next.agentType === current.agentType &&
       next.steps === current.steps &&
       next.currentStep === current.currentStep &&
-      next.report === current.report;
+      next.report === current.report &&
+      next.inBackground === current.inBackground;
     if (same && call.subagent) return [];
     const updated = { ...call, subagent: next };
     this.replace(updated);
@@ -723,7 +729,7 @@ export class AcpChatProjection {
   private applyTranscriptToolCall(update: ToolCallUpdate): AgentChatChange[] {
     const change = this.applyToolCall(this.log, update);
     const call = this.find(`tool:${update.toolCallId}`, "tool_call");
-    if (!call?.subagent || isRunning(call.status)) return [change];
+    if (!call?.subagent || isRunning(call.status) || call.subagent.inBackground) return [change];
     const interrupted = this.subagentLogs.get(update.toolCallId)?.interruptRunning() ?? [];
     if (call.subagent.currentStep === null) return [change, ...interrupted];
     return [this.replace({ ...call, subagent: { ...call.subagent, currentStep: null } }), ...interrupted];
@@ -825,7 +831,7 @@ export class AcpChatProjection {
         : base.locations,
       rawInput,
       rawOutput: update.rawOutput === undefined ? base.rawOutput : update.rawOutput,
-      subagent: name !== null && SUBAGENT_TOOLS.has(name) ? withAgentType(base.subagent, rawInput) : base.subagent,
+      subagent: name !== null && SUBAGENT_TOOLS.has(name) ? withLaunchInput(base.subagent, rawInput) : base.subagent,
     };
     return existing ? log.replace({ ...next, seq: existing.seq }) : log.push(next);
   }
