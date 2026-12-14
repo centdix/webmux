@@ -96,6 +96,9 @@ export const AgentChatSubagentSchema = z.object({
   currentStep: z.string().nullable(),
   /** The report the subagent handed back (Claude's SubagentHandback), when its call's result does not hold it. */
   report: z.string().nullable(),
+  /** Launched to run in the background (Claude's `run_in_background`) and not handed back yet: it runs on
+   *  after its launch call settled. */
+  inBackground: z.boolean(),
 });
 
 const itemBase = {

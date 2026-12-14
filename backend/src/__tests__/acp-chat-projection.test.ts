@@ -5,6 +5,8 @@ import { AcpChatProjection, convertElicitationFields, findOpenedPr } from "../se
 import { isRecord } from "../lib/type-guards";
 
 interface FixtureMessage {
+  /** Milliseconds since the recording started. */
+  t: number;
   dir: "client->agent" | "agent->client";
   msg: Record<string, unknown>;
 }
@@ -17,7 +19,11 @@ async function readFixture(name: string): Promise<FixtureMessage[]> {
     .map((line): FixtureMessage => {
       const parsed: unknown = JSON.parse(line);
       if (!isRecord(parsed) || !isRecord(parsed.msg)) throw new Error(`bad fixture line in ${name}`);
-      return { dir: parsed.dir === "client->agent" ? "client->agent" : "agent->client", msg: parsed.msg };
+      return {
+        t: typeof parsed.t === "number" ? parsed.t : 0,
+        dir: parsed.dir === "client->agent" ? "client->agent" : "agent->client",
+        msg: parsed.msg,
+      };
     });
 }
 
@@ -25,14 +31,15 @@ async function readFixture(name: string): Promise<FixtureMessage[]> {
  *  are the adapters' real output, so the casts below only re-type recorded JSON. */
 async function project(
   name: string,
-  options: { stopAfterLoad?: boolean; stopBeforeLoad?: boolean; onlyLoad?: boolean } = {},
+  options: { stopAfterLoad?: boolean; stopBeforeLoad?: boolean; onlyLoad?: boolean; untilMs?: number } = {},
 ): Promise<AcpChatProjection> {
   const projection = new AcpChatProjection("epoch");
   const pendingRequests = new Map<unknown, { kind: "permission" | "elicitation"; requestId: string }>();
   const loadIds = new Set<unknown>();
   let turns = 0;
   let skipping = options.onlyLoad === true;
-  for (const { dir, msg } of await readFixture(name)) {
+  for (const { t, dir, msg } of await readFixture(name)) {
+    if (options.untilMs !== undefined && t > options.untilMs) return projection;
     const params = isRecord(msg.params) ? msg.params : {};
     if (msg.method === "session/load") {
       if (options.stopBeforeLoad) return projection;
@@ -543,9 +550,51 @@ describe("AcpChatProjection subagents", () => {
     ]);
     expect(toolCalls(projection)[0]).toMatchObject({
       status: "completed",
-      subagent: { agentType: "general-purpose", steps: 0, currentStep: null, report: null },
+      subagent: { agentType: "general-purpose", steps: 0, currentStep: null, report: null, inBackground: false },
     });
     expect(projection.subagentPage(LAUNCH, 200)).toEqual({ items: [], hasMore: false });
+  });
+
+  describe("a subagent launched in the background", () => {
+    const BACKGROUND_LAUNCH = "toolu_01RWgTYgFif6wF6bbcQZ4E31";
+
+    it("keeps running after its launch call completes, on the step it runs", async () => {
+      // 10 s in: the launch call completed at 2.9 s, the subagent runs `sleep 8`.
+      const projection = await project("claude-background-subagent", { untilMs: 10_000 });
+      const [launch] = toolCalls(projection);
+      expect(launch).toMatchObject({ name: "Agent", status: "completed" });
+      expect(launch?.subagent).toMatchObject({ inBackground: true, steps: 2, currentStep: "sleep 8", report: null });
+    });
+
+    it("stops running when it hands its report back", async () => {
+      const projection = await project("claude-background-subagent");
+      const subagent = toolCalls(projection)[0]?.subagent;
+      expect(subagent).toMatchObject({ inBackground: false, steps: 3, currentStep: null });
+      expect(subagent?.report).toContain("finished");
+      const steps = projection.subagentPage(BACKGROUND_LAUNCH, 200).items;
+      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual([
+        "completed",
+        "completed",
+        "completed",
+      ]);
+    });
+
+    it("is no longer running once a reload replays the session", () => {
+      const projection = new AcpChatProjection("epoch");
+      projection.startReplay();
+      projection.applyUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: "agent-bg",
+        title: "Explore",
+        kind: "think",
+        status: "completed",
+        rawInput: { description: "Explore", run_in_background: true },
+        _meta: { claudeCode: { toolName: "Agent" } },
+      });
+      expect(toolCalls(projection)[0]?.subagent?.inBackground).toBe(true);
+      projection.endReplay();
+      expect(toolCalls(projection)[0]?.subagent?.inBackground).toBe(false);
+    });
   });
 
   function child(parentToolUseId: string): { _meta: { claudeCode: { parentToolUseId: string } } } {
@@ -582,7 +631,7 @@ describe("AcpChatProjection subagents", () => {
     expect(started[1]).toEqual({
       type: "subagent_summary",
       parentToolCallId: "agent-1",
-      subagent: { agentType: "Explore", steps: 1, currentStep: "ls", report: null },
+      subagent: { agentType: "Explore", steps: 1, currentStep: "ls", report: null, inBackground: false },
     });
     // The transcript's launch holds the summary too, for snapshots and history pages.
     expect(projection.page(null, 50).items.at(-1)).toMatchObject({ subagent: { steps: 1, currentStep: "ls" } });
