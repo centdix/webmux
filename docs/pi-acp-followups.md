@@ -12,7 +12,7 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 - **Edit diffs on replay** come from the stored patch, so they show the changed hunks, not the whole file as the live diff does.
 - **Prompts are serialized by the adapter**, not queued with pi's `followUp`: an ACP `session/prompt` must answer when its own turn ends.
 - **Model restore race in pi.** pi restores a stored session's model only from a provider its background credential check already confirmed; providers registered by extensions (the faux provider, keyless local servers) lose that race. The adapter waits for the check before creating the session; worth reporting upstream.
-- **Cost is only unit-tested.** pi's faux provider bills nothing, so the integration tests see `usage_update` without `cost`.
+- **Cost in the adapter's tests is only unit-tested.** pi's faux provider bills nothing, so its integration tests see `usage_update` without `cost`. The backend's `pi-tool-call.jsonl` has one: its recording extension sets a cost on each reply at `message_end`.
 - **No batching of text deltas.** pi-acp merged deltas while the client was slow; the adapter sends one notification per delta.
 
 ## From layer 2 (`pi-acp-2-commands-ui`)
@@ -27,3 +27,7 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 - **Tool calls held by a dialog.** pi-acp showed the running tool calls as `pending` while an extension dialog was open (a `tool_call` hook asking for approval). The adapter does not.
 - **A cancel dismisses dialogs until the next turn**, including those an extension opens outside a turn (from a timer or an event) in between.
 - **Dialogs before the `session/new` answer.** A dialog an extension opens in `session_start` goes out before the client knows the session.
+
+## From layer 3 (`pi-acp-3-switch`)
+
+- **Docker sandbox.** Chat over ACP only runs for host-runtime worktrees (`resolveAcpChatAgent`), so the adapter never has to find a container's pi; a sandboxed pi worktree stays in the terminal, as with `pi-acp`.

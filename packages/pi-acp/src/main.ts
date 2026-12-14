@@ -2,13 +2,13 @@
  * The adapter process: ACP over stdio. pi runs in this process, so anything it or an extension prints would corrupt
  * the protocol on stdout: it goes to stderr instead, and only the connection writes to stdout.
  *
- * Env: `WEBMUX_PI_CLI` the `pi` binary (default: `pi` on the PATH), `WEBMUX_PI_EXTENSIONS` extension files every
- * session loads, separated like PATH. The system prompt comes with `session/new` and `session/load`.
+ * Env: see `PI_ACP_ENV`. The system prompt comes with `session/new` and `session/load`.
  */
 import { Console } from "node:console";
 import { delimiter } from "node:path";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { createPiAcpAgent } from "./agent";
+import { PI_ACP_ENV } from "./launch-env";
 
 const stdout = Bun.stdout.writer();
 process.stdout.write = process.stderr.write.bind(process.stderr);
@@ -28,7 +28,7 @@ console.write = (...data): number => {
   return bytes;
 };
 
-const cliPath = Bun.env.WEBMUX_PI_CLI || Bun.which("pi");
+const cliPath = Bun.env[PI_ACP_ENV.cli] || Bun.which("pi");
 if (!cliPath) {
   console.error("pi is not installed (not found on PATH)");
   process.exit(1);
@@ -43,7 +43,7 @@ const output = new WritableStream<Uint8Array>({
 
 const piAcp = createPiAcpAgent({
   cliPath,
-  extensionPaths: (Bun.env.WEBMUX_PI_EXTENSIONS ?? "").split(delimiter).filter(Boolean),
+  extensionPaths: (Bun.env[PI_ACP_ENV.extensions] ?? "").split(delimiter).filter(Boolean),
 });
 const connection = piAcp.app.connect(ndJsonStream(output, Bun.stdin.stream()));
 

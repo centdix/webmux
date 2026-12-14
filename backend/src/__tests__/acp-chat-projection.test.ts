@@ -142,21 +142,22 @@ describe("AcpChatProjection on recorded adapter streams", () => {
     expect(last?.content[0]?.type === "terminal" && last.content[0].output).toContain("diff --git a/math.ts");
   });
 
-  // Synthesized from pi-acp 0.0.36's source, not recorded (no pi login): see the fixture's first line.
-  it("shows pi's edit as a diff, its shell output from the terminal _meta, and its config options", async () => {
+  it("shows pi's thinking, its edit as a diff, its shell output from the terminal _meta, and its config options", async () => {
     const projection = await project("pi-tool-call");
     expect(items(projection).map((item) => item.type)).toEqual([
       "user_message",
       "thought",
+      "agent_message",
       "tool_call",
       "tool_call",
       "agent_message",
     ]);
+    expect(items(projection)[1]).toMatchObject({ type: "thought", text: expect.stringContaining("sub function") });
     const [edit, bash] = toolCalls(projection);
     expect(edit).toMatchObject({ title: "edit", kind: "edit", status: "completed" });
-    expect(edit?.locations).toEqual([{ path: "/tmp/acp-fixture/wt/math.ts", line: 2 }]);
+    expect(edit?.locations).toEqual([{ path: "/tmp/acp-fixture/wt/math.ts", line: 1 }]);
     const diff = edit?.content[0];
-    expect(diff?.type === "diff" && diff.path).toBe("math.ts");
+    expect(diff?.type === "diff" && diff.path).toBe("/tmp/acp-fixture/wt/math.ts");
     expect(diff?.type === "diff" && diff.newText).toContain("export function sub");
 
     expect(bash).toMatchObject({ title: "cat math.ts", kind: "execute", status: "completed" });
@@ -166,6 +167,29 @@ describe("AcpChatProjection on recorded adapter streams", () => {
 
     expect(items(projection).at(-1)).toMatchObject({ type: "agent_message", text: "DONE" });
     expect(projection.configOptions.map((option) => option.id)).toEqual(["model", "thought_level"]);
+    const thinking = projection.configOptions.find((option) => option.id === "thought_level");
+    expect(thinking?.type === "select" && thinking.options.map((option) => option.name)).toContain("medium");
+    expect(projection.commands.map((command) => command.name)).toContain("compact");
+  });
+
+  it("rebuilds a pi replay with its edit diff and its shell output", async () => {
+    const projection = await project("pi-load", { stopAfterLoad: true });
+    expect(items(projection).map((item) => [item.type, item.turnId])).toEqual([
+      ["user_message", "replay:1"],
+      ["thought", "replay:1"],
+      ["agent_message", "replay:1"],
+      ["tool_call", "replay:1"],
+      ["tool_call", "replay:1"],
+      ["agent_message", "replay:1"],
+    ]);
+    const [edit, bash] = toolCalls(projection);
+    expect(edit).toMatchObject({ kind: "edit", status: "completed" });
+    const diff = edit?.content[0];
+    expect(diff?.type === "diff" && diff.path).toBe("/tmp/acp-fixture/wt/math.ts");
+    expect(diff?.type === "diff" && diff.newText).toContain("export function sub");
+    expect(bash).toMatchObject({ title: "cat math.ts", status: "completed" });
+    const terminal = bash?.content[0];
+    expect(terminal?.type === "terminal" && terminal.output).toContain("export function sub");
   });
 
   it("accepts updates that arrive after the turn ended", async () => {
@@ -481,7 +505,7 @@ describe("AcpChatProjection usage", () => {
       size: 1_000_000,
       costUsd: 0.7036758,
     });
-    expect((await project("pi-tool-call")).usage).toEqual({ used: 5418, size: 200_000, costUsd: 0.0262 });
+    expect((await project("pi-tool-call")).usage).toEqual({ used: 1798, size: 100_000, costUsd: 0.006 });
     expect((await project("codex-tool-call-diff")).usage).toEqual({ used: 17109, size: 258_400, costUsd: null });
     expect((await project("opencode-tool-call-diff")).usage).toEqual({ used: 12216, size: 200_000, costUsd: null });
   });

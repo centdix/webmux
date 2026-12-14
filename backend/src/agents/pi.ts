@@ -1,11 +1,11 @@
-import { chmod, readdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { basename, delimiter, dirname, join } from "node:path";
+import { PI_ACP_ENV } from "@webmux/pi-acp/src/launch-env";
 import { isRecord } from "../lib/type-guards";
 import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
-const PI_ACP_COMMAND_FILENAME = "pi-acp-command.sh";
 
 /** The pi extension lives in the webmux storage dir next to `webmux-agentctl`, and is loaded
  *  with `pi -e`, so nothing is written into the worktree. */
@@ -13,12 +13,19 @@ export function piExtensionPath(webmuxDir: string): string {
   return join(webmuxDir, PI_EXTENSION_FILENAME);
 }
 
-/** The flags webmux runs pi with, in the TUI and in chat: the webmux extension, loaded with `-e`
- *  from the storage dir, and the system prompt, read from its file when pi starts. */
+/** The extension files webmux runs pi with, in the TUI (`-e`) and in chat (`PI_ACP_ENV.extensions`). */
+function piWebmuxExtensions(webmuxDir: string): string[] {
+  return [piExtensionPath(webmuxDir)];
+}
+
+/** The flags webmux runs pi with in the TUI: its extensions, and the system prompt, read from its file when pi
+ *  starts. */
 function piWebmuxFlags(webmuxDir: string, systemPromptPath: string | null | undefined): string {
-  const extension = ` -e ${quoteShell(piExtensionPath(webmuxDir))}`;
+  const extensions = piWebmuxExtensions(webmuxDir)
+    .map((path) => ` -e ${quoteShell(path)}`)
+    .join("");
   const systemPrompt = systemPromptPath ? ` --append-system-prompt ${shellFileContents(systemPromptPath)}` : "";
-  return `${extension}${systemPrompt}`;
+  return `${extensions}${systemPrompt}`;
 }
 
 /** pi has no permission prompts, so `yolo` needs no flag. The storage dir is the one holding
@@ -38,15 +45,10 @@ function buildPiInvocation(input: BuiltInLaunchInput): string {
   return `pi${flags}${session}${promptArg}`;
 }
 
-/** pi-acp runs `$PI_ACP_PI_COMMAND --mode rpc ...` with fixed args, so chat points it at a wrapper that
- *  adds the TUI's flags. pi has no permission prompts, so `yolo` changes nothing. `PI_SKIP_VERSION_CHECK`
- *  keeps pi-acp from asking npm for a newer pi on every `session/new`. */
+/** Our adapter (`packages/pi-acp`) runs pi in its process with the TUI's extensions; the system prompt goes on
+ *  `session/new`. pi has no permission prompts, so `yolo` changes nothing. */
 async function piAcpLaunchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>> {
-  const wrapperPath = join(input.webmuxDir, PI_ACP_COMMAND_FILENAME);
-  const flags = piWebmuxFlags(input.webmuxDir, input.systemPromptPath);
-  await Bun.write(wrapperPath, `#!/bin/sh\nexec ${quoteShell(input.cliPath)}${flags} "$@"\n`);
-  await chmod(wrapperPath, 0o755);
-  return { PI_ACP_PI_COMMAND: wrapperPath, PI_SKIP_VERSION_CHECK: "1" };
+  return { [PI_ACP_ENV.extensions]: piWebmuxExtensions(input.webmuxDir).join(delimiter) };
 }
 
 /** pi stores sessions under `<agent dir>/sessions/--<cwd with separators as dashes>--/`. */
@@ -158,15 +160,16 @@ export const piAdapter: AgentAdapter = {
   acp: {
     launch: {
       kind: "package",
-      adapterPackage: "pi-acp",
-      adapterEntry: "dist/index.js",
-      cliPathEnv: "PI_ACP_PI_COMMAND",
+      adapterPackage: "@webmux/pi-acp",
+      adapterEntry: "src/main.ts",
+      cliPathEnv: PI_ACP_ENV.cli,
     },
-    // pi-acp 0.0.36's stated floor (its README).
-    minCliVersion: "0.99.0",
+    // The first pi whose SDK has everything the adapter uses. The adapter does not check pi's version itself,
+    // so this is the only floor.
+    minCliVersion: "1.10.0",
     yoloMode: null,
     env: {},
-    systemPrompt: "launchEnv",
+    systemPrompt: "session",
     launchEnv: piAcpLaunchEnv,
   },
   supportsPinnedSessionId: true,
