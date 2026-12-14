@@ -7,9 +7,23 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as PiModule from "@earendil-works/pi-coding-agent";
-import type { AgentSession, AgentSessionRuntime, InlineExtension, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentSession,
+  AgentSessionRuntime,
+  ExtensionCommandContextActions,
+  ExtensionError,
+  ExtensionUIContext,
+  InlineExtension,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 
-export type { AgentSession, AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+export type {
+  AgentSession,
+  AgentSessionEvent,
+  ExtensionError,
+  ExtensionUIDialogOptions,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 export type AgentMessage = AgentSession["messages"][number];
 export type PiModel = NonNullable<AgentSession["model"]>;
 export type PiImage = NonNullable<NonNullable<Parameters<AgentSession["prompt"]>[1]>["images"]>[number];
@@ -57,7 +71,8 @@ export type { AgentSessionRuntime };
 
 export interface Pi {
   /** A new session, or the stored session `sessionId` of `cwd`; null when there is no such session. The runtime's
-   *  `dispose` shuts the session down as pi does on quit (`session_shutdown`, then pending credential writes). */
+   *  `dispose` shuts the session down as pi does on quit (`session_shutdown`, then pending credential writes). Its
+   *  extensions are not bound yet: see `bindExtensions`. */
   openSession(options: PiSessionOptions, sessionId?: string): Promise<AgentSessionRuntime | null>;
   listSessions(cwd: string | null): Promise<PiSessionSummary[]>;
   /** The entries of the session's active branch, oldest first: what the TUI shows on resume. */
@@ -133,7 +148,6 @@ function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtens
         },
         { cwd, agentDir, sessionManager },
       );
-      await runtime.session.bindExtensions({ mode: "rpc" });
       return runtime;
     },
     async listSessions(cwd) {
@@ -147,4 +161,82 @@ function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtens
       return session.sessionManager.getBranch();
     },
   };
+}
+
+/** The dialogs extensions open (`ctx.ui`) that the adapter shows to the ACP client. */
+export type PiDialogs = Pick<ExtensionUIContext, "select" | "confirm" | "input" | "editor" | "notify">;
+
+export interface PiExtensionHost {
+  dialogs: PiDialogs;
+  onError(error: ExtensionError): void;
+}
+
+/** What an extension command can do to the session (`ctx.waitForIdle`, ...), as `pi --mode rpc` does. Moving to
+ *  another session (new, fork, switch) is refused: the ACP session is this one. */
+function commandContextActions(session: AgentSession): ExtensionCommandContextActions {
+  const refused = async (): Promise<{ cancelled: boolean }> => ({ cancelled: true });
+  return {
+    waitForIdle: () => session.waitForIdle(),
+    newSession: refused,
+    fork: refused,
+    switchSession: refused,
+    navigateTree: async (targetId, options) => {
+      const result = await session.navigateTree(targetId, {
+        summarize: options?.summarize,
+        customInstructions: options?.customInstructions,
+        replaceInstructions: options?.replaceInstructions,
+        label: options?.label,
+      });
+      return { cancelled: result.cancelled };
+    },
+    reload: () => session.reload(),
+  };
+}
+
+/** Starts the session's extensions (`session_start`) with the host's dialogs; the rest of `ctx.ui` does nothing. */
+export function bindExtensions(session: AgentSession, host: PiExtensionHost): Promise<void> {
+  // Before binding, the runner's context is pi's no-op one: the base for what the adapter does not show.
+  const uiContext: ExtensionUIContext = { ...session.extensionRunner.getUIContext(), ...host.dialogs };
+  return session.bindExtensions({
+    mode: "rpc",
+    uiContext,
+    commandContextActions: commandContextActions(session),
+    onError: host.onError,
+  });
+}
+
+/** The extension files of the session that failed to load (the session runs without them). */
+export function extensionLoadErrors(runtime: AgentSessionRuntime): { path: string; error: string }[] {
+  return runtime.services.resourceLoader.getExtensions().errors;
+}
+
+export interface PiCommand {
+  name: string;
+  description: string | undefined;
+  source: "extension" | "prompt" | "skill";
+  argumentHint: string | undefined;
+}
+
+/** The `/` commands a prompt can run, as `pi.getCommands()` lists them. Skills are offered even when the TUI's
+ *  `enableSkillCommands` hides them: a prompt expands `/skill:name` either way. */
+export function sessionCommands(session: AgentSession): PiCommand[] {
+  const extensions = session.extensionRunner.getRegisteredCommands().map((command): PiCommand => ({
+    name: command.invocationName,
+    description: command.description,
+    source: "extension",
+    argumentHint: undefined,
+  }));
+  const templates = session.promptTemplates.map((template): PiCommand => ({
+    name: template.name,
+    description: template.description,
+    source: "prompt",
+    argumentHint: template.argumentHint,
+  }));
+  const skills = session.resourceLoader.getSkills().skills.map((skill): PiCommand => ({
+    name: `skill:${skill.name}`,
+    description: skill.description,
+    source: "skill",
+    argumentHint: undefined,
+  }));
+  return [...extensions, ...templates, ...skills];
 }

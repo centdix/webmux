@@ -50,6 +50,8 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
       throw toRequestError(error);
     }));
   const sessions = new Map<string, PiAcpSession>();
+  /** Whether the client answers form elicitations, as it said in `initialize`. */
+  let canElicit = false;
 
   const session = (sessionId: string): PiAcpSession => {
     const found = sessions.get(sessionId);
@@ -61,6 +63,15 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
     sessions.delete(sessionId);
     await closing?.dispose();
   };
+  /** Runs `step` on a session the client does not have yet, which is shut down if it fails. */
+  const disposeOnFailure = async (opened: PiAcpSession, step: () => Promise<void>): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      await opened.dispose();
+      throw error;
+    }
+  };
   const sessionOptions = (cwd: string, systemPrompt: SystemPrompt | null | undefined): PiSessionOptions => ({
     cwd,
     extensionPaths: options.extensionPaths,
@@ -68,30 +79,34 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
   });
 
   const app = agent({ name: packageJson.name })
-    .onRequest("initialize", () => ({
-      protocolVersion: PROTOCOL_VERSION,
-      agentInfo: { name: packageJson.name, title: "pi", version: packageJson.version },
-      agentCapabilities: {
-        loadSession: true,
-        promptCapabilities: { image: true },
-        sessionCapabilities: { list: {}, close: {}, systemPrompt: {} },
-      },
-      _meta: { steering: { supported: true } },
-    }))
+    .onRequest("initialize", ({ params }) => {
+      canElicit = params.clientCapabilities?.elicitation?.form != null;
+      return {
+        protocolVersion: PROTOCOL_VERSION,
+        agentInfo: { name: packageJson.name, title: "pi", version: packageJson.version },
+        agentCapabilities: {
+          loadSession: true,
+          promptCapabilities: { image: true },
+          sessionCapabilities: { list: {}, close: {}, systemPrompt: {} },
+        },
+        _meta: { steering: { supported: true } },
+      };
+    })
     .onRequest("session/new", async ({ params, client }) => {
       try {
         const pi = await loadedPi();
         const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt));
         if (!runtime) throw new Error("pi did not create a session");
+        const created = new PiAcpSession(runtime.session.sessionId, runtime, client, params.cwd, canElicit);
+        await disposeOnFailure(created, () => created.start());
         if (!runtime.session.model) {
-          await runtime.dispose();
+          await created.dispose();
           throw RequestError.authRequired(undefined, "pi has no model it can use.");
         }
-        const created = new PiAcpSession(runtime.session.sessionId, runtime, client, params.cwd);
         sessions.set(created.id, created);
         const configOptions = await created.configOptions();
         // After the response: until then the client does not know the session.
-        setTimeout(() => created.publishUsage(), 0);
+        setTimeout(() => created.announce(), 0);
         return { sessionId: created.id, configOptions };
       } catch (error) {
         throw toRequestError(error);
@@ -103,11 +118,15 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         const pi = await loadedPi();
         const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt), params.sessionId);
         if (!runtime) throw RequestError.sessionNotFound(params.sessionId);
-        const loaded = new PiAcpSession(params.sessionId, runtime, client, params.cwd);
+        const loaded = new PiAcpSession(params.sessionId, runtime, client, params.cwd, canElicit);
+        // The history first, then what the extensions show as they start.
+        await disposeOnFailure(loaded, async () => {
+          await loaded.replay(pi.branchEntries(runtime.session));
+          await loaded.start();
+        });
         sessions.set(loaded.id, loaded);
-        await loaded.replay(pi.branchEntries(runtime.session));
         const configOptions = await loaded.configOptions();
-        setTimeout(() => loaded.publishUsage(), 0);
+        setTimeout(() => loaded.announce(), 0);
         return { configOptions };
       } catch (error) {
         throw toRequestError(error);

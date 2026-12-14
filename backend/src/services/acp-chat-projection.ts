@@ -131,6 +131,14 @@ function readParentToolUseId(update: SessionUpdate): string | null {
   return isRecord(claudeCode) ? readString(claudeCode.parentToolUseId) : null;
 }
 
+/** The severity of a message webmux's pi adapter marks `_meta.webmux.notice` (an extension's notification or custom
+ *  message, pi's retries): a notice, not the assistant's words. Null for any other message. */
+function readNoticeSeverity(update: Pick<SessionUpdate, "_meta">): ItemOf<"notice">["severity"] | null {
+  const webmux = update._meta?.webmux;
+  if (!isRecord(webmux) || !isRecord(webmux.notice)) return null;
+  return noticeSeverity(readString(webmux.notice.severity) ?? "info");
+}
+
 /** Claude's tools that launch a subagent. */
 const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 /** The tool a Claude subagent hands its report back with: its result is the subagent's, not a step. */
@@ -516,8 +524,11 @@ export class AcpChatProjection {
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         return this.applyUserChunk(update.content, update.messageId ?? null);
-      case "agent_message_chunk":
+      case "agent_message_chunk": {
+        const severity = readNoticeSeverity(update);
+        if (severity !== null) return [this.addNotice(severity, contentBlockText(update.content))];
         return this.applyTextChunk(this.log, "agent_message", update.content, update.messageId ?? null);
+      }
       case "agent_thought_chunk":
         return this.applyTextChunk(this.log, "thought", update.content, update.messageId ?? null);
       case "tool_call":
