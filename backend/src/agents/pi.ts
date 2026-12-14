@@ -163,7 +163,7 @@ export const piAdapter: AgentAdapter = {
       adapterEntry: "src/main.ts",
       cliPathEnv: "WEBMUX_PI_CLI",
     },
-    // The first pi whose SDK has everything the adapter uses (its `MIN_PI_VERSION`).
+    // The first pi whose SDK has everything the adapter uses; the adapter does not check it again.
     minCliVersion: "1.10.0",
     yoloMode: null,
     env: {},
