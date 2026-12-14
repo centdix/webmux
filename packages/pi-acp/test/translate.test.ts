@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PiModel, SessionEntry } from "../src/pi-sdk";
-import { configOptions, promptToPi, replayUpdates, usageUpdate } from "../src/translate";
+import { choiceKind } from "../src/dialogs";
+import { configOptions, eventNotice, parseCompact, promptToPi, replayUpdates, usageUpdate } from "../src/translate";
 
 function model(provider: string, id: string, name: string): PiModel {
   return {
@@ -149,4 +150,39 @@ describe("replayUpdates", () => {
     });
     expect(updates[3]).toMatchObject({ toolCallId: "b1", kind: "execute", status: "failed", title: "sleep 9" });
   });
+});
+
+describe("parseCompact", () => {
+  test("takes /compact and its instructions, and nothing else", () => {
+    expect(parseCompact("/compact")).toEqual({ instructions: undefined });
+    expect(parseCompact("  /compact keep the API notes \n")).toEqual({ instructions: "keep the API notes" });
+    expect(parseCompact("/compaction")).toBeNull();
+    expect(parseCompact("please /compact")).toBeNull();
+  });
+});
+
+describe("eventNotice", () => {
+  test("tells about retries and automatic compaction, not about a manual one starting or a failed one", () => {
+    expect(
+      eventNotice({ type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 200, errorMessage: "overloaded" }),
+    ).toEqual({ text: "Retrying (attempt 1/3, waiting 1s): overloaded", severity: "warning" });
+    expect(eventNotice({ type: "compaction_start", reason: "threshold" })?.severity).toBe("info");
+    expect(eventNotice({ type: "compaction_start", reason: "manual" })).toBeNull();
+    expect(
+      eventNotice({
+        type: "compaction_end",
+        reason: "overflow",
+        result: undefined,
+        aborted: false,
+        willRetry: false,
+        errorMessage: "too big",
+      }),
+    ).toBeNull();
+  });
+});
+
+test("choiceKind sets declining choices apart", () => {
+  expect(choiceKind("Allow")).toBe("allow_once");
+  expect(choiceKind("No, skip it")).toBe("reject_once");
+  expect(choiceKind("Don't run")).toBe("reject_once");
 });

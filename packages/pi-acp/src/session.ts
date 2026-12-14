@@ -11,15 +11,32 @@ import {
   type ToolCallContent,
   type ToolCallStatus,
 } from "@agentclientprotocol/sdk";
-import type { AgentMessage, AgentSession, AgentSessionEvent, AgentSessionRuntime, SessionEntry } from "./pi-sdk";
+import { createDialogs } from "./dialogs";
 import {
+  type AgentMessage,
+  type AgentSession,
+  type AgentSessionEvent,
+  type AgentSessionRuntime,
+  type SessionEntry,
+  bindExtensions,
+  extensionLoadErrors,
+  sessionCommands,
+} from "./pi-sdk";
+import {
+  availableCommandsUpdate,
   bashExitCode,
   bashOutputUpdate,
   configOptions,
+  customMessageNotice,
+  eventNotice,
+  extensionErrorText,
   isFileMutation,
   isRecord,
   MODEL_CONFIG_ID,
   modelValue,
+  type NoticeSeverity,
+  noticeUpdate,
+  parseCompact,
   promptToPi,
   replayUpdates,
   storedDiff,
@@ -73,6 +90,8 @@ export class PiAcpSession {
   /** A compaction that failed during the turn: pi gives up on the turn with it. */
   private compactionError: string | null = null;
   private lastUsage: string | null = null;
+  /** Dismisses the extension dialogs open; replaced each time. */
+  private dialogs = new AbortController();
   private readonly session: AgentSession;
   private readonly unsubscribe: () => void;
 
@@ -81,15 +100,43 @@ export class PiAcpSession {
     private readonly runtime: AgentSessionRuntime,
     private readonly client: AgentContext,
     private readonly cwd: string,
+    /** The client answers form elicitations, which text dialogs need. */
+    private readonly canElicit: boolean,
   ) {
     this.session = runtime.session;
     this.unsubscribe = this.session.subscribe((event) => this.handle(event));
+  }
+
+  /** Starts the session's extensions, whose dialogs and errors go to the client from then on. */
+  start(): Promise<void> {
+    return bindExtensions(this.session, {
+      dialogs: createDialogs({
+        client: this.client,
+        sessionId: this.id,
+        canElicit: this.canElicit,
+        signal: () => this.dialogs.signal,
+        flush: () => this.sent,
+        notify: (text, severity) => this.notice(text, severity),
+      }),
+      onError: (error) => this.notice(extensionErrorText(error), "error"),
+    });
+  }
+
+  /** Sends what the client shows of a session it just got: the context usage, the `/` commands a prompt can run, and
+   *  the user's extensions that failed to load. */
+  announce(): void {
+    this.publishUsage();
+    this.emit(availableCommandsUpdate(sessionCommands(this.session)));
+    for (const { path, error } of extensionLoadErrors(this.runtime)) {
+      this.notice(`pi could not load the extension ${path}: ${error}`, "error");
+    }
   }
 
   /** Shuts the session down as pi does on quit. A running prompt ends `cancelled`, waiting ones never run. */
   async dispose(): Promise<void> {
     this.generation += 1;
     if (this.running) this.cancelled = true;
+    this.dismissDialogs();
     await this.runtime.dispose();
     this.unsubscribe();
   }
@@ -111,6 +158,7 @@ export class PiAcpSession {
 
   async cancel(): Promise<void> {
     this.generation += 1;
+    this.dismissDialogs();
     if (!this.running) return;
     this.cancelled = true;
     this.session.clearQueue();
@@ -178,10 +226,12 @@ export class PiAcpSession {
     while (!this.session.isIdle) await this.session.waitForIdle();
     if (generation !== this.generation) return "cancelled";
     const { text, images } = promptToPi(blocks);
+    const compact = images.length === 0 ? parseCompact(text) : null;
     this.beginTurn();
     let failure: unknown = null;
     try {
-      await this.session.prompt(text, { images, source: "rpc" });
+      if (compact) await this.session.compact(compact.instructions);
+      else await this.session.prompt(text, { images, source: "rpc" });
     } catch (error) {
       failure = error;
     } finally {
@@ -212,6 +262,15 @@ export class PiAcpSession {
     this.running = true;
   }
 
+  private dismissDialogs(): void {
+    this.dialogs.abort();
+    this.dialogs = new AbortController();
+  }
+
+  private notice(text: string, severity: NoticeSeverity): void {
+    this.emit(noticeUpdate(text, { severity }, randomUUID()));
+  }
+
   private emit(update: SessionUpdate): void {
     this.sent = this.sent
       .then(() => this.client.notify("session/update", { sessionId: this.id, update }))
@@ -228,6 +287,7 @@ export class PiAcpSession {
         if (this.running && event.errorMessage !== undefined && !event.willRetry) {
           this.compactionError = `Compaction failed: ${event.errorMessage}`;
         }
+        this.eventNotice(event);
         break;
       case "message_start":
         if (event.message.role === "assistant") this.messageId = randomUUID();
@@ -235,10 +295,14 @@ export class PiAcpSession {
       case "message_update":
         this.handleAssistantEvent(event.assistantMessageEvent);
         break;
-      case "message_end":
-        if (event.message.role === "assistant") this.lastAssistant = event.message;
+      case "message_end": {
+        const { message } = event;
+        if (message.role === "assistant") this.lastAssistant = message;
+        const notice = message.role === "custom" ? customMessageNotice(message, randomUUID()) : null;
+        if (notice) this.emit(notice);
         this.publishUsage();
         break;
+      }
       case "tool_execution_start":
         this.startToolExecution(event.toolCallId, event.toolName, event.args);
         break;
@@ -248,7 +312,14 @@ export class PiAcpSession {
       case "tool_execution_end":
         this.endToolExecution(event.toolCallId, event.toolName, event.result, event.isError);
         break;
+      default:
+        this.eventNotice(event);
     }
+  }
+
+  private eventNotice(event: AgentSessionEvent): void {
+    const notice = eventNotice(event);
+    if (notice) this.notice(notice.text, notice.severity);
   }
 
   private handleAssistantEvent(event: AssistantMessageEvent): void {

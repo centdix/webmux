@@ -1,6 +1,7 @@
 /** Pure translations between pi's values and ACP's, shared by the live stream and the `session/load` replay. */
 import { isAbsolute, resolve } from "node:path";
 import type {
+  AvailableCommand,
   ContentBlock,
   SessionConfigOption,
   SessionUpdate,
@@ -9,7 +10,16 @@ import type {
   ToolCallStatus,
   ToolKind,
 } from "@agentclientprotocol/sdk";
-import type { AgentMessage, PiImage, PiModel, SessionEntry, ThinkingLevel } from "./pi-sdk";
+import type {
+  AgentMessage,
+  AgentSessionEvent,
+  ExtensionError,
+  PiCommand,
+  PiImage,
+  PiModel,
+  SessionEntry,
+  ThinkingLevel,
+} from "./pi-sdk";
 
 export const MODEL_CONFIG_ID = "model";
 export const THOUGHT_LEVEL_CONFIG_ID = "thought_level";
@@ -191,6 +201,69 @@ function userContent(message: AgentMessage): ContentBlock[] {
   );
 }
 
+export type NoticeSeverity = "info" | "warning" | "error";
+
+/**
+ * `_meta.webmux.notice` of an `agent_message_chunk`: webmux shows the text as a notice, not as the assistant's words.
+ * `customType` is set for an extension's custom message.
+ */
+export interface WebmuxNotice {
+  severity: NoticeSeverity;
+  customType?: string;
+}
+
+export function noticeUpdate(text: string, notice: WebmuxNotice, messageId: string): SessionUpdate {
+  return {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text },
+    messageId,
+    _meta: { webmux: { notice } },
+  };
+}
+
+/** What pi tells the user about its own work (retries, compaction) as a notice; null for the other events. A failed
+ *  compaction fails the turn instead. */
+export function eventNotice(event: AgentSessionEvent): { text: string; severity: NoticeSeverity } | null {
+  switch (event.type) {
+    case "auto_retry_start": {
+      const seconds = Math.max(1, Math.round(event.delayMs / 1000));
+      const reason = event.errorMessage.trim();
+      return {
+        text: `Retrying (attempt ${event.attempt}/${event.maxAttempts}, waiting ${seconds}s)${reason ? `: ${reason}` : ""}`,
+        severity: "warning",
+      };
+    }
+    case "compaction_start":
+      return event.reason === "manual" ? null : { text: "Context nearly full: compacting it.", severity: "info" };
+    case "compaction_end":
+      return event.result
+        ? { text: `Context compacted (${event.result.tokensBefore} tokens before).`, severity: "info" }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function extensionErrorText(error: ExtensionError): string {
+  if (error.event === "command") return `/${error.extensionPath.replace(/^command:/, "")} failed: ${error.error}`;
+  if (error.event === "skill_expansion") return `Skill "${error.extensionPath}" could not be loaded: ${error.error}`;
+  return `Extension "${error.extensionPath}" error: ${error.error}`;
+}
+
+/** An extension's custom message as a notice, live or stored; null when pi does not show it (`display: false`). */
+export function customMessageNotice(
+  message: { customType: string; content: string | readonly { type: string; text?: string }[]; display: boolean },
+  messageId: string,
+): SessionUpdate | null {
+  if (!message.display) return null;
+  const text = (
+    typeof message.content === "string"
+      ? message.content
+      : message.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("")
+  ).trim();
+  return text ? noticeUpdate(text, { severity: "info", customType: message.customType }, messageId) : null;
+}
+
 /** The updates that show a stored session again: its messages in order, each tool call when its result is in. A
  *  call that never got one (its run was stopped) shows as failed once the conversation moves on. */
 export function replayUpdates(entries: readonly SessionEntry[], cwd: string): SessionUpdate[] {
@@ -203,6 +276,11 @@ export function replayUpdates(entries: readonly SessionEntry[], cwd: string): Se
     pending.clear();
   };
   for (const entry of entries) {
+    if (entry.type === "custom_message") {
+      const notice = customMessageNotice(entry, entry.id);
+      if (notice) updates.push(notice);
+      continue;
+    }
     if (entry.type !== "message") continue;
     const { message } = entry;
     const messageId = entry.id;
@@ -302,4 +380,35 @@ export function configOptions(input: {
     },
     thinking,
   ];
+}
+
+/** The one command the adapter runs itself; pi runs the others when it gets them as a prompt. */
+const COMPACT_COMMAND: AvailableCommand = {
+  name: "compact",
+  description: "Manually compact the session context",
+  input: { hint: "optional custom instructions" },
+};
+
+/** The `/` commands the client offers: `/compact`, then pi's (extension commands, prompt templates, skills). */
+export function availableCommandsUpdate(commands: readonly PiCommand[]): SessionUpdate {
+  const seen = new Set([COMPACT_COMMAND.name]);
+  const availableCommands = [COMPACT_COMMAND];
+  for (const command of commands) {
+    if (seen.has(command.name)) continue;
+    seen.add(command.name);
+    availableCommands.push({
+      name: command.name,
+      description: command.description?.trim() || `(${command.source})`,
+      // pi does not say which commands take arguments; with an input, a client lets the user type some.
+      input: { hint: command.argumentHint ?? "optional arguments" },
+    });
+  }
+  return { sessionUpdate: "available_commands_update", availableCommands };
+}
+
+/** The custom instructions of a `/compact` prompt (undefined for none); null when the prompt is something else. */
+export function parseCompact(text: string): { instructions: string | undefined } | null {
+  const match = /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
+  if (!match) return null;
+  return { instructions: match[1]?.trim() || undefined };
 }

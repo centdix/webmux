@@ -1,46 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { RequestError, type SessionUpdate } from "@agentclientprotocol/sdk";
+import { RequestError } from "@agentclientprotocol/sdk";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
-import { type TestClient, connect, faux, tempCwd } from "./helpers";
+import { chunkText, faux, newSession, prompt, tempCwd, useClients } from "./helpers";
 
 const PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-let open: TestClient[] = [];
-
-async function client(): Promise<TestClient> {
-  const created = await connect();
-  open.push(created);
-  return created;
-}
-
-afterEach(() => {
-  for (const entry of open) entry.close();
-  open = [];
-});
-
-async function newSession(
-  test: TestClient,
-  cwd: string,
-  systemPrompt?: string,
-): Promise<{ sessionId: string; configOptions: unknown }> {
-  const response = await test.connection.agent.request("session/new", {
-    cwd,
-    mcpServers: [],
-    ...(systemPrompt ? { systemPrompt: { mode: "append", content: [{ type: "text", text: systemPrompt }] } } : {}),
-  });
-  return { sessionId: response.sessionId, configOptions: response.configOptions };
-}
-
-function prompt(test: TestClient, sessionId: string, text: string): Promise<{ stopReason: string }> {
-  return test.connection.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
-}
-
-function chunkText(updates: SessionUpdate[]): string {
-  return updates
-    .map((update) => ("content" in update && update.content && "text" in update.content ? update.content.text : ""))
-    .join("");
-}
+const client = useClients();
 
 describe("initialize", () => {
   test("advertises sessions, images and the steering extension", async () => {
