@@ -167,9 +167,12 @@ describe("AcpChatProjection on recorded adapter streams", () => {
 
     expect(items(projection).at(-1)).toMatchObject({ type: "agent_message", text: "DONE" });
     expect(projection.configOptions.map((option) => option.id)).toEqual(["model", "thought_level"]);
+    const thinking = projection.configOptions.find((option) => option.id === "thought_level");
+    expect(thinking?.type === "select" && thinking.options.map((option) => option.name)).toContain("medium");
+    expect(projection.commands.map((command) => command.name)).toContain("compact");
   });
 
-  it("rebuilds a pi replay with its tool calls and their shell output", async () => {
+  it("rebuilds a pi replay with its edit diff and its shell output", async () => {
     const projection = await project("pi-load", { stopAfterLoad: true });
     expect(items(projection).map((item) => [item.type, item.turnId])).toEqual([
       ["user_message", "replay:1"],
@@ -181,6 +184,9 @@ describe("AcpChatProjection on recorded adapter streams", () => {
     ]);
     const [edit, bash] = toolCalls(projection);
     expect(edit).toMatchObject({ kind: "edit", status: "completed" });
+    const diff = edit?.content[0];
+    expect(diff?.type === "diff" && diff.path).toBe("/tmp/acp-fixture/wt/math.ts");
+    expect(diff?.type === "diff" && diff.newText).toContain("export function sub");
     expect(bash).toMatchObject({ title: "cat math.ts", status: "completed" });
     const terminal = bash?.content[0];
     expect(terminal?.type === "terminal" && terminal.output).toContain("export function sub");
@@ -499,7 +505,7 @@ describe("AcpChatProjection usage", () => {
       size: 1_000_000,
       costUsd: 0.7036758,
     });
-    expect((await project("pi-tool-call")).usage).toEqual({ used: 1798, size: 100_000, costUsd: null });
+    expect((await project("pi-tool-call")).usage).toEqual({ used: 1798, size: 100_000, costUsd: 0.006 });
     expect((await project("codex-tool-call-diff")).usage).toEqual({ used: 17109, size: 258_400, costUsd: null });
     expect((await project("opencode-tool-call-diff")).usage).toEqual({ used: 12216, size: 200_000, costUsd: null });
   });

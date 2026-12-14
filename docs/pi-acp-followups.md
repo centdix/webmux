@@ -12,7 +12,7 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 - **Edit diffs on replay** come from the stored patch, so they show the changed hunks, not the whole file as the live diff does.
 - **Prompts are serialized by the adapter**, not queued with pi's `followUp`: an ACP `session/prompt` must answer when its own turn ends.
 - **Model restore race in pi.** pi restores a stored session's model only from a provider its background credential check already confirmed; providers registered by extensions (the faux provider, keyless local servers) lose that race. The adapter waits for the check before creating the session; worth reporting upstream.
-- **Cost is only unit-tested.** pi's faux provider bills nothing, so the integration tests see `usage_update` without `cost`.
+- **Cost in the adapter's tests is only unit-tested.** pi's faux provider bills nothing, so its integration tests see `usage_update` without `cost`. The backend's `pi-tool-call.jsonl` has one: its recording extension sets a cost on each reply at `message_end`.
 - **No batching of text deltas.** pi-acp merged deltas while the client was slow; the adapter sends one notification per delta.
 
 ## From layer 2 (`pi-acp-2-commands-ui`)
