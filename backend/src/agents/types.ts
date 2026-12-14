@@ -63,7 +63,7 @@ export interface AcpCliLaunch {
 }
 
 export interface AcpLaunchEnvInput {
-  /** The worktree's system prompt file, or null when there is no prompt. */
+  /** The worktree's system prompt file, or null when there is no prompt or the agent takes it on `session/new`. */
   systemPromptPath: string | null;
   yolo: boolean;
   /** The agent CLI on the PATH, the binary the TUI runs too. */
@@ -83,14 +83,10 @@ export type AgentAcpSpec = {
   yoloMode: string | null;
   /** Adapter env defaults; the server's and the worktree's env override them. */
   env: Readonly<Record<string, string>>;
-} & (
-  | { systemPrompt: "session"; launchEnv?: never }
-  | {
-      systemPrompt: "launchEnv";
-      /** Extra env for the adapter process. */
-      launchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>>;
-    }
-);
+} & ({ systemPrompt: "session"; launchEnv?: AcpLaunchEnv } | { systemPrompt: "launchEnv"; launchEnv: AcpLaunchEnv });
+
+/** Extra env for the adapter process. */
+type AcpLaunchEnv = (input: AcpLaunchEnvInput) => Promise<Record<string, string>>;
 
 /** Everything that differs between built-in agents lives behind this interface, one
  *  implementation per file in this directory. Register a new one in `./index.ts`. */
