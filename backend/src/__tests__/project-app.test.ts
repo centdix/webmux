@@ -47,6 +47,7 @@ describe("createProjectApp", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      sessionSnapshots: { register: () => () => {} },
     });
     return { runtime, routes };
   }
