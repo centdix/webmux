@@ -508,7 +508,17 @@ export class AcpChatProjection {
   endReplay(): void {
     this.replaying = false;
     this.turnId = null;
-    for (const log of [this.log, ...this.subagentLogs.values()]) log.interruptRunning();
+    this.interruptRunning();
+  }
+
+  /** What still ran when the adapter stopped: its tool calls interrupted, its background subagents stopped. */
+  interruptRunning(): AgentChatChange[] {
+    return [this.log, ...this.subagentLogs.values()].flatMap((log) => log.interruptRunning());
+  }
+
+  /** A subagent still works in the background: it reports through the adapter, which must stay up. */
+  get hasBackgroundSubagent(): boolean {
+    return this.items.some((item) => item.type === "tool_call" && item.subagent?.inBackground === true);
   }
 
   beginTurn(turnId: string, text: string, attachments: AgentChatAttachment[] = []): AgentChatChange[] {

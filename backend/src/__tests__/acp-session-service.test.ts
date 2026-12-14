@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { RequestError } from "@agentclientprotocol/sdk";
-import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
+import type { AgentChatEvent, AgentChatItem, AgentChatSubagent } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 import {
   type AcpConfigChoice,
@@ -12,7 +12,7 @@ import {
   SUBAGENT_TEXT_THROTTLE_MS,
 } from "../services/acp-session-service";
 import { MAX_QUEUED_MESSAGES } from "../services/acp-message-queue";
-import { FakeAcpAgent } from "./fake-acp-agent";
+import { FakeAcpAgent, type FakePromptContext } from "./fake-acp-agent";
 
 const WORKTREE = "wt-1";
 
@@ -750,6 +750,77 @@ describe("AcpSessionService", () => {
     exited.resolve();
     expect((await sending).ok).toBe(true);
     expect(agent.launches).toHaveLength(2);
+  });
+
+  describe("a subagent left working in the background", () => {
+    /** A turn that launches a background subagent, now on its first step, and ends; `report` hands it back. */
+    function launchBackgroundSubagent(agent: FakeAcpAgent): { report: () => Promise<void> } {
+      let update: FakePromptContext["update"] | null = null;
+      agent.onPrompt = async (context) => {
+        update = context.update;
+        await context.update({
+          sessionUpdate: "tool_call",
+          toolCallId: "agent-bg",
+          title: "Explore",
+          kind: "think",
+          status: "completed",
+          rawInput: { description: "Explore", run_in_background: true },
+          _meta: { claudeCode: { toolName: "Agent" } },
+        });
+        await context.update({
+          sessionUpdate: "tool_call",
+          toolCallId: "step-1",
+          title: "sleep 8",
+          kind: "execute",
+          status: "in_progress",
+          _meta: { claudeCode: { toolName: "Bash", parentToolUseId: "agent-bg" } },
+        });
+        return "end_turn";
+      };
+      return {
+        report: async () => {
+          await update?.({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "agent-bg",
+            _meta: { webmux: { subagent: { agentType: null, inBackground: false, report: "done" } } },
+          });
+        },
+      };
+    }
+
+    function launch(service: AcpSessionService): AgentChatSubagent | null {
+      const item = service.snapshot(WORKTREE)?.items.find((entry) => entry.type === "tool_call");
+      return item?.type === "tool_call" ? item.subagent : null;
+    }
+
+    it("keeps the adapter up until the subagent reports, then stops it once idle", async () => {
+      const { service, agent } = setup({ idleTimeoutMs: 20 });
+      const { report } = launchBackgroundSubagent(agent);
+      await service.send(WORKTREE, "go");
+      await until(() => service.snapshot(WORKTREE)?.session.running === false);
+      await Bun.sleep(80);
+      expect(agent.stops).toBe(0);
+      expect(launch(service)).toMatchObject({ inBackground: true, currentStep: "sleep 8" });
+
+      await report();
+      await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+      expect(agent.stops).toBe(1);
+      expect(launch(service)).toMatchObject({ inBackground: false, report: "done" });
+    });
+
+    it("stops running when the adapter is stopped under it", async () => {
+      const { service, agent, events } = setup();
+      launchBackgroundSubagent(agent);
+      await service.send(WORKTREE, "go");
+      await until(() => service.snapshot(WORKTREE)?.session.running === false);
+
+      await service.shutdown();
+
+      expect(agent.stops).toBe(1);
+      expect(launch(service)).toMatchObject({ inBackground: false, currentStep: null, report: null });
+      const stopped = lastItem(events, "tool_call");
+      expect(stopped?.type === "tool_call" && stopped.subagent?.inBackground).toBe(false);
+    });
   });
 
   it("does not stop an adapter while a permission is pending", async () => {
