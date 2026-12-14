@@ -650,6 +650,81 @@ describe("AcpChatProjection subagents", () => {
     });
   });
 
+  describe("a pi subagent launched in the background", () => {
+    const PI_LAUNCH = "call_agent_start_1";
+
+    it("keeps running after agent_start completes, on the step it runs", async () => {
+      // 3 s in: agent_start completed at 0.8 s, the subagent runs `sleep 8`.
+      const projection = await project("pi-background-subagent", { untilMs: 3_000 });
+      const [launch] = toolCalls(projection);
+      expect(launch).toMatchObject({ name: "agent_start", title: "explore", status: "completed" });
+      expect(launch?.subagent).toEqual({
+        agentType: "haiku",
+        steps: 2,
+        currentStep: "sleep 8",
+        report: null,
+        inBackground: true,
+      });
+      expect(
+        projection.subagentPage(PI_LAUNCH, 200).items.map((item) => item.type === "tool_call" && item.status),
+      ).toEqual(["completed", "in_progress"]);
+    });
+
+    it("completes with its report when it ends, before the turn its notification starts", async () => {
+      const projection = await project("pi-background-subagent");
+      expect(toolCalls(projection)[0]?.subagent).toEqual({
+        agentType: "haiku",
+        steps: 2,
+        currentStep: null,
+        report: "Found one file, a.txt.",
+        inBackground: false,
+      });
+      const steps = projection.subagentPage(PI_LAUNCH, 200).items;
+      // The subagent's last answer is its report, not a step too.
+      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual(["completed", "completed"]);
+      expect(items(projection).map((item) => item.type)).toEqual([
+        "user_message",
+        "tool_call",
+        "agent_message",
+        "notice",
+        "agent_message",
+      ]);
+      expect(items(projection).at(-1)).toMatchObject({ text: "The agent reported back." });
+    });
+
+    it("fails with its launch call when it does not end done, without the launch's own result", () => {
+      const projection = new AcpChatProjection("epoch");
+      projection.applyUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: "pi-bg",
+        name: "agent_start",
+        title: "agent_start",
+        kind: "other",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: 'Started a1 "explore". Log: /tmp/a1.log' } }],
+      });
+      projection.applyUpdate({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pi-bg",
+        title: "explore",
+        _meta: { webmux: { subagent: { agentType: null, inBackground: true, report: null } } },
+      });
+      projection.applyUpdate({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "pi-bg",
+        status: "failed",
+        content: [],
+        _meta: { webmux: { subagent: { agentType: null, inBackground: false, report: null } } },
+      });
+      expect(toolCalls(projection)[0]).toMatchObject({
+        title: "explore",
+        status: "failed",
+        content: [],
+        subagent: { inBackground: false, report: null, currentStep: null },
+      });
+    });
+  });
+
   function child(parentToolUseId: string): { _meta: { claudeCode: { parentToolUseId: string } } } {
     return { _meta: { claudeCode: { parentToolUseId } } };
   }

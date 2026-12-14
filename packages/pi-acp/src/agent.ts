@@ -1,8 +1,15 @@
 /** The ACP agent: each ACP session is a pi session run in this process through pi's SDK. */
-import { type AgentApp, type ContentBlock, RequestError, type SystemPrompt, agent } from "@agentclientprotocol/sdk";
+import {
+  type AgentApp,
+  type AgentContext,
+  type ContentBlock,
+  RequestError,
+  type SystemPrompt,
+  agent,
+} from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import packageJson from "../package.json";
-import { type Pi, type PiSessionOptions, loadPi } from "./pi-sdk";
+import { type AgentSessionRuntime, type Pi, loadPi } from "./pi-sdk";
 import { PiAcpSession, errorMessage } from "./session";
 import { isRecord } from "./translate";
 
@@ -72,11 +79,28 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
       throw error;
     }
   };
-  const sessionOptions = (cwd: string, systemPrompt: SystemPrompt | null | undefined): PiSessionOptions => ({
-    cwd,
-    extensionPaths: options.extensionPaths,
-    appendSystemPrompt: appendedSystemPrompt(systemPrompt),
-  });
+  /** A new session, or the stored session `sessionId`; null when there is no such session. */
+  const openSession = async (
+    client: AgentContext,
+    params: { cwd: string; systemPrompt?: SystemPrompt | null },
+    sessionId?: string,
+  ): Promise<{ session: PiAcpSession; runtime: AgentSessionRuntime } | null> => {
+    const pi = await loadedPi();
+    // pi's extensions start with the runtime, before the ACP session exists; no subagent runs before a prompt.
+    let opened: PiAcpSession | null = null;
+    const runtime = await pi.openSession(
+      {
+        cwd: params.cwd,
+        extensionPaths: options.extensionPaths,
+        appendSystemPrompt: appendedSystemPrompt(params.systemPrompt),
+        onSubagent: (channel, data) => opened?.subagent(channel, data),
+      },
+      sessionId,
+    );
+    if (!runtime) return null;
+    opened = new PiAcpSession(sessionId ?? runtime.session.sessionId, runtime, client, params.cwd, canElicit);
+    return { session: opened, runtime };
+  };
 
   const app = agent({ name: packageJson.name })
     .onRequest("initialize", ({ params }) => {
@@ -94,10 +118,9 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
     })
     .onRequest("session/new", async ({ params, client }) => {
       try {
-        const pi = await loadedPi();
-        const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt));
-        if (!runtime) throw new Error("pi did not create a session");
-        const created = new PiAcpSession(runtime.session.sessionId, runtime, client, params.cwd, canElicit);
+        const opened = await openSession(client, params);
+        if (!opened) throw new Error("pi did not create a session");
+        const { session: created, runtime } = opened;
         await disposeOnFailure(created, () => created.start());
         if (!runtime.session.model) {
           await created.dispose();
@@ -115,10 +138,10 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
     .onRequest("session/load", async ({ params, client }) => {
       try {
         await close(params.sessionId);
+        const opened = await openSession(client, params, params.sessionId);
+        if (!opened) throw RequestError.sessionNotFound(params.sessionId);
+        const { session: loaded, runtime } = opened;
         const pi = await loadedPi();
-        const runtime = await pi.openSession(sessionOptions(params.cwd, params.systemPrompt), params.sessionId);
-        if (!runtime) throw RequestError.sessionNotFound(params.sessionId);
-        const loaded = new PiAcpSession(params.sessionId, runtime, client, params.cwd, canElicit);
         // The history first, then what the extensions show as they start.
         await disposeOnFailure(loaded, async () => {
           await loaded.replay(pi.branchEntries(runtime.session));

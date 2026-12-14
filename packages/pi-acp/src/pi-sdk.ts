@@ -51,12 +51,29 @@ function expandHome(path: string): string {
   return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path;
 }
 
+/** What a user's extension (`agents.ts`) emits on pi's event bus of its subagents, each keyed by the id of the tool
+ *  call that started it. */
+export const SUBAGENT_CHANNELS = ["subagent:start", "subagent:event", "subagent:end"] as const;
+export type SubagentChannel = (typeof SUBAGENT_CHANNELS)[number];
+
 export interface PiSessionOptions {
   cwd: string;
   /** Extension files loaded on top of the user's, like `pi -e`. */
   extensionPaths: readonly string[];
   /** Appended to pi's system prompt, like `pi --append-system-prompt`. */
   appendSystemPrompt: string | null;
+  /** Gets what the user's extensions tell of their subagents on pi's event bus. */
+  onSubagent(channel: SubagentChannel, data: unknown): void;
+}
+
+/** Listens on pi's event bus, which extensions share, for what they tell of their subagents. */
+function subagentListener(onSubagent: PiSessionOptions["onSubagent"]): InlineExtension {
+  return {
+    name: "webmux-subagents",
+    factory: (pi) => {
+      for (const channel of SUBAGENT_CHANNELS) pi.events.on(channel, (data) => onSubagent(channel, data));
+    },
+  };
 }
 
 export interface PiSessionSummary {
@@ -128,7 +145,7 @@ function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtens
             resourceLoaderOptions: {
               additionalExtensionPaths: [...options.extensionPaths],
               appendSystemPrompt: options.appendSystemPrompt ? [options.appendSystemPrompt] : undefined,
-              extensionFactories: [...builtInExtensions],
+              extensionFactories: [...builtInExtensions, subagentListener(options.onSubagent)],
             },
           });
           // webmux's own extensions must load; the user's are theirs to fix, and the session runs without them.

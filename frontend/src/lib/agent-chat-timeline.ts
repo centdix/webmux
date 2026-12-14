@@ -26,7 +26,13 @@ function isWork(item: AgentChatItem): item is WorkItem {
   return item.type === "tool_call" || item.type === "thought";
 }
 
-/** Groups consecutive work items, and folds each group in place unless its turn is `liveTurnId` (the running one). */
+/** A subagent still working after its turn ended (launched in the background): it stays in sight until it reports. */
+function isBackgroundSubagent(item: WorkItem): boolean {
+  return item.type === "tool_call" && item.subagent?.inBackground === true;
+}
+
+/** Groups consecutive work items, and folds each group in place unless its turn is `liveTurnId` (the running one).
+ *  A background subagent is never folded: it stands unfolded between the folds of its turn's other work. */
 export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | null): TimelineRow[] {
   const messages = items.filter((item) => !isWork(item));
   const rows: TimelineRow[] = [];
@@ -51,7 +57,8 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
       rows.push({ kind: "item", key: item.id, seq: item.seq, item, place });
       continue;
     }
-    const foldTurn = item.turnId !== null && item.turnId !== liveTurnId ? item.turnId : null;
+    const foldTurn =
+      item.turnId !== null && item.turnId !== liveTurnId && !isBackgroundSubagent(item) ? item.turnId : null;
     // A fold is keyed by its group's last item: loading older history only grows a finished group at its front,
     // so a fold the user opened stays open.
     const foldKey = `fold:${foldTurn}:${item.id}`;

@@ -1045,6 +1045,8 @@ export class AcpSessionService {
     }
     await session.stopping;
     this.flushSubagentText(session);
+    // The adapter's own end of what ran is dropped from here on (the generation moved): end it here.
+    this.publish(session, session.projection.interruptRunning());
     this.publishSession(session);
   }
 
@@ -1056,13 +1058,18 @@ export class AcpSessionService {
 
   private scheduleIdle(session: AcpWorktreeSession): void {
     this.clearIdleTimer(session);
-    if (session.state !== "ready" || session.turnId !== null || session.pending.size > 0) return;
+    if (!this.mayStopIdle(session) || session.state !== "ready") return;
     session.idleTimer = setTimeout(() => {
       session.idleTimer = null;
-      if (session.turnId !== null || session.pending.size > 0) return;
+      if (!this.mayStopIdle(session)) return;
       log.info(`[acp] worktreeId=${session.target.worktreeId} stopping idle adapter`);
       void this.stopAdapter(session, "stopped", null);
     }, this.idleTimeoutMs);
+  }
+
+  /** Nothing waits on the adapter: no turn, no question, no subagent still working in the background. */
+  private mayStopIdle(session: AcpWorktreeSession): boolean {
+    return session.turnId === null && session.pending.size === 0 && !session.projection.hasBackgroundSubagent;
   }
 
   private clearIdleTimer(session: AcpWorktreeSession): void {
