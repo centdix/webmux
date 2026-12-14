@@ -15,6 +15,7 @@ import {
   tempCwd,
   useClients,
 } from "./helpers";
+import type { ScriptedSubagent } from "./fixtures/subagents-extension";
 
 const client = useClients();
 const LAUNCH = "launch-1";
@@ -24,20 +25,36 @@ function meta(update: SessionUpdate): Record<string, unknown> {
   return typeof webmux === "object" && webmux !== null ? { ...webmux } : {};
 }
 
-/** A session whose answer to "go" starts the subagent `explore` in the background, then says "launched". */
-async function launch(): Promise<{ test: TestClient; sessionId: string }> {
+/** A session whose answer to "go" starts the given subagents in the background, then says "launched"; each
+ *  subagent's end gets an answer. */
+async function launch(
+  subagents: { id: string; name: string; prompt?: string }[] = [{ id: LAUNCH, name: "explore" }],
+): Promise<{ test: TestClient; sessionId: string }> {
   const test = await client({ extensionPaths: [join(FIXTURES, "subagents-extension.ts")] });
   const { sessionId } = await newSession(test, tempCwd());
   faux().setResponses([
     fauxAssistantMessage(
-      [fauxToolCall("agent_start", { name: "explore", prompt: "look around", model: "haiku" }, { id: LAUNCH })],
+      subagents.map(({ id, name, prompt }) =>
+        fauxToolCall("agent_start", { name, prompt: prompt ?? "look around", model: "haiku" }, { id }),
+      ),
       { stopReason: "toolUse" },
     ),
     fauxAssistantMessage("launched"),
-    fauxAssistantMessage("The subagent is done."),
+    ...subagents.map(() => fauxAssistantMessage("The subagent is done.")),
   ]);
   expect(await prompt(test, sessionId, "go")).toEqual({ stopReason: "end_turn" });
   return { test, sessionId };
+}
+
+/** The last update of the session's tool call `toolCallId` that carries `_meta.webmux.subagent`. */
+function lastLaunchUpdate(test: TestClient, sessionId: string, toolCallId: string): SessionUpdate | undefined {
+  return test
+    .updatesOf(sessionId, "tool_call_update")
+    .findLast((update) => update.toolCallId === toolCallId && meta(update).subagent);
+}
+
+function play(child: ScriptedSubagent, events: { type: string }[]): void {
+  for (const event of events) child.event(event);
 }
 
 /** The parent's own answers, which are neither the subagent's nor notices. */
@@ -72,18 +89,19 @@ test("a background subagent: launch completed at once, its steps under the launc
 
   const child = scriptedSubagent("explore");
   const ls = childBash("call-1", "ls", "a.txt\n");
-  for (const event of ls.start) child.event(event);
+  play(child, ls.start);
   await test.waitFor(
     (update) =>
       update.sessionUpdate === "tool_call_update" &&
       update.status === "in_progress" &&
       meta(update).parentToolCallId === LAUNCH,
   );
-  for (const event of ls.end) child.event(event);
-  for (const event of childText("Found a.txt.")) child.event(event);
-  await test.waitFor(
-    (update) => update.sessionUpdate === "agent_message_chunk" && meta(update).parentToolCallId === LAUNCH,
-  );
+  play(child, ls.end);
+  play(child, childText("Looking further."));
+  play(child, childBash("call-2", "pwd", "/\n").start);
+  play(child, childText("Found a.txt."));
+  child.end("Found a.txt.");
+  await waitForAnswer(test, sessionId, "launchedThe subagent is done.");
 
   const steps = childUpdates(test);
   expect(steps.every((update) => meta(update).parentToolCallId === LAUNCH)).toBe(true);
@@ -93,33 +111,30 @@ test("a background subagent: launch completed at once, its steps under the launc
     title: "ls",
     _meta: { terminal_info: { terminal_id: `${LAUNCH}/call-1` } },
   });
-  expect(steps.findLast((update) => update.sessionUpdate === "tool_call_update")).toMatchObject({
+  expect(
+    steps.find((update) => update.sessionUpdate === "tool_call_update" && update.status === "completed"),
+  ).toMatchObject({
     toolCallId: `${LAUNCH}/call-1`,
-    status: "completed",
     _meta: { terminal_output: { data: "a.txt\n" }, terminal_exit: { exit_code: 0 } },
   });
-  expect(chunkText(steps.filter((update) => update.sessionUpdate === "agent_message_chunk"))).toBe("Found a.txt.");
-
-  child.end("Found a.txt.");
-  await waitForAnswer(test, sessionId, "launchedThe subagent is done.");
-  const end = test
-    .updatesOf(sessionId, "tool_call_update")
-    .findLast((update) => update.toolCallId === LAUNCH && meta(update).subagent);
-  expect(end?._meta).toEqual({
-    webmux: { subagent: { agentType: "haiku", inBackground: false, report: "Found a.txt." } },
+  // The last answer is the report, which the end carries: it is not a step too.
+  expect(chunkText(steps.filter((update) => update.sessionUpdate === "agent_message_chunk"))).toBe("Looking further.");
+  expect(lastLaunchUpdate(test, sessionId, LAUNCH)).toMatchObject({
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: "Found a.txt." } }],
+    _meta: { webmux: { subagent: { agentType: "haiku", inBackground: false, report: "Found a.txt." } } },
   });
   const notice = test.updatesOf(sessionId, "agent_message_chunk").find((update) => isNotice(update, "agent-done"));
   expect(chunkText(notice ? [notice] : [])).toContain('"explore" finished');
-  // The parent's own answers are not the subagent's.
 });
 
-test("a subagent's step left running when it ends fails, and what it sends after is dropped", async () => {
+test("a stopped subagent fails its launch without a report, and its running step fails", async () => {
   const { test, sessionId } = await launch();
   const child = scriptedSubagent("explore");
   const sleep = childBash("call-1", "sleep 9", "");
-  for (const event of sleep.start) child.event(event);
-  child.end("");
-  for (const event of sleep.end) child.event(event);
+  play(child, sleep.start);
+  child.end("", "stopped");
+  play(child, sleep.end);
   await waitForAnswer(test, sessionId, "launchedThe subagent is done.");
 
   const steps = childUpdates(test).filter((update) => update.sessionUpdate === "tool_call_update");
@@ -127,12 +142,82 @@ test("a subagent's step left running when it ends fails, and what it sends after
     "in_progress",
     "failed",
   ]);
-  const end = test.updates.map(({ update }) => update).findLast((update) => meta(update).subagent);
-  expect(meta(end ?? { sessionUpdate: "plan", entries: [] }).subagent).toEqual({
-    agentType: "haiku",
-    inBackground: false,
-    report: null,
+  // No content: the card must not fall back to the launch's own result ("Started a1 …").
+  expect(lastLaunchUpdate(test, sessionId, LAUNCH)).toMatchObject({
+    status: "failed",
+    content: [],
+    _meta: { webmux: { subagent: { agentType: "haiku", inBackground: false, report: null } } },
   });
+});
+
+test("two subagents at once keep their steps apart, and one failing does not fail the other", async () => {
+  const { test, sessionId } = await launch([
+    { id: "L1", name: "one" },
+    { id: "L2", name: "two" },
+  ]);
+  const one = scriptedSubagent("one");
+  const two = scriptedSubagent("two");
+  play(one, childBash("call-1", "ls", "x\n").start);
+  play(two, childBash("call-1", "pwd", "/\n").start);
+  one.end("died (exit 1)", "failed");
+  two.end("all good");
+  await waitForAnswer(test, sessionId, "launchedThe subagent is done.The subagent is done.");
+
+  const starts = childUpdates(test).filter((update) => update.sessionUpdate === "tool_call");
+  expect(
+    starts.map((update) => update.sessionUpdate === "tool_call" && [update.toolCallId, meta(update).parentToolCallId]),
+  ).toEqual([
+    ["L1/call-1", "L1"],
+    ["L2/call-1", "L2"],
+  ]);
+  expect(lastLaunchUpdate(test, sessionId, "L1")).toMatchObject({
+    status: "failed",
+    _meta: { webmux: { subagent: { report: "died (exit 1)" } } },
+  });
+  expect(lastLaunchUpdate(test, sessionId, "L2")).toMatchObject({
+    status: "completed",
+    _meta: { webmux: { subagent: { report: "all good" } } },
+  });
+});
+
+test("a subagent that ends before its launch call does reports after the launch call ends", async () => {
+  const { test, sessionId } = await launch([{ id: LAUNCH, name: "early", prompt: "fail at once" }]);
+  await waitForAnswer(test, sessionId, "launchedThe subagent is done.");
+  const launchUpdates = test.updatesOf(sessionId, "tool_call_update").filter((update) => update.toolCallId === LAUNCH);
+  expect(launchUpdates.findLastIndex((update) => update.status === "completed")).toBeLessThan(
+    launchUpdates.findLastIndex((update) => update.status === "failed"),
+  );
+  expect(launchUpdates.at(-1)).toMatchObject({
+    status: "failed",
+    _meta: { webmux: { subagent: { inBackground: false, report: "could not start" } } },
+  });
+});
+
+test("a malformed child event is dropped, and the subagent goes on", async () => {
+  const { test, sessionId } = await launch();
+  const child = scriptedSubagent("explore");
+  play(child, [
+    { type: "message_start" },
+    { type: "message_update" },
+    { type: "tool_execution_start", toolCallId: "c", toolName: "edit", args: { path: 5 } },
+  ] as { type: string }[]);
+  play(child, childBash("call-1", "ls", "x\n").start);
+  await test.waitFor((update) => update.sessionUpdate === "tool_call" && update.toolCallId === `${LAUNCH}/call-1`);
+  expect(test.updatesOf(sessionId, "agent_message_chunk").filter((update) => meta(update).notice)).toEqual([]);
+});
+
+test("a subagent of a closed session sends nothing more", async () => {
+  const { test, sessionId } = await launch();
+  const child = scriptedSubagent("explore");
+  const sleep = childBash("call-1", "sleep 9", "");
+  play(child, sleep.start);
+  await test.waitFor((update) => update.sessionUpdate === "tool_call" && update.toolCallId === `${LAUNCH}/call-1`);
+  await test.connection.agent.request("session/close", { sessionId });
+  const before = test.updates.length;
+  play(child, sleep.end);
+  child.end("late");
+  await Bun.sleep(100);
+  expect(test.updates.slice(before).filter((notification) => notification.sessionId === sessionId)).toEqual([]);
 });
 
 function isNotice(update: SessionUpdate, customType: string): boolean {

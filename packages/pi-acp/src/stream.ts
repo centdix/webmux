@@ -65,6 +65,11 @@ export class AgentStream {
     }
   }
 
+  /** Whether the agent's tool call `toolCallId` was reported and has not finished. */
+  isToolCallRunning(toolCallId: string): boolean {
+    return this.toolCalls.has(this.id(toolCallId));
+  }
+
   /** A call whose arguments never finished streaming (an aborted or failed reply) never runs, so pi never ends it. */
   failUnfinishedToolCalls(): void {
     for (const toolCallId of this.toolCalls.keys()) {

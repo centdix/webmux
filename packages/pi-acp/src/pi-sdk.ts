@@ -16,7 +16,6 @@ import type {
   InlineExtension,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { SUBAGENT_CHANNELS, type SubagentChannel } from "./subagents";
 
 export type {
   AgentSession,
@@ -51,6 +50,11 @@ export async function findPiPackageRoot(cliPath: string): Promise<string> {
 function expandHome(path: string): string {
   return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path;
 }
+
+/** What a user's extension (`agents.ts`) emits on pi's event bus of its subagents, each keyed by the id of the tool
+ *  call that started it. */
+export const SUBAGENT_CHANNELS = ["subagent:start", "subagent:event", "subagent:end"] as const;
+export type SubagentChannel = (typeof SUBAGENT_CHANNELS)[number];
 
 export interface PiSessionOptions {
   cwd: string;

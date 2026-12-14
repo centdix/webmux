@@ -20,6 +20,8 @@ import {
 } from "@agentclientprotocol/sdk";
 import type { FauxProviderHandle } from "@earendil-works/pi-ai";
 import { createPiAcpAgent } from "../src/agent";
+export { chunkText } from "../src/translate";
+export { childBash, childText } from "./fixtures/child-events";
 import type { ScriptedSubagent } from "./fixtures/subagents-extension";
 
 export const PI_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-acp-agent-"));
@@ -171,59 +173,6 @@ export async function newSession(
 
 export function prompt(test: TestClient, sessionId: string, text: string): Promise<{ stopReason: string }> {
   return test.connection.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
-}
-
-export function chunkText(updates: SessionUpdate[]): string {
-  return updates
-    .map((update) => ("content" in update && update.content && "text" in update.content ? update.content.text : ""))
-    .join("");
-}
-
-type ChildEvent = { type: string } & Record<string, unknown>;
-
-/** A subagent's answer, as its `pi --mode rpc` prints it. */
-export function childText(text: string): ChildEvent[] {
-  const message = { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" };
-  return [
-    { type: "message_start", message },
-    {
-      type: "message_update",
-      message,
-      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text, partial: message },
-    },
-    { type: "message_end", message },
-  ];
-}
-
-/** A subagent's bash call as it starts, then as it ends, as its `pi --mode rpc` prints them. */
-export function childBash(
-  toolCallId: string,
-  command: string,
-  output: string,
-): { start: ChildEvent[]; end: ChildEvent[] } {
-  const toolCall = { type: "toolCall", id: toolCallId, name: "bash", arguments: { command } };
-  const message = { role: "assistant", content: [toolCall], stopReason: "toolUse" };
-  return {
-    start: [
-      { type: "message_start", message },
-      {
-        type: "message_update",
-        message,
-        assistantMessageEvent: { type: "toolcall_end", contentIndex: 0, toolCall, partial: message },
-      },
-      { type: "message_end", message },
-      { type: "tool_execution_start", toolCallId, toolName: "bash", args: { command } },
-    ],
-    end: [
-      {
-        type: "tool_execution_end",
-        toolCallId,
-        toolName: "bash",
-        result: { content: [{ type: "text", text: output }], details: {} },
-        isError: false,
-      },
-    ],
-  };
 }
 
 /** The scripted subagent the `subagents-extension.ts` fixture started under `name`. */

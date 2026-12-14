@@ -17,10 +17,11 @@ import {
   type SessionEntry,
   bindExtensions,
   extensionLoadErrors,
+  type SubagentChannel,
   sessionCommands,
 } from "./pi-sdk";
 import { AgentStream } from "./stream";
-import { type SubagentChannel, Subagents } from "./subagents";
+import { Subagents } from "./subagents";
 import {
   availableCommandsUpdate,
   configOptions,
@@ -82,7 +83,11 @@ export class PiAcpSession {
     this.session = runtime.session;
     const emit = (update: SessionUpdate): void => this.emit(update);
     this.stream = new AgentStream({ cwd, emit });
-    this.subagents = new Subagents({ cwd, emit });
+    this.subagents = new Subagents({
+      cwd,
+      emit,
+      isToolCallRunning: (toolCallId) => this.stream.isToolCallRunning(toolCallId),
+    });
     this.unsubscribe = this.session.subscribe((event) => this.handle(event));
   }
 
@@ -125,7 +130,8 @@ export class PiAcpSession {
 
   /** What an extension told of one of its subagents on pi's event bus. */
   subagent(channel: SubagentChannel, data: unknown): void {
-    this.subagents.handle(channel, data);
+    // A subagent of a closed session works on without a client to tell.
+    if (!this.disposed) this.subagents.handle(channel, data);
   }
 
   /** Shows the stored history again, as `session/load` does before it answers. */
@@ -278,6 +284,7 @@ export class PiAcpSession {
       }
       default:
         this.stream.handle(event);
+        if (event.type === "tool_execution_end") this.subagents.launchEnded(event.toolCallId);
         this.eventNotice(event);
     }
   }
