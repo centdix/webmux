@@ -125,10 +125,16 @@ function readToolName(update: Pick<ToolCallUpdate, "name" | "_meta">): string | 
 }
 
 /** The Agent/Task call whose subagent made this update: Claude stamps `_meta.claudeCode.parentToolUseId` on
- *  every update of a subagent when the client does not take subagents as sessions of their own. */
+ *  every update of a subagent when the client does not take subagents as sessions of their own, webmux's pi
+ *  adapter `_meta.webmux.parentToolCallId`. */
 function readParentToolUseId(update: SessionUpdate): string | null {
-  const claudeCode = "_meta" in update ? update._meta?.claudeCode : undefined;
-  return isRecord(claudeCode) ? readString(claudeCode.parentToolUseId) : null;
+  const meta = "_meta" in update ? update._meta : undefined;
+  const claudeCode = meta?.claudeCode;
+  const webmux = meta?.webmux;
+  return (
+    (isRecord(claudeCode) ? readString(claudeCode.parentToolUseId) : null) ??
+    (isRecord(webmux) ? readString(webmux.parentToolCallId) : null)
+  );
 }
 
 /** The severity of a message webmux's pi adapter marks `_meta.webmux.notice` (an extension's notification or custom
@@ -155,6 +161,27 @@ function withLaunchInput(subagent: AgentChatSubagent | null, rawInput: unknown):
   const base = subagent ?? emptySubagent(agentType);
   const launchedInBackground = isRecord(rawInput) && rawInput.run_in_background === true && base.report === null;
   return { ...base, agentType, inBackground: base.inBackground || launchedInBackground };
+}
+
+/** A pi subagent's launch call, which webmux's pi adapter marks `_meta.webmux.subagent`: running in the background
+ *  from its launch, done once its end brings the report (what Claude's SubagentHandback does). Null for any other
+ *  update. */
+function withWebmuxSubagent(
+  subagent: AgentChatSubagent | null,
+  meta: ToolCallUpdate["_meta"],
+): AgentChatSubagent | null {
+  const webmux = meta?.webmux;
+  if (!isRecord(webmux) || !isRecord(webmux.subagent)) return null;
+  const { agentType, inBackground, report } = webmux.subagent;
+  const base = subagent ?? emptySubagent(null);
+  const ended = inBackground !== true;
+  return {
+    ...base,
+    agentType: readString(agentType) ?? base.agentType,
+    inBackground: !ended,
+    report: readString(report) ?? base.report,
+    currentStep: ended ? null : base.currentStep,
+  };
 }
 
 function isRunning(status: ToolCallItem["status"]): boolean {
@@ -842,7 +869,9 @@ export class AcpChatProjection {
         : base.locations,
       rawInput,
       rawOutput: update.rawOutput === undefined ? base.rawOutput : update.rawOutput,
-      subagent: name !== null && SUBAGENT_TOOLS.has(name) ? withLaunchInput(base.subagent, rawInput) : base.subagent,
+      subagent:
+        withWebmuxSubagent(base.subagent, update._meta) ??
+        (name !== null && SUBAGENT_TOOLS.has(name) ? withLaunchInput(base.subagent, rawInput) : base.subagent),
     };
     return existing ? log.replace({ ...next, seq: existing.seq }) : log.push(next);
   }
