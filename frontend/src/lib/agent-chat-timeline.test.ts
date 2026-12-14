@@ -63,6 +63,35 @@ describe("buildTimelineRows", () => {
     ]);
   });
 
+  it("keeps a subagent working in the background out of its finished turn's fold until it reports", () => {
+    const launch = (inBackground: boolean): AgentChatItem => ({
+      ...editToolCall(2, { id: "tool:2", turnId: "t1", status: "completed", title: "Explore" }),
+      subagent: { agentType: null, steps: 1, currentStep: inBackground ? "sleep 8" : null, report: null, inBackground },
+    });
+    const items = (inBackground: boolean): AgentChatItem[] => [
+      userMessage(0, "go", "t1"),
+      tool(1, "t1"),
+      launch(inBackground),
+      tool(3, "t1"),
+      message(4, "t1"),
+    ];
+    expect(shape(items(true), null)).toEqual([
+      "user:t1",
+      "fold:t1:tool:1(1)",
+      "[tool:1]@fold:t1:tool:1",
+      "[tool:2]",
+      "fold:t1:tool:3(1)",
+      "[tool:3]@fold:t1:tool:3",
+      "agent:4",
+    ]);
+    expect(shape(items(false), null)).toEqual([
+      "user:t1",
+      "fold:t1:tool:3(3)",
+      "[tool:1 tool:2 tool:3]@fold:t1:tool:3",
+      "agent:4",
+    ]);
+  });
+
   it("gives adjacent work of two finished turns a fold each", () => {
     expect(shape([tool(1, "t1"), tool(2, "t2")], null)).toEqual([
       "fold:t1:tool:1(1)",
