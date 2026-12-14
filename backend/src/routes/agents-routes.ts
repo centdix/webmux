@@ -5,6 +5,7 @@ import {
   AgentChatPermissionAnswerRequestSchema,
   AgentChatQueuedParamsSchema,
   AgentChatRequestParamsSchema,
+  AgentChatResumeRequestSchema,
   AgentChatSendRequestSchema,
   AgentChatSetConfigRequestSchema,
   AgentChatSubagentParamsSchema,
@@ -190,6 +191,25 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
           const parsed = await parseJsonBody(req, AgentChatSetConfigRequestSchema);
           if (!parsed.ok) return parsed.response;
           return resultResponse(await acpSessions.setConfigOption(worktreeId, parsed.data.configId, parsed.data.value));
+        }),
+      ),
+    },
+    [projectApiPaths.newAgentChatSession]: {
+      POST: worktreeRoute("POST", projectApiPaths.newAgentChatSession, (id) =>
+        withAcpWorktree(id, async (worktreeId) => resultResponse(await acpSessions.newSession(worktreeId))),
+      ),
+    },
+    [projectApiPaths.fetchAgentChatSessions]: {
+      GET: worktreeRoute("GET", projectApiPaths.fetchAgentChatSessions, (id) =>
+        withAcpWorktree(id, async (worktreeId) => resultResponse(await acpSessions.listSessions(worktreeId))),
+      ),
+    },
+    [projectApiPaths.resumeAgentChatSession]: {
+      POST: worktreeRoute("POST", projectApiPaths.resumeAgentChatSession, (id, req) =>
+        withAcpWorktree(id, async (worktreeId) => {
+          const parsed = await parseJsonBody(req, AgentChatResumeRequestSchema);
+          if (!parsed.ok) return parsed.response;
+          return resultResponse(await acpSessions.resumeSession(worktreeId, parsed.data.sessionId));
         }),
       ),
     },
