@@ -164,6 +164,15 @@
       <div class="chat-lane flex min-h-full flex-col gap-3 pt-6 pb-6">
         {#if !chat}
           <div class="m-auto text-sm text-muted/80">Connecting to the {agentLabel} session…</div>
+        {:else if store.switching}
+          <div
+            class="m-auto flex items-center gap-2 text-sm text-muted/80"
+            role="status"
+            data-testid="agent-chat-switching"
+          >
+            <span class="size-1.5 shrink-0 animate-status-pulse rounded-full bg-muted"></span>
+            {store.switching === "new" ? `Starting a new ${agentLabel} session…` : `Loading the ${agentLabel} session…`}
+          </div>
         {:else}
           {#if chat.hasMore}
             <button
@@ -207,7 +216,7 @@
     draftKey={`${store.project}/${store.worktreeId}`}
     {autofocus}
     {session}
-    sending={store.sending}
+    sending={store.sending || store.switching !== null}
     onsend={(text, mode) => store.send(text, mode)}
     oncancel={() => void store.cancel()}
     onconfig={(configId, value) => void store.setConfigOption(configId, value)}
