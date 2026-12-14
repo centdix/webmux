@@ -277,6 +277,19 @@ describe("AgentChatStore", () => {
     expect(store.chat?.items).toHaveLength(1);
   });
 
+  it("marks the chat as switching while a new or resumed session starts, once at a time", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    let resolve!: (snapshot: ReturnType<typeof chatSnapshot>) => void;
+    vi.mocked(newAgentChatSession).mockReturnValue(new Promise((r) => (resolve = r)));
+    const started = store.newSession();
+    expect(store.switching).toBe("new");
+    expect(await store.resumeSession("s-old")).toBeUndefined();
+    expect(resumeAgentChatSession).not.toHaveBeenCalled();
+    resolve(chatSnapshot({ epoch: "epoch-2" }));
+    expect(await started).toBe(true);
+    expect(store.switching).toBeNull();
+  });
+
   it("shows a failed new session as the chat error", async () => {
     const store = new AgentChatStore("p", "wt-1");
     vi.mocked(newAgentChatSession).mockRejectedValue(new Error("adapter down"));

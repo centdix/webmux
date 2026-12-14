@@ -43,6 +43,8 @@ export class AgentChatStore {
   error = $state<string | null>(null);
   loadingOlder = $state(false);
   sending = $state(false);
+  /** A `/new` or `/resume` is restarting the agent's session. */
+  switching = $state<"new" | "resume" | null>(null);
   /** Permission and question ids whose answer is in flight. */
   readonly answering = new SvelteSet<string>();
   /** The steps of the subagents opened in this epoch, or whose steps the stream brought since. */
@@ -211,7 +213,9 @@ export class AgentChatStore {
 
   /** `/new`: a fresh session (cancelling any running turn). */
   async newSession(): Promise<boolean> {
-    return await this.#run(async () => this.#applySnapshot(await newAgentChatSession(this.project, this.worktreeId)));
+    return await this.#switch("new", async () =>
+      this.#applySnapshot(await newAgentChatSession(this.project, this.worktreeId)),
+    );
   }
 
   /** The agent's past sessions in this worktree, for `/resume`; the picker shows a failure itself. */
@@ -220,9 +224,19 @@ export class AgentChatStore {
   }
 
   async resumeSession(sessionId: string): Promise<void> {
-    await this.#run(async () =>
+    await this.#switch("resume", async () =>
       this.#applySnapshot(await resumeAgentChatSession(this.project, this.worktreeId, sessionId)),
     );
+  }
+
+  async #switch(kind: "new" | "resume", call: () => Promise<unknown>): Promise<boolean> {
+    if (this.switching) return false;
+    this.switching = kind;
+    try {
+      return await this.#run(call);
+    } finally {
+      this.switching = null;
+    }
   }
 
   async #answer(requestId: string, call: () => Promise<void>): Promise<void> {
