@@ -1,4 +1,5 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   type ClientApp,
@@ -84,14 +85,37 @@ export function parseCliVersion(output: string): string | null {
 
 const CLI_VERSION_TIMEOUT_MS = 10_000;
 
+/** The binary a Volta shim runs (Volta links every CLI it installs to its `volta-shim`), else `path` itself.
+ *  `volta which` runs from the home dir: inside a project it answers with the project's own pinned CLI. */
+async function resolveVoltaShim(path: string, timeoutMs: number): Promise<AcpResult<string>> {
+  const target = await realpath(path).catch(() => path);
+  if (basename(target) !== "volta-shim") return { ok: true, data: path };
+  const volta = join(dirname(target), "volta");
+  const proc = Bun.spawn([volta, "which", basename(path)], {
+    cwd: homedir(),
+    stdout: "pipe",
+    stderr: "ignore",
+    timeout: timeoutMs,
+  });
+  const [output, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  const resolved = output.trim();
+  if (exitCode !== 0 || !resolved) {
+    return { ok: false, error: `Could not resolve the Volta shim ${path} (${volta} which ${basename(path)})` };
+  }
+  return { ok: true, data: resolved };
+}
+
 /** The agent CLI on the PATH, the same binary the TUI runs (D1), checked against the adapter's floor. */
 export async function resolveAgentCli(
   binary: string,
   minVersion: string | null,
   timeoutMs = CLI_VERSION_TIMEOUT_MS,
 ): Promise<AcpResult<string>> {
-  const path = Bun.which(binary);
-  if (!path) return { ok: false, error: `${binary} is not installed (not found on PATH)` };
+  const onPath = Bun.which(binary);
+  if (!onPath) return { ok: false, error: `${binary} is not installed (not found on PATH)` };
+  const resolved = await resolveVoltaShim(onPath, timeoutMs);
+  if (!resolved.ok) return resolved;
+  const path = resolved.data;
   if (minVersion === null) return { ok: true, data: path };
   const proc = Bun.spawn([path, "--version"], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
   const [output, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);

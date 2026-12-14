@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AcpAdapterRegistry,
@@ -48,6 +48,38 @@ describe("CLI version check", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Volta shims", () => {
+  async function withVoltaBin(voltaScript: string, run: (shim: string) => Promise<void>): Promise<void> {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-volta-"));
+    try {
+      await writeFile(join(dir, "volta-shim"), "#!/bin/sh\nexit 1\n");
+      await writeFile(join(dir, "volta"), voltaScript);
+      await chmod(join(dir, "volta-shim"), 0o755);
+      await chmod(join(dir, "volta"), 0o755);
+      await symlink(join(dir, "volta-shim"), join(dir, "pi"));
+      await run(join(dir, "pi"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("resolves a Volta shim to the binary volta runs from the home dir, not a project's pinned one", async () => {
+    await withVoltaBin('#!/bin/sh\n[ "$1" = which ] && echo "$PWD/global/$2"\n', async (shim) => {
+      expect(await resolveAgentCli(shim, null)).toEqual({ ok: true, data: join(homedir(), "global", "pi") });
+    });
+  });
+
+  it("fails when volta cannot resolve the shim", async () => {
+    await withVoltaBin("#!/bin/sh\nexit 1\n", async (shim) => {
+      const volta = join(shim, "..", "volta");
+      expect(await resolveAgentCli(shim, null)).toEqual({
+        ok: false,
+        error: `Could not resolve the Volta shim ${shim} (${volta} which pi)`,
+      });
+    });
   });
 });
 
