@@ -16,3 +16,13 @@ Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-pla
 - **Model restore race in pi.** pi restores a stored session's model only from a provider its background credential check already confirmed; providers registered by extensions (the faux provider, keyless local servers) lose that race. The adapter waits for the check before creating the session; worth reporting upstream.
 - **Cost is only unit-tested.** pi's faux provider bills nothing, so the integration tests see `usage_update` without `cost`.
 - **No batching of text deltas.** pi-acp merged deltas while the client was slow; the adapter sends one notification per delta.
+
+## From layer 2 (`pi-acp-2-commands-ui`)
+
+- **Notice meta.** `agent_message_chunk` with `_meta.webmux.notice = { severity, customType? }` (severity `info` | `warning` | `error`; `customType` for an extension's custom message). The projection turns it into a `notice` item. Custom messages replay on `session/load`; notifications, extension errors, retries and compaction notices are live only. ACP's own `notice` update would need the `session.notices` client capability and is live-only, so it does not fit custom messages.
+- **Editor prefill is not shown.** `ctx.ui.editor(title, prefill)` sends the prefill as the field's JSON Schema `default`; webmux's elicitation form ignores `default`, and it has no multi-line field.
+- **Built-in commands.** Only `/compact` is the adapter's own. pi-acp also had `/session`, `/name`, `/export`, `/steering`, `/follow-up`, `/autocompact` and `/changelog`.
+- **Commands are sent once**, after `session/new` / `session/load`: commands an extension registers later (or after a reload) are not advertised.
+- **No command context actions.** Extension commands get pi's defaults for `ctx.newSession`, `ctx.fork`, `ctx.switchSession`, `ctx.navigateTree`, `ctx.reload` and `ctx.waitForIdle` (they do nothing).
+- **Tool calls held by a dialog.** pi-acp showed the running tool calls as `pending` while an extension dialog was open (a `tool_call` hook asking for approval). The adapter does not.
+- **Dialogs before the `session/new` answer.** A dialog an extension opens in `session_start` goes out before the client knows the session.

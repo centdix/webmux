@@ -382,6 +382,35 @@ describe("AcpChatProjection paging and pending requests", () => {
     ]);
   });
 
+  it("shows a message marked _meta.webmux.notice as a notice, between the assistant's words", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.beginTurn("t", "/ask");
+    const text = (value: string) => ({ type: "text" as const, text: value });
+    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("Asking."), messageId: "a1" });
+    projection.applyUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: text("Agent reviewer finished."),
+      messageId: "n1",
+      _meta: { webmux: { notice: { severity: "info", customType: "agent-done" } } },
+    });
+    projection.applyUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: text("Picked Blue"),
+      messageId: "n2",
+      _meta: { webmux: { notice: { severity: "warning" } } },
+    });
+    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text(" Done."), messageId: "a1" });
+
+    expect(projection.page(null, 10).items.map((item) => [item.type, "text" in item ? item.text : null])).toEqual([
+      ["user_message", "/ask"],
+      ["agent_message", "Asking. Done."],
+      ["notice", "Agent reviewer finished."],
+      ["notice", "Picked Blue"],
+    ]);
+    expect(projection.page(null, 10).items[2]).toMatchObject({ severity: "info", turnId: "t" });
+    expect(projection.page(null, 10).items[3]).toMatchObject({ severity: "warning" });
+  });
+
   it("starts a generic block for an update about an unknown tool call", () => {
     const projection = new AcpChatProjection("epoch");
     projection.applyUpdate({
