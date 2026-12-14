@@ -2,6 +2,7 @@ import {
   type AgentContext,
   type ClientApp,
   type SessionConfigOption,
+  type SessionInfo,
   type SessionUpdate,
   type StopReason,
   type SystemPrompt,
@@ -71,6 +72,12 @@ export class FakeAcpAgent {
   steerGate: Promise<void> | null = null;
   /** Thrown by every steer while set. */
   steerError: Error | null = null;
+  /** Listed by `session/list`, which is advertised while set. */
+  listedSessions: SessionInfo[] | null = null;
+  /** `session/list` pages hold this many sessions. */
+  listPageSize = 50;
+  /** The params of each `session/list`, in order. */
+  readonly listCalls: { cwd: string | null; cursor: string | null }[] = [];
   /** Thrown by `session/new` while set, like an adapter whose agent is not logged in. */
   newSessionError: Error | null = null;
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
@@ -122,7 +129,10 @@ export class FakeAcpAgent {
     return agent({ name: "fake" })
       .onRequest("initialize", () => ({
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true },
+        agentCapabilities: {
+          loadSession: true,
+          ...(this.listedSessions ? { sessionCapabilities: { list: {} } } : {}),
+        },
         ...(this.steering ? { _meta: { steering: { supported: true } } } : {}),
       }))
       .onRequest<{ sessionId: string; text: string }, { outcome: string }>(
@@ -150,6 +160,13 @@ export class FakeAcpAgent {
         this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPromptText(params.systemPrompt) });
         const sessionId = `session-${this.nextSession++}`;
         return { sessionId, configOptions: this.configOptions(openConfig(sessionId)) };
+      })
+      .onRequest("session/list", ({ params }) => {
+        this.listCalls.push({ cwd: params.cwd ?? null, cursor: params.cursor ?? null });
+        const start = Number(params.cursor ?? "0");
+        const all = this.listedSessions ?? [];
+        const end = start + this.listPageSize;
+        return { sessions: all.slice(start, end), ...(end < all.length ? { nextCursor: String(end) } : {}) };
       })
       .onRequest("session/load", async ({ params, client }) => {
         this.loads.push(params.sessionId);

@@ -348,6 +348,26 @@ export const AgentChatSetConfigRequestSchema = z.object({
   value: z.union([z.string().min(1), z.boolean()]),
 });
 
+/** A past session of the worktree's agent in the worktree's directory, from the adapter's `session/list`. */
+export const AgentChatPastSessionSchema = z.object({
+  sessionId: z.string(),
+  title: z.string().nullable(),
+  /** ISO 8601; null when the adapter does not say. */
+  updatedAt: z.string().nullable(),
+  /** The session the chat has open now. */
+  current: z.boolean(),
+});
+
+/** `supported` is false when the adapter cannot list sessions; `sessions` is then empty. Newest first. */
+export const AgentChatSessionListResponseSchema = z.object({
+  supported: z.boolean(),
+  sessions: z.array(AgentChatPastSessionSchema),
+});
+
+export const AgentChatResumeRequestSchema = z.object({
+  sessionId: z.string().min(1),
+});
+
 /** Server → browser on `/ws/agents/worktrees/:id/chat`. The first event is always a `snapshot`;
  *  a later `snapshot` (after the session was reloaded) replaces everything the client holds. */
 export const AgentChatEventSchema = z.discriminatedUnion("type", [
@@ -398,3 +418,6 @@ export type AgentChatPermissionAnswerRequest = z.infer<typeof AgentChatPermissio
 export type AgentChatElicitationAnswerRequest = z.infer<typeof AgentChatElicitationAnswerRequestSchema>;
 export type AgentChatSetConfigRequest = z.infer<typeof AgentChatSetConfigRequestSchema>;
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>;
+export type AgentChatPastSession = z.infer<typeof AgentChatPastSessionSchema>;
+export type AgentChatSessionListResponse = z.infer<typeof AgentChatSessionListResponseSchema>;
+export type AgentChatResumeRequest = z.infer<typeof AgentChatResumeRequestSchema>;

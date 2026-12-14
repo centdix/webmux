@@ -10,6 +10,9 @@ vi.mock("./api", () => ({
   connectAgentChatStream: vi.fn(),
   editAgentChatQueuedMessage: vi.fn(),
   fetchAgentChatHistory: vi.fn(),
+  fetchAgentChatSessions: vi.fn(),
+  newAgentChatSession: vi.fn(),
+  resumeAgentChatSession: vi.fn(),
   fetchAgentChatSubagent: vi.fn(),
   sendAgentChatMessage: vi.fn(),
   sendAgentChatQueuedMessage: vi.fn(),
@@ -24,6 +27,8 @@ import {
   editAgentChatQueuedMessage,
   fetchAgentChatHistory,
   fetchAgentChatSubagent,
+  newAgentChatSession,
+  resumeAgentChatSession,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
 } from "./api";
@@ -253,5 +258,29 @@ describe("AgentChatStore", () => {
     resolve();
     await answering;
     expect(store.answering.has("perm:1")).toBe(false);
+  });
+
+  it("applies the snapshot a new session returns, unless the stream already brought it", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    store.connect();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ items: [userMessage(0, "hi")] }) });
+    vi.mocked(newAgentChatSession).mockResolvedValue(chatSnapshot({ epoch: "epoch-2", items: [] }));
+    expect(await store.newSession()).toBe(true);
+    expect(newAgentChatSession).toHaveBeenCalledWith("p", "wt-1");
+    expect(store.chat).toMatchObject({ epoch: "epoch-2", items: [] });
+
+    emit({ type: "snapshot", snapshot: chatSnapshot({ epoch: "epoch-3", items: [] }) });
+    emit({ type: "item", item: userMessage(0, "after") });
+    vi.mocked(resumeAgentChatSession).mockResolvedValue(chatSnapshot({ epoch: "epoch-3", items: [] }));
+    await store.resumeSession("s-old");
+    expect(resumeAgentChatSession).toHaveBeenCalledWith("p", "wt-1", "s-old");
+    expect(store.chat?.items).toHaveLength(1);
+  });
+
+  it("shows a failed new session as the chat error", async () => {
+    const store = new AgentChatStore("p", "wt-1");
+    vi.mocked(newAgentChatSession).mockRejectedValue(new Error("adapter down"));
+    expect(await store.newSession()).toBe(false);
+    expect(store.error).toBe("adapter down");
   });
 });

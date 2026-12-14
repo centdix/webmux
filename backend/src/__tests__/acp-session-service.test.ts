@@ -1300,3 +1300,110 @@ describe("AcpSessionService steer and queue", () => {
     release();
   });
 });
+
+describe("AcpSessionService new, resumed and listed sessions", () => {
+  it("starts a new session in place of the open one: turn cancelled, queue dropped, choices kept, snapshot replaced", async () => {
+    const { service, agent, markers, runtimeEvents, savedSessionIds, events } = setup();
+    await service.attach(WORKTREE);
+    await service.setConfigOption(WORKTREE, "model", "haiku");
+    let cancelled = false;
+    agent.onPrompt = async (context) => {
+      await context.cancelled;
+      cancelled = true;
+      return "cancelled";
+    };
+    await service.send(WORKTREE, "long job");
+    await service.send(WORKTREE, "next", "queue");
+    await until(() => agent.prompts.length === 1);
+    const oldEpoch = service.snapshot(WORKTREE)?.epoch;
+
+    const reopened = await service.newSession(WORKTREE);
+    expect(reopened.ok).toBe(true);
+    const snapshot = reopened.ok ? reopened.data : null;
+    expect(snapshot?.session).toMatchObject({ sessionId: "session-2", adapter: "ready", running: false, queued: [] });
+    expect(snapshot?.items).toEqual([]);
+    expect(snapshot?.epoch).not.toBe(oldEpoch);
+    expect(snapshot?.session.configOptions.find((option) => option.id === "model")?.currentValue).toBe("haiku");
+    expect(events.at(-1)).toMatchObject({ type: "snapshot", snapshot: { session: { sessionId: "session-2" } } });
+    expect(savedSessionIds).toEqual(["session-1", "session-2"]);
+    expect(agent.loads).toEqual([]);
+    expect(markers.markers.size).toBe(0);
+    expect(runtimeEvents.at(-1)).toMatchObject({ type: "agent_stopped" });
+    await until(() => cancelled);
+
+    // The new session is the one a later start loads.
+    agent.onPrompt = async () => "end_turn";
+    await service.send(WORKTREE, "hi");
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+    expect(agent.prompts.at(-1)).toMatchObject({ sessionId: "session-2", text: "hi" });
+    expect(agent.prompts.map((prompt) => prompt.text)).not.toContain("next");
+  });
+
+  it("resumes a past session by id and saves it as the worktree's conversation", async () => {
+    const { service, agent, savedSessionIds } = setup();
+    agent.history.set("session-7", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "earlier" }, messageId: "u1" },
+    ]);
+    await service.attach(WORKTREE);
+    const resumed = await service.resumeSession(WORKTREE, "session-7");
+    expect(resumed.ok && resumed.data.session).toMatchObject({ sessionId: "session-7", adapter: "ready" });
+    expect(resumed.ok && resumed.data.items.map((item) => item.type)).toEqual(["user_message"]);
+    expect(agent.loads).toEqual(["session-7"]);
+    expect(savedSessionIds).toEqual(["session-1", "session-7"]);
+  });
+
+  it("refuses a session that does not load, without a new session, and goes back to the open one", async () => {
+    const { service, agent, savedSessionIds } = setup();
+    await service.attach(WORKTREE);
+    agent.history.set("session-1", []);
+    const resumed = await service.resumeSession(WORKTREE, "gone");
+    expect(resumed).toMatchObject({ ok: false, status: 502 });
+    expect(!resumed.ok && resumed.error).toContain("Could not resume session gone");
+    expect(agent.loads).toEqual(["gone", "session-1"]);
+    expect(agent.newSessions).toHaveLength(1);
+    expect(savedSessionIds).toEqual(["session-1", "session-1"]);
+    expect(service.snapshot(WORKTREE)?.session).toMatchObject({ sessionId: "session-1", adapter: "ready" });
+  });
+
+  it("resuming the open session changes nothing", async () => {
+    const { service, agent } = setup();
+    await service.attach(WORKTREE);
+    const resumed = await service.resumeSession(WORKTREE, "session-1");
+    expect(resumed.ok && resumed.data.session.sessionId).toBe("session-1");
+    expect(agent.launches).toHaveLength(1);
+    expect(agent.loads).toEqual([]);
+  });
+
+  it("lists no sessions when the agent does not advertise session/list", async () => {
+    const { service, agent } = setup();
+    expect(await service.listSessions(WORKTREE)).toEqual({ ok: true, data: { supported: false, sessions: [] } });
+    expect(agent.listCalls).toEqual([]);
+  });
+
+  it("lists the worktree directory's sessions over every page, newest first, the open one flagged", async () => {
+    const { service, agent } = setup();
+    agent.listPageSize = 2;
+    agent.listedSessions = [
+      { sessionId: "old", cwd: "/repo/wt-1", title: "Old", updatedAt: "2026-01-01T00:00:00Z" },
+      { sessionId: "undated", cwd: "/repo/wt-1" },
+      { sessionId: "elsewhere", cwd: "/repo/other", updatedAt: "2026-12-01T00:00:00Z" },
+      { sessionId: "session-1", cwd: "/repo/wt-1", title: "Now", updatedAt: "2026-06-01T00:00:00Z" },
+    ];
+    const listed = await service.listSessions(WORKTREE);
+    expect(listed).toEqual({
+      ok: true,
+      data: {
+        supported: true,
+        sessions: [
+          { sessionId: "session-1", title: "Now", updatedAt: "2026-06-01T00:00:00Z", current: true },
+          { sessionId: "old", title: "Old", updatedAt: "2026-01-01T00:00:00Z", current: false },
+          { sessionId: "undated", title: null, updatedAt: null, current: false },
+        ],
+      },
+    });
+    expect(agent.listCalls).toEqual([
+      { cwd: "/repo/wt-1", cursor: null },
+      { cwd: "/repo/wt-1", cursor: "2" },
+    ]);
+  });
+});

@@ -21,6 +21,9 @@ vi.mock("./api", () => ({
   connectAgentChatStream: vi.fn(),
   editAgentChatQueuedMessage: vi.fn(),
   fetchAgentChatHistory: vi.fn(),
+  fetchAgentChatSessions: vi.fn(),
+  newAgentChatSession: vi.fn(),
+  resumeAgentChatSession: vi.fn(),
   sendAgentChatMessage: vi.fn(),
   sendAgentChatQueuedMessage: vi.fn(),
   setAgentChatConfigOption: vi.fn(),
@@ -34,6 +37,9 @@ import {
   cancelAgentChatTurn,
   connectAgentChatStream,
   editAgentChatQueuedMessage,
+  fetchAgentChatSessions,
+  newAgentChatSession,
+  resumeAgentChatSession,
   sendAgentChatMessage,
   sendAgentChatQueuedMessage,
   setAgentChatConfigOption,
@@ -374,6 +380,66 @@ describe("AgentChatWorkspace", () => {
     await fireEvent.keyDown(composer, { key: "Enter" });
     expect(composer).toHaveValue("/review ");
     expect(sendAgentChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("starts a new session on /new instead of sending it, even mid-turn", async () => {
+    vi.mocked(newAgentChatSession).mockResolvedValue(chatSnapshot({ epoch: "epoch-2", items: [] }));
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session: chatSession({ running: true }) }) });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "/new " } });
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(composer).toHaveValue(""));
+    expect(newAgentChatSession).toHaveBeenCalledWith("webmux", "wt-1");
+    expect(sendAgentChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("runs /clear picked from the slash menu right away", async () => {
+    vi.mocked(newAgentChatSession).mockResolvedValue(chatSnapshot({ epoch: "epoch-2", items: [] }));
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "/cl" } });
+    await fireEvent.keyDown(composer, { key: "Enter" });
+    expect(newAgentChatSession).toHaveBeenCalledTimes(1);
+    expect(sendAgentChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("lists past sessions on /resume and resumes the one picked", async () => {
+    vi.mocked(fetchAgentChatSessions).mockResolvedValue({
+      supported: true,
+      sessions: [
+        { sessionId: "s-now", title: "Current work", updatedAt: new Date().toISOString(), current: true },
+        { sessionId: "abcdef1234567", title: null, updatedAt: null, current: false },
+      ],
+    });
+    vi.mocked(resumeAgentChatSession).mockResolvedValue(chatSnapshot({ epoch: "epoch-2" }));
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "/resume" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const menu = await screen.findByRole("menu", { name: "Resume a session" });
+    const current = await within(menu).findByRole("menuitemradio", { name: /Current work/ });
+    expect(current).toBeDisabled();
+    expect(current).toHaveAttribute("aria-checked", "true");
+    const past = within(menu).getByRole("menuitemradio", { name: /abcdef12/ });
+    expect(past).toHaveFocus();
+    await fireEvent.click(past);
+    expect(resumeAgentChatSession).toHaveBeenCalledWith("webmux", "wt-1", "abcdef1234567");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(composer).toHaveValue("");
+    expect(sendAgentChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("says when the agent cannot list past sessions", async () => {
+    vi.mocked(fetchAgentChatSessions).mockResolvedValue({ supported: false, sessions: [] });
+    renderWorkspace();
+    emit({ type: "snapshot", snapshot: chatSnapshot() });
+    const composer = await screen.findByLabelText("Message");
+    await fireEvent.input(composer, { target: { value: "/resume" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("This agent can't list past sessions")).toBeInTheDocument();
   });
 
   it("sets an advertised option from its chip's menu", async () => {

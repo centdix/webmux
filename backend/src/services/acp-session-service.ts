@@ -4,10 +4,13 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   PROTOCOL_VERSION,
+  type InitializeResponse,
+  type ListSessionsResponse,
   RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
+  type SessionInfo,
   type SessionNotification,
   type SystemPrompt,
 } from "@agentclientprotocol/sdk";
@@ -19,9 +22,11 @@ import type {
   AgentChatElicitationAnswerRequest,
   AgentChatEvent,
   AgentChatHistoryResponse,
+  AgentChatPastSession,
   AgentChatSendMode,
   AgentChatSendResponse,
   AgentChatSession,
+  AgentChatSessionListResponse,
   AgentChatSnapshot,
   AgentChatStopReason,
 } from "@webmux/api-contract";
@@ -105,6 +110,10 @@ export interface AcpSessionServiceDependencies {
 
 export type AgentChatListener = (event: AgentChatEvent) => void;
 
+/** Which session a start opens: the known one (loaded, else a new one), a new one, or `sessionId` strictly
+ *  (a failed load fails the start). */
+export type AcpOpenIntent = { kind: "known" } | { kind: "new" } | { kind: "load"; sessionId: string };
+
 type PendingRequest =
   | { kind: "permission"; optionIds: string[]; settle(optionId: string | null): void }
   | { kind: "elicitation"; settle(answer: AgentChatElicitationAnswerRequest): void };
@@ -128,6 +137,8 @@ interface AcpWorktreeSession {
   lastStopReason: AgentChatStopReason | null;
   /** The adapter advertised the steering extension at `initialize`. */
   canSteer: boolean;
+  /** The adapter advertised `session/list` at `initialize`. */
+  canList: boolean;
   queue: AcpMessageQueue;
   pending: Map<string, PendingRequest>;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -146,6 +157,8 @@ export const AGENT_CHAT_PAGE_SIZE = 50;
 /** How many of a subagent's newest steps the subagent route returns by default. */
 export const AGENT_CHAT_SUBAGENT_PAGE_SIZE = 200;
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
+/** How many past sessions `listSessions` collects at most, over every page. */
+export const MAX_LISTED_SESSIONS = 100;
 
 const CLIENT_CAPABILITIES: ClientCapabilities = {
   fs: { readTextFile: false, writeTextFile: false },
@@ -170,6 +183,10 @@ function startErrorMessage(error: unknown, agentBinary: string): string {
     : message;
 }
 
+function canListSessions(initialized: InitializeResponse): boolean {
+  return initialized.agentCapabilities?.sessionCapabilities?.list != null;
+}
+
 function offersValue(option: AgentChatConfigOption, value: string | boolean): boolean {
   return option.type === "boolean" ? typeof value === "boolean" : option.options.some((entry) => entry.value === value);
 }
@@ -181,6 +198,23 @@ function followConfigChoices(choices: AcpConfigChoice[], options: AgentChatConfi
     const option = options.find((entry) => entry.id === choice.configId);
     return option && option.currentValue !== choice.value ? { ...choice, value: option.currentValue } : choice;
   });
+}
+
+/** The listed sessions of the worktree's directory, newest first (undated last), the open one flagged. */
+export function toPastSessions(
+  infos: SessionInfo[],
+  cwd: string,
+  currentSessionId: string | null,
+): AgentChatPastSession[] {
+  return infos
+    .filter((info) => info.cwd === cwd)
+    .map((info) => ({
+      sessionId: info.sessionId,
+      title: info.title ?? null,
+      updatedAt: info.updatedAt ?? null,
+      current: info.sessionId === currentSessionId,
+    }))
+    .sort((a, b) => (b.updatedAt ? Date.parse(b.updatedAt) : 0) - (a.updatedAt ? Date.parse(a.updatedAt) : 0));
 }
 
 function toElicitationResponse(answer: AgentChatElicitationAnswerRequest): CreateElicitationResponse {
@@ -474,6 +508,41 @@ export class AcpSessionService {
     return ok(this.buildSessionState(session));
   }
 
+  /** Open a new session in place of the current one, which stays on disk (`/new`). */
+  async newSession(worktreeId: string): Promise<WorktreeConversationResult<AgentChatSnapshot>> {
+    return await this.reopen(worktreeId, { kind: "new" });
+  }
+
+  /** Load the past session `sessionId` in place of the current one (`/resume`). A session that does not
+   *  load is an error, and the chat goes back to the session it had. */
+  async resumeSession(worktreeId: string, sessionId: string): Promise<WorktreeConversationResult<AgentChatSnapshot>> {
+    return await this.reopen(worktreeId, { kind: "load", sessionId });
+  }
+
+  /** The agent's past sessions in the worktree's directory (`session/list`), newest first. */
+  async listSessions(worktreeId: string): Promise<WorktreeConversationResult<AgentChatSessionListResponse>> {
+    const resolved = await this.resolveReadySession(worktreeId);
+    if (!resolved.ok) return resolved;
+    const { session, adapter } = resolved.data;
+    if (!session.canList) return ok({ supported: false, sessions: [] });
+    const { cwd } = session.target;
+    const infos: SessionInfo[] = [];
+    let cursor: string | null = null;
+    try {
+      do {
+        const page: ListSessionsResponse = await adapter.agent.request("session/list", { cwd, cursor });
+        infos.push(...page.sessions);
+        cursor = page.nextCursor ?? null;
+      } while (cursor !== null && infos.length < MAX_LISTED_SESSIONS);
+    } catch (error) {
+      return err(502, `The agent did not list its sessions: ${errorMessage(error)}`);
+    }
+    return ok({
+      supported: true,
+      sessions: toPastSessions(infos, cwd, session.sessionId).slice(0, MAX_LISTED_SESSIONS),
+    });
+  }
+
   /** Whether the worktree's session has a turn in flight, and waits for an approval or an answer; null
    *  when the worktree has no session. */
   activity(worktreeId: string): { running: boolean; waiting: boolean } | null {
@@ -541,6 +610,7 @@ export class AcpSessionService {
       turnId: null,
       lastStopReason: null,
       canSteer: false,
+      canList: false,
       queue: new AcpMessageQueue(),
       pending: new Map(),
       idleTimer: null,
@@ -554,16 +624,66 @@ export class AcpSessionService {
 
   private async ensureStarted(session: AcpWorktreeSession): Promise<void> {
     if (session.state === "ready" && session.adapter) return;
-    session.starting ??= this.start(session).finally(() => {
-      session.starting = null;
-    });
+    session.starting ??= this.start(session, { kind: "known" })
+      .then(() => {})
+      .finally(() => {
+        session.starting = null;
+      });
     await session.starting;
   }
 
-  private async start(session: AcpWorktreeSession): Promise<void> {
+  /** Replace the open session with a new one or a past one, as one start: a start in flight goes first,
+   *  and anything arriving meanwhile waits for this one. */
+  private async reopen(
+    worktreeId: string,
+    intent: Exclude<AcpOpenIntent, { kind: "known" }>,
+  ): Promise<WorktreeConversationResult<AgentChatSnapshot>> {
+    const resolved = await this.resolveSession(worktreeId);
+    if (!resolved.ok) return resolved;
+    const session = resolved.data;
+    while (session.starting) await session.starting;
+    if (intent.kind === "load" && intent.sessionId === session.sessionId) return await this.attach(worktreeId);
+    let failure: string | null = null;
+    session.starting = this.restart(session, intent)
+      .then((error) => {
+        failure = error;
+      })
+      .finally(() => {
+        session.starting = null;
+      });
+    await session.starting;
+    return failure === null ? ok(this.buildSnapshot(session)) : err(502, failure);
+  }
+
+  /** End the open session's turn (its queue dropped, its marker cleared) and start `intent`; the error
+   *  when it did not start. A past session that does not load gives way to the previous one again. */
+  private async restart(
+    session: AcpWorktreeSession,
+    intent: Exclude<AcpOpenIntent, { kind: "known" }>,
+  ): Promise<string | null> {
+    const { adapter, sessionId, turnId } = session;
+    // Not ready from here on: a message sent meanwhile waits for the new session.
+    session.state = "starting";
+    session.turnId = null;
+    session.lastStopReason = null;
+    session.queue = new AcpMessageQueue();
+    if (adapter && sessionId && turnId !== null) {
+      await adapter.agent.notify("session/cancel", { sessionId }).catch(() => {});
+      this.emit(session, { type: "agent_stopped" });
+    }
+    await this.clearTurnMarker(session, null);
+    if (await this.start(session, intent)) return null;
+    const error = session.error ?? "The agent session is not running";
+    if (intent.kind !== "load") return error;
+    await this.start(session, { kind: "known" });
+    return `Could not resume session ${intent.sessionId}: ${error}`;
+  }
+
+  /** Start an adapter and open the session `intent` names; whether the session is ready. */
+  private async start(session: AcpWorktreeSession, intent: AcpOpenIntent): Promise<boolean> {
     const { worktreeId } = session.target;
     // A session `stop` forgot (a mode switch, a close) must not get an adapter next to the TUI.
-    if (this.shuttingDown || this.sessions.get(worktreeId) !== session) return;
+    if (this.shuttingDown || this.sessions.get(worktreeId) !== session) return false;
     // The previous adapter's process group must be gone before anything loads the session (D3).
     await this.stopAdapter(session, "starting", null);
     this.publishSession(session);
@@ -572,7 +692,7 @@ export class AcpSessionService {
       // The worktree left chat mode: forget the session, so a later chat starts from its current target.
       if (this.sessions.get(worktreeId) === session) this.sessions.delete(worktreeId);
       this.fail(session, refreshed.error);
-      return;
+      return false;
     }
     session.target = refreshed.data;
     const { target } = session;
@@ -598,7 +718,7 @@ export class AcpSessionService {
     );
     if (!launched.ok) {
       this.fail(session, launched.error);
-      return;
+      return false;
     }
     const adapter = launched.data;
     session.adapter = adapter;
@@ -614,10 +734,12 @@ export class AcpSessionService {
         throw new Error(`The adapter speaks ACP v${initialized.protocolVersion}, webmux needs v${PROTOCOL_VERSION}`);
       }
       session.canSteer = readSteeringSupport(initialized._meta);
+      session.canList = canListSessions(initialized);
       const { sessionId, configOptions } = await this.openSession(
         session,
         adapter,
         initialized.agentCapabilities?.loadSession === true,
+        intent,
       );
       session.sessionId = sessionId;
       session.projection.setConfigOptions(configOptions);
@@ -638,18 +760,20 @@ export class AcpSessionService {
       }
       await adapter.stop();
       this.fail(session, startErrorMessage(error, target.agentBinary));
-      return;
+      return false;
     }
     this.publishSnapshot(session);
     this.scheduleIdle(session);
+    return true;
   }
 
-  /** `session/load` the known session into a fresh projection, or `session/new` when there is none
-   *  (or it no longer loads). */
+  /** `session/load` the session `intent` names into a fresh projection, or `session/new`: for the known
+   *  session when there is none (or it no longer loads); a session asked for by id must load. */
   private async openSession(
     session: AcpWorktreeSession,
     adapter: AcpAdapterConnection,
     canLoad: boolean,
+    intent: AcpOpenIntent,
   ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
     const { target } = session;
     // Both `session/new` and `session/load` take it: a loaded session gets it again, as a resumed TUI does.
@@ -658,7 +782,13 @@ export class AcpSessionService {
       target.systemPrompt && target.spec.systemPrompt === "session"
         ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
         : undefined;
-    const knownSessionId = session.sessionId ?? target.sessionId;
+    if (intent.kind === "load" && !canLoad) throw new Error("The agent cannot load past sessions");
+    const knownSessionId =
+      intent.kind === "load"
+        ? intent.sessionId
+        : intent.kind === "known"
+          ? (session.sessionId ?? target.sessionId)
+          : null;
     if (knownSessionId && canLoad) {
       session.projection = new AcpChatProjection();
       session.projection.startReplay();
@@ -673,6 +803,7 @@ export class AcpSessionService {
         return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [] };
       } catch (error) {
         log.warn(`[acp] worktreeId=${target.worktreeId} session/load ${knownSessionId} failed: ${errorMessage(error)}`);
+        if (intent.kind === "load") throw error;
       } finally {
         session.replaying = false;
         session.projection.endReplay();

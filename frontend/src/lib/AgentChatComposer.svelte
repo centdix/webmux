@@ -2,14 +2,21 @@
   import type { Snippet } from "svelte";
   import AgentChatConfigChips from "./AgentChatConfigChips.svelte";
   import AgentChatQueue from "./AgentChatQueue.svelte";
+  import AgentChatResumePicker from "./AgentChatResumePicker.svelte";
   import AgentChatUsage from "./AgentChatUsage.svelte";
-  import { composerSendMode, matchSlashCommands } from "./agent-chat";
+  import { chatSlashCommands, composerSendMode, matchSlashCommands, webmuxChatCommand } from "./agent-chat";
   import { loadComposerDraft, saveComposerDraft } from "./agent-chat-composer";
-  import type { AgentChatQueuedMessage, AgentChatSendMode, AgentChatSession } from "./types";
+  import type {
+    AgentChatQueuedMessage,
+    AgentChatSendMode,
+    AgentChatSession,
+    AgentChatSessionListResponse,
+  } from "./types";
 
   /** The ACP chat composer, a card under the transcript: send, or while a turn runs steer or queue
    *  (mod+Enter for the other) and stop (Esc), the queue, slash commands, the settings the adapter
-   *  advertises, and `dock` (the pending requests) attached on top. */
+   *  advertises, and `dock` (the pending requests) attached on top. `/new` (`/clear`) and `/resume` are
+   *  webmux's own: they start or reopen a session instead of going to the agent. */
   let {
     draftKey,
     autofocus = false,
@@ -22,6 +29,9 @@
     oneditqueued,
     onremovequeued,
     onsendqueued,
+    onnewsession,
+    listsessions,
+    onresumesession,
   }: {
     /** Identifies the chat whose unsent message the composer keeps across remounts. */
     draftKey: string;
@@ -38,6 +48,9 @@
     oneditqueued: (queuedId: string, text: string) => Promise<boolean>;
     onremovequeued: (queuedId: string) => void;
     onsendqueued: (queuedId: string) => void;
+    onnewsession: () => Promise<boolean>;
+    listsessions: () => Promise<AgentChatSessionListResponse>;
+    onresumesession: (sessionId: string) => void;
   } = $props();
 
   const MOD_KEY = /^Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -47,6 +60,9 @@
   let highlighted = $state(0);
   let dismissedFor = $state<string | null>(null);
   let textarea = $state<HTMLTextAreaElement | null>(null);
+  let card = $state<HTMLDivElement | null>(null);
+  /** Where the `/resume` picker opens, while open. */
+  let resumeAt = $state<{ x: number; y: number } | null>(null);
   /** The queued message loaded in the composer for editing; the user's own draft waits in `draft`. */
   let editingId = $state<string | null>(null);
   let draft = "";
@@ -59,7 +75,9 @@
   let mode = $derived(composerSendMode(session, false));
   let alternateMode = $derived(composerSendMode(session, true));
   let canSend = $derived(session !== null && !sending && text.trim().length > 0);
-  let commands = $derived(dismissedFor === text ? [] : matchSlashCommands(session?.commands ?? [], text));
+  let commands = $derived(
+    dismissedFor === text ? [] : matchSlashCommands(chatSlashCommands(session?.commands ?? []), text),
+  );
   let sendLabel = $derived(
     editing ? "Update queued message" : mode === "steer" ? "Steer" : mode === "queue" ? "Queue" : "Send",
   );
@@ -115,7 +133,30 @@
       if (editing && (await oneditqueued(editingId, text))) stopEditing();
       return;
     }
+    const command = webmuxChatCommand(text);
+    if (command === "new") {
+      if (await onnewsession()) text = "";
+      return;
+    }
+    if (command === "resume") {
+      text = "";
+      openResume();
+      return;
+    }
     if (await onsend(text, (alternate ? alternateMode : mode) ?? undefined)) text = "";
+  }
+
+  const PICKER_GAP_PX = 6;
+
+  function openResume(): void {
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    resumeAt = { x: rect.left, y: rect.top - PICKER_GAP_PX };
+  }
+
+  function closeResume(): void {
+    resumeAt = null;
+    textarea?.focus();
   }
 
   function startEditing(message: AgentChatQueuedMessage): void {
@@ -132,13 +173,25 @@
     draft = "";
   }
 
+  /** Completes the command for its arguments; webmux's own take none, so they run right away. */
   function pickCommand(name: string): void {
-    text = `/${name} `;
     highlighted = 0;
+    if (webmuxChatCommand(`/${name}`)) {
+      text = `/${name}`;
+      void send(false);
+      return;
+    }
+    text = `/${name} `;
   }
 
   function handleKeydown(event: KeyboardEvent): void {
     if (event.isComposing) return;
+    // While the picker loads the focus stays here: its Esc closes it, not the turn.
+    if (event.key === "Escape" && resumeAt) {
+      event.preventDefault();
+      closeResume();
+      return;
+    }
     if (commands.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -203,6 +256,7 @@
     </p>
   {/if}
   <div
+    bind:this={card}
     class="relative rounded-2xl border border-edge/70 bg-topbar shadow-[0_14px_32px_-18px_rgb(0_0_0/75%)] transition-shadow duration-150 focus-within:ring-1 focus-within:ring-accent/40"
   >
     {#if commands.length > 0}
@@ -246,9 +300,7 @@
         ? "Steer the agent, or queue a message"
         : mode === "queue"
           ? "Queue a message for when this turn ends"
-          : session?.commands.length
-            ? "Ask anything, / for commands"
-            : "Ask anything"}
+          : "Ask anything, / for commands"}
       bind:value={text}
       oninput={() => {
         highlighted = 0;
@@ -316,3 +368,15 @@
     </div>
   </div>
 </div>
+{#if resumeAt}
+  <AgentChatResumePicker
+    x={resumeAt.x}
+    y={resumeAt.y}
+    load={listsessions}
+    onresume={(sessionId) => {
+      closeResume();
+      onresumesession(sessionId);
+    }}
+    onclose={closeResume}
+  />
+{/if}
