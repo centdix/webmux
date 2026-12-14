@@ -394,6 +394,63 @@ describe("AcpChatProjection paging and pending requests", () => {
   });
 });
 
+describe("AcpChatProjection usage", () => {
+  it("keeps the last usage the adapter reported, with its cost in USD", () => {
+    const projection = new AcpChatProjection("epoch");
+    expect(projection.usage).toBeNull();
+    const changes = projection.applyUpdate({
+      sessionUpdate: "usage_update",
+      used: 1200,
+      size: 200_000,
+      cost: { amount: 0.42, currency: "USD" },
+    });
+    expect(changes).toEqual([{ type: "session" }]);
+    expect(projection.usage).toEqual({ used: 1200, size: 200_000, costUsd: 0.42 });
+  });
+
+  it("keeps the last cost through updates that report none", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.applyUpdate({ sessionUpdate: "usage_update", used: 10, size: 100 });
+    expect(projection.usage).toEqual({ used: 10, size: 100, costUsd: null });
+    projection.applyUpdate({
+      sessionUpdate: "usage_update",
+      used: 20,
+      size: 100,
+      cost: { amount: 1, currency: "USD" },
+    });
+    projection.applyUpdate({ sessionUpdate: "usage_update", used: 30, size: 100 });
+    expect(projection.usage).toEqual({ used: 30, size: 100, costUsd: 1 });
+  });
+
+  it("has no cost for a zero amount or another currency", () => {
+    const projection = new AcpChatProjection("epoch");
+    projection.applyUpdate({
+      sessionUpdate: "usage_update",
+      used: 10,
+      size: 100,
+      cost: { amount: 0, currency: "USD" },
+    });
+    projection.applyUpdate({
+      sessionUpdate: "usage_update",
+      used: 20,
+      size: 100,
+      cost: { amount: 1, currency: "EUR" },
+    });
+    expect(projection.usage).toEqual({ used: 20, size: 100, costUsd: null });
+  });
+
+  it("reads the usage each recorded adapter reports", async () => {
+    expect((await project("claude-tool-call-diff")).usage).toEqual({
+      used: 29736,
+      size: 1_000_000,
+      costUsd: 0.7036758,
+    });
+    expect((await project("pi-tool-call")).usage).toEqual({ used: 5418, size: 200_000, costUsd: 0.0262 });
+    expect((await project("codex-tool-call-diff")).usage).toEqual({ used: 17109, size: 258_400, costUsd: null });
+    expect((await project("opencode-tool-call-diff")).usage).toEqual({ used: 12216, size: 200_000, costUsd: null });
+  });
+});
+
 describe("convertElicitationFields", () => {
   it("reads multi-select and scalar fields", () => {
     expect(

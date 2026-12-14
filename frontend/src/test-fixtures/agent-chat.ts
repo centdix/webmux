@@ -48,6 +48,7 @@ export function chatSession(overrides: Partial<AgentChatSession> = {}): AgentCha
       { name: "review", description: "Review uncommitted changes.", inputHint: "optional review instructions" },
       { name: "status", description: "Display session configuration.", inputHint: null },
     ],
+    usage: null,
     ...overrides,
   };
 }

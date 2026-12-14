@@ -9,6 +9,7 @@ import type {
   SessionUpdate,
   ToolCallContent,
   ToolCallUpdate,
+  UsageUpdate,
 } from "@agentclientprotocol/sdk";
 import type {
   AgentChatAttachment,
@@ -23,6 +24,7 @@ import type {
   AgentChatPlanEntry,
   AgentChatSubagent,
   AgentChatToolContent,
+  AgentChatUsage,
 } from "@webmux/api-contract";
 import { isRecord } from "../lib/type-guards";
 
@@ -213,6 +215,13 @@ function applyTerminalMeta(content: AgentChatToolContent[], meta: ToolCallUpdate
     }
   }
   return next;
+}
+
+/** Claude reports the cost only at the end of a turn, so an update without one keeps the last cost.
+ *  opencode reports a cost of 0 for models it has no price for: no cost either. */
+export function convertUsage(update: UsageUpdate, previous: AgentChatUsage | null): AgentChatUsage {
+  const reported = update.cost?.currency === "USD" && update.cost.amount > 0 ? update.cost.amount : null;
+  return { used: update.used, size: update.size, costUsd: reported ?? previous?.costUsd ?? null };
 }
 
 export function convertConfigOptions(options: readonly SessionConfigOption[]): AgentChatConfigOption[] {
@@ -429,6 +438,7 @@ export class AcpChatProjection {
   readonly epoch: string;
   configOptions: AgentChatConfigOption[] = [];
   commands: AgentChatCommand[] = [];
+  usage: AgentChatUsage | null = null;
   private readonly log = new ItemLog(null);
   /** The steps of each subagent, by the id of the tool call that launched it. */
   private readonly subagentLogs = new Map<string, ItemLog>();
@@ -521,6 +531,9 @@ export class AcpChatProjection {
         return [{ type: "session" }];
       case "config_option_update":
         return this.setConfigOptions(update.configOptions);
+      case "usage_update":
+        this.usage = convertUsage(update, this.usage);
+        return [{ type: "session" }];
       case "notice":
         return [
           this.addNotice(

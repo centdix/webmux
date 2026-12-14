@@ -970,6 +970,7 @@ export class AcpSessionService {
       queuePaused: session.queue.paused,
       configOptions: session.projection.configOptions,
       commands: session.projection.commands,
+      usage: session.projection.usage,
     };
   }
 
