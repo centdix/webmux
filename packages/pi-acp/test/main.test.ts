@@ -6,7 +6,8 @@ import { PI_CLI, tempCwd } from "./helpers";
 test("serves ACP on stdio with the extensions from its env, keeping their output off stdout", async () => {
   const fixtures = join(import.meta.dir, "fixtures");
   const shutdownFile = join(tempCwd(), "shutdown.log");
-  const extensions = ["faux-provider.ts", "noisy-extension.ts", "shutdown-extension.ts"];
+  const relaunchFile = join(tempCwd(), "relaunch.log");
+  const extensions = ["faux-provider.ts", "noisy-extension.ts", "shutdown-extension.ts", "relaunch-extension.ts"];
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "main.ts")], {
     stdin: "pipe",
     stdout: "pipe",
@@ -16,6 +17,7 @@ test("serves ACP on stdio with the extensions from its env, keeping their output
       WEBMUX_PI_CLI: PI_CLI,
       WEBMUX_PI_EXTENSIONS: extensions.map((name) => join(fixtures, name)).join(":"),
       PI_ACP_SHUTDOWN_FILE: shutdownFile,
+      PI_ACP_RELAUNCH_FILE: relaunchFile,
     },
   });
   const input = new WritableStream<Uint8Array>({
@@ -41,6 +43,9 @@ test("serves ACP on stdio with the extensions from its env, keeping their output
   }
   // The open session was shut down as the adapter exited.
   expect(await Bun.file(shutdownFile).text()).toBe("shutdown\n");
+  // An extension relaunching pi as `agents.ts` does for a subagent gets pi, not this adapter.
+  const piVersion = Bun.spawnSync([PI_CLI, "--version"]).stdout.toString().trim();
+  expect((await Bun.file(relaunchFile).text()).trim()).toBe(piVersion);
   const stderr = await new Response(proc.stderr).text();
   expect(stderr).toContain("noisy extension loaded");
   for (const output of ["wrote", "informed", "extension dir", "extension table", "console.write"]) {
