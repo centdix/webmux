@@ -5,6 +5,7 @@
  * Env: see `PI_ACP_ENV`. The system prompt comes with `session/new` and `session/load`.
  */
 import { Console } from "node:console";
+import { realpathSync } from "node:fs";
 import { delimiter } from "node:path";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { createPiAcpAgent } from "./agent";
@@ -33,6 +34,9 @@ if (!cliPath) {
   console.error("pi is not installed (not found on PATH)");
   process.exit(1);
 }
+// pi and its extensions take `process.argv[1]` for pi's own entry point: pi to find its install, `agents.ts` to
+// relaunch pi for a subagent. Here it would be this adapter, which ignores pi's arguments.
+process.argv[1] = realpathSync(Bun.which(cliPath) ?? cliPath);
 
 const output = new WritableStream<Uint8Array>({
   async write(chunk) {
