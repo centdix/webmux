@@ -3,8 +3,6 @@ import type { PaneSplit } from "./config";
 /** A pane of a worktree's tmux window, as `list-panes` reports it. */
 export interface WindowPane {
   paneId: string;
-  /** The pane's window (`@N`); tmux never reuses one while its server runs. */
-  windowId: string;
   index: number;
   left: number;
   top: number;
@@ -25,9 +23,10 @@ export type LabelledPane = WindowPane & { label: string };
 
 /** A `webmux pane add` pane whose command exited: the pane closed itself once its output was saved to `buffer`. */
 export interface ExitedPane {
-  windowId: string;
+  worktreeId: string;
   paneId: string;
   label: string;
+  command: string;
   buffer: string;
 }
 
@@ -135,45 +134,41 @@ export function deadPaneExitStatus(captured: string): number | null {
 
 const EXITED_PANE_BUFFER_PREFIX = "wm-exited:";
 
-/** The tmux buffer a `webmux pane add` pane saves its output to when its command exits, right
- *  before it closes. Keyed by window id, so a worktree window opened again never shows the
- *  output of the window it replaces. */
-export function exitedPaneBufferName(windowId: string, paneId: string, label: string): string {
-  return `${EXITED_PANE_BUFFER_PREFIX}${windowId}:${paneId}:${label}`;
+/** The tmux buffer a `webmux pane add` pane saves its output to when its command exits, right before
+ *  it closes. The name carries what `ls` and `read` show besides the output, the command base64url
+ *  encoded so the name stays safe to quote in a tmux hook. */
+export function exitedPaneBufferName(worktreeId: string, paneId: string, label: string, command: string): string {
+  return `${EXITED_PANE_BUFFER_PREFIX}${worktreeId}:${paneId}:${label}:${Buffer.from(command).toString("base64url")}`;
 }
 
 function parseExitedPaneBuffer(buffer: string): ExitedPane | null {
   if (!buffer.startsWith(EXITED_PANE_BUFFER_PREFIX)) return null;
-  const [windowId, paneId, label, ...rest] = buffer.slice(EXITED_PANE_BUFFER_PREFIX.length).split(":");
-  if (!windowId || !paneId || !label || rest.length > 0) return null;
-  return { windowId, paneId, label, buffer };
+  const [worktreeId, paneId, label, command, ...rest] = buffer.slice(EXITED_PANE_BUFFER_PREFIX.length).split(":");
+  if (!worktreeId || !paneId || !label || command === undefined || rest.length > 0) return null;
+  return { worktreeId, paneId, label, command: Buffer.from(command, "base64url").toString(), buffer };
 }
 
-/** The exited panes of window `windowId`, one per label (tmux lists the newest buffer first),
- *  except labels a pane of the window still holds. */
-export function exitedPanesOf(bufferNames: string[], windowId: string, panes: WindowPane[]): ExitedPane[] {
+/** The exited panes of the worktree, one per label (tmux lists the newest buffer first), except
+ *  labels a pane of its window still holds. */
+export function exitedPanesOf(bufferNames: string[], worktreeId: string, panes: WindowPane[]): ExitedPane[] {
   const taken = new Set(panes.map((pane) => pane.label));
   const exited: ExitedPane[] = [];
   for (const entry of bufferNames.map(parseExitedPaneBuffer)) {
-    if (!entry || entry.windowId !== windowId || taken.has(entry.label)) continue;
+    if (!entry || entry.worktreeId !== worktreeId || taken.has(entry.label)) continue;
     taken.add(entry.label);
     exited.push(entry);
   }
   return exited;
 }
 
-/** Saved outputs `add` drops before it starts `label` in window `windowId`: that label's earlier
- *  runs, and every output of a window that no longer exists. */
-export function exitedBuffersToDrop(
-  bufferNames: string[],
-  liveWindowIds: Set<string>,
-  windowId: string,
-  label: string,
-): string[] {
+/** The saved outputs of the worktree's panes, only those of `label` when given. */
+export function exitedPaneBuffers(bufferNames: string[], worktreeId: string, label?: string): string[] {
   return bufferNames
     .map(parseExitedPaneBuffer)
-    .filter((entry): entry is ExitedPane => entry !== null)
-    .filter((entry) => !liveWindowIds.has(entry.windowId) || (entry.windowId === windowId && entry.label === label))
+    .filter(
+      (entry): entry is ExitedPane =>
+        entry?.worktreeId === worktreeId && (label === undefined || entry.label === label),
+    )
     .map((entry) => entry.buffer);
 }
 

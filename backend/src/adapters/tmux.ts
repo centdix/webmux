@@ -17,11 +17,6 @@ export const WM_PANE_ID_OPTION = "@wm_pane_id";
 /** The command a `webmux pane add` pane runs. Only such panes carry it, which tells them from profile panes. */
 export const WM_PANE_CMD_OPTION = "@wm_pane_cmd";
 
-/** Window option keeping the command of the pane labelled `label` readable after the pane closed. */
-export function paneCommandWindowOption(label: string): string {
-  return `${WM_PANE_CMD_OPTION}_${label}`;
-}
-
 export type TmuxWindowRole = "main" | "parking";
 
 export interface TmuxWindowSummary {
@@ -42,7 +37,15 @@ interface TmuxCommandMethods<R> {
   selectPane(target: string): R;
 }
 
-export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
+/** Named tmux buffers, which hold the output of `webmux pane add` panes whose command exited. */
+export interface TmuxBufferGateway {
+  /** Buffer names, newest first; none when no tmux server runs. */
+  listBufferNames(): Promise<string[]>;
+  /** Tolerates an already-gone buffer. */
+  deleteBuffer(name: string): Promise<void>;
+}
+
+export interface TmuxGateway extends TmuxCommandMethods<Promise<void>>, TmuxBufferGateway {
   ensureServer(): Promise<void>;
   ensureSession(sessionName: string, cwd: string): Promise<void>;
   hasWindow(sessionName: string, windowName: string): Promise<boolean>;
@@ -70,23 +73,16 @@ export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
 }
 
 /** Panes `webmux pane` starts, reads and closes in a worktree's window. */
-export interface TmuxPaneGateway {
+export interface TmuxPaneGateway extends TmuxBufferGateway {
   /** The window's panes; null when the window does not exist. */
   listPanes(windowTarget: string): Promise<WindowPane[] | null>;
   /** Split `target` with a detached pane that idles until {@link runPaneCommand} starts it; returns its pane id. */
   splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string>;
-  /** Set the pane's and its window's options, and (re)start the pane with `command`, dropping the
-   *  output of an earlier run. Once the command exits, its output goes to the buffer `exitBuffer`
-   *  and the pane closes. */
+  /** Set the pane's options and (re)start it with `command`, dropping the output of an earlier run.
+   *  Once the command exits, its output goes to the buffer `exitBuffer` and the pane closes. */
   runPaneCommand(
     paneId: string,
-    opts: {
-      cwd: string;
-      command: string;
-      options: Record<string, string>;
-      windowOptions: Record<string, string>;
-      exitBuffer: string;
-    },
+    opts: { cwd: string; command: string; options: Record<string, string>; exitBuffer: string },
   ): Promise<void>;
   /** Keep the pane from saving its output and closing itself when its command exits. */
   cancelExitCapture(paneId: string): Promise<void>;
@@ -94,15 +90,8 @@ export interface TmuxPaneGateway {
   /** The pane's screen and the `historyLines` lines above it, wrapped lines joined. */
   capturePane(paneId: string, historyLines: number): Promise<string>;
   killPane(target: string): Promise<void>;
-  readWindowOption(windowTarget: string, option: string): Promise<string | null>;
-  /** Ids (`@N`) of every window of the server. */
-  listWindowIds(): Promise<string[]>;
-  /** Buffer names, newest first. */
-  listBufferNames(): Promise<string[]>;
   /** The buffer's contents; null when it does not exist. */
   readBuffer(name: string): Promise<string | null>;
-  /** Tolerates an already-gone buffer. */
-  deleteBuffer(name: string): Promise<void>;
 }
 
 /** The commands a {@link TmuxGateway.batch} can queue. tmux stops a batch at the first failing command. */
@@ -295,7 +284,6 @@ export function parseWindowSummaries(output: string): TmuxWindowSummary[] {
 
 const PANE_FORMAT = [
   "#{pane_id}",
-  "#{window_id}",
   "#{pane_index}",
   "#{pane_left}",
   "#{pane_top}",
@@ -313,23 +301,10 @@ export function parsePaneSummaries(output: string): WindowPane[] {
     .split("\n")
     .filter((line) => line.startsWith("%"))
     .map((line) => {
-      const [
-        paneId = "",
-        windowId = "",
-        index,
-        left,
-        top,
-        width,
-        height,
-        dead,
-        deadStatus = "",
-        pid,
-        label = "",
-        command = "",
-      ] = line.split("\t");
+      const [paneId = "", index, left, top, width, height, dead, deadStatus = "", pid, label = "", command = ""] =
+        line.split("\t");
       return {
         paneId,
-        windowId,
         index: Number(index),
         left: Number(left),
         top: Number(top),
@@ -595,13 +570,7 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
 
   async runPaneCommand(
     paneId: string,
-    opts: {
-      cwd: string;
-      command: string;
-      options: Record<string, string>;
-      windowOptions: Record<string, string>;
-      exitBuffer: string;
-    },
+    opts: { cwd: string; command: string; options: Record<string, string>; exitBuffer: string },
   ): Promise<void> {
     // Set before respawn-pane, so a command that exits at once still finds them. remain-on-exit keeps
     // the pane, its output and tmux's "Pane is dead (status N, …)" line until pane-died saves them.
@@ -616,7 +585,6 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
         `capture-pane -J -S - -b '${opts.exitBuffer}' -t ${paneId} ; kill-pane -t ${paneId}`,
       ],
       ...Object.entries(opts.options).map(([option, value]) => ["set-option", "-p", "-t", paneId, option, value]),
-      ...Object.entries(opts.windowOptions).map(([option, value]) => ["set-option", "-w", "-t", paneId, option, value]),
       ["respawn-pane", "-k", "-t", paneId, "-c", opts.cwd, opts.command],
       ["clear-history", "-t", paneId],
     ];
@@ -634,22 +602,11 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
     }
   }
 
-  async readWindowOption(windowTarget: string, option: string): Promise<string | null> {
-    const value = await assertTmuxOk(
-      ["show-options", "-w", "-q", "-v", "-t", windowTarget, option],
-      `read tmux window option ${option} of ${windowTarget}`,
-    );
-    return value === "" ? null : value;
-  }
-
-  async listWindowIds(): Promise<string[]> {
-    const output = await assertTmuxOk(["list-windows", "-a", "-F", "#{window_id}"], "list tmux window ids");
-    return output.split("\n").filter(Boolean);
-  }
-
   async listBufferNames(): Promise<string[]> {
-    const output = await assertTmuxOk(["list-buffers", "-F", "#{buffer_name}"], "list tmux buffers");
-    return output.split("\n").filter(Boolean);
+    const result = await runTmux(["list-buffers", "-F", "#{buffer_name}"]);
+    if (result.exitCode === 0) return result.stdout.split("\n").filter(Boolean);
+    if (isTmuxNoServerError(result.stderr)) return [];
+    throw new Error(`list tmux buffers failed: ${result.stderr}`);
   }
 
   async readBuffer(name: string): Promise<string | null> {

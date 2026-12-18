@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import {
   deadPaneExitStatus,
   decideAddPane,
-  exitedBuffersToDrop,
   exitedPaneBufferName,
+  exitedPaneBuffers,
   exitedPanesOf,
   findAgentSlot,
   lastOutputLines,
@@ -17,7 +17,6 @@ import {
 
 function pane(overrides: Partial<WindowPane> & Pick<WindowPane, "paneId">): WindowPane {
   return {
-    windowId: "@1",
     index: 0,
     left: 0,
     top: 0,
@@ -160,28 +159,36 @@ describe("deadPaneExitStatus", () => {
 });
 
 describe("exited pane buffers", () => {
-  const web = exitedPaneBufferName("@1", "%5", "web");
-  const olderWeb = exitedPaneBufferName("@1", "%4", "web");
-  const api = exitedPaneBufferName("@1", "%6", "api");
-  const closedWindow = exitedPaneBufferName("@7", "%2", "web");
+  const web = exitedPaneBufferName("wt-1", "%5", "web", "bun run dev");
+  const olderWeb = exitedPaneBufferName("wt-1", "%4", "web", "bun run dev");
+  const api = exitedPaneBufferName("wt-1", "%6", "api", "PORT=$(webmux port get api) bun run api; echo 'done'");
+  const otherWorktree = exitedPaneBufferName("wt-2", "%2", "web", "x");
 
-  it("names a buffer by window, pane and label", () => {
-    expect(web).toBe("wm-exited:@1:%5:web");
+  it("names a buffer by worktree, pane and label, with the command base64url encoded for tmux quoting", () => {
+    expect(web).toBe("wm-exited:wt-1:%5:web:YnVuIHJ1biBkZXY");
+    expect(api).toMatch(/^wm-exited:wt-1:%6:api:[A-Za-z0-9_-]+$/);
   });
 
-  it("lists one exited pane per label of the window, newest first, skipping labels a pane holds", () => {
-    const panes = [pane({ paneId: "%0", label: "agent" }), pane({ paneId: "%8", label: "api", command: "x" })];
-    expect(exitedPanesOf([web, olderWeb, api, closedWindow, "buffer0", "wm-exited:@1:%9"], "@1", panes)).toEqual([
-      { windowId: "@1", paneId: "%5", label: "web", buffer: web },
+  it("lists one exited pane per label of the worktree, newest first, skipping labels a pane holds", () => {
+    const panes = [pane({ paneId: "%0", label: "agent" }), pane({ paneId: "%8", label: "db", command: "x" })];
+    const db = exitedPaneBufferName("wt-1", "%3", "db", "x");
+    const names = [web, olderWeb, api, db, otherWorktree, "buffer0", "wm-exited:wt-1:%9:x"];
+    expect(exitedPanesOf(names, "wt-1", panes)).toEqual([
+      { worktreeId: "wt-1", paneId: "%5", label: "web", command: "bun run dev", buffer: web },
+      {
+        worktreeId: "wt-1",
+        paneId: "%6",
+        label: "api",
+        command: "PORT=$(webmux port get api) bun run api; echo 'done'",
+        buffer: api,
+      },
     ]);
   });
 
-  it("drops the label's runs in the window and every buffer of a closed window", () => {
-    expect(exitedBuffersToDrop([web, olderWeb, api, closedWindow, "buffer0"], new Set(["@1"]), "@1", "web")).toEqual([
-      web,
-      olderWeb,
-      closedWindow,
-    ]);
+  it("selects the worktree's buffers, or only a label's", () => {
+    const names = [web, olderWeb, api, otherWorktree, "buffer0"];
+    expect(exitedPaneBuffers(names, "wt-1", "web")).toEqual([web, olderWeb]);
+    expect(exitedPaneBuffers(names, "wt-1")).toEqual([web, olderWeb, api]);
   });
 });
 

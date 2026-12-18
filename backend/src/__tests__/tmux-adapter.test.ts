@@ -215,15 +215,14 @@ describe("parseWindowSummaries", () => {
 describe("parsePaneSummaries", () => {
   it("parses list-panes output, a command keeping its tabs-free text and unset options as null", () => {
     const output = [
-      "%0\t@1\t0\t0\t0\t120\t40\t0\t\t4242\tagent\t",
-      "%3\t@1\t1\t121\t0\t60\t40\t1\t2\t4300\tweb\tbun run dev",
-      "%4\t@1\t2\t121\t21\t60\t19\t0\t\t4310\t\t",
+      "%0\t0\t0\t0\t120\t40\t0\t\t4242\tagent\t",
+      "%3\t1\t121\t0\t60\t40\t1\t2\t4300\tweb\tbun run dev",
+      "%4\t2\t121\t21\t60\t19\t0\t\t4310\t\t",
     ].join("\n");
 
     expect(parsePaneSummaries(output)).toEqual([
       {
         paneId: "%0",
-        windowId: "@1",
         index: 0,
         left: 0,
         top: 0,
@@ -237,7 +236,6 @@ describe("parsePaneSummaries", () => {
       },
       {
         paneId: "%3",
-        windowId: "@1",
         index: 1,
         left: 121,
         top: 0,
@@ -251,7 +249,6 @@ describe("parsePaneSummaries", () => {
       },
       {
         paneId: "%4",
-        windowId: "@1",
         index: 2,
         left: 121,
         top: 21,
@@ -845,7 +842,7 @@ describe("BunTmuxGateway async contract", () => {
       '  ["killPane", () => gateway.killPane(`${s}:p.1`)],',
       '  ["listPanes", () => gateway.listPanes(`${s}:w`)],',
       '  ["splitIdlePane", () => gateway.splitIdlePane({ target: `${s}:w.0`, split: "bottom", cwd: projectRoot })],',
-      '  ["runPaneCommand", () => gateway.runPaneCommand(`${s}:w.1`, { cwd: projectRoot, command: "sh", options: {}, windowOptions: {}, exitBuffer: "b" })],',
+      '  ["runPaneCommand", () => gateway.runPaneCommand(`${s}:w.1`, { cwd: projectRoot, command: "sh", options: {}, exitBuffer: "b" })],',
       '  ["resizePaneHeight", () => gateway.resizePaneHeight(`${s}:w.1`, 5)],',
       '  ["capturePane", () => gateway.capturePane(`${s}:w.1`, 5)],',
       '  ["batch", () => gateway.batch((b) => { b.setWindowOption(s, "w", "@a", "1"); b.setWindowOption(s, "w", "@b", "2"); })],',
@@ -890,9 +887,7 @@ describe("BunTmuxGateway command panes", () => {
     const result = await runGatewayScript<{
       exitedPane: unknown;
       saved: string | null;
-      command: string | null;
       listed: boolean;
-      windowListed: boolean;
       afterDelete: string | null;
       cancelled: { dead: boolean; exitStatus: number | null } | undefined;
       cancelledSaved: string | null;
@@ -903,22 +898,18 @@ describe("BunTmuxGateway command panes", () => {
       'await gateway.createWindow({ sessionName: "panes", windowName: "w", cwd: projectRoot });',
       'const split = () => gateway.splitIdlePane({ target: "panes:w.0", split: "right", sizePct: 35, cwd: projectRoot });',
       "const paneId = await split();",
-      'const windowOptions = { "@wm_pane_cmd_web": "crash;" };',
-      "const exitBuffer = `wm-exited:@0:${paneId}:web`;",
-      'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'echo first-run; exit 3\'", options: { "@wm_pane_id": "web" }, windowOptions, exitBuffer });',
+      "const exitBuffer = `wm-exited:wt:${paneId}:web:Y3Jhc2g7`;",
+      'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'echo first-run; exit 3\'", options: { "@wm_pane_id": "web" }, exitBuffer });',
       "await Bun.sleep(500);",
       'const exitedPane = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === paneId) ?? null;',
       "const saved = await gateway.readBuffer(exitBuffer);",
-      'const command = await gateway.readWindowOption("panes:w", "@wm_pane_cmd_web");',
       "const listed = (await gateway.listBufferNames()).includes(exitBuffer);",
-      'const windowId = (await gateway.listPanes("panes:w"))?.[0]?.windowId ?? "";',
-      "const windowListed = (await gateway.listWindowIds()).includes(windowId);",
       "await gateway.deleteBuffer(exitBuffer);",
       "await gateway.deleteBuffer(exitBuffer);",
       "const afterDelete = await gateway.readBuffer(exitBuffer);",
       "const other = await split();",
-      "const otherBuffer = `wm-exited:@0:${other}:api`;",
-      "await gateway.runPaneCommand(other, { cwd: projectRoot, command: \"sh -c 'echo first-run; sleep 30'\", options: {}, windowOptions: {}, exitBuffer: otherBuffer });",
+      "const otherBuffer = `wm-exited:wt:${other}:api:eA`;",
+      "await gateway.runPaneCommand(other, { cwd: projectRoot, command: \"sh -c 'echo first-run; sleep 30'\", options: {}, exitBuffer: otherBuffer });",
       "await Bun.sleep(300);",
       "await gateway.cancelExitCapture(other);",
       'const pid = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other)?.pid ?? 0;',
@@ -926,20 +917,18 @@ describe("BunTmuxGateway command panes", () => {
       "await Bun.sleep(500);",
       'const cancelled = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
       "const cancelledSaved = await gateway.readBuffer(otherBuffer);",
-      'await gateway.runPaneCommand(other, { cwd: projectRoot, command: "sh -c \'echo second-run; sleep 30\'", options: { "@wm_pane_id": "api" }, windowOptions: {}, exitBuffer: otherBuffer });',
+      'await gateway.runPaneCommand(other, { cwd: projectRoot, command: "sh -c \'echo second-run; sleep 30\'", options: { "@wm_pane_id": "api" }, exitBuffer: otherBuffer });',
       "await Bun.sleep(500);",
       'const restarted = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
       "const restartedOutput = await gateway.capturePane(other, 50);",
       'await gateway.cancelExitCapture("%999");',
-      "console.log(JSON.stringify({ exitedPane, saved, command, listed, windowListed, afterDelete, cancelled, cancelledSaved, restarted, restartedOutput }));",
+      "console.log(JSON.stringify({ exitedPane, saved, listed, afterDelete, cancelled, cancelledSaved, restarted, restartedOutput }));",
     ]);
 
     expect(result.exitedPane).toBeNull();
     expect(result.saved).toContain("first-run");
     expect(result.saved).toContain("Pane is dead (status 3");
-    expect(result.command).toBe("crash;");
     expect(result.listed).toBe(true);
-    expect(result.windowListed).toBe(true);
     expect(result.afterDelete).toBeNull();
     expect(result.cancelled).toMatchObject({ dead: true });
     expect(result.cancelledSaved).toBeNull();
@@ -959,7 +948,7 @@ describe("BunTmuxGateway command panes", () => {
         'await gateway.ensureSession("group", projectRoot);',
         'await gateway.createWindow({ sessionName: "group", windowName: "w", cwd: projectRoot });',
         'const paneId = await gateway.splitIdlePane({ target: "group:w.0", split: "right", cwd: projectRoot });',
-        'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'sleep 1000 & sleep 1000\'", options: {}, windowOptions: {}, exitBuffer: "b" });',
+        'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'sleep 1000 & sleep 1000\'", options: {}, exitBuffer: "b" });',
         "await Bun.sleep(500);",
         'const pane = (await gateway.listPanes("group:w"))?.find((candidate) => candidate.paneId === paneId);',
         'if (!pane) throw new Error("pane not found");',

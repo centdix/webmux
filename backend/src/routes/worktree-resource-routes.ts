@@ -85,6 +85,7 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
   function paneWorktree(state: ManagedWorktreeRuntimeState): PaneWorktree {
     const panes = (state.profile ? ctx.config.profiles[state.profile]?.panes : undefined) ?? [];
     return {
+      worktreeId: state.worktreeId,
       branch: state.branch,
       path: state.path,
       windowTarget: buildWorktreeTmuxTarget(projectDir, state.branch).windowTarget,

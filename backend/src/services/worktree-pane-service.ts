@@ -8,9 +8,9 @@ import type {
 import { hostSandboxUser } from "../adapters/docker";
 import {
   isTmuxNoSpaceError,
-  paneCommandWindowOption,
   WM_PANE_CMD_OPTION,
   WM_PANE_ID_OPTION,
+  type TmuxBufferGateway,
   type TmuxPaneGateway,
 } from "../adapters/tmux";
 import type { RuntimeKind } from "../domain/config";
@@ -18,8 +18,8 @@ import { isValidPortLabel } from "../domain/port-registrations";
 import {
   deadPaneExitStatus,
   decideAddPane,
-  exitedBuffersToDrop,
   exitedPaneBufferName,
+  exitedPaneBuffers,
   exitedPanesOf,
   findAgentSlot,
   isProfilePane,
@@ -43,6 +43,7 @@ const STARTUP_CHECK_MS = 1000;
 
 /** The worktree a `webmux pane` call targets. */
 export interface PaneWorktree {
+  worktreeId: string;
   branch: string;
   path: string;
   /** The worktree's tmux window, which exists only while the worktree is open. */
@@ -77,7 +78,7 @@ const serializePaneChanges = createKeyedSerializer();
 async function readWindowPanes(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
-): Promise<PaneResult<{ windowTarget: string; windowId: string; panes: WindowPane[]; agentSlot: WindowPane }>> {
+): Promise<PaneResult<{ windowTarget: string; panes: WindowPane[]; agentSlot: WindowPane }>> {
   const { windowTarget } = worktree;
   const panes = await deps.tmux.listPanes(windowTarget);
   const agentSlot = panes ? findAgentSlot(panes, worktree.agentPaneId) : undefined;
@@ -87,7 +88,7 @@ async function readWindowPanes(
       409,
     );
   }
-  return { ok: true, data: { windowTarget, windowId: agentSlot.windowId, panes, agentSlot } };
+  return { ok: true, data: { windowTarget, panes, agentSlot } };
 }
 
 function toPaneView(pane: LabelledPane): WorktreePane {
@@ -117,13 +118,9 @@ async function readPaneOutput(
 /** The view of a pane that closed once its command exited, and its saved output; null when that output is gone. */
 async function readExitedPane(
   deps: WorktreePaneServiceDeps,
-  windowTarget: string,
   exited: ExitedPane,
 ): Promise<{ pane: WorktreePane; captured: string } | null> {
-  const [captured, command] = await Promise.all([
-    deps.tmux.readBuffer(exited.buffer),
-    deps.tmux.readWindowOption(windowTarget, paneCommandWindowOption(exited.label)),
-  ]);
+  const captured = await deps.tmux.readBuffer(exited.buffer);
   if (captured === null) return null;
   return {
     pane: {
@@ -132,17 +129,30 @@ async function readExitedPane(
       source: "command",
       running: false,
       exitCode: deadPaneExitStatus(captured),
-      command,
+      command: exited.command,
     },
     captured,
   };
 }
 
-/** Drop the saved output of `label`'s earlier runs in the window, and of every window that closed. */
-async function dropExitedOutputs(deps: WorktreePaneServiceDeps, windowId: string, label: string): Promise<void> {
-  const [bufferNames, windowIds] = await Promise.all([deps.tmux.listBufferNames(), deps.tmux.listWindowIds()]);
-  for (const buffer of exitedBuffersToDrop(bufferNames, new Set(windowIds), windowId, label)) {
-    await deps.tmux.deleteBuffer(buffer);
+async function findExitedPane(
+  deps: WorktreePaneServiceDeps,
+  worktree: PaneWorktree,
+  panes: WindowPane[],
+  label: string,
+): Promise<ExitedPane | undefined> {
+  const bufferNames = await deps.tmux.listBufferNames();
+  return exitedPanesOf(bufferNames, worktree.worktreeId, panes).find((entry) => entry.label === label);
+}
+
+/** Drop the saved output of the worktree's panes that exited, only of `label` when given. */
+export async function dropExitedPaneOutputs(
+  tmux: TmuxBufferGateway,
+  worktreeId: string,
+  label?: string,
+): Promise<void> {
+  for (const buffer of exitedPaneBuffers(await tmux.listBufferNames(), worktreeId, label)) {
+    await tmux.deleteBuffer(buffer);
   }
 }
 
@@ -172,10 +182,10 @@ export async function listWorktreePanes(
 ): Promise<PaneResult<WorktreePaneListResponse>> {
   const window = await readWindowPanes(deps, worktree);
   if (!window.ok) return window;
-  const { windowTarget, windowId, panes } = window.data;
+  const { panes } = window.data;
   const exited = await Promise.all(
-    exitedPanesOf(await deps.tmux.listBufferNames(), windowId, panes).map((entry) =>
-      readExitedPane(deps, windowTarget, entry),
+    exitedPanesOf(await deps.tmux.listBufferNames(), worktree.worktreeId, panes).map((entry) =>
+      readExitedPane(deps, entry),
     ),
   );
   return {
@@ -197,13 +207,11 @@ export async function readWorktreePane(
 ): Promise<PaneResult<WorktreePaneOutput>> {
   const window = await readWindowPanes(deps, worktree);
   if (!window.ok) return window;
-  const { windowTarget, windowId, panes } = window.data;
+  const { panes } = window.data;
   const pane = findLabelledPane(panes, label);
   if (pane) return { ok: true, data: await readPaneOutput(deps, pane, lines) };
-  const exited = exitedPanesOf(await deps.tmux.listBufferNames(), windowId, panes).find(
-    (entry) => entry.label === label,
-  );
-  const saved = exited ? await readExitedPane(deps, windowTarget, exited) : null;
+  const exited = await findExitedPane(deps, worktree, panes, label);
+  const saved = exited ? await readExitedPane(deps, exited) : null;
   if (!saved) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
   return { ok: true, data: { ...saved.pane, lines: lastOutputLines(saved.captured, true, lines) } };
 }
@@ -221,7 +229,7 @@ export async function addWorktreePane(
   const started = await serializePaneChanges(worktree.path, async (): Promise<PaneResult<string>> => {
     const window = await readWindowPanes(deps, worktree);
     if (!window.ok) return window;
-    const { windowTarget, windowId, panes, agentSlot } = window.data;
+    const { windowTarget, panes, agentSlot } = window.data;
     const decision = decideAddPane(panes, label, reservedPaneLabels(panes, worktree.profilePaneIds));
     if (decision.kind === "reserved")
       return fail(`"${label}" is a pane of the worktree's profile; pick another label`, 409);
@@ -252,13 +260,12 @@ export async function addWorktreePane(
       }
     }
     try {
-      await dropExitedOutputs(deps, windowId, label);
+      await dropExitedPaneOutputs(deps.tmux, worktree.worktreeId, label);
       await deps.tmux.runPaneCommand(paneId, {
         cwd: worktree.path,
         command: paneCommand.data,
         options: { [WM_PANE_ID_OPTION]: label, [WM_PANE_CMD_OPTION]: paneCommandLabel(command) },
-        windowOptions: { [paneCommandWindowOption(label)]: paneCommandLabel(command) },
-        exitBuffer: exitedPaneBufferName(windowId, paneId, label),
+        exitBuffer: exitedPaneBufferName(worktree.worktreeId, paneId, label, paneCommandLabel(command)),
       });
     } catch (err) {
       if (decision.kind === "create") await deps.tmux.killPane(paneId);
@@ -287,7 +294,7 @@ export async function removeWorktreePane(
   return await serializePaneChanges(worktree.path, async () => {
     const window = await readWindowPanes(deps, worktree);
     if (!window.ok) return window;
-    const { windowId, panes } = window.data;
+    const { panes } = window.data;
     if (reservedPaneLabels(panes, worktree.profilePaneIds).has(label)) {
       return fail(
         `"${label}" is a pane of the worktree's profile; only panes started by webmux pane add can be removed`,
@@ -295,9 +302,7 @@ export async function removeWorktreePane(
       );
     }
     const pane = findLabelledPane(panes, label);
-    const exited = exitedPanesOf(await deps.tmux.listBufferNames(), windowId, panes).find(
-      (entry) => entry.label === label,
-    );
+    const exited = await findExitedPane(deps, worktree, panes, label);
     if (!pane && !exited) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
 
     let stopped = true;
@@ -309,7 +314,7 @@ export async function removeWorktreePane(
       await deps.tmux.killPane(pane.paneId);
     }
     // Also drops the output of a pane that exited after the listing above.
-    await dropExitedOutputs(deps, windowId, label);
+    await dropExitedPaneOutputs(deps.tmux, worktree.worktreeId, label);
     log.info(`[pane] rm label=${label} paneId=${pane?.paneId ?? exited?.paneId} processesLeft=${!stopped}`);
     return { ok: true, data: { removed: label, processesLeft: !stopped } };
   });
