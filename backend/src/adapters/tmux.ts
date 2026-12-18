@@ -37,7 +37,15 @@ interface TmuxCommandMethods<R> {
   selectPane(target: string): R;
 }
 
-export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
+/** Named tmux buffers, which hold the output of `webmux pane add` panes whose command exited. */
+export interface TmuxBufferGateway {
+  /** Buffer names, newest first; none when no tmux server runs. */
+  listBufferNames(): Promise<string[]>;
+  /** Tolerates an already-gone buffer. */
+  deleteBuffer(name: string): Promise<void>;
+}
+
+export interface TmuxGateway extends TmuxCommandMethods<Promise<void>>, TmuxBufferGateway {
   ensureServer(): Promise<void>;
   ensureSession(sessionName: string, cwd: string): Promise<void>;
   hasWindow(sessionName: string, windowName: string): Promise<boolean>;
@@ -65,7 +73,7 @@ export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
 }
 
 /** Panes `webmux pane` starts, reads and closes in a worktree's window. */
-export interface TmuxPaneGateway {
+export interface TmuxPaneGateway extends TmuxBufferGateway {
   /** The window's panes; null when the window does not exist. */
   listPanes(windowTarget: string): Promise<WindowPane[] | null>;
   /** Create a worktree's main window (and its session if needed) with one pane that idles until
@@ -73,16 +81,20 @@ export interface TmuxPaneGateway {
   createIdleWindow(opts: { sessionName: string; windowName: string; worktreeId: string; cwd: string }): Promise<string>;
   /** Split `target` with a detached pane that idles until {@link runPaneCommand} starts it; returns its pane id. */
   splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string>;
-  /** Set the pane's options, keep it open once its process exits, and (re)start it with `command`,
-   *  dropping the output of an earlier run. */
+  /** Set the pane's options and (re)start it with `command`, dropping the output of an earlier run.
+   *  Once the command exits, its output goes to the buffer `exitBuffer` and the pane closes. */
   runPaneCommand(
     paneId: string,
-    opts: { cwd: string; command: string; options: Record<string, string> },
+    opts: { cwd: string; command: string; options: Record<string, string>; exitBuffer: string },
   ): Promise<void>;
+  /** Keep the pane from saving its output and closing itself when its command exits. */
+  cancelExitCapture(paneId: string): Promise<void>;
   resizePaneHeight(paneId: string, height: number): Promise<void>;
   /** The pane's screen and the `historyLines` lines above it, wrapped lines joined. */
   capturePane(paneId: string, historyLines: number): Promise<string>;
   killPane(target: string): Promise<void>;
+  /** The buffer's contents; null when it does not exist. */
+  readBuffer(name: string): Promise<string | null>;
 }
 
 /** The window options every worktree main window carries, set right after it is created. */
@@ -643,11 +655,20 @@ export class BunTmuxGateway
 
   async runPaneCommand(
     paneId: string,
-    opts: { cwd: string; command: string; options: Record<string, string> },
+    opts: { cwd: string; command: string; options: Record<string, string>; exitBuffer: string },
   ): Promise<void> {
-    // The pane is idle (or dead) until respawn-pane, so remain-on-exit is set before the command can exit.
+    // Set before respawn-pane, so a command that exits at once still finds them. remain-on-exit keeps
+    // the pane, its output and tmux's "Pane is dead (status N, …)" line until pane-died saves them.
     const commands = [
       ["set-option", "-p", "-t", paneId, "remain-on-exit", "on"],
+      [
+        "set-hook",
+        "-p",
+        "-t",
+        paneId,
+        "pane-died",
+        `capture-pane -J -S - -b '${opts.exitBuffer}' -t ${paneId} ; kill-pane -t ${paneId}`,
+      ],
       ...Object.entries(opts.options).map(([option, value]) => ["set-option", "-p", "-t", paneId, option, value]),
       ["respawn-pane", "-k", "-t", paneId, "-c", opts.cwd, opts.command],
       ["clear-history", "-t", paneId],
@@ -656,6 +677,35 @@ export class BunTmuxGateway
       commands.flatMap((args, i) => [...(i === 0 ? [] : [";"]), ...args.map(escapeTrailingSemicolon)]),
       `start command in tmux pane ${paneId}`,
     );
+  }
+
+  async cancelExitCapture(paneId: string): Promise<void> {
+    const result = await runTmux(["set-hook", "-p", "-u", "-t", paneId, "pane-died"]);
+    // A pane already gone has nothing left to capture.
+    if (result.exitCode !== 0 && !result.stderr.startsWith("no such pane")) {
+      throw new Error(`unset pane-died hook of ${paneId} failed: ${result.stderr}`);
+    }
+  }
+
+  async listBufferNames(): Promise<string[]> {
+    const result = await runTmux(["list-buffers", "-F", "#{buffer_name}"]);
+    if (result.exitCode === 0) return result.stdout.split("\n").filter(Boolean);
+    if (isTmuxNoServerError(result.stderr)) return [];
+    throw new Error(`list tmux buffers failed: ${result.stderr}`);
+  }
+
+  async readBuffer(name: string): Promise<string | null> {
+    const result = await runTmux(["show-buffer", "-b", name]);
+    if (result.exitCode === 0) return result.stdout;
+    if (result.stderr.startsWith("no buffer")) return null;
+    throw new Error(`read tmux buffer ${name} failed: ${result.stderr}`);
+  }
+
+  async deleteBuffer(name: string): Promise<void> {
+    const result = await runTmux(["delete-buffer", "-b", name]);
+    if (result.exitCode !== 0 && !result.stderr.startsWith("unknown buffer")) {
+      throw new Error(`delete tmux buffer ${name} failed: ${result.stderr}`);
+    }
   }
 
   async resizePaneHeight(paneId: string, height: number): Promise<void> {

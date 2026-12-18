@@ -121,6 +121,17 @@ class FakeTmuxGateway implements TmuxGateway {
     this.killedPanes.push(target);
   }
 
+  /** Saved outputs of exited `webmux pane add` panes, newest last. */
+  readonly buffers: string[] = [];
+
+  async listBufferNames(): Promise<string[]> {
+    return [...this.buffers].reverse();
+  }
+
+  async deleteBuffer(name: string): Promise<void> {
+    this.buffers.splice(this.buffers.indexOf(name), 1);
+  }
+
   async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
     await runFakeBatch(this, build);
   }
@@ -1586,9 +1597,13 @@ describe("LifecycleService", () => {
     const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
 
     await lifecycle.createWorktree({ branch: "feature-close" });
-    await lifecycle.closeWorktree(await worktreeIdOf(repoRoot, "feature-close"));
+    const worktreeId = await worktreeIdOf(repoRoot, "feature-close");
+    tmux.buffers.push(`wm-exited:${worktreeId}:%5:web:eA`, "wm-exited:another-worktree:%6:web:eA", "buffer0");
+    await lifecycle.closeWorktree(worktreeId);
 
     expect(await tmux.listWindows()).toEqual([]);
+    // Reopening it must not show the output of panes from before the close.
+    expect(tmux.buffers).toEqual(["wm-exited:another-worktree:%6:web:eA", "buffer0"]);
     expect((await new BunGitGateway().listWorktrees(repoRoot)).some((entry) => entry.branch === "feature-close")).toBe(
       true,
     );
@@ -1648,10 +1663,12 @@ describe("LifecycleService", () => {
     const worktreePath = join(repoRoot, "__worktrees", "feature-remove-before-rename");
     run(["git", "branch", "-m", "feature-remove-after-rename"], worktreePath);
     expect((await tmux.listWindows()).map((window) => window.worktreeId)).toContain(worktreeId);
+    tmux.buffers.push(`wm-exited:${worktreeId}:%5:web:eA`);
 
     await lifecycle.removeWorktree(worktreeId);
 
     expect(await tmux.listWindows()).toEqual([]);
+    expect(tmux.buffers).toEqual([]);
   });
 
   it("updates and clears a worktree label in metadata and runtime state", async () => {

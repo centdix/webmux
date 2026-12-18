@@ -87,6 +87,7 @@ import {
   removeManagedWorktree,
   type InitializeManagedWorktreeResult,
 } from "./worktree-service";
+import { dropExitedPaneOutputs } from "./worktree-pane-service";
 import { log } from "../lib/log";
 import { generateFallbackBranchName } from "../lib/branch-name";
 
@@ -1517,7 +1518,8 @@ export class LifecycleService {
   /** Tear down a worktree's tmux windows: the main agent window and the hidden
    *  parking window that holds its forked tab panes. Windows are found by the worktree
    *  id they are stamped with, so this still works after the branch (and so the name
-   *  webmux would give the window) changed; only a window not stamped yet is found by name. */
+   *  webmux would give the window) changed; only a window not stamped yet is found by name.
+   *  The saved output of its `webmux pane add` panes that exited goes with them. */
   private async killWorktreeWindows(worktreeId: string, branch: string): Promise<void> {
     const sessionName = buildProjectSessionName(this.deps.projectRoot);
     const windows = await this.listTmuxWindows();
@@ -1525,6 +1527,7 @@ export class LifecycleService {
       const window = findWindow(windows, sessionName, worktreeId, branch, role);
       if (window) await this.deps.tmux.killWindow(sessionName, window.windowName);
     }
+    await dropExitedPaneOutputs(this.deps.tmux, worktreeId);
   }
 
   private async closeWorktreeWindows(resolved: ResolvedLifecycleWorktree): Promise<void> {

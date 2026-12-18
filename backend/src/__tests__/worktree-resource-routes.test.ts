@@ -28,6 +28,7 @@ function makeRoutes(): { routes: ReturnType<typeof createWorktreeResourceRoutes>
   const tmux: Partial<TmuxPaneGateway> = {
     listPanes: async () => [{ ...agentPane }],
     capturePane: async () => "hello\n",
+    listBufferNames: async () => [],
     splitIdlePane: async () => {
       tmuxCalls.push("split");
       return "%1";
