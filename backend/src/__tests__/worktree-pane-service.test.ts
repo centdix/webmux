@@ -18,6 +18,7 @@ const WINDOW = "wm-repo-12345678:=wm-feature";
 
 function pane(overrides: Partial<WindowPane> & Pick<WindowPane, "paneId">): WindowPane {
   return {
+    windowId: "@1",
     index: 0,
     left: 0,
     top: 0,
@@ -40,9 +41,15 @@ function defaultLayout(): WindowPane[] {
   ];
 }
 
+type StartOptions = Parameters<TmuxPaneGateway["runPaneCommand"]>[1];
+
 class FakePaneTmux implements TmuxPaneGateway {
   calls: string[] = [];
-  started: Array<{ paneId: string; cwd: string; command: string; options: Record<string, string> }> = [];
+  started: Array<{ paneId: string } & StartOptions> = [];
+  /** Saved outputs, oldest first. */
+  buffers = new Map<string, string>();
+  windowOptions: Record<string, string> = {};
+  windowIds = ["@1"];
   private nextId = 10;
 
   constructor(
@@ -65,17 +72,46 @@ class FakePaneTmux implements TmuxPaneGateway {
     return paneId;
   }
 
-  async runPaneCommand(
-    paneId: string,
-    opts: { cwd: string; command: string; options: Record<string, string> },
-  ): Promise<void> {
+  async runPaneCommand(paneId: string, opts: StartOptions): Promise<void> {
     this.started.push({ paneId, ...opts });
     const entry = this.panes?.find((candidate) => candidate.paneId === paneId);
     if (!entry) throw new Error(`no pane ${paneId}`);
     entry.label = opts.options["@wm_pane_id"] ?? entry.label;
     entry.command = opts.options["@wm_pane_cmd"] ?? entry.command;
-    entry.dead = this.exitOnStart !== null;
-    entry.exitStatus = this.exitOnStart?.status ?? null;
+    Object.assign(this.windowOptions, opts.windowOptions);
+    entry.dead = false;
+    entry.exitStatus = null;
+    if (this.exitOnStart && this.panes) {
+      // What the pane-died hook does: save the output, then close the pane.
+      this.buffers.set(opts.exitBuffer, this.exitOnStart.output);
+      this.panes = this.panes.filter((candidate) => candidate.paneId !== paneId);
+    }
+  }
+
+  async cancelExitCapture(paneId: string): Promise<void> {
+    this.calls.push(`cancel ${paneId}`);
+  }
+
+  async readWindowOption(windowTarget: string, option: string): Promise<string | null> {
+    expect(windowTarget).toBe(WINDOW);
+    return this.windowOptions[option] ?? null;
+  }
+
+  async listWindowIds(): Promise<string[]> {
+    return [...this.windowIds];
+  }
+
+  async listBufferNames(): Promise<string[]> {
+    return [...this.buffers.keys()].reverse();
+  }
+
+  async readBuffer(name: string): Promise<string | null> {
+    return this.buffers.get(name) ?? null;
+  }
+
+  async deleteBuffer(name: string): Promise<void> {
+    this.calls.push(`delete-buffer ${name}`);
+    this.buffers.delete(name);
   }
 
   async resizePaneHeight(paneId: string, height: number): Promise<void> {
@@ -149,6 +185,8 @@ describe("addWorktreePane", () => {
         command:
           "bash -lc 'set -a; . '\\''/wt/feature/.git/webmux/runtime.env'\\''; set +a; exec sh -c '\\''PORT=$(webmux port get web) bun run dev'\\'''",
         options: { "@wm_pane_id": "web", "@wm_pane_cmd": "PORT=$(webmux port get web) bun run dev" },
+        windowOptions: { "@wm_pane_cmd_web": "PORT=$(webmux port get web) bun run dev" },
+        exitBuffer: "wm-exited:@1:%10:web",
       },
     ]);
     expect(tmux.calls.filter((call) => call.startsWith("resize"))).toEqual(["resize %1 19"]);
@@ -192,12 +230,33 @@ describe("addWorktreePane", () => {
   });
 
   it("reports the exit code and last lines of a command that exits right away", async () => {
-    const tmux = new FakePaneTmux(defaultLayout(), { status: 127, output: "sh: bun: not found\n\nPane is dead\n" });
-    const result = await addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "bun run dev" });
-    expect(result).toMatchObject({
-      ok: true,
-      data: { label: "web", running: false, exitCode: 127, lines: ["sh: bun: not found"] },
+    const tmux = new FakePaneTmux(defaultLayout(), {
+      status: 127,
+      output: "sh: bun: not found\n\nPane is dead (status 127, Fri Dec 18 10:00:00 2026)\n",
     });
+    const result = await addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "bun run dev" });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        label: "web",
+        paneId: "%10",
+        source: "command",
+        running: false,
+        exitCode: 127,
+        command: "bun run dev",
+        lines: ["sh: bun: not found"],
+      },
+    });
+  });
+
+  it("drops the output of the label's earlier run and of closed windows, keeping other labels'", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.buffers.set("wm-exited:@1:%4:web", "old run");
+    tmux.buffers.set("wm-exited:@1:%5:api", "other label");
+    tmux.buffers.set("wm-exited:@9:%2:web", "closed window");
+    tmux.buffers.set("unrelated", "a copy");
+    expect((await addWorktreePane(makeDeps(tmux), hostWorktree, { label: "web", command: "x" })).ok).toBe(true);
+    expect([...tmux.buffers.keys()]).toEqual(["wm-exited:@1:%5:api", "unrelated"]);
   });
 
   it("refuses a running label, a profile pane label and an invalid label", async () => {
@@ -304,6 +363,26 @@ describe("listWorktreePanes", () => {
       },
     });
   });
+
+  it("lists panes that closed once their command exited after the window's panes, a pane of the label winning", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.buffers.set("wm-exited:@1:%7:api", "crash\n\nPane is dead (signal 9, Fri Dec 18 10:00:00 2026)\n");
+    tmux.buffers.set("wm-exited:@1:%8:web", "bye\n\nPane is dead (status 1, Fri Dec 18 10:00:00 2026)\n");
+    tmux.buffers.set("wm-exited:@1:%9:shell", "shadowed by the profile pane");
+    tmux.buffers.set("wm-exited:@2:%3:db", "another window");
+    tmux.windowOptions = { "@wm_pane_cmd_web": "bun run dev", "@wm_pane_cmd_api": "bun run api" };
+    expect(await listWorktreePanes(makeDeps(tmux), hostWorktree)).toEqual({
+      ok: true,
+      data: {
+        panes: [
+          { label: "agent", paneId: "%0", source: "profile", running: true, exitCode: null, command: null },
+          { label: "shell", paneId: "%1", source: "profile", running: true, exitCode: null, command: null },
+          { label: "web", paneId: "%8", source: "command", running: false, exitCode: 1, command: "bun run dev" },
+          { label: "api", paneId: "%7", source: "command", running: false, exitCode: null, command: "bun run api" },
+        ],
+      },
+    });
+  });
 });
 
 describe("readWorktreePane", () => {
@@ -315,6 +394,24 @@ describe("readWorktreePane", () => {
     });
     expect(tmux.calls).toEqual(["capture %1 20"]);
     expect(await readWorktreePane(makeDeps(tmux), hostWorktree, "web", 20)).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("reads the saved output of a pane that closed once its command exited", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.buffers.set("wm-exited:@1:%8:web", "one\ntwo\nthree\n\nPane is dead (status 2, Fri Dec 18 10:00:00 2026)\n");
+    tmux.windowOptions = { "@wm_pane_cmd_web": "bun run dev" };
+    expect(await readWorktreePane(makeDeps(tmux), hostWorktree, "web", 2)).toEqual({
+      ok: true,
+      data: {
+        label: "web",
+        paneId: "%8",
+        source: "command",
+        running: false,
+        exitCode: 2,
+        command: "bun run dev",
+        lines: ["two", "three"],
+      },
+    });
   });
 });
 
@@ -328,7 +425,7 @@ describe("removeWorktreePane", () => {
       data: { removed: "web", processesLeft: false },
     });
     expect(deps.terminated).toEqual([4321]);
-    expect(tmux.calls).toEqual(["kill %5"]);
+    expect(tmux.calls).toEqual(["cancel %5", "kill %5"]);
   });
 
   it("closes a pane whose command exited without signalling its stale process group", async () => {
@@ -340,7 +437,19 @@ describe("removeWorktreePane", () => {
       data: { removed: "web", processesLeft: false },
     });
     expect(deps.terminated).toEqual([]);
-    expect(tmux.calls).toEqual(["kill %5"]);
+    expect(tmux.calls).toEqual(["cancel %5", "kill %5"]);
+  });
+
+  it("drops the saved output of a pane that closed once its command exited", async () => {
+    const tmux = new FakePaneTmux(defaultLayout());
+    tmux.buffers.set("wm-exited:@1:%5:web", "boom");
+    const deps = makeDeps(tmux);
+    expect(await removeWorktreePane(deps, hostWorktree, "web")).toEqual({
+      ok: true,
+      data: { removed: "web", processesLeft: false },
+    });
+    expect(deps.terminated).toEqual([]);
+    expect(tmux.calls).toEqual(["delete-buffer wm-exited:@1:%5:web"]);
   });
 
   it("reports processes that survived SIGKILL", async () => {
@@ -403,7 +512,11 @@ describe("worktree panes on a real tmux server", () => {
         'const groupLeft = Bun.spawnSync(["pgrep", "-g", String(pgid)]).stdout.toString().trim();',
         'const crashed = await panes.addWorktreePane(deps, worktree, { label: "e", command: "echo oops; exit 7" });',
         'const after = ((await gateway.listPanes("svc:=wm-feature")) ?? []).map((pane) => pane.label);',
-        "console.log(JSON.stringify({ added, layout, read, crashed, removed, groupLeft, after }));",
+        'const exitedRead = await panes.readWorktreePane(deps, worktree, "e", 10);',
+        "const listed = await panes.listWorktreePanes(deps, worktree);",
+        'const exitedRemoved = await panes.removeWorktreePane(deps, worktree, "e");',
+        'const exitedReadAfterRm = await panes.readWorktreePane(deps, worktree, "e", 10);',
+        "console.log(JSON.stringify({ added, layout, read, crashed, removed, groupLeft, after, exitedRead, listed, exitedRemoved, exitedReadAfterRm }));",
       ].join("\n"),
     );
 
@@ -422,6 +535,13 @@ describe("worktree panes on a real tmux server", () => {
         removed: { ok: boolean; data: { removed: string; processesLeft: boolean } };
         groupLeft: string;
         after: Array<string | null>;
+        exitedRead: {
+          ok: boolean;
+          data: { running: boolean; exitCode: number | null; command: string; lines: string[] };
+        };
+        listed: { ok: boolean; data: { panes: Array<{ label: string; running: boolean; exitCode: number | null }> } };
+        exitedRemoved: { ok: boolean; data: { removed: string; processesLeft: boolean } };
+        exitedReadAfterRm: { ok: boolean; status: number };
       };
 
       expect(result.added.map((entry) => entry.ok)).toEqual([true, true, true, true, false]);
@@ -435,7 +555,21 @@ describe("worktree panes on a real tmux server", () => {
       expect(result.removed).toEqual({ ok: true, data: { removed: "a", processesLeft: false } });
       expect(result.groupLeft).toBe("");
       expect(result.crashed).toMatchObject({ ok: true, data: { running: false, exitCode: 7, lines: ["oops"] } });
-      expect(result.after).toEqual(["agent", "b", "c", "d", "e"]);
+      // The exited pane closed itself; its output stays readable until rm.
+      expect(result.after).toEqual(["agent", "b", "c", "d"]);
+      expect(result.exitedRead).toMatchObject({
+        ok: true,
+        data: { running: false, exitCode: 7, command: "echo oops; exit 7", lines: ["oops"] },
+      });
+      expect(result.listed.data.panes.map(({ label, running, exitCode }) => ({ label, running, exitCode }))).toEqual([
+        { label: "agent", running: true, exitCode: null },
+        { label: "b", running: true, exitCode: null },
+        { label: "c", running: true, exitCode: null },
+        { label: "d", running: true, exitCode: null },
+        { label: "e", running: false, exitCode: 7 },
+      ]);
+      expect(result.exitedRemoved).toEqual({ ok: true, data: { removed: "e", processesLeft: false } });
+      expect(result.exitedReadAfterRm).toMatchObject({ ok: false, status: 404 });
     } finally {
       await rm(testRoot, { recursive: true, force: true });
     }

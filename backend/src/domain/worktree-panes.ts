@@ -3,6 +3,8 @@ import type { PaneSplit } from "./config";
 /** A pane of a worktree's tmux window, as `list-panes` reports it. */
 export interface WindowPane {
   paneId: string;
+  /** The pane's window (`@N`); tmux never reuses one while its server runs. */
+  windowId: string;
   index: number;
   left: number;
   top: number;
@@ -20,6 +22,14 @@ export interface WindowPane {
 }
 
 export type LabelledPane = WindowPane & { label: string };
+
+/** A `webmux pane add` pane whose command exited: the pane closed itself once its output was saved to `buffer`. */
+export interface ExitedPane {
+  windowId: string;
+  paneId: string;
+  label: string;
+  buffer: string;
+}
 
 /** Most `webmux pane add` panes the right-hand column holds. */
 export const MAX_COLUMN_PANES = 4;
@@ -97,18 +107,74 @@ export function planEvenColumnHeights(panes: WindowPane[]): Array<{ paneId: stri
   return column.slice(0, -1).map((pane) => ({ paneId: pane.paneId, height }));
 }
 
-const DEAD_PANE_MESSAGE = /^Pane is dead\b/;
+const DEAD_PANE_MESSAGE = /^Pane is dead\b(?: \(status (\d+))?/;
+
+function trimmedLines(captured: string): string[] {
+  const lines = captured.split("\n").map((line) => line.trimEnd());
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
 
 /** The last `count` lines of a pane's capture, without trailing blank lines or tmux's own
  *  "Pane is dead" line under a dead pane's output. */
 export function lastOutputLines(captured: string, dead: boolean, count: number): string[] {
-  const lines = captured.split("\n").map((line) => line.trimEnd());
-  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  const lines = trimmedLines(captured);
   if (dead && DEAD_PANE_MESSAGE.test(lines[lines.length - 1] ?? "")) {
     lines.pop();
     while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   }
   return lines.slice(-count);
+}
+
+/** The exit status in tmux's "Pane is dead (status N, …)" line closing a dead pane's capture;
+ *  null when a signal ended the command. */
+export function deadPaneExitStatus(captured: string): number | null {
+  const status = DEAD_PANE_MESSAGE.exec(trimmedLines(captured).at(-1) ?? "")?.[1];
+  return status === undefined ? null : Number(status);
+}
+
+const EXITED_PANE_BUFFER_PREFIX = "wm-exited:";
+
+/** The tmux buffer a `webmux pane add` pane saves its output to when its command exits, right
+ *  before it closes. Keyed by window id, so a worktree window opened again never shows the
+ *  output of the window it replaces. */
+export function exitedPaneBufferName(windowId: string, paneId: string, label: string): string {
+  return `${EXITED_PANE_BUFFER_PREFIX}${windowId}:${paneId}:${label}`;
+}
+
+function parseExitedPaneBuffer(buffer: string): ExitedPane | null {
+  if (!buffer.startsWith(EXITED_PANE_BUFFER_PREFIX)) return null;
+  const [windowId, paneId, label, ...rest] = buffer.slice(EXITED_PANE_BUFFER_PREFIX.length).split(":");
+  if (!windowId || !paneId || !label || rest.length > 0) return null;
+  return { windowId, paneId, label, buffer };
+}
+
+/** The exited panes of window `windowId`, one per label (tmux lists the newest buffer first),
+ *  except labels a pane of the window still holds. */
+export function exitedPanesOf(bufferNames: string[], windowId: string, panes: WindowPane[]): ExitedPane[] {
+  const taken = new Set(panes.map((pane) => pane.label));
+  const exited: ExitedPane[] = [];
+  for (const entry of bufferNames.map(parseExitedPaneBuffer)) {
+    if (!entry || entry.windowId !== windowId || taken.has(entry.label)) continue;
+    taken.add(entry.label);
+    exited.push(entry);
+  }
+  return exited;
+}
+
+/** Saved outputs `add` drops before it starts `label` in window `windowId`: that label's earlier
+ *  runs, and every output of a window that no longer exists. */
+export function exitedBuffersToDrop(
+  bufferNames: string[],
+  liveWindowIds: Set<string>,
+  windowId: string,
+  label: string,
+): string[] {
+  return bufferNames
+    .map(parseExitedPaneBuffer)
+    .filter((entry): entry is ExitedPane => entry !== null)
+    .filter((entry) => !liveWindowIds.has(entry.windowId) || (entry.windowId === windowId && entry.label === label))
+    .map((entry) => entry.buffer);
 }
 
 /** The command as one line for the pane option `ls` reads back (tabs and newlines would break the listing). */

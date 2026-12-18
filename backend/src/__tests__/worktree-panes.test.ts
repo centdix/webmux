@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+  deadPaneExitStatus,
   decideAddPane,
+  exitedBuffersToDrop,
+  exitedPaneBufferName,
+  exitedPanesOf,
   findAgentSlot,
   lastOutputLines,
   MAX_COLUMN_PANES,
@@ -13,6 +17,7 @@ import {
 
 function pane(overrides: Partial<WindowPane> & Pick<WindowPane, "paneId">): WindowPane {
   return {
+    windowId: "@1",
     index: 0,
     left: 0,
     top: 0,
@@ -143,6 +148,40 @@ describe("lastOutputLines", () => {
       "boom",
     ]);
     expect(lastOutputLines("Pane is dead", false, 50)).toEqual(["Pane is dead"]);
+  });
+});
+
+describe("deadPaneExitStatus", () => {
+  it("reads the status of tmux's closing line, null for a signal or a capture without it", () => {
+    expect(deadPaneExitStatus("boom\n\nPane is dead (status 3, Fri Dec 18 10:00:00 2026)\n\n")).toBe(3);
+    expect(deadPaneExitStatus("Pane is dead (signal 9, Fri Dec 18 10:00:00 2026)")).toBeNull();
+    expect(deadPaneExitStatus("status 3")).toBeNull();
+  });
+});
+
+describe("exited pane buffers", () => {
+  const web = exitedPaneBufferName("@1", "%5", "web");
+  const olderWeb = exitedPaneBufferName("@1", "%4", "web");
+  const api = exitedPaneBufferName("@1", "%6", "api");
+  const closedWindow = exitedPaneBufferName("@7", "%2", "web");
+
+  it("names a buffer by window, pane and label", () => {
+    expect(web).toBe("wm-exited:@1:%5:web");
+  });
+
+  it("lists one exited pane per label of the window, newest first, skipping labels a pane holds", () => {
+    const panes = [pane({ paneId: "%0", label: "agent" }), pane({ paneId: "%8", label: "api", command: "x" })];
+    expect(exitedPanesOf([web, olderWeb, api, closedWindow, "buffer0", "wm-exited:@1:%9"], "@1", panes)).toEqual([
+      { windowId: "@1", paneId: "%5", label: "web", buffer: web },
+    ]);
+  });
+
+  it("drops the label's runs in the window and every buffer of a closed window", () => {
+    expect(exitedBuffersToDrop([web, olderWeb, api, closedWindow, "buffer0"], new Set(["@1"]), "@1", "web")).toEqual([
+      web,
+      olderWeb,
+      closedWindow,
+    ]);
   });
 });
 
