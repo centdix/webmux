@@ -215,14 +215,15 @@ describe("parseWindowSummaries", () => {
 describe("parsePaneSummaries", () => {
   it("parses list-panes output, a command keeping its tabs-free text and unset options as null", () => {
     const output = [
-      "%0\t0\t0\t0\t120\t40\t0\t\t4242\tagent\t",
-      "%3\t1\t121\t0\t60\t40\t1\t2\t4300\tweb\tbun run dev",
-      "%4\t2\t121\t21\t60\t19\t0\t\t4310\t\t",
+      "%0\t@1\t0\t0\t0\t120\t40\t0\t\t4242\tagent\t",
+      "%3\t@1\t1\t121\t0\t60\t40\t1\t2\t4300\tweb\tbun run dev",
+      "%4\t@1\t2\t121\t21\t60\t19\t0\t\t4310\t\t",
     ].join("\n");
 
     expect(parsePaneSummaries(output)).toEqual([
       {
         paneId: "%0",
+        windowId: "@1",
         index: 0,
         left: 0,
         top: 0,
@@ -236,6 +237,7 @@ describe("parsePaneSummaries", () => {
       },
       {
         paneId: "%3",
+        windowId: "@1",
         index: 1,
         left: 121,
         top: 0,
@@ -249,6 +251,7 @@ describe("parsePaneSummaries", () => {
       },
       {
         paneId: "%4",
+        windowId: "@1",
         index: 2,
         left: 121,
         top: 21,
@@ -842,7 +845,7 @@ describe("BunTmuxGateway async contract", () => {
       '  ["killPane", () => gateway.killPane(`${s}:p.1`)],',
       '  ["listPanes", () => gateway.listPanes(`${s}:w`)],',
       '  ["splitIdlePane", () => gateway.splitIdlePane({ target: `${s}:w.0`, split: "bottom", cwd: projectRoot })],',
-      '  ["runPaneCommand", () => gateway.runPaneCommand(`${s}:w.1`, { cwd: projectRoot, command: "sh", options: {} })],',
+      '  ["runPaneCommand", () => gateway.runPaneCommand(`${s}:w.1`, { cwd: projectRoot, command: "sh", options: {}, windowOptions: {}, exitBuffer: "b" })],',
       '  ["resizePaneHeight", () => gateway.resizePaneHeight(`${s}:w.1`, 5)],',
       '  ["capturePane", () => gateway.capturePane(`${s}:w.1`, 5)],',
       '  ["batch", () => gateway.batch((b) => { b.setWindowOption(s, "w", "@a", "1"); b.setWindowOption(s, "w", "@b", "2"); })],',
@@ -883,36 +886,66 @@ describe("BunTmuxGateway async contract", () => {
 });
 
 describe("BunTmuxGateway command panes", () => {
-  it("keeps a command pane open after its command exits, with the exit status and output, and restarts it clean", async () => {
+  it("saves a command pane's output and closes it once its command exits, unless the capture is cancelled", async () => {
     const result = await runGatewayScript<{
-      exited: { label: string | null; command: string | null; dead: boolean; exitStatus: number | null };
-      exitedOutput: string;
-      restarted: { dead: boolean; label: string | null; command: string | null };
+      exitedPane: unknown;
+      saved: string | null;
+      command: string | null;
+      listed: boolean;
+      windowListed: boolean;
+      afterDelete: string | null;
+      cancelled: { dead: boolean; exitStatus: number | null } | undefined;
+      cancelledSaved: string | null;
+      restarted: { dead: boolean; label: string | null } | undefined;
       restartedOutput: string;
-      missing: null;
     }>("webmux-tmux-command-pane-", [
       'await gateway.ensureSession("panes", projectRoot);',
       'await gateway.createWindow({ sessionName: "panes", windowName: "w", cwd: projectRoot });',
-      'const paneId = await gateway.splitIdlePane({ target: "panes:w.0", split: "right", sizePct: 35, cwd: projectRoot });',
-      'const options = { "@wm_pane_id": "web", "@wm_pane_cmd": "crash;" };',
-      "await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: \"sh -c 'echo first-run; exit 3'\", options });",
+      'const split = () => gateway.splitIdlePane({ target: "panes:w.0", split: "right", sizePct: 35, cwd: projectRoot });',
+      "const paneId = await split();",
+      'const windowOptions = { "@wm_pane_cmd_web": "crash;" };',
+      "const exitBuffer = `wm-exited:@0:${paneId}:web`;",
+      'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'echo first-run; exit 3\'", options: { "@wm_pane_id": "web" }, windowOptions, exitBuffer });',
       "await Bun.sleep(500);",
-      'const exited = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === paneId);',
-      "const exitedOutput = await gateway.capturePane(paneId, 50);",
-      'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'echo second-run; sleep 30\'", options: { "@wm_pane_cmd": "again" } });',
+      'const exitedPane = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === paneId) ?? null;',
+      "const saved = await gateway.readBuffer(exitBuffer);",
+      'const command = await gateway.readWindowOption("panes:w", "@wm_pane_cmd_web");',
+      "const listed = (await gateway.listBufferNames()).includes(exitBuffer);",
+      'const windowId = (await gateway.listPanes("panes:w"))?.[0]?.windowId ?? "";',
+      "const windowListed = (await gateway.listWindowIds()).includes(windowId);",
+      "await gateway.deleteBuffer(exitBuffer);",
+      "await gateway.deleteBuffer(exitBuffer);",
+      "const afterDelete = await gateway.readBuffer(exitBuffer);",
+      "const other = await split();",
+      "const otherBuffer = `wm-exited:@0:${other}:api`;",
+      "await gateway.runPaneCommand(other, { cwd: projectRoot, command: \"sh -c 'echo first-run; sleep 30'\", options: {}, windowOptions: {}, exitBuffer: otherBuffer });",
+      "await Bun.sleep(300);",
+      "await gateway.cancelExitCapture(other);",
+      'const pid = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other)?.pid ?? 0;',
+      'process.kill(-pid, "SIGKILL");',
       "await Bun.sleep(500);",
-      'const restarted = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === paneId);',
-      "const restartedOutput = await gateway.capturePane(paneId, 50);",
-      'const missing = await gateway.listPanes("panes:=nope");',
-      "console.log(JSON.stringify({ exited, exitedOutput, restarted, restartedOutput, missing }));",
+      'const cancelled = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
+      "const cancelledSaved = await gateway.readBuffer(otherBuffer);",
+      'await gateway.runPaneCommand(other, { cwd: projectRoot, command: "sh -c \'echo second-run; sleep 30\'", options: { "@wm_pane_id": "api" }, windowOptions: {}, exitBuffer: otherBuffer });',
+      "await Bun.sleep(500);",
+      'const restarted = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
+      "const restartedOutput = await gateway.capturePane(other, 50);",
+      'await gateway.cancelExitCapture("%999");',
+      "console.log(JSON.stringify({ exitedPane, saved, command, listed, windowListed, afterDelete, cancelled, cancelledSaved, restarted, restartedOutput }));",
     ]);
 
-    expect(result.exited).toMatchObject({ label: "web", command: "crash;", dead: true, exitStatus: 3 });
-    expect(result.exitedOutput).toContain("first-run");
-    expect(result.restarted).toMatchObject({ label: "web", command: "again", dead: false });
+    expect(result.exitedPane).toBeNull();
+    expect(result.saved).toContain("first-run");
+    expect(result.saved).toContain("Pane is dead (status 3");
+    expect(result.command).toBe("crash;");
+    expect(result.listed).toBe(true);
+    expect(result.windowListed).toBe(true);
+    expect(result.afterDelete).toBeNull();
+    expect(result.cancelled).toMatchObject({ dead: true });
+    expect(result.cancelledSaved).toBeNull();
+    expect(result.restarted).toMatchObject({ dead: false, label: "api" });
     expect(result.restartedOutput).toContain("second-run");
     expect(result.restartedOutput).not.toContain("first-run");
-    expect(result.missing).toBeNull();
   });
 
   it("terminates every process of a command pane's group, children included", async () => {
@@ -926,7 +959,7 @@ describe("BunTmuxGateway command panes", () => {
         'await gateway.ensureSession("group", projectRoot);',
         'await gateway.createWindow({ sessionName: "group", windowName: "w", cwd: projectRoot });',
         'const paneId = await gateway.splitIdlePane({ target: "group:w.0", split: "right", cwd: projectRoot });',
-        "await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: \"sh -c 'sleep 1000 & sleep 1000'\", options: {} });",
+        'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'sleep 1000 & sleep 1000\'", options: {}, windowOptions: {}, exitBuffer: "b" });',
         "await Bun.sleep(500);",
         'const pane = (await gateway.listPanes("group:w"))?.find((candidate) => candidate.paneId === paneId);',
         'if (!pane) throw new Error("pane not found");',

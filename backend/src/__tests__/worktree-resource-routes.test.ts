@@ -10,6 +10,7 @@ import { WorktreeBusyGuards } from "../services/worktree-busy-guards";
 
 const agentPane: WindowPane = {
   paneId: "%0",
+  windowId: "@1",
   index: 0,
   left: 0,
   top: 0,
@@ -28,6 +29,7 @@ function makeRoutes(): { routes: ReturnType<typeof createWorktreeResourceRoutes>
   const tmux: Partial<TmuxPaneGateway> = {
     listPanes: async () => [{ ...agentPane }],
     capturePane: async () => "hello\n",
+    listBufferNames: async () => [],
     splitIdlePane: async () => {
       tmuxCalls.push("split");
       return "%1";
