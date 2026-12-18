@@ -6,11 +6,21 @@ import type {
   WorktreePaneOutput,
 } from "@webmux/api-contract";
 import { hostSandboxUser } from "../adapters/docker";
-import { isTmuxNoSpaceError, WM_PANE_CMD_OPTION, WM_PANE_ID_OPTION, type TmuxPaneGateway } from "../adapters/tmux";
+import {
+  isTmuxNoSpaceError,
+  WM_PANE_CMD_OPTION,
+  WM_PANE_ID_OPTION,
+  type TmuxBufferGateway,
+  type TmuxPaneGateway,
+} from "../adapters/tmux";
 import type { RuntimeKind } from "../domain/config";
 import { isValidPortLabel } from "../domain/port-registrations";
 import {
+  deadPaneExitStatus,
   decideAddPane,
+  exitedPaneBufferName,
+  exitedPaneBuffers,
+  exitedPanesOf,
   findPaneAnchor,
   isProfilePane,
   lastOutputLines,
@@ -18,6 +28,7 @@ import {
   planEvenColumnHeights,
   planPanePlacement,
   reservedPaneLabels,
+  type ExitedPane,
   type LabelledPane,
   type PanePlacement,
   type WindowPane,
@@ -110,6 +121,47 @@ async function readPaneOutput(
   return { ...toPaneView(pane), lines: lastOutputLines(captured, pane.dead, lines) };
 }
 
+/** The view of a pane that closed once its command exited, and its saved output; null when that output is gone. */
+async function readExitedPane(
+  deps: WorktreePaneServiceDeps,
+  exited: ExitedPane,
+): Promise<{ pane: WorktreePane; captured: string } | null> {
+  const captured = await deps.tmux.readBuffer(exited.buffer);
+  if (captured === null) return null;
+  return {
+    pane: {
+      label: exited.label,
+      paneId: exited.paneId,
+      source: "command",
+      running: false,
+      exitCode: deadPaneExitStatus(captured),
+      command: exited.command,
+    },
+    captured,
+  };
+}
+
+async function findExitedPane(
+  deps: WorktreePaneServiceDeps,
+  worktree: PaneWorktree,
+  panes: WindowPane[],
+  label: string,
+): Promise<ExitedPane | undefined> {
+  const bufferNames = await deps.tmux.listBufferNames();
+  return exitedPanesOf(bufferNames, worktree.worktreeId, panes).find((entry) => entry.label === label);
+}
+
+/** Drop the saved output of the worktree's panes that exited, only of `label` when given. */
+export async function dropExitedPaneOutputs(
+  tmux: TmuxBufferGateway,
+  worktreeId: string,
+  label?: string,
+): Promise<void> {
+  for (const buffer of exitedPaneBuffers(await tmux.listBufferNames(), worktreeId, label)) {
+    await tmux.deleteBuffer(buffer);
+  }
+}
+
 async function buildPaneCommand(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
@@ -137,10 +189,18 @@ export async function listWorktreePanes(
   const window = await readWindowPanes(deps, worktree);
   if (!window.ok) return window;
   const { panes } = window.data;
+  const exited = await Promise.all(
+    exitedPanesOf(await deps.tmux.listBufferNames(), worktree.worktreeId, panes).map((entry) =>
+      readExitedPane(deps, entry),
+    ),
+  );
   return {
     ok: true,
     data: {
-      panes: panes.filter((pane): pane is LabelledPane => pane.label !== null).map(toPaneView),
+      panes: [
+        ...panes.filter((pane): pane is LabelledPane => pane.label !== null).map(toPaneView),
+        ...exited.flatMap((entry) => (entry ? [entry.pane] : [])),
+      ],
     },
   };
 }
@@ -155,12 +215,16 @@ export async function readWorktreePane(
   if (!window.ok) return window;
   const { panes } = window.data;
   const pane = findLabelledPane(panes, label);
-  if (!pane) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
-  return { ok: true, data: await readPaneOutput(deps, pane, lines) };
+  if (pane) return { ok: true, data: await readPaneOutput(deps, pane, lines) };
+  const exited = await findExitedPane(deps, worktree, panes, label);
+  const saved = exited ? await readExitedPane(deps, exited) : null;
+  if (!saved) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
+  return { ok: true, data: { ...saved.pane, lines: lastOutputLines(saved.captured, true, lines) } };
 }
 
-/** Start `command` as the process of a pane labelled `label`, replacing a pane of that label whose
- *  command exited. The result says whether the command was still running a moment later. */
+/** Start `command` as the process of a pane labelled `label`, replacing the output a pane of that
+ *  label left when its command exited. The pane closes once the command exits, saving its output
+ *  for `read` and `ls`. The result says whether the command was still running a moment later. */
 export async function addWorktreePane(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
@@ -210,10 +274,12 @@ export async function addWorktreePane(
       }
     }
     try {
+      await dropExitedPaneOutputs(deps.tmux, worktree.worktreeId, label);
       await deps.tmux.runPaneCommand(paneId, {
         cwd: worktree.path,
         command: paneCommand.data,
         options: { [WM_PANE_ID_OPTION]: label, [WM_PANE_CMD_OPTION]: paneCommandLabel(command) },
+        exitBuffer: exitedPaneBufferName(worktree.worktreeId, paneId, label, paneCommandLabel(command)),
       });
     } catch (err) {
       if (decision.kind === "create") await deps.tmux.killPane(paneId);
@@ -232,7 +298,8 @@ export async function addWorktreePane(
   return await readWorktreePane(deps, worktree, label, DEFAULT_PANE_OUTPUT_LINES);
 }
 
-/** Stop the process group of a pane `add` started, unless its command already exited, then close the pane. */
+/** Stop the process group of a pane `add` started, unless its command already exited, then close
+ *  the pane and drop its saved output. */
 export async function removeWorktreePane(
   deps: WorktreePaneServiceDeps,
   worktree: PaneWorktree,
@@ -249,13 +316,21 @@ export async function removeWorktreePane(
       );
     }
     const pane = findLabelledPane(panes, label);
-    if (!pane) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
+    const exited = await findExitedPane(deps, worktree, panes, label);
+    if (!pane && !exited) return fail(`No pane labelled "${label}" in ${worktree.branch}`, 404);
 
-    // A dead pane's pid may since have been reused by an unrelated process group.
-    const stopped = pane.dead ? true : await deps.terminateProcessGroup(pane.pid);
-    // The last pane takes the window with it, as chat mode wants (D7); terminal mode always keeps the agent's.
-    await deps.tmux.killPane(pane.paneId);
-    log.info(`[pane] rm label=${label} paneId=${pane.paneId} processesLeft=${!stopped}`);
+    let stopped = true;
+    if (pane) {
+      // Stopping the process would otherwise save its output, after the drop below.
+      await deps.tmux.cancelExitCapture(pane.paneId);
+      // A dead pane's pid may since have been reused by an unrelated process group.
+      stopped = pane.dead ? true : await deps.terminateProcessGroup(pane.pid);
+      // The last pane takes the window with it, as chat mode wants (D7); terminal mode always keeps the agent's.
+      await deps.tmux.killPane(pane.paneId);
+    }
+    // Also drops the output of a pane that exited after the listing above.
+    await dropExitedPaneOutputs(deps.tmux, worktree.worktreeId, label);
+    log.info(`[pane] rm label=${label} paneId=${pane?.paneId ?? exited?.paneId} processesLeft=${!stopped}`);
     return { ok: true, data: { removed: label, processesLeft: !stopped } };
   });
 }

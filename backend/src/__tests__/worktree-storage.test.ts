@@ -153,6 +153,12 @@ class FakeTmuxGateway implements TmuxGateway {
 
   async killPane(_target: string): Promise<void> {}
 
+  async listBufferNames(): Promise<string[]> {
+    return [];
+  }
+
+  async deleteBuffer(_name: string): Promise<void> {}
+
   async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
     await runFakeBatch(this, build);
   }

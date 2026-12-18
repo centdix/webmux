@@ -21,6 +21,15 @@ export interface WindowPane {
 
 export type LabelledPane = WindowPane & { label: string };
 
+/** A `webmux pane add` pane whose command exited: the pane closed itself once its output was saved to `buffer`. */
+export interface ExitedPane {
+  worktreeId: string;
+  paneId: string;
+  label: string;
+  command: string;
+  buffer: string;
+}
+
 /** Most `webmux pane add` panes the right-hand column holds. */
 export const MAX_COLUMN_PANES = 4;
 /** Width of the right-hand column when the first pane opens it. */
@@ -118,18 +127,70 @@ export function planEvenColumnHeights(panes: WindowPane[]): Array<{ paneId: stri
   return column.slice(0, -1).map((pane) => ({ paneId: pane.paneId, height }));
 }
 
-const DEAD_PANE_MESSAGE = /^Pane is dead\b/;
+const DEAD_PANE_MESSAGE = /^Pane is dead\b(?: \(status (\d+))?/;
+
+function trimmedLines(captured: string): string[] {
+  const lines = captured.split("\n").map((line) => line.trimEnd());
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
 
 /** The last `count` lines of a pane's capture, without trailing blank lines or tmux's own
  *  "Pane is dead" line under a dead pane's output. */
 export function lastOutputLines(captured: string, dead: boolean, count: number): string[] {
-  const lines = captured.split("\n").map((line) => line.trimEnd());
-  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  const lines = trimmedLines(captured);
   if (dead && DEAD_PANE_MESSAGE.test(lines[lines.length - 1] ?? "")) {
     lines.pop();
     while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   }
   return lines.slice(-count);
+}
+
+/** The exit status in tmux's "Pane is dead (status N, …)" line closing a dead pane's capture;
+ *  null when a signal ended the command. */
+export function deadPaneExitStatus(captured: string): number | null {
+  const status = DEAD_PANE_MESSAGE.exec(trimmedLines(captured).at(-1) ?? "")?.[1];
+  return status === undefined ? null : Number(status);
+}
+
+const EXITED_PANE_BUFFER_PREFIX = "wm-exited:";
+
+/** The tmux buffer a `webmux pane add` pane saves its output to when its command exits, right before
+ *  it closes. The name carries what `ls` and `read` show besides the output, the command base64url
+ *  encoded so the name stays safe to quote in a tmux hook. */
+export function exitedPaneBufferName(worktreeId: string, paneId: string, label: string, command: string): string {
+  return `${EXITED_PANE_BUFFER_PREFIX}${worktreeId}:${paneId}:${label}:${Buffer.from(command).toString("base64url")}`;
+}
+
+function parseExitedPaneBuffer(buffer: string): ExitedPane | null {
+  if (!buffer.startsWith(EXITED_PANE_BUFFER_PREFIX)) return null;
+  const [worktreeId, paneId, label, command, ...rest] = buffer.slice(EXITED_PANE_BUFFER_PREFIX.length).split(":");
+  if (!worktreeId || !paneId || !label || command === undefined || rest.length > 0) return null;
+  return { worktreeId, paneId, label, command: Buffer.from(command, "base64url").toString(), buffer };
+}
+
+/** The exited panes of the worktree, one per label (tmux lists the newest buffer first), except
+ *  labels a pane of its window still holds. */
+export function exitedPanesOf(bufferNames: string[], worktreeId: string, panes: WindowPane[]): ExitedPane[] {
+  const taken = new Set(panes.map((pane) => pane.label));
+  const exited: ExitedPane[] = [];
+  for (const entry of bufferNames.map(parseExitedPaneBuffer)) {
+    if (!entry || entry.worktreeId !== worktreeId || taken.has(entry.label)) continue;
+    taken.add(entry.label);
+    exited.push(entry);
+  }
+  return exited;
+}
+
+/** The saved outputs of the worktree's panes, only those of `label` when given. */
+export function exitedPaneBuffers(bufferNames: string[], worktreeId: string, label?: string): string[] {
+  return bufferNames
+    .map(parseExitedPaneBuffer)
+    .filter(
+      (entry): entry is ExitedPane =>
+        entry?.worktreeId === worktreeId && (label === undefined || entry.label === label),
+    )
+    .map((entry) => entry.buffer);
 }
 
 /** The command as one line for the pane option `ls` reads back (tabs and newlines would break the listing). */

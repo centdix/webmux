@@ -31,6 +31,12 @@ class FakeTmuxGateway implements TmuxGateway {
 
   async killPane(_target: string): Promise<void> {}
 
+  async listBufferNames(): Promise<string[]> {
+    return [];
+  }
+
+  async deleteBuffer(_name: string): Promise<void> {}
+
   async batch(build: (tmux: TmuxBatch) => void): Promise<void> {
     this.calls.push("batch:start");
     await runFakeBatch(this, build);
