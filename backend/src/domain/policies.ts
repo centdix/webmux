@@ -1,6 +1,6 @@
 import type { PrEntry } from "./model";
 
-const INVALID_BRANCH_CHARS_RE = /[~^:?*\[\]\\]+/g;
+const INVALID_BRANCH_CHARS_RE = /[~^:?*[\]\\]+/g;
 const UNSAFE_ENV_KEY_RE = /^[a-z_][a-z0-9_]*$/i;
 const VALID_WORKTREE_NAME_RE = /^[a-z0-9][a-z0-9\-_./]*$/i;
 

@@ -26,14 +26,6 @@ function buildEnv(overrides: Record<string, string>): Record<string, string> {
   };
 }
 
-function run(args: string[], env?: Record<string, string>): void {
-  const result = Bun.spawnSync(args, { env, stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) {
-    const stderr = new TextDecoder().decode(result.stderr).trim();
-    throw new Error(`${args.join(" ")} failed: ${stderr || `exit ${result.exitCode}`}`);
-  }
-}
-
 function read(args: string[], env?: Record<string, string>): string {
   const result = Bun.spawnSync(args, { env, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) {

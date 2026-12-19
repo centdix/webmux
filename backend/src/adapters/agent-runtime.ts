@@ -121,7 +121,7 @@ def iter_string_values(value):
 
 def find_pr_url(value):
     for text in iter_string_values(value):
-        match = re.search(r"https://github\\.com/[^\\s\\\"]+/pull/\\d+", text)
+        match = re.search(r"https://github\\.com/[^\\s\\"]+/pull/\\d+", text)
         if match:
             return match.group(0)
     return None
@@ -248,7 +248,7 @@ async function resolveGitCommonDir(gitDir: string): Promise<string> {
 async function ensureGeneratedArtifactsIgnored(gitDir: string): Promise<void> {
   const commonDir = await resolveGitCommonDir(gitDir);
   const excludePath = join(commonDir, "info", "exclude");
-  let existing = "";
+  let existing: string;
 
   try {
     existing = await Bun.file(excludePath).text();
