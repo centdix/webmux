@@ -20,6 +20,9 @@ jobs:
       - name: Format check
         run: bun fmt --check
 
+      - name: Lint
+        run: bun lint --max-warnings=0
+
       - name: Backend type check
         run: bun run check
         working-directory: backend
