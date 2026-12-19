@@ -1,3 +1,7 @@
+/**
+ * @vitest-environment happy-dom
+ * @vitest-environment-options { "settings": { "navigation": { "disableChildPageNavigation": true } } }
+ */
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import NotificationItem from "./NotificationItem.svelte";
