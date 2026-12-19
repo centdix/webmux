@@ -39,7 +39,7 @@ function defaultRunGit(args: string[]): { exitCode: number; stdout: string } {
     stderr: "pipe",
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: result.exitCode ?? 1,
     stdout: new TextDecoder().decode(result.stdout).trim(),
   };
 }
