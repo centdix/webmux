@@ -17,7 +17,7 @@ function makeRunner(
   const runner: SourceUpdateRunner = {
     capture: (cmd) =>
       cmd[0] === "bun"
-        ? { exitCode: 0, stdout: `${opts.bunVersion ?? "1.4.5"}\n` }
+        ? { exitCode: 0, stdout: `${opts.bunVersion ?? "1.5.0"}\n` }
         : { exitCode: opts.statusExit ?? 0, stdout: opts.status ?? "" },
     run: async (cmd) => {
       const line = cmd.join(" ");
@@ -25,7 +25,7 @@ function makeRunner(
       return line === opts.failOn ? (opts.failCode ?? 1) : 0;
     },
     isGitCheckout: () => opts.gitCheckout ?? true,
-    minBunVersion: () => opts.minBun ?? "1.4.5",
+    minBunVersion: () => opts.minBun ?? "1.5.0",
     log: (message) => logs.push(message),
   };
   return { runner, runs, logs };
@@ -39,10 +39,10 @@ describe("updateFromSource", () => {
   });
 
   it("upgrades Bun after pulling when it is older than the required version", async () => {
-    const { runner, runs, logs } = makeRunner({ bunVersion: "1.3.14", minBun: "1.4.5" });
+    const { runner, runs, logs } = makeRunner({ bunVersion: "1.3.14", minBun: "1.5.0" });
     expect(await updateFromSource("/src/webmux", runner)).toBe(0);
     expect(runs).toEqual(["git pull --ff-only", "bun upgrade", "bun install", "bun run build"]);
-    expect(logs).toContain("Bun 1.3.14 is older than 1.4.5; upgrading Bun...");
+    expect(logs).toContain("Bun 1.3.14 is older than 1.5.0; upgrading Bun...");
   });
 
   it("stops when the Bun upgrade fails", async () => {

@@ -16,7 +16,7 @@ export interface SourceUpdateRunner {
 const defaultRunner: SourceUpdateRunner = {
   capture: (cmd, cwd) => {
     const result = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "inherit" });
-    return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+    return { exitCode: result.exitCode ?? 1, stdout: result.stdout.toString() };
   },
   run: (cmd, cwd) => Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" }).exited,
   isGitCheckout: (root) => existsSync(join(root, ".git")),

@@ -403,13 +403,17 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     for (const child of children) {
       try {
         child.kill("SIGTERM");
-      } catch {}
+      } catch {
+        // already exited
+      }
     }
     setTimeout(() => {
       for (const child of children) {
         try {
           child.kill("SIGKILL");
-        } catch {}
+        } catch {
+          // already exited
+        }
       }
       process.exit(exitCode);
     }, 1000).unref();

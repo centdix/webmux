@@ -377,7 +377,7 @@ export async function removeGitWorktree(
   try {
     await (deps.removeDirectory ?? removeDirectory)(opts.worktreePath);
   } catch (error) {
-    throw new Error(`${failure}; cleanup failed: ${errorMessage(error)}`);
+    throw new Error(`${failure}; cleanup failed: ${errorMessage(error)}`, { cause: error });
   }
 }
 

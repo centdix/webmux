@@ -103,7 +103,7 @@ function execInSandbox(name: string, wtDir: string, command: string): { exitCode
     "-c",
     command,
   ]);
-  return { exitCode: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
+  return { exitCode: result.exitCode ?? 1, output: `${result.stdout.toString()}${result.stderr.toString()}` };
 }
 
 // Opt-in integration: needs docker and the default sandbox image already built.

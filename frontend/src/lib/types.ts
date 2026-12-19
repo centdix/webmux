@@ -1,7 +1,6 @@
 import type {
   AgentId,
   AppNotification,
-  BuiltInAgentId,
   IdeKind,
   LinkedLinearIssue,
   OneshotConfig,
