@@ -23,7 +23,7 @@ export function createIntegrationRoutes(
   ctx: ProjectContext,
   background: Pick<ProjectBackgroundService, "setLinearAutoCreateEnabled" | "setAutoRemoveOnMergeEnabled">,
 ): ProjectRoutes {
-  const { projectDir, config, git, projectRuntime, runtimeNotifications, reconciliationService } = ctx;
+  const { projectDir, config, git, runtimeNotifications } = ctx;
 
   async function apiRuntimeEvent(req: Request): Promise<Response> {
     if (!(await hasValidControlToken(req))) {
