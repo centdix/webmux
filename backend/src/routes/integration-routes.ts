@@ -6,7 +6,7 @@ import {
   RunIdParamsSchema,
   ToggleEnabledRequestSchema,
 } from "@webmux/api-contract";
-import { persistLocalGitHubConfig, persistLocalLinearConfig } from "../adapters/config";
+import { persistLocalGitHubConfig, persistLocalLinearConfig, persistLocalWorkspaceConfig } from "../adapters/config";
 import { hasValidControlToken } from "../adapters/control-token";
 import { paramsRoute, route, type ProjectRoutes } from "../api-route";
 import { parseJsonBody } from "../api-validation";
@@ -147,6 +147,20 @@ export function createIntegrationRoutes(
         projectApiPaths.setAutoRemoveOnMerge,
         toggleHandler("Auto-remove on merge", background.setAutoRemoveOnMergeEnabled, (enabled) =>
           persistLocalGitHubConfig(projectDir, { autoRemoveOnMerge: enabled }),
+        ),
+      ),
+    },
+
+    [projectApiPaths.setChatByDefault]: {
+      PUT: route(
+        "PUT",
+        projectApiPaths.setChatByDefault,
+        toggleHandler(
+          "Chat by default",
+          (enabled) => {
+            config.workspace.defaultAgentMode = enabled ? "chat" : "terminal";
+          },
+          (enabled) => persistLocalWorkspaceConfig(projectDir, { defaultAgentMode: enabled ? "chat" : "terminal" }),
         ),
       ),
     },

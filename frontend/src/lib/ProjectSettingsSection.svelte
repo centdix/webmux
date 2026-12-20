@@ -23,14 +23,14 @@
   let expanded = $state(untrack(() => defaultExpanded));
   let config = $derived(configs.get(project));
 
-  let pendingAutoCreate = $state<boolean | null>(null);
-  let autoCreate = $derived(pendingAutoCreate ?? config?.linearAutoCreateWorktrees ?? false);
-  let autoCreateSaving = $state(false);
-
-  let pendingAutoRemove = $state<boolean | null>(null);
-  let autoRemove = $derived(pendingAutoRemove ?? config?.autoRemoveOnMerge ?? false);
-  let autoRemoveSaving = $state(false);
+  type ToggleKey = "autoCreate" | "autoRemove" | "chatByDefault";
+  /** Toggles being saved, at the value they are being saved to. */
+  let pending = $state<Partial<Record<ToggleKey, boolean>>>({});
   let toggleError = $state<string | null>(null);
+
+  let autoCreate = $derived(pending.autoCreate ?? config?.linearAutoCreateWorktrees ?? false);
+  let autoRemove = $derived(pending.autoRemove ?? config?.autoRemoveOnMerge ?? false);
+  let chatByDefault = $derived(pending.chatByDefault ?? config?.defaultAgentMode === "chat");
 
   // A section loads its project's config the first time it is expanded.
   $effect(() => {
@@ -38,36 +38,49 @@
     configs.ensure(project);
   });
 
-  function handleAutoCreateToggle(enabled: boolean): void {
-    pendingAutoCreate = enabled;
-    autoCreateSaving = true;
+  /** Save a toggle, showing it at `enabled` meanwhile, then put the saved value in the config. */
+  function saveToggle(
+    key: ToggleKey,
+    enabled: boolean,
+    save: () => Promise<{ enabled: boolean }>,
+    apply: (config: AppConfig, enabled: boolean) => AppConfig,
+  ): void {
+    pending = { ...pending, [key]: enabled };
     toggleError = null;
-    projectApi(project)
-      .setLinearAutoCreate({ body: { enabled } })
-      .then((result) => {
-        configs.update(project, (c) => ({ ...c, linearAutoCreateWorktrees: result.enabled }));
-      })
+    save()
+      .then((result) => configs.update(project, (c) => apply(c, result.enabled)))
       .catch((err: unknown) => (toggleError = errorMessage(err)))
       .finally(() => {
-        pendingAutoCreate = null;
-        autoCreateSaving = false;
+        const { [key]: _saved, ...rest } = pending;
+        pending = rest;
       });
   }
 
+  function handleAutoCreateToggle(enabled: boolean): void {
+    saveToggle(
+      "autoCreate",
+      enabled,
+      () => projectApi(project).setLinearAutoCreate({ body: { enabled } }),
+      (c, saved) => ({ ...c, linearAutoCreateWorktrees: saved }),
+    );
+  }
+
   function handleAutoRemoveToggle(enabled: boolean): void {
-    pendingAutoRemove = enabled;
-    autoRemoveSaving = true;
-    toggleError = null;
-    projectApi(project)
-      .setAutoRemoveOnMerge({ body: { enabled } })
-      .then((result) => {
-        configs.update(project, (c) => ({ ...c, autoRemoveOnMerge: result.enabled }));
-      })
-      .catch((err: unknown) => (toggleError = errorMessage(err)))
-      .finally(() => {
-        pendingAutoRemove = null;
-        autoRemoveSaving = false;
-      });
+    saveToggle(
+      "autoRemove",
+      enabled,
+      () => projectApi(project).setAutoRemoveOnMerge({ body: { enabled } }),
+      (c, saved) => ({ ...c, autoRemoveOnMerge: saved }),
+    );
+  }
+
+  function handleChatByDefaultToggle(enabled: boolean): void {
+    saveToggle(
+      "chatByDefault",
+      enabled,
+      () => projectApi(project).setChatByDefault({ body: { enabled } }),
+      (c, saved) => ({ ...c, defaultAgentMode: saved ? "chat" : "terminal" }),
+    );
   }
 </script>
 
@@ -88,12 +101,24 @@
   {#if expanded}
     <div id={bodyId} class="px-3 pb-3 space-y-4">
       <div>
+        <span class="block text-xs text-muted mb-2">Agents</span>
+        <SettingToggle
+          title="Start new worktrees in chat"
+          description="Run the agent of new Claude, Codex, OpenCode and Pi worktrees in the dashboard chat instead of its terminal. A profile's defaultAgentMode and webmux add --mode still win."
+          checked={chatByDefault}
+          disabled={!config || pending.chatByDefault !== undefined}
+          ontoggle={handleChatByDefaultToggle}
+          aria-label={`Start new worktrees in chat in ${name}`}
+        />
+      </div>
+
+      <div>
         <span class="block text-xs text-muted mb-2">Linear</span>
         <SettingToggle
           title="Auto-create worktrees"
           description={'Automatically create worktrees for Todo Linear tickets with the "webmux" label. Every project with this on acts on the same tickets unless its config sets integrations.linear.watchTeams.'}
           checked={autoCreate}
-          disabled={!config || autoCreateSaving}
+          disabled={!config || pending.autoCreate !== undefined}
           ontoggle={handleAutoCreateToggle}
           aria-label={`Auto-create worktrees for Linear tickets in ${name}`}
         />
@@ -105,7 +130,7 @@
           title="Auto-remove on merge"
           description="Automatically remove worktrees when their PR is merged on GitHub."
           checked={autoRemove}
-          disabled={!config || autoRemoveSaving}
+          disabled={!config || pending.autoRemove !== undefined}
           ontoggle={handleAutoRemoveToggle}
           aria-label={`Auto-remove worktrees on PR merge in ${name}`}
         />

@@ -18,6 +18,7 @@ import type {
   PaneTemplate,
   ProfileConfig,
   ProjectConfig,
+  WorkspaceConfig,
 } from "../domain/config";
 
 export type { LinkedRepoConfig, MountSpec, PaneTemplate, ProfileConfig, ProjectConfig };
@@ -35,6 +36,7 @@ interface LocalProjectConfigOverlay {
   github: Partial<GitHubIntegrationConfig> | null;
   autoPull: Partial<AutoPullConfig> | null;
   ide: IdeKind | null;
+  defaultAgentMode: AgentMode | null;
   autoName: AutoNameConfig | null;
 }
 
@@ -454,6 +456,7 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
         github: null,
         autoPull: null,
         ide: null,
+        defaultAgentMode: null,
         autoName: null,
       };
     }
@@ -468,6 +471,8 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       github: parseLocalGitHubOverlay(parsed),
       autoPull: parseLocalAutoPullOverlay(parsed),
       ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
+      defaultAgentMode:
+        ws && (ws.defaultAgentMode === "chat" || ws.defaultAgentMode === "terminal") ? ws.defaultAgentMode : null,
       autoName: parseAutoName(parsed.auto_name),
     };
   } catch {
@@ -479,6 +484,7 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       github: null,
       autoPull: null,
       ide: null,
+      defaultAgentMode: null,
       autoName: null,
     };
   }
@@ -537,7 +543,10 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
   const localOverlay = loadLocalProjectConfigOverlay(root);
 
   const workspace =
-    localOverlay.worktreeRoot !== null || localOverlay.autoPull || localOverlay.ide !== null
+    localOverlay.worktreeRoot !== null ||
+    localOverlay.autoPull ||
+    localOverlay.ide !== null ||
+    localOverlay.defaultAgentMode !== null
       ? {
           ...projectConfig.workspace,
           ...(localOverlay.worktreeRoot !== null ? { worktreeRoot: localOverlay.worktreeRoot } : {}),
@@ -545,6 +554,7 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
             ? { autoPull: { ...projectConfig.workspace.autoPull, ...localOverlay.autoPull } }
             : {}),
           ...(localOverlay.ide !== null ? { ide: localOverlay.ide } : {}),
+          ...(localOverlay.defaultAgentMode !== null ? { defaultAgentMode: localOverlay.defaultAgentMode } : {}),
         }
       : projectConfig.workspace;
 
@@ -610,6 +620,17 @@ export async function persistLocalGitHubConfig(dir: string, changes: Partial<Git
   integrations.github = github;
   existing.integrations = integrations;
 
+  await Bun.write(localPath, stringifyYaml(existing));
+}
+
+/** Persist a partial workspace config override into `.webmux.local.yaml`. */
+export async function persistLocalWorkspaceConfig(
+  dir: string,
+  changes: Partial<Pick<WorkspaceConfig, "defaultAgentMode">>,
+): Promise<void> {
+  const root = projectRoot(dir);
+  const { localPath, existing } = readLocalConfigDocument(root);
+  existing.workspace = { ...(isRecord(existing.workspace) ? existing.workspace : {}), ...changes };
   await Bun.write(localPath, stringifyYaml(existing));
 }
 
