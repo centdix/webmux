@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import {
+  createAnchor,
+  formatMarkdownReviewPrompt,
+  headingAt,
+  locateAnchor,
+  trimSpan,
+  type DocText,
+} from "./markdown-review";
+import type { MarkdownAnchor } from "./types";
+
+function doc(text: string, headings: string[] = []): DocText {
+  return { text, headings: headings.map((heading) => ({ start: text.indexOf(heading), text: heading })) };
+}
+
+function spanOf(text: string, quote: string, from = 0): { start: number; end: number } {
+  const start = text.indexOf(quote, from);
+  return { start, end: start + quote.length };
+}
+
+describe("locateAnchor", () => {
+  it("finds a unique quote after text is inserted before it", () => {
+    const before = doc("Intro\nWe will store tokens in localStorage.\nEnd");
+    const anchor = createAnchor(before, spanOf(before.text, "store tokens"));
+    const after = doc("Intro\nA brand new paragraph.\nWe will store tokens in localStorage.\nEnd");
+    expect(locateAnchor(after, anchor)).toEqual(spanOf(after.text, "store tokens"));
+  });
+
+  it("tells repeated passages apart by their context", () => {
+    const text = "Setup\nRun the tests.\nDeploy\nRun the tests.\nDone";
+    const second = spanOf(text, "Run the tests.", 10);
+    const anchor = createAnchor(doc(text, ["Setup", "Deploy"]), second);
+    expect(locateAnchor(doc(text, ["Setup", "Deploy"]), anchor)).toEqual(second);
+    const edited = "Setup\nRun the tests.\nDeploy\nFirst, a word.\nRun the tests.\nDone";
+    expect(locateAnchor(doc(edited, ["Setup", "Deploy"]), anchor)).toEqual(spanOf(edited, "Run the tests.", 10));
+  });
+
+  it("grows the context until identical passages are told apart", () => {
+    const text = "x\nsame\nsame\nsame";
+    const last = { start: text.lastIndexOf("same"), end: text.length };
+    const anchor = createAnchor(doc(text), last);
+    expect(locateAnchor(doc(text), anchor)).toEqual(last);
+  });
+
+  it("returns null when the passage is gone", () => {
+    const anchor = createAnchor(doc("Keep this. Drop that."), spanOf("Keep this. Drop that.", "Drop that"));
+    expect(locateAnchor(doc("Keep this."), anchor)).toBeNull();
+  });
+
+  it("refuses to guess between equally good matches", () => {
+    const anchor: MarkdownAnchor = { quote: "same", prefix: "gone ", suffix: " gone", heading: null };
+    expect(locateAnchor(doc("same\nsame"), anchor)).toBeNull();
+  });
+
+  it("matches multiline and Unicode quotes", () => {
+    const text = "Titre\nÉtape un : café ☕\nÉtape deux 日本\nFin";
+    const span = spanOf(text, "café ☕\nÉtape deux 日本");
+    const anchor = createAnchor(doc(text), span);
+    expect(anchor.quote).toBe("café ☕\nÉtape deux 日本");
+    expect(locateAnchor(doc(`Nouveau\n${text}`), anchor)).toEqual(spanOf(`Nouveau\n${text}`, anchor.quote));
+  });
+});
+
+describe("headingAt and trimSpan", () => {
+  it("picks the last heading at or before a position", () => {
+    const d = doc("A\ntext\nB\nmore", ["A", "B"]);
+    expect(headingAt(d, 0)).toBe("A");
+    expect(headingAt(d, d.text.indexOf("more"))).toBe("B");
+    expect(headingAt(doc("no headings"), 3)).toBeNull();
+  });
+
+  it("drops surrounding whitespace and rejects blank spans", () => {
+    expect(trimSpan(" \nhi \n", { start: 0, end: 6 })).toEqual({ start: 2, end: 4 });
+    expect(trimSpan(" \n ", { start: 0, end: 3 })).toBeNull();
+  });
+});
+
+describe("formatMarkdownReviewPrompt", () => {
+  const auth: MarkdownAnchor = { quote: "We will store tokens.", prefix: "", suffix: "", heading: "Authentication" };
+  const code: MarkdownAnchor = { quote: "if (x) {\n    run();\n}", prefix: "", suffix: "", heading: null };
+
+  it("asks to revise the document and numbers comments in order", () => {
+    const prompt = formatMarkdownReviewPrompt("docs/plan.md", "", [
+      { anchor: auth, text: "Use HTTP-only cookies?", outdated: false },
+      { anchor: code, text: "Rename run.", outdated: false },
+    ]);
+    expect(prompt).toBe(
+      [
+        "Please revise docs/plan.md using this feedback.",
+        "Lines starting with > quote the document; the text under each quote is the reviewer's comment.",
+        "1. Authentication\n> We will store tokens.\n\nUse HTTP-only cookies?",
+        "2.\n> if (x) {\n>     run();\n> }\n\nRename run.",
+      ].join("\n\n"),
+    );
+  });
+
+  it("puts a custom instruction in place of the default request", () => {
+    const prompt = formatMarkdownReviewPrompt("docs/plan.md", "  Revise the plan only.  ", [
+      { anchor: auth, text: "Why?", outdated: false },
+    ]);
+    expect(prompt.startsWith("Revise the plan only.\n\nReview of docs/plan.md:\n\n")).toBe(true);
+    expect(prompt).not.toContain("Please revise");
+  });
+
+  it("flags outdated quotes and keeps Unicode while removing control characters", () => {
+    const prompt = formatMarkdownReviewPrompt("a.md", "", [
+      { anchor: { ...auth, quote: "café\n\nnext" }, text: "Plus de détails \x1B[31m日本", outdated: true },
+    ]);
+    expect(prompt).toContain("> café\n>\n> next\n(This passage has changed");
+    expect(prompt).toContain("Plus de détails 日本");
+    expect(prompt).not.toContain("\x1B");
+  });
+});
