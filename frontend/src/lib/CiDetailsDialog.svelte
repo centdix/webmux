@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PrEntry } from "./types";
-  import { projectApi } from "./api";
+  import { projectApi, sendWorktreePrompt } from "./api";
   import { normalizeTextForPrompt } from "./promptUtils";
   import { prLabel, errorMessage } from "./utils";
   import { getToastController } from "./toast-context";
@@ -88,10 +88,7 @@
       ["Fix the failing CI check.", `PR: ${label}`, `Check: ${checkName}`, "", "Logs:"].join("\n") + "\n";
     const sanitizedLogs = normalizeTextForPrompt(filteredLogs);
     try {
-      await projectApi(project).sendWorktreePrompt({
-        params: { id: worktreeId },
-        body: { text: sanitizedLogs, preamble },
-      });
+      await sendWorktreePrompt(project, worktreeId, { text: sanitizedLogs, preamble });
       toast.success(`Asked agent to fix ${checkName}`);
       onfixsuccess();
     } catch (err) {

@@ -3,13 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrEntry } from "./types";
 
 vi.mock("./api", () => {
-  const client = { sendWorktreePrompt: vi.fn(async () => ({ ok: true })), fetchCiLogs: vi.fn() };
-  return { projectApi: vi.fn(() => client) };
+  const client = { fetchCiLogs: vi.fn() };
+  return {
+    projectApi: vi.fn(() => client),
+    sendWorktreePrompt: vi.fn(async () => ({ ok: true, delivery: "typed" })),
+  };
 });
 
 import CiDetailsDialog from "./CiDetailsDialog.svelte";
 import CommentReviewDialog from "./CommentReviewDialog.svelte";
-import { projectApi } from "./api";
+import { projectApi, sendWorktreePrompt } from "./api";
 
 const api = projectApi("myproject");
 
@@ -55,7 +58,7 @@ describe("PR prompt dialogs send to the worktree by id", () => {
     await fireEvent.click(screen.getByRole("button", { name: "View logs" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Ask agent to fix" }));
 
-    expect(api.sendWorktreePrompt).toHaveBeenCalledWith(expect.objectContaining({ params: { id: "wt-ci" } }));
+    expect(sendWorktreePrompt).toHaveBeenCalledWith("myproject", "wt-ci", expect.objectContaining({ text: "boom" }));
   });
 
   it("CommentReviewDialog sends the selected comments", async () => {
@@ -65,6 +68,10 @@ describe("PR prompt dialogs send to the worktree by id", () => {
 
     await fireEvent.click(await screen.findByRole("button", { name: "Send 1 to agent" }));
 
-    expect(api.sendWorktreePrompt).toHaveBeenCalledWith(expect.objectContaining({ params: { id: "wt-review" } }));
+    expect(sendWorktreePrompt).toHaveBeenCalledWith(
+      "myproject",
+      "wt-review",
+      expect.objectContaining({ text: expect.stringContaining("Please rename this") }),
+    );
   });
 });

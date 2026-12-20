@@ -37,6 +37,8 @@ import type {
   ProjectSummary,
   ProjectWorktreeList,
   ProjectWorktreeSnapshot,
+  SendWorktreePromptRequest,
+  SendWorktreePromptResponse,
   SetWorktreeAgentModeRequest,
   SetWorktreeAgentModeResponse,
   UpsertCustomAgentRequest,
@@ -129,6 +131,15 @@ export function deleteWorktreeTab(project: string, worktreeId: string, tabId: st
   return projectApi(project)
     .deleteWorktreeTab({ params: { id: worktreeId, tabId } })
     .then(() => undefined);
+}
+
+/** Sends a prompt to the worktree's agent: typed into its pane, or a turn of its chat. */
+export function sendWorktreePrompt(
+  project: string,
+  worktreeId: string,
+  body: SendWorktreePromptRequest,
+): Promise<SendWorktreePromptResponse> {
+  return projectApi(project).sendWorktreePrompt({ params: { id: worktreeId }, body });
 }
 
 export async function fetchWorktreeArtifacts(project: string, worktreeId: string): Promise<WorktreeArtifact[]> {

@@ -88,6 +88,8 @@ export type {
   PullMainResult,
   UpsertCustomAgentRequest,
   ServiceStatus,
+  SendWorktreePromptRequest,
+  SendWorktreePromptResponse,
   SetWorktreeArchivedRequest,
   SetWorktreeArchivedResponse,
   SetWorktreeLabelRequest,
