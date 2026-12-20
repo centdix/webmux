@@ -25,7 +25,6 @@ import {
   SetWorktreeAgentModeResponseSchema,
 } from "./agent-mode";
 import {
-  AgentsUiWorktreeConversationResponseSchema,
   AgentIdParamsSchema,
   AgentListResponseSchema,
   AgentResponseSchema,
@@ -121,8 +120,6 @@ export const projectApiPaths = {
   fetchAvailableBranches: "/branches",
   fetchBaseBranches: "/base-branches",
   fetchProject: "/project",
-  fetchAgentsWorktreeConversationHistory: "/agents/worktrees/:id/history",
-  streamAgentsWorktreeConversation: "/ws/agents/worktrees/:id",
   attachAgentChat: "/agents/worktrees/:id/chat/attach",
   fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
   fetchAgentChatSubagent: "/agents/worktrees/:id/chat/subagents/:toolCallId",
@@ -216,15 +213,6 @@ export const projectContract = c.router(
         200: ProjectSnapshotSchema,
         500: ErrorResponseSchema,
         502: ErrorResponseSchema,
-      },
-    },
-    fetchAgentsWorktreeConversationHistory: {
-      method: "GET",
-      path: projectApiPaths.fetchAgentsWorktreeConversationHistory,
-      pathParams: WorktreeIdParamsSchema,
-      responses: {
-        200: AgentsUiWorktreeConversationResponseSchema,
-        ...commonErrorResponses,
       },
     },
     attachAgentChat: {

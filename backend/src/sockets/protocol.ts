@@ -1,5 +1,4 @@
 import type { ServerWebSocket } from "bun";
-import type { AgentsUiConversationEvent } from "../domain/agents-ui";
 import { isRecord, isStringArray } from "../lib/type-guards";
 
 // --- WebSocket protocol data ---
@@ -24,14 +23,6 @@ export interface TerminalWsData {
   attach: TerminalAttachState;
 }
 
-export interface AgentsWsData {
-  kind: "agents";
-  prefix: string;
-  worktreeId: string;
-  /** Stops the socket's conversation stream; null once stopped. */
-  unsubscribe: (() => void) | null;
-}
-
 /** The ACP chat stream of one worktree (`/ws/agents/worktrees/:id/chat`). */
 export interface AgentChatWsData {
   kind: "chat";
@@ -41,7 +32,7 @@ export interface AgentChatWsData {
   unsubscribe: (() => void) | null;
 }
 
-export type WsData = TerminalWsData | AgentsWsData | AgentChatWsData;
+export type WsData = TerminalWsData | AgentChatWsData;
 
 export interface WsHandlers {
   open(ws: ServerWebSocket<WsData>): void;
@@ -107,15 +98,6 @@ export function sendWs(ws: { send: (data: string, compress?: boolean) => void },
   }
 }
 
-export function sendAgentsWs(
-  ws: { readyState: number; send: (data: string) => void },
-  msg: AgentsUiConversationEvent,
-): void {
-  if (ws.readyState <= 1) {
-    ws.send(JSON.stringify(msg));
-  }
-}
-
 /** The part of a `ServerWebSocket` a socket protocol drives. */
 export interface WsClient {
   readonly readyState: number;
@@ -138,7 +120,6 @@ export function closeWithInternalError(ws: Pick<WsClient, "close">, message: str
 /** Dispatch each WebSocket event to the handlers of its `ws.data.kind`. */
 export function composeWsHandlers(sockets: {
   terminal: SocketHandlers<TerminalWsData>;
-  agents: SocketHandlers<AgentsWsData>;
   chat: SocketHandlers<AgentChatWsData>;
 }): WsHandlers {
   return {
@@ -147,8 +128,6 @@ export function composeWsHandlers(sockets: {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.open(ws, data);
-        case "agents":
-          return sockets.agents.open(ws, data);
         case "chat":
           return sockets.chat.open(ws, data);
       }
@@ -158,8 +137,6 @@ export function composeWsHandlers(sockets: {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.message(ws, data, message);
-        case "agents":
-          return sockets.agents.message(ws, data, message);
         case "chat":
           return sockets.chat.message(ws, data, message);
       }
@@ -169,8 +146,6 @@ export function composeWsHandlers(sockets: {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.close(data, code, reason);
-        case "agents":
-          return sockets.agents.close(data, code, reason);
         case "chat":
           return sockets.chat.close(data, code, reason);
       }

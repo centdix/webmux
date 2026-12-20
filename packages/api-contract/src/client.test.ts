@@ -71,8 +71,6 @@ describe("createProjectApi", () => {
     ]);
     expect(projectApiPaths.uploadWorktreeFiles).toBe("/worktrees/:id/upload");
     expect(projectApiPaths.streamTerminal).toBe("/ws/:id");
-    expect(projectApiPaths.streamAgentsWorktreeConversation).toBe("/ws/agents/worktrees/:id");
-    expect(projectApiPaths.fetchAgentsWorktreeConversationHistory).toBe("/agents/worktrees/:id/history");
   });
 
   it("addresses worktree lifecycle routes by worktree id", async () => {

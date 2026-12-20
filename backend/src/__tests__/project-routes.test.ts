@@ -13,13 +13,13 @@ describe("mountProjectRoutes", () => {
     const mounted = mountProjectRoutes("webmux", {
       [projectApiPaths.fetchWorktrees]: "worktrees",
       [projectApiPaths.streamTerminal]: "terminal-ws",
-      [projectApiPaths.streamAgentsWorktreeConversation]: "agents-ws",
+      [projectApiPaths.streamAgentChat]: "chat-ws",
     });
 
     expect(mounted).toEqual({
       "/api/projects/webmux/worktrees": "worktrees",
       "/api/projects/webmux/ws/:id": "terminal-ws",
-      "/api/projects/webmux/ws/agents/worktrees/:id": "agents-ws",
+      "/api/projects/webmux/ws/agents/worktrees/:id/chat": "chat-ws",
     });
   });
 

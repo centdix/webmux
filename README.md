@@ -336,7 +336,6 @@ The CLI drives the same server as the dashboard. `webmux help` lists the command
 
 ```bash
 webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>, --mode chat|terminal; --focus/--no-focus)
-webmux oneshot <branch> --prompt "…"    # run start to finish, streaming logs (resumes the worktree if it exists)
 webmux list [--search x] [--all-projects]
 webmux show <worktree>                  # one worktree with its ports and artifacts
 webmux open <worktree> [--no-focus]     # --focus (default) switches tmux to the worktree
@@ -362,18 +361,17 @@ webmux serve | service | update | completion
 
 ### Scripting
 
-Add `--json` to any command to get one JSON object on stdout; errors are `{"error":{"code","message"}}`. `oneshot --json` streams one NDJSON event per line instead.
+Add `--json` to any command to get one JSON object on stdout; errors are `{"error":{"code","message"}}`.
 
-| Exit code | Meaning                                                           |
-| --------- | ----------------------------------------------------------------- |
-| `0`       | success                                                           |
-| `1`       | command failed                                                    |
-| `2`       | usage error                                                       |
-| `3`       | not found                                                         |
-| `4`       | conflict or refusal (e.g. dirty worktree without `--force`)       |
-| `5`       | webmux server unreachable                                         |
-| `10`-`12` | `oneshot` only: no PR opened, user took over, session ended early |
-| `130`     | interrupted                                                       |
+| Exit code | Meaning                                                     |
+| --------- | ----------------------------------------------------------- |
+| `0`       | success                                                     |
+| `1`       | command failed                                              |
+| `2`       | usage error                                                 |
+| `3`       | not found                                                   |
+| `4`       | conflict or refusal (e.g. dirty worktree without `--force`) |
+| `5`       | webmux server unreachable                                   |
+| `130`     | interrupted                                                 |
 
 ## Keyboard Shortcuts
 

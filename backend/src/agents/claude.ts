@@ -1,9 +1,13 @@
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { encodeClaudeProjectDir } from "../adapters/claude-cli";
 import { isRecord } from "../lib/type-guards";
 import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
+
+/** The directory name Claude gives a cwd under `~/.claude/projects`. */
+export function encodeClaudeProjectDir(cwd: string): string {
+  return cwd.replace(/[^A-Za-z0-9]/g, "-");
+}
 
 function buildClaudeInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";

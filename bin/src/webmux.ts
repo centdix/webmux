@@ -333,7 +333,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
 
   // When the user didn't pin a port, point CLI commands at the live server
   // rather than the 5111 default. The running server is often elsewhere (e.g.
-  // a service installed on 5112); server-backed commands like `oneshot` would
+  // a service installed on 5112); server-backed commands like `send` would
   // otherwise fail to connect.
   let effectivePort = parsed.port;
   if (!parsed.portExplicit) {
@@ -343,12 +343,6 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     if (parsed.debug && resolved.source !== "default") {
       console.error(`[webmux] resolved port ${resolved.port} from live instance`);
     }
-  }
-
-  if (parsed.command === "oneshot") {
-    const { runOneshotCommand } = await import("./oneshot.ts");
-    const exitCode = await runOneshotCommand(parsed.commandArgs, effectivePort, { json });
-    process.exit(exitCode);
   }
 
   if (parsed.command === "project") {

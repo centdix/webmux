@@ -8,9 +8,6 @@ export const EXIT_CODES = {
   notFound: 3,
   conflict: 4,
   unreachable: 5,
-  oneshotNoPr: 10,
-  oneshotTookOver: 11,
-  oneshotEnded: 12,
   interrupted: 130,
 } as const;
 
@@ -46,8 +43,5 @@ export const EXIT_CODE_TABLE: readonly GlobalExitCodeEntry[] = [
   },
   { code: EXIT_CODES.conflict, kind: "conflict", meaning: "conflict or refusal (HTTP 409)" },
   { code: EXIT_CODES.unreachable, kind: "unreachable", meaning: "webmux server unreachable" },
-  { code: EXIT_CODES.oneshotNoPr, meaning: "oneshot: the agent finished without opening a PR" },
-  { code: EXIT_CODES.oneshotTookOver, meaning: "oneshot: the user took over from the browser" },
-  { code: EXIT_CODES.oneshotEnded, meaning: "oneshot: the session closed or the worktree was removed before the end" },
   { code: EXIT_CODES.interrupted, meaning: "interrupted" },
 ];
