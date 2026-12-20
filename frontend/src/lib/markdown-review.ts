@@ -1,0 +1,107 @@
+import { stripTerminalControls } from "./promptUtils";
+import type { MarkdownAnchor } from "./types";
+
+/** A rendered document's text, blocks separated by `\n`, with where each heading starts. */
+export interface DocText {
+  text: string;
+  headings: Array<{ start: number; text: string }>;
+}
+
+export interface TextSpan {
+  start: number;
+  end: number;
+}
+
+const MIN_CONTEXT = 32;
+
+/** The heading a position falls under: the last one starting at or before it. */
+export function headingAt(doc: DocText, position: number): string | null {
+  let heading: string | null = null;
+  for (const candidate of doc.headings) {
+    if (candidate.start > position) break;
+    heading = candidate.text;
+  }
+  return heading;
+}
+
+/** The span without the whitespace at its ends, or null when nothing else is left. */
+export function trimSpan(text: string, span: TextSpan): TextSpan | null {
+  let { start, end } = span;
+  while (start < end && /\s/.test(text[start])) start++;
+  while (end > start && /\s/.test(text[end - 1])) end--;
+  return start < end ? { start, end } : null;
+}
+
+/** An anchor for a nonempty span, with just enough context to find that span again. */
+export function createAnchor(doc: DocText, span: TextSpan): MarkdownAnchor {
+  const { text } = doc;
+  const quote = text.slice(span.start, span.end);
+  const heading = headingAt(doc, span.start);
+  for (let size = MIN_CONTEXT; ; size *= 2) {
+    const anchor = {
+      quote,
+      prefix: text.slice(Math.max(0, span.start - size), span.start),
+      suffix: text.slice(span.end, span.end + size),
+      heading,
+    };
+    const wholeContext = span.start - size <= 0 && span.end + size >= text.length;
+    if (wholeContext || locateAnchor(doc, anchor)?.start === span.start) return anchor;
+  }
+}
+
+/** Where the anchor's quote is now. The quote must match exactly, with the text right before or
+ *  right after it unchanged: a quote that only survives elsewhere is not the same passage. Among
+ *  such occurrences the one that also keeps the other side or the heading wins. Null when no
+ *  occurrence qualifies or the best ones tie: no guessing. */
+export function locateAnchor(doc: DocText, anchor: MarkdownAnchor): TextSpan | null {
+  const { text } = doc;
+  const { quote, prefix, suffix } = anchor;
+  let best: number | null = null;
+  let bestScore = 0;
+  let tied = false;
+  for (let start = text.indexOf(quote); start !== -1; start = text.indexOf(quote, start + 1)) {
+    const prefixKept = start >= prefix.length && text.startsWith(prefix, start - prefix.length);
+    const suffixKept = text.startsWith(suffix, start + quote.length);
+    if (!prefixKept && !suffixKept) continue;
+    const score = Number(prefixKept) + Number(suffixKept) + Number(headingAt(doc, start) === anchor.heading);
+    if (score > bestScore) {
+      best = start;
+      bestScore = score;
+      tied = false;
+    } else if (score === bestScore) {
+      tied = true;
+    }
+  }
+  return best === null || tied ? null : { start: best, end: best + quote.length };
+}
+
+export interface ReviewPromptComment {
+  anchor: MarkdownAnchor;
+  text: string;
+  /** The quote is no longer in the document as it stands. */
+  outdated: boolean;
+}
+
+function quoteLines(quote: string): string {
+  return quote
+    .split("\n")
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
+}
+
+/** The single message a review sends to the agent: the request, then each comment in order with
+ *  the passage it is about. */
+export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
+  const request = instruction.trim()
+    ? `${instruction.trim()}\n\nReview of ${path}:`
+    : `Please revise ${path} using this feedback.`;
+  const items = comments.map((comment, index) => {
+    const title = comment.anchor.heading ? `${index + 1}. ${comment.anchor.heading}` : `${index + 1}.`;
+    const outdated = comment.outdated
+      ? "\n(This passage has changed in the document since the comment was written.)"
+      : "";
+    return `${title}\n${quoteLines(comment.anchor.quote)}${outdated}\n\n${comment.text.trim()}`;
+  });
+  const legend = "Lines starting with > quote the document; the text under each quote is the reviewer's comment.";
+  return stripTerminalControls([request, legend, ...items].join("\n\n"));
+}

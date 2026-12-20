@@ -140,6 +140,34 @@ export interface ArtifactContent {
   mtimeMs: number;
 }
 
+/** Where a review comment points in a rendered Markdown document: text only, so it can be found
+ *  again after the document changes. */
+export interface MarkdownAnchor {
+  /** The rendered text the reviewer selected, blocks separated by `\n`. */
+  quote: string;
+  /** Rendered text just before the quote: as much as it takes to tell the quote apart. */
+  prefix: string;
+  /** Rendered text just after the quote. */
+  suffix: string;
+  /** The nearest heading above the quote, if any. */
+  heading: string | null;
+}
+
+export interface MarkdownComment {
+  id: string;
+  anchor: MarkdownAnchor;
+  text: string;
+  /** The passage changed and the reviewer chose to send the original quote anyway. */
+  sendOriginal: boolean;
+}
+
+/** A reviewer's pending comments on one Markdown artifact, sent to the agent in one message. */
+export interface MarkdownReview {
+  comments: MarkdownComment[];
+  /** Replaces the default "revise the document" request when not blank. */
+  instruction: string;
+}
+
 export interface ArtifactViewerProps {
   project: string;
   worktreeId: string;
