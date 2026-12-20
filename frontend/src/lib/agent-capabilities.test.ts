@@ -44,6 +44,8 @@ function worktree(agentName: string | null): WorktreeInfo {
     agentName,
     agentLabel: agentName,
     agentTerminalStale: false,
+    agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],

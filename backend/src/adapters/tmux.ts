@@ -73,6 +73,9 @@ export interface TmuxGateway extends TmuxCommandMethods<Promise<void>> {
 export interface TmuxPaneGateway {
   /** The window's panes; null when the window does not exist. */
   listPanes(windowTarget: string): Promise<WindowPane[] | null>;
+  /** Create a worktree's main window (and its session if needed) with one pane that idles until
+   *  {@link runPaneCommand} starts it; returns its pane id. For a chat-mode worktree's first pane (D7). */
+  createIdleWindow(opts: { sessionName: string; windowName: string; worktreeId: string; cwd: string }): Promise<string>;
   /** Split `target` with a detached pane that idles until {@link runPaneCommand} starts it; returns its pane id. */
   splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string>;
   /** Set the pane's and its window's options, and (re)start the pane with `command`, dropping the
@@ -103,6 +106,26 @@ export interface TmuxPaneGateway {
   readBuffer(name: string): Promise<string | null>;
   /** Tolerates an already-gone buffer. */
   deleteBuffer(name: string): Promise<void>;
+}
+
+/** The window options every worktree main window carries, set right after it is created. */
+export function worktreeWindowOptions(worktreeId: string): Array<[option: string, value: string]> {
+  return [
+    ["pane-base-index", "0"],
+    ["automatic-rename", "off"],
+    ["allow-rename", "off"],
+    // Stable identity: the window name tracks the branch and drifts on rename, this does not.
+    [WM_WORKTREE_ID_OPTION, worktreeId],
+    [WM_WINDOW_ROLE_OPTION, "main"],
+  ];
+}
+
+/** The agent pane of a worktree's window, which a mode switch adds (terminal) or removes (chat). */
+export interface TmuxAgentPaneGateway {
+  /** The window's panes; null when the window does not exist. */
+  listPanes(windowTarget: string): Promise<WindowPane[] | null>;
+  /** Split a full-height pane off the left edge of `target`'s window, running `command`; returns its pane id. */
+  splitLeftEdgePane(opts: { target: string; sizePct: number; cwd: string; command: string }): Promise<string>;
 }
 
 /** The commands a {@link TmuxGateway.batch} can queue. tmux stops a batch at the first failing command. */
@@ -396,7 +419,10 @@ class TmuxBatchCommands<R> implements TmuxCommandMethods<R> {
   }
 }
 
-export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements TmuxGateway, TmuxPaneGateway {
+export class BunTmuxGateway
+  extends TmuxBatchCommands<Promise<void>>
+  implements TmuxGateway, TmuxPaneGateway, TmuxAgentPaneGateway
+{
   constructor() {
     super(async (commands) => {
       for (const { args, action } of commands) {
@@ -591,6 +617,65 @@ export class BunTmuxGateway extends TmuxBatchCommands<Promise<void>> implements 
     // `cat` waits on the terminal, printing nothing, until runPaneCommand replaces it.
     args.push("-c", opts.cwd, "cat");
     return await assertTmuxOk(args, `split tmux pane at ${opts.target}`);
+  }
+
+  async createIdleWindow(opts: {
+    sessionName: string;
+    windowName: string;
+    worktreeId: string;
+    cwd: string;
+  }): Promise<string> {
+    await this.ensureSession(opts.sessionName, opts.cwd);
+    return await serializeTmuxCreate(
+      `window:${buildExactWindowTarget(opts.sessionName, opts.windowName)}`,
+      async () => {
+        // `cat` waits on the terminal, printing nothing, until runPaneCommand replaces it.
+        const paneId = await assertTmuxOk(
+          [
+            "new-window",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            opts.sessionName,
+            "-n",
+            opts.windowName,
+            "-c",
+            opts.cwd,
+            "cat",
+          ],
+          `create tmux window ${opts.sessionName}:${opts.windowName}`,
+        );
+        for (const [option, value] of worktreeWindowOptions(opts.worktreeId)) {
+          await this.setWindowOption(opts.sessionName, opts.windowName, option, value);
+        }
+        return paneId;
+      },
+    );
+  }
+
+  async splitLeftEdgePane(opts: { target: string; sizePct: number; cwd: string; command: string }): Promise<string> {
+    return await assertTmuxOk(
+      [
+        "split-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        opts.target,
+        "-h",
+        "-b",
+        "-f",
+        "-l",
+        `${opts.sizePct}%`,
+        "-c",
+        opts.cwd,
+        opts.command,
+      ],
+      `split an agent pane off ${opts.target}`,
+    );
   }
 
   async runPaneCommand(

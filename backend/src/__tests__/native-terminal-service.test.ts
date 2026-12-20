@@ -15,6 +15,7 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
     oneshot: null,
     oneshotOutcome: null,
     agentTerminalStale: false,
+    agentMode: "terminal",
     git: {
       exists: true,
       branch: "feature/search",

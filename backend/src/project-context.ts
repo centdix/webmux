@@ -1,5 +1,8 @@
 import { resolve } from "node:path";
 import type { TmuxTarget } from "@webmux/api-contract";
+import type { AgentChatAgent, AgentMode } from "@webmux/api-contract";
+import { type AcpAdapterRegistry, checkAcpAdapterReady, createAcpAdapterLauncher } from "./adapters/acp-process";
+import { getAgentAdapter } from "./agents";
 import { ClaudeCliClient } from "./adapters/claude-cli";
 import { CodexAppServerClient } from "./adapters/codex-app-server";
 import type { TerminalAttachTarget } from "./adapters/terminal";
@@ -8,6 +11,14 @@ import type { AgentsUiWorktreeConversationResponse } from "./domain/agents-ui";
 import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
+import { AcpSessionService } from "./services/acp-session-service";
+import {
+  resolveAcpChatAgent,
+  resolveAcpWorktreeTarget,
+  fileConfigChoices,
+  fileTurnMarkers,
+  saveAcpSessionId,
+} from "./services/acp-worktree-target";
 import { resolveAgentChatSupport, type AgentChatSupportResult } from "./services/agent-chat-service";
 import { getAgentDefinition } from "./services/agent-registry";
 import { agentsWorktreeNotFoundMessage } from "./services/agents-ui-service";
@@ -28,6 +39,7 @@ import {
   resolveCodexAppServerLaunchContext,
 } from "./services/worktree-conversation-service";
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
+import { publishRuntimeEvent, type RuntimeEventPublisherDeps } from "./services/runtime-event-service";
 
 /** Process-wide services every served project shares: the requested server
  *  port, the port registry, the dashboard activity tracker and the Linear
@@ -39,6 +51,8 @@ export interface ProjectAppDeps {
   portRegistrationService: PortRegistrationService;
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
+  /** The server's ACP adapters. */
+  acpAdapters: AcpAdapterRegistry;
 }
 
 /** The dependencies of one project, built once by `createProjectContext` and
@@ -69,6 +83,7 @@ export interface ProjectContext
   worktreeConversationService: WorktreeConversationService;
   claudeConversationService: ClaudeConversationService;
   claudeConversationStreamService: ClaudeConversationStreamService;
+  acpSessions: AcpSessionService;
 }
 
 export function createProjectContext(runtime: WebmuxRuntime, prefix: string, deps: ProjectAppDeps): ProjectContext {
@@ -78,7 +93,21 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     clientVersion: "0.0.0",
   });
   const claudeCliClient = new ClaudeCliClient();
-  return {
+  const acpSessions = new AcpSessionService({
+    launch: createAcpAdapterLauncher(deps.acpAdapters),
+    resolveTarget: (worktreeId) => resolveContextAcpTarget(ctx, worktreeId),
+    saveSessionId: (target, sessionId) => saveAcpSessionId(target, sessionId, new Date()),
+    turnMarkers: fileTurnMarkers,
+    configChoices: fileConfigChoices,
+    emitRuntimeEvent: (event) => {
+      void publishRuntimeEvent(runtimeEventPublisher(ctx), event).catch((error: unknown) => {
+        log.error(
+          `[acp] runtime event ${event.type} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    },
+  });
+  const ctx: ProjectContext = {
     ...deps,
     prefix,
     port: runtime.port,
@@ -113,6 +142,103 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     claudeConversationStreamService: new ClaudeConversationStreamService({
       claude: claudeCliClient,
     }),
+    acpSessions,
+  };
+  runtime.lifecycleService.bindAgentChat({
+    canChat: (agent, profile) => resolveAcpChatAgent({ agent, runtime: profile.runtime }) !== null,
+    chatBlocker: async (agent) => {
+      const adapter = agent.kind === "builtin" ? getAgentAdapter(agent.implementation.agent) : null;
+      return adapter?.acp ? await checkAcpAdapterReady(adapter.binary, adapter.acp) : null;
+    },
+    isRunning: (worktreeId) => acpSessions.activity(worktreeId)?.running === true,
+    stop: (worktreeId) => acpSessions.stop(worktreeId),
+    startTurn: (worktreeId, text) => {
+      void acpSessions.send(worktreeId, text).then(
+        (sent) => {
+          if (!sent.ok) log.warn(`[acp] worktreeId=${worktreeId} first turn not sent: ${sent.error}`);
+        },
+        (error: unknown) => {
+          log.error(
+            `[acp] worktreeId=${worktreeId} first turn failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+    },
+  });
+  return ctx;
+}
+
+/** The ACP agent a worktree's chat runs on, or null when the worktree is not in chat mode (its stored
+ *  `agentMode`, as long as the agent can chat: see `resolveAcpChatAgent` and `effectiveAgentMode`). */
+export function resolveWorktreeAcpAgent(ctx: ProjectContext, worktreeId: string): AgentChatAgent | null {
+  const state = ctx.projectRuntime.getWorktree(worktreeId);
+  return state?.agentMode === "chat" ? resolveCapableAcpAgent(ctx, state) : null;
+}
+
+type AgentModeContext = Pick<ProjectContext, "projectRuntime" | "customAgents" | "config"> & {
+  acpSessions: Pick<AcpSessionService, "activity">;
+};
+
+/** The ACP agent the worktree could chat with, whatever its mode; null when it cannot chat at all. */
+function resolveCapableAcpAgent(ctx: AgentModeContext, state: ManagedWorktreeRuntimeState): AgentChatAgent | null {
+  if (!state.agentName) return null;
+  return resolveAcpChatAgent({
+    agent: getAgentDefinition(ctx.customAgents.list(), state.agentName),
+    runtime: state.profile ? (ctx.config.profiles[state.profile]?.runtime ?? null) : null,
+  });
+}
+
+async function resolveContextAcpTarget(
+  ctx: ProjectContext,
+  worktreeId: string,
+): ReturnType<typeof resolveAcpWorktreeTarget> {
+  const agent = resolveWorktreeAcpAgent(ctx, worktreeId);
+  const state = ctx.projectRuntime.getWorktree(worktreeId);
+  if (!agent || !state) return err(409, ACP_CHAT_OFF_MESSAGE);
+  return await resolveAcpWorktreeTarget({
+    worktreeId,
+    agent,
+    worktreePath: state.path,
+    gitDir: await ctx.git.resolveWorktreeGitDir(state.path),
+    profiles: ctx.config.profiles,
+  });
+}
+
+export const ACP_CHAT_OFF_MESSAGE =
+  "This worktree is not in chat mode (it needs a host profile and an agent with chat support; switch with: webmux mode <worktree> chat)";
+
+/** How the worktree's agent runs, and whether its chat waits for an approval or an answer. */
+export function resolveWorktreeAgentMode(
+  ctx: AgentModeContext,
+  worktreeId: string,
+): { agentMode: AgentMode | null; agentWaiting: boolean } {
+  const state = ctx.projectRuntime.getWorktree(worktreeId);
+  // An armed oneshot runs its TUI unattended: no mode to pick (D6).
+  if (!state || state.oneshot || !resolveCapableAcpAgent(ctx, state)) return { agentMode: null, agentWaiting: false };
+  if (state.agentMode !== "chat") return { agentMode: "terminal", agentWaiting: false };
+  return { agentMode: "chat", agentWaiting: ctx.acpSessions.activity(worktreeId)?.waiting === true };
+}
+
+/** The route's worktree id when its chat runs over ACP; 409 otherwise. Throws like `resolveRouteWorktree`. */
+export async function resolveAcpRouteWorktree(
+  ctx: ProjectContext,
+  id: string,
+): Promise<WorktreeConversationResult<string>> {
+  const { worktreeId } = await resolveRouteWorktree(ctx, id);
+  return resolveWorktreeAcpAgent(ctx, worktreeId) ? ok(worktreeId) : err(409, ACP_CHAT_OFF_MESSAGE);
+}
+
+/** Where runtime events of this project go, whoever reports them (hooks, ACP sessions). */
+export function runtimeEventPublisher(ctx: ProjectContext): RuntimeEventPublisherDeps {
+  return {
+    projectDir: ctx.projectDir,
+    projectRuntime: ctx.projectRuntime,
+    reconcile: () => ctx.reconciliationService.reconcile(ctx.projectDir),
+    resolveWorktreeGitDir: (path) => ctx.git.resolveWorktreeGitDir(path),
+    linkedRepos: ctx.config.integrations.github.linkedRepos,
+    prSyncState: ctx.prSyncState,
+    listWorktreeGitDirs: () => getWorktreeGitDirs(ctx),
+    runtimeNotifications: ctx.runtimeNotifications,
   };
 }
 
@@ -247,6 +373,7 @@ export async function readProjectSnapshot(
       if (!agentId) return null;
       return getAgentDefinition(customAgents.list(), agentId)?.label ?? agentId;
     },
+    findAgentMode: (worktreeId) => resolveWorktreeAgentMode(ctx, worktreeId),
   });
 }
 
@@ -271,6 +398,10 @@ export function resolveWorktreeAgentChatSupport(
   worktree: WorktreeSnapshot,
   action: "chat" | "interrupt",
 ): AgentChatSupportResult {
+  // One writer per session: a worktree chatting over ACP never goes through the old chat paths.
+  if (resolveWorktreeAcpAgent(ctx, worktree.id)) {
+    return { ok: false, error: "This worktree chats over ACP: use the /chat routes", status: 409 };
+  }
   return resolveAgentChatSupport({
     agentId: worktree.agentName,
     agentLabel: worktree.agentLabel,

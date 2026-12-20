@@ -14,7 +14,11 @@
     "@types/bun": "1.4.5"
   },
   "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.117.1",
+    "@agentclientprotocol/codex-acp": "2.14.1",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@webmux/api-contract": "workspace:*",
+    "@webmux/pi-acp": "workspace:*",
     "zod": "^3.25.76"
   }
 }

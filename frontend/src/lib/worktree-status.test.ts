@@ -21,6 +21,8 @@ function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],
@@ -62,6 +64,22 @@ describe("attentionOf", () => {
     expect(attentionOf(createWorktree({ agent: "done" }), none)).toBe("idle");
     expect(attentionOf(createWorktree({ agent: "waiting", mux: "" }), none)).toBe("closed");
     expect(attentionOf(createWorktree({ agent: "working" }), none)).toBe("working");
+  });
+
+  it("treats a chat-mode worktree without a tmux window as live, and flags a waiting chat", () => {
+    const none = new Set<string>();
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", agent: "working" }), none)).toBe("working");
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", agentWaiting: true }), none)).toBe("waiting");
+    expect(attentionOf(createWorktree({ agentMode: null, mux: "" }), none)).toBe("closed");
+  });
+
+  it("does not flag an idle chat as waiting: in chat mode only a pending request waits", () => {
+    const none = new Set<string>();
+    // The server reports a chat worktree as idle before its first turn, and keeps a TUI's idle after a switch.
+    expect(attentionOf(createWorktree({ agentMode: "chat", mux: "", status: "idle", agent: "waiting" }), none)).toBe(
+      "idle",
+    );
+    expect(attentionOf(createWorktree({ agentMode: "terminal", agent: "waiting" }), none)).toBe("waiting");
   });
 
   it("labels the creation phase", () => {

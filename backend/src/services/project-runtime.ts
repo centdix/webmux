@@ -1,4 +1,5 @@
 import type { AgentStatusChangedEvent, RuntimeEvent, RuntimeErrorEvent } from "../domain/events";
+import type { AgentMode } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "../domain/config";
 import type {
   ManagedWorktreeRuntimeState,
@@ -30,6 +31,7 @@ function makeDefaultState(input: {
   oneshotOutcome?: OneshotOutcome | null;
   tabs?: WorktreeTab[];
   activeTabId?: string | null;
+  agentMode?: AgentMode;
 }): ManagedWorktreeRuntimeState {
   return {
     worktreeId: input.worktreeId,
@@ -45,6 +47,7 @@ function makeDefaultState(input: {
     tabs: input.tabs ?? [],
     activeTabId: input.activeTabId ?? null,
     agentTerminalStale: input.agentTerminalStale === true,
+    agentMode: input.agentMode ?? "terminal",
     git: {
       exists: true,
       branch: input.branch,
@@ -97,6 +100,7 @@ export class ProjectRuntime {
     oneshotOutcome?: OneshotOutcome | null;
     tabs?: WorktreeTab[];
     activeTabId?: string | null;
+    agentMode?: AgentMode;
   }): ManagedWorktreeRuntimeState {
     const existing = this.worktrees.get(input.worktreeId);
     if (existing) {
@@ -114,6 +118,7 @@ export class ProjectRuntime {
       if (input.oneshotOutcome !== undefined) existing.oneshotOutcome = input.oneshotOutcome;
       if (input.tabs !== undefined) existing.tabs = input.tabs;
       if (input.activeTabId !== undefined) existing.activeTabId = input.activeTabId;
+      if (input.agentMode !== undefined) existing.agentMode = input.agentMode;
       existing.git.exists = true;
       existing.git.branch = input.branch;
       existing.session.windowName = buildWorktreeWindowName(input.branch);

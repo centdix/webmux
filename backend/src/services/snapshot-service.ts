@@ -7,6 +7,7 @@ import type {
   WorktreeSnapshot,
 } from "../domain/model";
 import { compareWorktreeOrder, type WorktreeOrderFields } from "../domain/policies";
+import { agentStatusOf } from "../domain/agent-mode";
 import type { RuntimeNotification } from "./notification-service";
 import { ProjectRuntime } from "./project-runtime";
 
@@ -36,6 +37,9 @@ function clonePrEntry(pr: PrEntry): PrEntry {
   };
 }
 
+/** How a worktree's agent runs, and whether its chat waits for an approval or an answer. */
+type FindAgentMode = (worktreeId: string) => Pick<WorktreeSnapshot, "agentMode" | "agentWaiting">;
+
 function mapCreationSnapshot(creating: CreatingWorktreeState | null): WorktreeSnapshot["creation"] {
   return creating
     ? {
@@ -51,7 +55,9 @@ function mapWorktreeSnapshot(
   isArchived: (path: string) => boolean,
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"],
   findAgentLabel?: (agentId: string | null) => string | null,
+  findAgentMode?: FindAgentMode,
 ): WorktreeSnapshot {
+  const agentMode = findAgentMode?.(state.worktreeId) ?? { agentMode: null, agentWaiting: false };
   return {
     id: creating?.worktreeId ?? state.worktreeId,
     branch: state.branch,
@@ -68,7 +74,7 @@ function mapWorktreeSnapshot(
     dirty: state.git.dirty,
     unpushed: state.git.aheadCount > 0,
     paneCount: state.session.paneCount,
-    status: creating ? "creating" : state.agent.lifecycle,
+    status: creating ? "creating" : agentStatusOf(state.agent.lifecycle, agentMode.agentMode),
     elapsed: formatElapsedSince(state.agent.lastStartedAt, now),
     services: state.services.map((service) => ({ ...service })),
     prs: state.prs.map((pr) => clonePrEntry(pr)),
@@ -79,6 +85,7 @@ function mapWorktreeSnapshot(
     oneshotOutcome: state.oneshotOutcome,
     tabs: state.tabs.map((tab) => ({ ...tab })),
     activeTabId: state.activeTabId,
+    ...agentMode,
   };
 }
 
@@ -115,6 +122,8 @@ function mapCreatingWorktreeSnapshot(
     oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
+    agentMode: null,
+    agentWaiting: false,
   };
 }
 
@@ -122,7 +131,8 @@ function orderFieldsOf(worktree: WorktreeSnapshot): WorktreeOrderFields {
   return {
     branch: worktree.branch,
     creating: worktree.creation !== null,
-    open: worktree.mux,
+    // A chat worktree is open without a window (D7).
+    open: worktree.mux || worktree.agentMode === "chat",
     prStates: worktree.prs.map((pr) => pr.state),
   };
 }
@@ -133,6 +143,7 @@ interface BuildWorktreeSnapshotsInput {
   isArchived?: (path: string) => boolean;
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"];
   findAgentLabel?: (agentId: string | null) => string | null;
+  findAgentMode?: FindAgentMode;
   now?: () => Date;
 }
 
@@ -155,7 +166,15 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
   const worktrees = runtimeWorktrees.map((state) => {
     const creating = creatingById.get(state.worktreeId) ?? creatingByPath.get(state.path) ?? null;
     if (creating) mergedCreatingIds.add(creating.worktreeId);
-    return mapWorktreeSnapshot(state, now, creating, isArchived, input.findLinearIssue, input.findAgentLabel);
+    return mapWorktreeSnapshot(
+      state,
+      now,
+      creating,
+      isArchived,
+      input.findLinearIssue,
+      input.findAgentLabel,
+      input.findAgentMode,
+    );
   });
 
   for (const creating of creatingWorktrees) {

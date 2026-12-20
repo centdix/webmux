@@ -127,6 +127,7 @@ describe("parseServiceArgs", () => {
       port: 5112,
       autoPickup: false,
       autoConfirm: true,
+      force: false,
       cliEnv: { A: "1", B: "x=y" },
     });
     expect(parseServiceArgs(["status"])).toEqual({
@@ -134,8 +135,10 @@ describe("parseServiceArgs", () => {
       port: null,
       autoPickup: true,
       autoConfirm: false,
+      force: false,
       cliEnv: {},
     });
+    expect(parseServiceArgs(["restart", "--force"])?.force).toBe(true);
   });
 
   it("rejects a missing or unknown action, extra arguments and unknown options", () => {

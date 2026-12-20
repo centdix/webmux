@@ -1,5 +1,29 @@
 import { initContract } from "@ts-rest/core";
 import {
+  AgentChatCancelResponseSchema,
+  AgentChatEditQueuedRequestSchema,
+  AgentChatElicitationAnswerRequestSchema,
+  AgentChatHistoryQuerySchema,
+  AgentChatHistoryResponseSchema,
+  AgentChatPermissionAnswerRequestSchema,
+  AgentChatQueuedParamsSchema,
+  AgentChatRequestParamsSchema,
+  AgentChatResumeRequestSchema,
+  AgentChatSendRequestSchema,
+  AgentChatSendResponseSchema,
+  AgentChatSessionListResponseSchema,
+  AgentChatSessionSchema,
+  AgentChatSetConfigRequestSchema,
+  AgentChatSnapshotSchema,
+  AgentChatSubagentParamsSchema,
+  AgentChatSubagentQuerySchema,
+} from "./agent-chat";
+import {
+  ActiveChatTurnsResponseSchema,
+  SetWorktreeAgentModeRequestSchema,
+  SetWorktreeAgentModeResponseSchema,
+} from "./agent-mode";
+import {
   AgentsSendMessageRequestSchema,
   AgentsUiInterruptResponseSchema,
   AgentsUiSendMessageResponseSchema,
@@ -30,6 +54,7 @@ import {
   UpsertCustomAgentRequestSchema,
   ValidateCustomAgentResponseSchema,
   SendWorktreePromptRequestSchema,
+  SendWorktreePromptResponseSchema,
   SetWorktreeArchivedRequestSchema,
   SetWorktreeArchivedResponseSchema,
   SetWorktreeLabelRequestSchema,
@@ -79,6 +104,7 @@ export const hubApiPaths = {
   updateAgent: "/api/agents/:id",
   deleteAgent: "/api/agents/:id",
   validateAgent: "/api/agents/validate",
+  fetchActiveChatTurns: "/api/chat/turns",
 } as const;
 
 /** Mount point of one project's routes on the shared server. */
@@ -100,6 +126,21 @@ export const projectApiPaths = {
   sendAgentsWorktreeConversationMessage: "/agents/worktrees/:id/messages",
   interruptAgentsWorktreeConversation: "/agents/worktrees/:id/interrupt",
   streamAgentsWorktreeConversation: "/ws/agents/worktrees/:id",
+  attachAgentChat: "/agents/worktrees/:id/chat/attach",
+  fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
+  fetchAgentChatSubagent: "/agents/worktrees/:id/chat/subagents/:toolCallId",
+  sendAgentChatMessage: "/agents/worktrees/:id/chat/messages",
+  cancelAgentChatTurn: "/agents/worktrees/:id/chat/cancel",
+  agentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId",
+  sendAgentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId/send",
+  answerAgentChatPermission: "/agents/worktrees/:id/chat/permissions/:requestId",
+  answerAgentChatElicitation: "/agents/worktrees/:id/chat/elicitations/:requestId",
+  setAgentChatConfigOption: "/agents/worktrees/:id/chat/config",
+  newAgentChatSession: "/agents/worktrees/:id/chat/new",
+  fetchAgentChatSessions: "/agents/worktrees/:id/chat/sessions",
+  resumeAgentChatSession: "/agents/worktrees/:id/chat/resume",
+  streamAgentChat: "/ws/agents/worktrees/:id/chat",
+  setWorktreeAgentMode: "/agents/worktrees/:id/mode",
   fetchWorktrees: "/worktrees",
   createWorktree: "/worktrees",
   pruneWorktrees: "/worktrees/prune",
@@ -219,6 +260,144 @@ export const projectContract = c.router(
         ...commonErrorResponses,
       },
     },
+    attachAgentChat: {
+      method: "POST",
+      path: projectApiPaths.attachAgentChat,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentChatSnapshotSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchAgentChatHistory: {
+      method: "GET",
+      path: projectApiPaths.fetchAgentChatHistory,
+      pathParams: WorktreeIdParamsSchema,
+      query: AgentChatHistoryQuerySchema,
+      responses: {
+        200: AgentChatHistoryResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchAgentChatSubagent: {
+      method: "GET",
+      path: projectApiPaths.fetchAgentChatSubagent,
+      pathParams: AgentChatSubagentParamsSchema,
+      query: AgentChatSubagentQuerySchema,
+      responses: {
+        200: AgentChatHistoryResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    sendAgentChatMessage: {
+      method: "POST",
+      path: projectApiPaths.sendAgentChatMessage,
+      pathParams: WorktreeIdParamsSchema,
+      body: AgentChatSendRequestSchema,
+      responses: {
+        200: AgentChatSendResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    cancelAgentChatTurn: {
+      method: "POST",
+      path: projectApiPaths.cancelAgentChatTurn,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentChatCancelResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    editAgentChatQueuedMessage: {
+      method: "PATCH",
+      path: projectApiPaths.agentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      body: AgentChatEditQueuedRequestSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    cancelAgentChatQueuedMessage: {
+      method: "DELETE",
+      path: projectApiPaths.agentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    sendAgentChatQueuedMessage: {
+      method: "POST",
+      path: projectApiPaths.sendAgentChatQueuedMessage,
+      pathParams: AgentChatQueuedParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentChatSendResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    answerAgentChatPermission: {
+      method: "POST",
+      path: projectApiPaths.answerAgentChatPermission,
+      pathParams: AgentChatRequestParamsSchema,
+      body: AgentChatPermissionAnswerRequestSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    answerAgentChatElicitation: {
+      method: "POST",
+      path: projectApiPaths.answerAgentChatElicitation,
+      pathParams: AgentChatRequestParamsSchema,
+      body: AgentChatElicitationAnswerRequestSchema,
+      responses: {
+        200: OkResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setAgentChatConfigOption: {
+      method: "POST",
+      path: projectApiPaths.setAgentChatConfigOption,
+      pathParams: WorktreeIdParamsSchema,
+      body: AgentChatSetConfigRequestSchema,
+      responses: {
+        200: AgentChatSessionSchema,
+        ...commonErrorResponses,
+      },
+    },
+    newAgentChatSession: {
+      method: "POST",
+      path: projectApiPaths.newAgentChatSession,
+      pathParams: WorktreeIdParamsSchema,
+      body: c.noBody(),
+      responses: {
+        200: AgentChatSnapshotSchema,
+        ...commonErrorResponses,
+      },
+    },
+    fetchAgentChatSessions: {
+      method: "GET",
+      path: projectApiPaths.fetchAgentChatSessions,
+      pathParams: WorktreeIdParamsSchema,
+      responses: {
+        200: AgentChatSessionListResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    resumeAgentChatSession: {
+      method: "POST",
+      path: projectApiPaths.resumeAgentChatSession,
+      pathParams: WorktreeIdParamsSchema,
+      body: AgentChatResumeRequestSchema,
+      responses: {
+        200: AgentChatSnapshotSchema,
+        ...commonErrorResponses,
+      },
+    },
     fetchWorktrees: {
       method: "GET",
       path: projectApiPaths.fetchWorktrees,
@@ -316,13 +495,23 @@ export const projectContract = c.router(
         ...commonErrorResponses,
       },
     },
+    setWorktreeAgentMode: {
+      method: "POST",
+      path: projectApiPaths.setWorktreeAgentMode,
+      pathParams: WorktreeIdParamsSchema,
+      body: SetWorktreeAgentModeRequestSchema,
+      responses: {
+        200: SetWorktreeAgentModeResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
     sendWorktreePrompt: {
       method: "POST",
       path: projectApiPaths.sendWorktreePrompt,
       pathParams: WorktreeIdParamsSchema,
       body: SendWorktreePromptRequestSchema,
       responses: {
-        200: OkResponseSchema,
+        200: SendWorktreePromptResponseSchema,
         ...commonErrorResponses,
       },
     },
@@ -537,6 +726,14 @@ export const hubContract = c.router(
       responses: {
         200: AddProjectResponseSchema,
         400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchActiveChatTurns: {
+      method: "GET",
+      path: hubApiPaths.fetchActiveChatTurns,
+      responses: {
+        200: ActiveChatTurnsResponseSchema,
         500: ErrorResponseSchema,
       },
     },

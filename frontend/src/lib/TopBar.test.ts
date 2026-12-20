@@ -28,6 +28,8 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],
@@ -42,9 +44,14 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
   };
 }
 
-function renderTopBar(branch: string, overrides: Partial<WorktreeInfo> = {}): ReturnType<typeof render> {
+function renderTopBar(
+  branch: string,
+  overrides: Partial<WorktreeInfo> = {},
+  onagentmodeswitched?: () => void,
+): ReturnType<typeof render> {
   return render(TopBar, {
     props: {
+      onagentmodeswitched,
       name: branch,
       worktree: createWorktree(branch, overrides),
       sshHost: "",
@@ -64,6 +71,15 @@ function renderTopBar(branch: string, overrides: Partial<WorktreeInfo> = {}): Re
 
 describe("TopBar", () => {
   afterEach(cleanup);
+
+  it("shows the Chat / Terminal toggle only for worktrees with an agent mode", () => {
+    renderTopBar("feature/no-mode", {}, vi.fn());
+    expect(screen.queryByRole("group", { name: "Agent mode" })).not.toBeInTheDocument();
+    cleanup();
+    renderTopBar("feature/chat", { agentMode: "chat" }, vi.fn());
+    expect(screen.getByRole("group", { name: "Agent mode" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
+  });
 
   it("opens the PR url and selects the branch when a notification with a url is clicked", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -443,6 +459,7 @@ describe("TopBar", () => {
 
   it("gives every top bar control the same height and radius", () => {
     const worktree = createWorktree("feature/aligned", {
+      agentMode: "chat",
       dirty: true,
       services: [{ name: "web", port: 3000, running: true }],
       prs: [
@@ -473,6 +490,7 @@ describe("TopBar", () => {
         onCiClick: vi.fn(),
         onReviewsClick: vi.fn(),
         onartifactselect: vi.fn(),
+        onagentmodeswitched: vi.fn(),
       },
     });
 
@@ -484,6 +502,7 @@ describe("TopBar", () => {
       screen.getByTitle("Artifacts"),
       screen.getByTitle("Notifications"),
       screen.getByTitle("Worktree"),
+      screen.getByRole("group", { name: "Agent mode" }),
     ];
     for (const control of controls) {
       expect(control).toHaveClass("h-8", "rounded-lg");

@@ -1,4 +1,4 @@
-import { projectApiPaths } from "@webmux/api-contract";
+import { projectApiPaths, type AgentMode } from "@webmux/api-contract";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -20,19 +20,32 @@ import {
 import { expandTemplate, getDefaultProfileName, isDockerProfile } from "../adapters/config";
 import { hostSandboxUser, type DockerGateway } from "../adapters/docker";
 import {
+  buildExactWindowTarget,
   buildProjectSessionName,
   buildWorktreeParkingWindowName,
   buildWorktreeWindowName,
   isTmuxNoServerError,
+  WM_PANE_ID_OPTION,
+  type TmuxAgentPaneGateway,
   type TmuxGateway,
   type TmuxWindowSummary,
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
-import type { AgentId, AgentKind, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
+import type { AgentId, AgentKind, PaneTemplate, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
 import {
+  agentSlotSizePct,
+  effectiveAgentMode,
+  planAgentModeSwitch,
+  resolveCreateAgentMode,
+  windowPaneTemplates,
+} from "../domain/agent-mode";
+import { findRootAgentPane } from "../domain/worktree-panes";
+import {
+  conversationSessionId,
   ROOT_TAB_ID,
   type OneshotMeta,
   type OneshotOutcome,
+  type WorktreeConversationMeta,
   type WorktreeMeta,
   type WorktreeSource,
   type WorktreeTab,
@@ -59,6 +72,7 @@ import {
   buildDockerShellCommand,
   buildManagedShellCommand,
 } from "./agent-service";
+import { acpAgentOf, buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
 import type { ReconciliationService } from "./reconciliation-service";
@@ -109,6 +123,19 @@ function resolveCodexResumeConversationId(
   if (agent.kind !== "builtin" || agent.implementation.agent !== "codex") return undefined;
   if (meta.conversation?.provider !== "codexAppServer") return undefined;
   return meta.conversation.threadId;
+}
+
+/** The session the worktree's chat ran on, for the TUI to resume (D2); null when the chat never started one. */
+function chatSessionIdFor(agent: AgentDefinition, meta: WorktreeMeta): string | null {
+  const chatAgent = acpAgentOf(agent);
+  return chatAgent && meta.conversation?.provider === conversationProvider(chatAgent)
+    ? conversationSessionId(meta.conversation)
+    : null;
+}
+
+/** The pane label of the profile's agent pane. */
+function agentPaneLabel(profile: ProfileConfig): string {
+  return profile.panes.find((pane) => pane.kind === "agent")?.id ?? "agent";
 }
 
 export interface CreateWorktreeTarget {
@@ -188,9 +215,38 @@ export interface LifecycleServiceDependencies {
   resetAgentLifecycle: (worktreeId: string) => void;
   hooks: LifecycleHookRunner;
   autoName: AutoNameGenerator;
+  /** The agent pane a mode switch adds or removes. */
+  agentPanes: TmuxAgentPaneGateway;
+  /** Whether the TUI of the worktree's agent is at work (its hooks report it running). */
+  isAgentRunning: (worktreeId: string) => boolean;
+  /** Stops the job (the agent TUI) the shell of a pane runs, waiting for it to exit. */
+  terminatePaneJob: (panePid: number) => Promise<boolean>;
   onCreateProgress?: (progress: CreateWorktreeProgress) => void | Promise<void>;
   onCreateFinished?: (worktreeId: string) => void | Promise<void>;
 }
+
+/** The worktrees' ACP chat sessions, as the lifecycle drives them. Bound by the project context once its
+ *  session service exists ({@link LifecycleService.bindAgentChat}); until then nothing can chat. */
+export interface LifecycleAgentChat {
+  /** Whether `agent` can chat over ACP under `profile` (host runtime, an agent with an ACP adapter). */
+  canChat(agent: AgentDefinition, profile: ProfileConfig): boolean;
+  /** Why `agent`'s chat cannot start on this server (adapter or CLI missing or too old), or null (D1). */
+  chatBlocker(agent: AgentDefinition): Promise<string | null>;
+  /** Whether the worktree's chat has a turn in flight. */
+  isRunning(worktreeId: string): boolean;
+  /** Cancel the turn in flight, kill the adapter's process group and wait for it to exit. */
+  stop(worktreeId: string): Promise<void>;
+  /** Send `text` as a chat turn, starting the session if needed; failures are logged. */
+  startTurn(worktreeId: string, text: string): void;
+}
+
+const NO_AGENT_CHAT: LifecycleAgentChat = {
+  canChat: () => false,
+  chatBlocker: async () => null,
+  isRunning: () => false,
+  stop: async () => {},
+  startTurn: () => {},
+};
 
 export interface CreateLifecycleWorktreeInput {
   mode?: CreateWorktreeMode;
@@ -202,6 +258,8 @@ export interface CreateLifecycleWorktreeInput {
   envOverrides?: Record<string, string>;
   source?: WorktreeSource;
   oneshot?: OneshotMeta;
+  /** How the agent runs; see `resolveCreateAgentMode` for the default. */
+  agentMode?: AgentMode;
 }
 
 interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
@@ -279,7 +337,24 @@ export class WorktreeBusyError extends LifecycleError {
 }
 
 export class LifecycleService {
+  private agentChat: LifecycleAgentChat = NO_AGENT_CHAT;
+
   constructor(private readonly deps: LifecycleServiceDependencies) {}
+
+  bindAgentChat(agentChat: LifecycleAgentChat): void {
+    this.agentChat = agentChat;
+  }
+
+  private runsInChat(resolved: ResolvedLifecycleWorktree): boolean {
+    if (resolved.meta?.agentMode !== "chat") return false;
+    const { profile } = this.resolveProfile(resolved.meta.profile);
+    return this.agentModeOf(resolved.meta, this.resolveAgentDefinition(resolved.meta.agent), profile) === "chat";
+  }
+
+  /** The mode the worktree runs in now (see `effectiveAgentMode`). */
+  private agentModeOf(meta: WorktreeMeta, agent: AgentDefinition, profile: ProfileConfig): AgentMode {
+    return effectiveAgentMode(meta.agentMode, this.agentChat.canChat(agent, profile));
+  }
 
   async createWorktrees(input: CreateLifecycleWorktreesInput): Promise<CreateLifecycleWorktreesResult> {
     const mode = input.mode ?? "new";
@@ -359,7 +434,7 @@ export class LifecycleService {
 
   async openWorktree(
     worktreeId: string,
-    options: { prompt?: string; oneshot?: OneshotMeta } = {},
+    options: { prompt?: string; oneshot?: OneshotMeta; rebuildChatWindow?: boolean } = {},
   ): Promise<{
     branch: string;
     worktreeId: string;
@@ -370,14 +445,24 @@ export class LifecycleService {
       let initialized = resolved.meta
         ? await this.refreshManagedArtifacts(resolved)
         : await this.initializeUnmanagedWorktree(resolved);
+      const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
+      const agent = this.resolveAgentDefinition(initialized.meta.agent);
       if (options.oneshot) {
         const nextMeta: WorktreeMeta = { ...initialized.meta, oneshot: options.oneshot };
         delete nextMeta.oneshotOutcome;
         await writeWorktreeMeta(initialized.paths.gitDir, nextMeta);
         initialized = { ...initialized, meta: nextMeta };
       }
-      const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
-      const agent = this.resolveAgentDefinition(initialized.meta.agent);
+      // A oneshot run always runs in terminal mode (D6), and a chat that cannot start falls back to it (D1). A
+      // TUI about to run makes the worktree terminal for good, even when it only runs because chat is off now:
+      // turning chat back on must not add a chat to it.
+      const storedMode = options.oneshot ? "terminal" : this.agentModeOf(initialized.meta, agent, profile);
+      const chatBlocker = storedMode === "chat" ? await this.agentChat.chatBlocker(agent) : null;
+      if (chatBlocker) log.warn(`[worktree:mode] branch=${branch} falls back to terminal mode: ${chatBlocker}`);
+      const agentMode = chatBlocker ? "terminal" : storedMode;
+      if (agentMode === "terminal" && initialized.meta.agentMode === "chat") {
+        initialized = { ...initialized, meta: await this.leaveChatMode(resolved) };
+      }
       const launchMode: AgentLaunchMode = resolved.meta && agent.capabilities.resume ? "resume" : "fresh";
       const resumeConversationId = resolveCodexResumeConversationId(initialized.meta, agent, launchMode);
       await ensureAgentRuntimeArtifacts({
@@ -385,20 +470,31 @@ export class LifecycleService {
         worktreePath: resolved.entry.path,
       });
 
-      // Drop the windows found by id first: after an in-worktree branch rename they keep the
-      // old name, which the new layout (named after the current branch) would not replace.
-      await this.killWorktreeWindows(resolved.worktreeId, branch);
-      const systemPromptPath = await this.materializeRuntimeSession({
-        branch,
-        profileName,
-        profile,
-        agent,
-        initialized,
-        worktreePath: resolved.entry.path,
-        launchMode,
-        followUpPrompt: options.prompt,
-        resumeConversationId,
-      });
+      // In chat mode there is no agent to restart: an open window holds only the profile's panes and
+      // `webmux pane` panes, which a rebuild would kill (D7). A profile change still rebuilds it.
+      const sessionName = buildProjectSessionName(this.deps.projectRoot);
+      const keepWindow =
+        agentMode === "chat" &&
+        options.rebuildChatWindow !== true &&
+        findWindow(await this.listTmuxWindows(), sessionName, resolved.worktreeId, branch) !== null;
+      let systemPromptPath: string | undefined;
+      if (!keepWindow) {
+        // Drop the windows found by id first: after an in-worktree branch rename they keep the
+        // old name, which the new layout (named after the current branch) would not replace.
+        await this.killWorktreeWindows(resolved.worktreeId, branch);
+        systemPromptPath = await this.materializeRuntimeSession({
+          branch,
+          profileName,
+          profile,
+          agent,
+          initialized,
+          worktreePath: resolved.entry.path,
+          launchMode,
+          followUpPrompt: options.prompt,
+          resumeConversationId,
+          agentMode,
+        });
+      }
 
       if (initialized.meta.agentTerminalStale === true) {
         await writeWorktreeMeta(resolved.gitDir, {
@@ -406,17 +502,21 @@ export class LifecycleService {
           agentTerminalStale: false,
         });
       }
-      await this.restoreWorktreeTabs({
-        branch,
-        gitDir: resolved.gitDir,
-        worktreePath: resolved.entry.path,
-        profile,
-        profileName,
-        agent,
-        runtimeEnvPath: initialized.paths.runtimeEnvPath,
-        systemPromptPath,
-      });
+      // Fork tabs only show in the agent slot, which chat mode does not have.
+      if (agentMode === "terminal") {
+        await this.restoreWorktreeTabs({
+          branch,
+          gitDir: resolved.gitDir,
+          worktreePath: resolved.entry.path,
+          profile,
+          profileName,
+          agent,
+          runtimeEnvPath: initialized.paths.runtimeEnvPath,
+          systemPromptPath,
+        });
+      }
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
+      if (agentMode === "chat" && options.prompt) this.agentChat.startTurn(resolved.worktreeId, options.prompt);
 
       return {
         branch,
@@ -438,9 +538,12 @@ export class LifecycleService {
         throw new LifecycleError(`Worktree ${branch} has no managed metadata to refresh`, 409);
       }
 
-      const initialized = await this.refreshManagedArtifacts(resolved);
+      let initialized = await this.refreshManagedArtifacts(resolved);
       const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
       const agent = this.resolveAgentDefinition(initialized.meta.agent);
+      if (this.agentModeOf(initialized.meta, agent, profile) === "chat") {
+        throw new LifecycleError(`Worktree ${branch} runs in chat mode: it has no agent terminal to refresh`, 409);
+      }
       if (agent.kind !== "builtin" || !agent.capabilities.conversationHistory) {
         throw new LifecycleError(
           "Refreshing the agent terminal is only available for agents with saved conversation history",
@@ -449,26 +552,23 @@ export class LifecycleService {
       }
 
       const conversation = initialized.meta.conversation;
-      if (!conversation) {
+      const resumeConversationId =
+        conversation?.provider === conversationProvider(agent.implementation.agent)
+          ? conversationSessionId(conversation)
+          : null;
+      if (!resumeConversationId) {
         throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-      }
-      let resumeConversationId: string;
-      if (agent.implementation.agent === "codex") {
-        if (conversation.provider !== "codexAppServer") {
-          throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-        }
-        resumeConversationId = conversation.threadId;
-      } else {
-        if (conversation.provider !== "claudeCode") {
-          throw new LifecycleError(`No ${agent.label} conversation is available to refresh`, 409);
-        }
-        resumeConversationId = conversation.sessionId;
       }
 
       await ensureAgentRuntimeArtifacts({
         gitDir: initialized.paths.gitDir,
         worktreePath: resolved.entry.path,
       });
+
+      // Chat is off for it (see `openWorktree`): the TUI makes it terminal for good.
+      if (initialized.meta.agentMode === "chat") {
+        initialized = { ...initialized, meta: await this.leaveChatMode(resolved) };
+      }
 
       // Drop the windows found by id first: after an in-worktree branch rename they keep the
       // old name, which the new layout (named after the current branch) would not replace.
@@ -482,6 +582,7 @@ export class LifecycleService {
         worktreePath: resolved.entry.path,
         launchMode: "resume",
         resumeConversationId,
+        agentMode: "terminal",
       });
 
       await writeWorktreeMeta(resolved.gitDir, {
@@ -657,6 +758,9 @@ export class LifecycleService {
     if (agent.kind !== "builtin") {
       throw new LifecycleError("Tabs are only available for the built-in agents", 409);
     }
+    if (this.agentModeOf(resolved.meta, agent, profile) === "chat") {
+      throw new LifecycleError(`Tabs need terminal mode; switch with: webmux mode ${branch} terminal`, 409);
+    }
 
     const initialized = await this.refreshManagedArtifacts(resolved);
     return {
@@ -702,7 +806,7 @@ export class LifecycleService {
     profileName: string;
     agent: AgentDefinition;
     runtimeEnvPath: string;
-    systemPromptPath: string;
+    systemPromptPath?: string;
   }): Promise<void> {
     if (input.profile.runtime === "docker") return;
     if (input.agent.kind !== "builtin") return;
@@ -820,8 +924,9 @@ export class LifecycleService {
   async pruneWorktrees(options: PruneWorktreesOptions = {}): Promise<PruneWorktreesResult> {
     try {
       const sessionName = buildProjectSessionName(this.deps.projectRoot);
+      // A chat worktree has no window while it has no pane (D7): its window says nothing of whether it is open.
       const isClosed = (windows: TmuxWindowSummary[], resolved: ResolvedLifecycleWorktree): boolean =>
-        !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch);
+        !this.runsInChat(resolved) && !findWindow(windows, sessionName, resolved.worktreeId, resolved.branch);
       const confirmed = options.branches ? new Set(options.branches) : null;
       const windows = await this.listTmuxWindowsOrThrow();
       const closed = (await this.resolveAllWorktrees()).filter(
@@ -926,6 +1031,8 @@ export class LifecycleService {
       if (resolved.meta.runtime === "docker") {
         await this.deps.docker.removeContainer(branch);
       }
+      // The new profile may not chat; a chat session restarts on demand under it otherwise.
+      await this.agentChat.stop(worktreeId);
 
       await writeWorktreeMeta(resolved.gitDir, {
         ...resolved.meta,
@@ -934,7 +1041,7 @@ export class LifecycleService {
       });
 
       if (wasOpen) {
-        await this.openWorktree(worktreeId);
+        await this.openWorktree(worktreeId, { rebuildChatWindow: true });
       } else {
         await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
       }
@@ -943,6 +1050,189 @@ export class LifecycleService {
     } catch (error) {
       throw this.wrapOperationError(error);
     }
+  }
+
+  /** Switch how the worktree's agent runs. To terminal: stop the ACP adapter, then start
+   *  the TUI on the same session in a new agent pane (the window is created if needed). To chat: stop the
+   *  TUI and remove its pane; the adapter starts on demand. A busy agent is only stopped with `interrupt`. */
+  async setAgentMode(
+    worktreeId: string,
+    mode: AgentMode,
+    options: { interrupt?: boolean } = {},
+  ): Promise<{ mode: AgentMode; changed: boolean }> {
+    try {
+      const resolved = await this.resolveExistingWorktree(worktreeId);
+      if (!resolved.meta) {
+        throw new LifecycleError(`Worktree ${resolved.branch} has no managed metadata`, 409);
+      }
+      const { profileName, profile } = this.resolveProfile(resolved.meta.profile);
+      const agent = this.resolveAgentDefinition(resolved.meta.agent);
+      const canChat = this.agentChat.canChat(agent, profile);
+      const current = effectiveAgentMode(resolved.meta.agentMode, canChat);
+      if (mode === "chat" && current !== "chat" && canChat) await this.assertChatCanStart(agent);
+      const plan = planAgentModeSwitch({
+        current,
+        target: mode,
+        canChat,
+        agentBusy: current === "chat" ? this.agentChat.isRunning(worktreeId) : this.deps.isAgentRunning(worktreeId),
+        interrupt: options.interrupt === true,
+      });
+      if (plan.kind === "unchanged") return { mode, changed: false };
+      if (plan.kind === "refused") throw new LifecycleError(plan.error, 409);
+
+      log.info(`[worktree:mode] branch=${resolved.branch} ${plan.from}->${plan.to} stopBusy=${plan.stopBusyAgent}`);
+      if (plan.to === "terminal") {
+        await this.switchToTerminal(resolved, { agent, profile, profileName });
+      } else {
+        await this.switchToChat(resolved, { agent, profile });
+      }
+      await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
+      return { mode, changed: true };
+    } catch (error) {
+      throw this.wrapOperationError(error);
+    }
+  }
+
+  private async assertChatCanStart(agent: AgentDefinition): Promise<void> {
+    const blocker = await this.agentChat.chatBlocker(agent);
+    if (blocker) throw new LifecycleError(blocker, 409);
+  }
+
+  private async switchToTerminal(
+    resolved: ResolvedLifecycleWorktree,
+    target: { agent: AgentDefinition; profile: ProfileConfig; profileName: string },
+  ): Promise<void> {
+    const { agent, profile, profileName } = target;
+    const { worktreeId, branch, gitDir } = resolved;
+    const worktreePath = resolved.entry.path;
+    // Store terminal mode first, so no chat session starts while the TUI comes up; then the adapter's
+    // process group is gone before the TUI loads the session (D3).
+    await this.leaveChatMode(resolved);
+    // Re-read: the session saved its id into the meta while it ran, writing back the mode it had read.
+    const meta: WorktreeMeta = { ...(await this.readMetaOrThrow(gitDir)), agentMode: "terminal" };
+    await writeWorktreeMeta(gitDir, meta);
+    const initialized = await this.refreshManagedArtifactsFromMeta({ gitDir, meta, worktreePath });
+    await ensureAgentRuntimeArtifacts({ gitDir, worktreePath });
+    // The same session as the chat (D2), when the chat ever started one.
+    const resumeConversationId = chatSessionIdFor(agent, meta) ?? undefined;
+    const launchMode: AgentLaunchMode = resumeConversationId ? "resume" : "fresh";
+
+    const sessionName = buildProjectSessionName(this.deps.projectRoot);
+    const window = findWindow(await this.listTmuxWindows(), sessionName, worktreeId, branch);
+    if (!window) {
+      const systemPromptPath = await this.materializeRuntimeSession({
+        branch,
+        profileName,
+        profile,
+        agent,
+        initialized,
+        worktreePath,
+        launchMode,
+        resumeConversationId,
+        agentMode: "terminal",
+      });
+      await this.restoreWorktreeTabs({
+        branch,
+        gitDir,
+        worktreePath,
+        profile,
+        profileName,
+        agent,
+        runtimeEnvPath: initialized.paths.runtimeEnvPath,
+        systemPromptPath,
+      });
+      return;
+    }
+
+    // The window holds the profile's other panes and `webmux pane` panes: put the agent pane back at its
+    // left edge rather than rebuilding the window, which would kill them.
+    this.deps.resetAgentLifecycle(worktreeId);
+    const systemPromptPath = await this.writeLaunchSystemPrompt({ profile, initialized });
+    const agentCommand = buildAgentPaneCommand({
+      agent,
+      runtimeEnvPath: initialized.paths.runtimeEnvPath,
+      repoRoot: this.deps.projectRoot,
+      worktreePath,
+      branch,
+      profileName,
+      yolo: profile.yolo === true,
+      systemPromptPath,
+      launchMode,
+      resumeConversationId,
+    });
+    const paneId = await this.deps.agentPanes.splitLeftEdgePane({
+      target: buildExactWindowTarget(sessionName, window.windowName),
+      sizePct: agentSlotSizePct(profile.panes),
+      cwd: worktreePath,
+      command: buildManagedShellCommand(initialized.paths.runtimeEnvPath),
+    });
+    await this.deps.tmux.batch((tmux) => {
+      tmux.setPaneOption(paneId, WM_PANE_ID_OPTION, agentPaneLabel(profile));
+      tmux.runCommand(paneId, agentCommand);
+      tmux.selectPane(paneId);
+    });
+    await writeWorktreeMeta(gitDir, setActiveTab(updateTab(meta, ROOT_TAB_ID, { paneId }), ROOT_TAB_ID));
+  }
+
+  private async switchToChat(
+    resolved: ResolvedLifecycleWorktree,
+    target: { agent: AgentDefinition; profile: ProfileConfig },
+  ): Promise<void> {
+    const { agent, profile } = target;
+    const { worktreeId, branch, gitDir } = resolved;
+    const meta = await this.readMetaOrThrow(gitDir);
+    const sessionName = buildProjectSessionName(this.deps.projectRoot);
+    const window = findWindow(await this.listTmuxWindows(), sessionName, worktreeId, branch);
+    if (window) {
+      const windowTarget = buildExactWindowTarget(sessionName, window.windowName);
+      // A fork tab on screen holds the agent slot: bring the root back first (pane ids follow their content).
+      const root = rootTab(meta);
+      if (readActiveTabId(meta) !== ROOT_TAB_ID && root?.paneId) {
+        await this.deps.tmux.swapPanes(root.paneId, `${sessionName}:${window.windowName}.0`);
+      }
+      const panes = (await this.deps.agentPanes.listPanes(windowTarget)) ?? [];
+      const agentIndex = profile.panes.findIndex((pane) => pane.kind === "agent");
+      const slot = findRootAgentPane(panes, agentPaneLabel(profile), agentIndex === -1 ? null : agentIndex);
+      if (slot) {
+        // Wait for the TUI to exit before anything loads its session (D3); the last pane takes its window.
+        if (!slot.dead && !(await this.deps.terminatePaneJob(slot.pid))) {
+          log.warn(`[worktree:mode] branch=${branch} agent processes survived SIGKILL`);
+        }
+        await this.deps.tmux.killPane(slot.paneId);
+      }
+    }
+    // Status now comes from the ACP stream (D10).
+    this.deps.resetAgentLifecycle(worktreeId);
+    const conversation = await this.latestRootConversation(agent, meta, resolved.entry.path);
+    await writeWorktreeMeta(
+      gitDir,
+      setActiveTab({ ...meta, ...(conversation ? { conversation } : {}), agentMode: "chat" }, ROOT_TAB_ID),
+    );
+  }
+
+  /** The session the root TUI wrote last, for the chat to load: the TUI may have left the one the chat ran
+   *  on (`/clear`, a new session). The newest session of the worktree that no fork tab owns. */
+  private async latestRootConversation(
+    agent: AgentDefinition,
+    meta: WorktreeMeta,
+    worktreePath: string,
+  ): Promise<WorktreeConversationMeta | null> {
+    const chatAgent = acpAgentOf(agent);
+    if (!chatAgent) return null;
+    const forkSessions = new Set(meta.tabs?.filter((tab) => tab.kind === "fork").map((tab) => tab.sessionId));
+    const sessionIds = await this.deps.sessionDiscovery.listSessionIds(chatAgent, worktreePath);
+    const latest = sessionIds.find((sessionId) => !forkSessions.has(sessionId));
+    return latest ? buildAgentConversationMeta(chatAgent, latest, worktreePath, new Date()) : null;
+  }
+
+  /** Store terminal mode for a worktree whose TUI is about to run, then stop its chat session. The meta is
+   *  written first: the chat refuses to start for a worktree whose stored mode is not chat, so a chat
+   *  request racing this cannot start a session next to the TUI. Returns the meta written. */
+  private async leaveChatMode(resolved: ResolvedLifecycleWorktree): Promise<WorktreeMeta> {
+    const meta: WorktreeMeta = { ...(await this.readMetaOrThrow(resolved.gitDir)), agentMode: "terminal" };
+    await writeWorktreeMeta(resolved.gitDir, meta);
+    await this.agentChat.stop(resolved.worktreeId);
+    return meta;
   }
 
   async listAvailableBranches(options: ListAvailableBranchesOptions = {}): Promise<Array<{ name: string }>> {
@@ -1238,6 +1528,7 @@ export class LifecycleService {
   }
 
   private async closeWorktreeWindows(resolved: ResolvedLifecycleWorktree): Promise<void> {
+    await this.agentChat.stop(resolved.worktreeId);
     await this.killWorktreeWindows(resolved.worktreeId, resolved.branch);
     await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
   }
@@ -1259,6 +1550,7 @@ export class LifecycleService {
     launchMode: AgentLaunchMode;
     source?: WorktreeSource;
     resumeConversationId?: string;
+    agentMode: AgentMode;
   }): Promise<string> {
     this.deps.resetAgentLifecycle(input.initialized.meta.worktreeId);
     const systemPromptPath = await this.writeLaunchSystemPrompt(input);
@@ -1286,14 +1578,19 @@ export class LifecycleService {
           resumeConversationId: input.resumeConversationId,
           systemPromptPath,
           containerName,
+          templates: input.profile.panes,
         }),
       );
       return systemPromptPath;
     }
 
+    const templates = windowPaneTemplates(input.profile.panes, input.agentMode);
+    // Chat mode with no other pane in the profile: the window waits for the first `webmux pane add` (D7).
+    if (templates.length === 0) return systemPromptPath;
     await ensureSessionLayout(
       this.deps.tmux,
       this.buildSessionLayout({
+        templates,
         branch: input.branch,
         profileName: input.profileName,
         profile: input.profile,
@@ -1343,60 +1640,55 @@ export class LifecycleService {
     resumeConversationId?: string;
     systemPromptPath?: string;
     containerName?: string;
+    templates: PaneTemplate[];
   }) {
     // Pick the prompt source for the launch mode. Any value supplied for the
     // wrong field is silently ignored — this is the defense PR #116 added.
     const prompt = input.launchMode === "resume" ? input.followUpPrompt : input.creationPrompt;
     const containerName = input.containerName;
 
-    return planSessionLayout(
-      this.deps.projectRoot,
-      input.branch,
-      input.initialized.meta.worktreeId,
-      input.profile.panes,
-      {
-        repoRoot: this.deps.projectRoot,
-        worktreePath: input.worktreePath,
-        paneCommands: containerName
-          ? {
-              agent: buildDockerAgentPaneCommand({
-                agent: input.agent,
-                runtimeEnvPath: input.initialized.paths.runtimeEnvPath,
-                repoRoot: this.deps.projectRoot,
-                worktreePath: input.worktreePath,
-                branch: input.branch,
-                profileName: input.profileName,
-                yolo: input.profile.yolo === true,
-                systemPromptPath: input.systemPromptPath,
-                prompt,
-                launchMode: input.launchMode,
-                resumeConversationId: input.resumeConversationId,
-              }),
-              shell: buildDockerShellCommand(
-                containerName,
-                input.worktreePath,
-                input.initialized.paths.runtimeEnvPath,
-                hostSandboxUser(),
-              ),
-            }
-          : {
-              agent: buildAgentPaneCommand({
-                agent: input.agent,
-                runtimeEnvPath: input.initialized.paths.runtimeEnvPath,
-                repoRoot: this.deps.projectRoot,
-                worktreePath: input.worktreePath,
-                branch: input.branch,
-                profileName: input.profileName,
-                yolo: input.profile.yolo === true,
-                systemPromptPath: input.systemPromptPath,
-                prompt,
-                launchMode: input.launchMode,
-                resumeConversationId: input.resumeConversationId,
-              }),
-              shell: buildManagedShellCommand(input.initialized.paths.runtimeEnvPath),
-            },
-      },
-    );
+    return planSessionLayout(this.deps.projectRoot, input.branch, input.initialized.meta.worktreeId, input.templates, {
+      repoRoot: this.deps.projectRoot,
+      worktreePath: input.worktreePath,
+      paneCommands: containerName
+        ? {
+            agent: buildDockerAgentPaneCommand({
+              agent: input.agent,
+              runtimeEnvPath: input.initialized.paths.runtimeEnvPath,
+              repoRoot: this.deps.projectRoot,
+              worktreePath: input.worktreePath,
+              branch: input.branch,
+              profileName: input.profileName,
+              yolo: input.profile.yolo === true,
+              systemPromptPath: input.systemPromptPath,
+              prompt,
+              launchMode: input.launchMode,
+              resumeConversationId: input.resumeConversationId,
+            }),
+            shell: buildDockerShellCommand(
+              containerName,
+              input.worktreePath,
+              input.initialized.paths.runtimeEnvPath,
+              hostSandboxUser(),
+            ),
+          }
+        : {
+            agent: buildAgentPaneCommand({
+              agent: input.agent,
+              runtimeEnvPath: input.initialized.paths.runtimeEnvPath,
+              repoRoot: this.deps.projectRoot,
+              worktreePath: input.worktreePath,
+              branch: input.branch,
+              profileName: input.profileName,
+              yolo: input.profile.yolo === true,
+              systemPromptPath: input.systemPromptPath,
+              prompt,
+              launchMode: input.launchMode,
+              resumeConversationId: input.resumeConversationId,
+            }),
+            shell: buildManagedShellCommand(input.initialized.paths.runtimeEnvPath),
+          },
+    });
   }
 
   private async cleanupFailedCreate(
@@ -1484,6 +1776,7 @@ export class LifecycleService {
       await this.deps.docker.removeContainer(branch);
     }
 
+    await this.agentChat.stop(resolved.worktreeId);
     await this.killWorktreeWindows(resolved.worktreeId, branch);
     const branchDeleted = !options.keepBranch && resolved.entry.branch !== null;
     await removeManagedWorktree(
@@ -1616,6 +1909,18 @@ export class LifecycleService {
     const agent = this.resolveAgentDefinition(input.agent);
     const createProgressBase = this.createProgressBase(input);
     const { baseBranch, path: worktreePath, source } = createProgressBase;
+    const resolvedMode = resolveCreateAgentMode({
+      requested: input.agentMode,
+      profileDefault: profile.defaultAgentMode,
+      oneshot: source === "oneshot" || input.oneshot !== undefined,
+      canChat: this.agentChat.canChat(agent, profile),
+      agentPane: profile.panes.some((pane) => pane.kind === "agent"),
+    });
+    if (!resolvedMode.ok) throw new LifecycleError(resolvedMode.error, 400);
+    const chatBlocker = resolvedMode.mode === "chat" ? await this.agentChat.chatBlocker(agent) : null;
+    if (chatBlocker && input.agentMode === "chat") throw new LifecycleError(chatBlocker, 409);
+    if (chatBlocker) log.warn(`[worktree:mode] branch=${input.branch} starts in terminal mode: ${chatBlocker}`);
+    const agentMode = chatBlocker ? "terminal" : resolvedMode.mode;
     const deleteBranchOnRollback = input.mode === "new" || branchAvailability.deleteBranchOnRollback;
     let initialized: InitializeManagedWorktreeResult | null = null;
 
@@ -1645,6 +1950,7 @@ export class LifecycleService {
           source,
           worktreeId: input.worktreeId,
           ...(input.oneshot ? { oneshot: input.oneshot } : {}),
+          agentMode,
         },
         {
           git: this.deps.git,
@@ -1689,6 +1995,7 @@ export class LifecycleService {
         creationPrompt: input.prompt,
         launchMode: "fresh",
         source,
+        agentMode,
       });
 
       await this.reportCreateProgress({
@@ -1696,6 +2003,8 @@ export class LifecycleService {
         phase: "reconciling",
       });
       await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
+      // No TUI takes the prompt in chat mode: it is the session's first turn.
+      if (agentMode === "chat" && input.prompt) this.agentChat.startTurn(input.worktreeId, input.prompt);
 
       return {
         branch: input.branch,

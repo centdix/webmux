@@ -1,4 +1,5 @@
 import {
+  AgentChatEventSchema,
   AgentsUiConversationEventSchema,
   AppNotificationSchema,
   NotificationDismissalSchema,
@@ -13,6 +14,14 @@ import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
   AddProjectResponse,
+  AgentChatElicitationAnswerRequest,
+  AgentChatEvent,
+  AgentChatHistoryResponse,
+  AgentChatSendMode,
+  AgentChatSendResponse,
+  AgentChatSession,
+  AgentChatSessionListResponse,
+  AgentChatSnapshot,
   AgentDetails,
   AgentResponse,
   AgentsUiConversationEvent,
@@ -28,6 +37,8 @@ import type {
   ProjectSummary,
   ProjectWorktreeList,
   ProjectWorktreeSnapshot,
+  SetWorktreeAgentModeRequest,
+  SetWorktreeAgentModeResponse,
   UpsertCustomAgentRequest,
   ValidateCustomAgentResponse,
   WorktreeArtifact,
@@ -88,6 +99,8 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
     agentName: snapshot.agentName,
     agentLabel: snapshot.agentLabel,
     agentTerminalStale: snapshot.agentTerminalStale,
+    agentMode: snapshot.agentMode,
+    agentWaiting: snapshot.agentWaiting,
     services: snapshot.services,
     paneCount: snapshot.paneCount,
     prs: snapshot.prs,
@@ -221,6 +234,129 @@ export function refreshWorktreeAgentTerminal(project: string, worktreeId: string
     .then(() => undefined);
 }
 
+/** Switch who drives the worktree's agent. Throws an `ApiError` with status 409 when a turn or
+ *  the agent is running and `interrupt` is not set, or when the worktree cannot chat. */
+export function setWorktreeAgentMode(
+  project: string,
+  worktreeId: string,
+  body: SetWorktreeAgentModeRequest,
+): Promise<SetWorktreeAgentModeResponse> {
+  return projectApi(project).setWorktreeAgentMode({ params: { id: worktreeId }, body });
+}
+
+export function attachAgentChat(project: string, worktreeId: string): Promise<AgentChatSnapshot> {
+  return projectApi(project).attachAgentChat({ params: { id: worktreeId } });
+}
+
+export function fetchAgentChatHistory(
+  project: string,
+  worktreeId: string,
+  before: number,
+  limit?: number,
+): Promise<AgentChatHistoryResponse> {
+  return projectApi(project).fetchAgentChatHistory({
+    params: { id: worktreeId },
+    query: { before, ...(limit !== undefined ? { limit } : {}) },
+  });
+}
+
+/** The newest steps of the subagent the tool call `toolCallId` launched. */
+export function fetchAgentChatSubagent(
+  project: string,
+  worktreeId: string,
+  toolCallId: string,
+): Promise<AgentChatHistoryResponse> {
+  return projectApi(project).fetchAgentChatSubagent({ params: { id: worktreeId, toolCallId }, query: {} });
+}
+
+/** `mode` only matters while a turn runs (see `composerSendMode`); without it the server picks. */
+export function sendAgentChatMessage(
+  project: string,
+  worktreeId: string,
+  text: string,
+  mode?: AgentChatSendMode,
+): Promise<AgentChatSendResponse> {
+  return projectApi(project).sendAgentChatMessage({
+    params: { id: worktreeId },
+    body: { text, ...(mode ? { mode } : {}) },
+  });
+}
+
+export async function editAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+  text: string,
+): Promise<void> {
+  await projectApi(project).editAgentChatQueuedMessage({ params: { id: worktreeId, queuedId }, body: { text } });
+}
+
+export async function cancelAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+): Promise<void> {
+  await projectApi(project).cancelAgentChatQueuedMessage({ params: { id: worktreeId, queuedId } });
+}
+
+/** Send a queued message now: into the running turn, or as a new turn. */
+export function sendAgentChatQueuedMessage(
+  project: string,
+  worktreeId: string,
+  queuedId: string,
+): Promise<AgentChatSendResponse> {
+  return projectApi(project).sendAgentChatQueuedMessage({ params: { id: worktreeId, queuedId } });
+}
+
+export async function cancelAgentChatTurn(project: string, worktreeId: string): Promise<boolean> {
+  const response = await projectApi(project).cancelAgentChatTurn({ params: { id: worktreeId } });
+  return response.cancelled;
+}
+
+export async function answerAgentChatPermission(
+  project: string,
+  worktreeId: string,
+  requestId: string,
+  optionId: string,
+): Promise<void> {
+  await projectApi(project).answerAgentChatPermission({ params: { id: worktreeId, requestId }, body: { optionId } });
+}
+
+export async function answerAgentChatElicitation(
+  project: string,
+  worktreeId: string,
+  requestId: string,
+  answer: AgentChatElicitationAnswerRequest,
+): Promise<void> {
+  await projectApi(project).answerAgentChatElicitation({ params: { id: worktreeId, requestId }, body: answer });
+}
+
+export function setAgentChatConfigOption(
+  project: string,
+  worktreeId: string,
+  configId: string,
+  value: string | boolean,
+): Promise<AgentChatSession> {
+  return projectApi(project).setAgentChatConfigOption({ params: { id: worktreeId }, body: { configId, value } });
+}
+
+/** Start a fresh session; any running turn is cancelled. */
+export function newAgentChatSession(project: string, worktreeId: string): Promise<AgentChatSnapshot> {
+  return projectApi(project).newAgentChatSession({ params: { id: worktreeId } });
+}
+
+export function fetchAgentChatSessions(project: string, worktreeId: string): Promise<AgentChatSessionListResponse> {
+  return projectApi(project).fetchAgentChatSessions({ params: { id: worktreeId } });
+}
+
+export function resumeAgentChatSession(
+  project: string,
+  worktreeId: string,
+  sessionId: string,
+): Promise<AgentChatSnapshot> {
+  return projectApi(project).resumeAgentChatSession({ params: { id: worktreeId }, body: { sessionId } });
+}
+
 function withWorktreeId(path: string, worktreeId: string): string {
   return path.replace(":id", encodeURIComponent(worktreeId));
 }
@@ -265,6 +401,39 @@ export function connectWorktreeConversationStream(
     if (!closedByClient) {
       callbacks.onClose?.();
     }
+  });
+
+  return () => {
+    closedByClient = true;
+    socket.close();
+  };
+}
+
+/** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change. `onClose` fires only when
+ *  the server or the network closes the socket, not when the returned function does. */
+export function connectAgentChatStream(
+  project: string,
+  worktreeId: string,
+  callbacks: {
+    onEvent: (event: AgentChatEvent) => void;
+    onError: (message: string) => void;
+    onClose: () => void;
+  },
+): () => void {
+  const socket = new WebSocket(projectSocketUrl(project, withWorktreeId(projectApiPaths.streamAgentChat, worktreeId)));
+  let closedByClient = false;
+
+  socket.addEventListener("message", (event) => {
+    if (typeof event.data !== "string") return;
+    const parsed = AgentChatEventSchema.safeParse(JSON.parse(event.data));
+    if (parsed.success) callbacks.onEvent(parsed.data);
+    else callbacks.onError("Received malformed chat stream data");
+  });
+
+  socket.addEventListener("close", (event) => {
+    if (closedByClient) return;
+    if (event.reason) callbacks.onError(event.reason);
+    callbacks.onClose();
   });
 
   return () => {

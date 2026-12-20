@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { AgentMode } from "@webmux/api-contract";
 import type { GitGateway } from "../adapters/git";
 import type { PortProbe } from "../adapters/port-probe";
 import {
@@ -79,6 +80,7 @@ interface ReconciledWorktreeState {
   oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
+  agentMode: AgentMode;
   git: {
     dirty: boolean;
     aheadCount: number;
@@ -171,6 +173,7 @@ export class ReconciliationService {
         oneshotOutcome: meta?.oneshotOutcome ?? null,
         tabs: meta?.tabs ?? [],
         activeTabId: meta?.activeTabId ?? null,
+        agentMode: meta?.agentMode ?? "terminal",
         git: {
           dirty: gitStatus.dirty,
           aheadCount: gitStatus.aheadCount,
@@ -210,6 +213,7 @@ export class ReconciliationService {
         oneshotOutcome: state.oneshotOutcome,
         tabs: state.tabs,
         activeTabId: state.activeTabId,
+        agentMode: state.agentMode,
       });
 
       this.deps.runtime.setGitState(state.worktreeId, {

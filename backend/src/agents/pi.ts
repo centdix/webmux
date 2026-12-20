@@ -1,8 +1,9 @@
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
+import { PI_ACP_ENV } from "@webmux/pi-acp/src/launch-env";
 import { isRecord } from "../lib/type-guards";
 import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
-import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
+import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
 
@@ -12,13 +13,25 @@ export function piExtensionPath(webmuxDir: string): string {
   return join(webmuxDir, PI_EXTENSION_FILENAME);
 }
 
-/** pi has no permission prompts, so `yolo` needs no flag. The webmux extension is loaded
- *  with `-e` from the storage dir that holds `runtimeEnvPath` (reachable in containers too). */
+/** The extension files webmux runs pi with, in the TUI (`-e`) and in chat (`PI_ACP_ENV.extensions`). */
+function piWebmuxExtensions(webmuxDir: string): string[] {
+  return [piExtensionPath(webmuxDir)];
+}
+
+/** The flags webmux runs pi with in the TUI: its extensions, and the system prompt, read from its file when pi
+ *  starts. */
+function piWebmuxFlags(webmuxDir: string, systemPromptPath: string | null | undefined): string {
+  const extensions = piWebmuxExtensions(webmuxDir)
+    .map((path) => ` -e ${quoteShell(path)}`)
+    .join("");
+  const systemPrompt = systemPromptPath ? ` --append-system-prompt ${shellFileContents(systemPromptPath)}` : "";
+  return `${extensions}${systemPrompt}`;
+}
+
+/** pi has no permission prompts, so `yolo` needs no flag. The storage dir is the one holding
+ *  `runtimeEnvPath` (reachable in containers too). */
 function buildPiInvocation(input: BuiltInLaunchInput): string {
-  const extension = ` -e ${quoteShell(piExtensionPath(dirname(input.runtimeEnvPath)))}`;
-  const systemPrompt = input.systemPromptPath
-    ? ` --append-system-prompt ${shellFileContents(input.systemPromptPath)}`
-    : "";
+  const flags = piWebmuxFlags(dirname(input.runtimeEnvPath), input.systemPromptPath);
   const promptArg = input.prompt ? ` ${quoteShell(input.prompt)}` : "";
   const pin = input.pinSessionId ? ` --session-id ${quoteShell(input.pinSessionId)}` : "";
 
@@ -29,7 +42,13 @@ function buildPiInvocation(input: BuiltInLaunchInput): string {
   } else if (input.launchMode === "resume") {
     session = input.resumeConversationId ? ` --session ${quoteShell(input.resumeConversationId)}` : " --continue";
   }
-  return `pi${extension}${systemPrompt}${session}${promptArg}`;
+  return `pi${flags}${session}${promptArg}`;
+}
+
+/** Our adapter (`packages/pi-acp`) runs pi in its process with the TUI's extensions; the system prompt goes on
+ *  `session/new`. pi has no permission prompts, so `yolo` changes nothing. */
+async function piAcpLaunchEnv(input: AcpLaunchEnvInput): Promise<Record<string, string>> {
+  return { [PI_ACP_ENV.extensions]: piWebmuxExtensions(input.webmuxDir).join(delimiter) };
 }
 
 /** pi stores sessions under `<agent dir>/sessions/--<cwd with separators as dashes>--/`. */
@@ -138,6 +157,21 @@ export const piAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: null,
+  acp: {
+    launch: {
+      kind: "package",
+      adapterPackage: "@webmux/pi-acp",
+      adapterEntry: "src/main.ts",
+      cliPathEnv: PI_ACP_ENV.cli,
+    },
+    // The first pi whose SDK has everything the adapter uses. The adapter does not check pi's version itself,
+    // so this is the only floor.
+    minCliVersion: "1.10.0",
+    yoloMode: null,
+    env: {},
+    systemPrompt: "session",
+    launchEnv: piAcpLaunchEnv,
+  },
   supportsPinnedSessionId: true,
   buildCommand: buildPiInvocation,
   generatedArtifactExcludes: [],

@@ -160,6 +160,19 @@ export const claudeAdapter: AgentAdapter = {
     resume: true,
   },
   chatProvider: "claude",
+  acp: {
+    launch: {
+      kind: "package",
+      adapterPackage: "@agentclientprotocol/claude-agent-acp",
+      adapterEntry: "dist/index.js",
+      cliPathEnv: "CLAUDE_CODE_EXECUTABLE",
+    },
+    minCliVersion: "2.1.328",
+    yoloMode: "bypassPermissions",
+    // Without it recent models stream empty thinking blocks, so chat shows no thinking text.
+    env: { CLAUDE_CODE_THINKING_DISPLAY: "summarized" },
+    systemPrompt: "session",
+  },
   supportsPinnedSessionId: true,
   buildCommand: buildClaudeInvocation,
   generatedArtifactExcludes: [".claude/settings.local.json"],

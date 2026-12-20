@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentChatSendModeSchema, AgentModeSchema } from "./agent-mode";
 
 const BooleanLikeSchema = z.union([
   z.boolean(),
@@ -142,6 +143,8 @@ export const CreateWorktreeRequestSchema = z.object({
   oneshot: OneshotConfigSchema.optional(),
   /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
   worktreeId: z.string().uuid().optional(),
+  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else chat when the agent can. */
+  agentMode: AgentModeSchema.optional(),
 });
 
 export const OpenWorktreeRequestSchema = z.object({
@@ -229,6 +232,14 @@ export const ToggleEnabledRequestSchema = z.object({
 export const SendWorktreePromptRequestSchema = z.object({
   text: z.string().min(1),
   preamble: z.string().optional(),
+  /** Chat mode, while a turn runs: steer it or queue the prompt (default: steer when the agent can). */
+  mode: AgentChatSendModeSchema.optional(),
+});
+
+/** `typed`: into the agent's pane (terminal mode). The others: as `AgentChatSendResponse.delivery`. */
+export const SendWorktreePromptResponseSchema = z.object({
+  ok: z.literal(true),
+  delivery: z.enum(["typed", "started", "steered", "queued"]),
 });
 
 export const AgentsSendMessageRequestSchema = z.object({
@@ -397,6 +408,11 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
   activeTabId: z.string().nullable().default(null),
+  /** How the agent runs; null when the worktree cannot chat over ACP at all (flag off, docker, an agent
+   *  without ACP, an armed oneshot): it runs its TUI the way it always did. */
+  agentMode: AgentModeSchema.nullable().default(null),
+  /** In chat mode, the agent waits for an approval or an answer. Default keeps older servers valid. */
+  agentWaiting: z.boolean().default(false),
 });
 
 /** A worktree creation still naming its branch: no branch or path yet. Its
@@ -421,7 +437,7 @@ export const ProjectSnapshotSchema = z.object({
   notifications: z.array(AppNotificationSchema),
 });
 
-export const WorktreeConversationProviderSchema = z.enum(["codexAppServer", "claudeCode"]);
+export const WorktreeConversationProviderSchema = z.enum(["codexAppServer", "claudeCode", "opencode", "pi"]);
 
 export const CodexWorktreeConversationRefSchema = z.object({
   provider: z.literal("codexAppServer"),
@@ -439,9 +455,18 @@ export const ClaudeWorktreeConversationRefSchema = z.object({
   sessionId: z.string(),
 });
 
+export const AgentSessionWorktreeConversationRefSchema = z.object({
+  provider: z.enum(["opencode", "pi"]),
+  conversationId: z.string(),
+  cwd: z.string(),
+  lastSeenAt: z.string(),
+  sessionId: z.string(),
+});
+
 export const WorktreeConversationRefSchema = z.discriminatedUnion("provider", [
   CodexWorktreeConversationRefSchema,
   ClaudeWorktreeConversationRefSchema,
+  AgentSessionWorktreeConversationRefSchema,
 ]);
 
 export const AgentsUiWorktreeSummarySchema = z.object({
@@ -821,6 +846,7 @@ export type SetWorktreeProfileRequest = z.infer<typeof SetWorktreeProfileRequest
 export type SetWorktreeProfileResponse = z.infer<typeof SetWorktreeProfileResponseSchema>;
 export type ToggleEnabledRequest = z.infer<typeof ToggleEnabledRequestSchema>;
 export type SendWorktreePromptRequest = z.infer<typeof SendWorktreePromptRequestSchema>;
+export type SendWorktreePromptResponse = z.infer<typeof SendWorktreePromptResponseSchema>;
 export type AgentsSendMessageRequest = z.infer<typeof AgentsSendMessageRequestSchema>;
 export type PullMainRequest = z.infer<typeof PullMainRequestSchema>;
 export type PullMainResult = z.infer<typeof PullMainResponseSchema>;

@@ -9,6 +9,7 @@
   import { altArrowSequence } from "./terminal-keys";
   import { loadWebglRenderer } from "./terminal-webgl";
   import { parseArtifactLink, type ArtifactLink } from "./project-location";
+  import { IS_MAC } from "./utils";
   import "@xterm/xterm/css/xterm.css";
 
   let {
@@ -21,6 +22,7 @@
     refreshingAgentTerminal = false,
     onrefreshagentterminal,
     onartifactlink,
+    autofocus = true,
   }: {
     project: string;
     worktreeId: string;
@@ -32,11 +34,12 @@
     onrefreshagentterminal?: () => void;
     /** A clicked link to an artifact of this dashboard, opened in place instead of a new tab. */
     onartifactlink?: (link: ArtifactLink) => void;
+    /** Off where another input owns the focus, as beside the chat. */
+    autofocus?: boolean;
   } = $props();
 
   const DISCONNECTED_NOTICE = "\r\n\x1b[90m[Disconnected]\x1b[0m";
   const RECONNECTED_NOTICE = "\r\n\x1b[32m[Reconnected]\x1b[0m";
-  const IS_MAC = /^Mac/.test(navigator.platform);
   let containerEl: HTMLDivElement;
   let term!: Terminal;
   let termReady = false;
@@ -296,7 +299,7 @@
       fitAddon.fit();
       requestAnimationFrame(() => {
         fitAddon.fit();
-        term.focus();
+        if (autofocus) term.focus();
       });
       nextWs.send(buildResizeMessage());
     };
@@ -413,7 +416,7 @@
 
     requestAnimationFrame(() => {
       fitAddon.fit();
-      term.focus();
+      if (autofocus) term.focus();
     });
 
     connect();

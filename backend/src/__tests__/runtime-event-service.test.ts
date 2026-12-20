@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyRuntimeEvent } from "../routes/integration-routes";
+import { applyRuntimeEvent } from "../services/runtime-event-service";
 import { ProjectRuntime } from "../services/project-runtime";
 
 describe("applyRuntimeEvent", () => {

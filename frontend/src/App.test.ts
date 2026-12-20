@@ -319,6 +319,8 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     agentName: null,
     agentLabel: null,
     agentTerminalStale: false,
+    agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],
@@ -544,7 +546,7 @@ describe("App create selection", () => {
     vi.mocked(api.pullMain).mockResolvedValue({ status: "updated" });
     vi.mocked(dismissNotification).mockResolvedValue(undefined);
     vi.mocked(api.fetchCiLogs).mockResolvedValue({ logs: "" });
-    vi.mocked(api.sendWorktreePrompt).mockResolvedValue({ ok: true });
+    vi.mocked(api.sendWorktreePrompt).mockResolvedValue({ ok: true, delivery: "typed" });
     vi.mocked(connectWorktreeConversationStream).mockReturnValue(() => {});
     vi.mocked(refreshWorktreeAgentTerminal).mockResolvedValue(undefined);
     vi.mocked(setWorktreeLabel).mockResolvedValue(null);

@@ -1,3 +1,5 @@
+import type { AgentMode } from "@webmux/api-contract";
+
 export type AgentKind = "claude" | "codex" | "opencode" | "pi";
 export type AgentId = string;
 export type RuntimeKind = "host" | "docker";
@@ -52,6 +54,8 @@ export interface ProfileConfig {
   systemPrompt?: string;
   envPassthrough: string[];
   yolo?: boolean;
+  /** Mode of the worktrees created with this profile when the request names none. */
+  defaultAgentMode?: AgentMode;
   panes: PaneTemplate[];
   image?: string;
   mounts?: MountSpec[];

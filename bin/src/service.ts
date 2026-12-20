@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
 import { CommandUsageError, parseCommandArgs, requireSubcommand } from "./commands";
+import { refuseRestartDuringChatTurns } from "./chat-turns-guard";
 import { checkDependencies, printDependencyReport } from "./deps.ts";
 import { NotFoundError, reportError } from "./errors";
 import { EXIT_CODES } from "./exit-codes";
@@ -595,8 +596,9 @@ async function uninstall(config: ServiceConfig, autoConfirm: boolean): Promise<n
   return 0;
 }
 
-function restart(config: ServiceConfig): number {
+async function restart(config: ServiceConfig, force: boolean): Promise<number> {
   requireInstalled(config);
+  await refuseRestartDuringChatTurns(readPortFromUnit(serviceFilePath(config)) ?? config.port, force);
 
   for (const cmd of restartCommands(config)) {
     const result = runCommand(cmd);
@@ -663,6 +665,8 @@ export interface ParsedServiceCommand {
   port: number | null;
   autoPickup: boolean;
   autoConfirm: boolean;
+  /** restart: go on even while chat turns are in flight. */
+  force: boolean;
   cliEnv: Record<string, string>;
 }
 
@@ -684,6 +688,7 @@ export function parseServiceArgs(args: string[]): ParsedServiceCommand | null {
     port,
     autoPickup: !parsed.flag("no-auto-env"),
     autoConfirm: parsed.flag("yes"),
+    force: parsed.flag("force"),
     cliEnv: cliEnv.envVars,
   };
 }
@@ -741,7 +746,7 @@ async function runService(parsed: ParsedServiceCommand, json: boolean): Promise<
     case "uninstall":
       return await uninstall(config, parsed.autoConfirm);
     case "restart":
-      return restart(config);
+      return await restart(config, parsed.force);
     case "status":
       return status(config, json);
     case "logs":

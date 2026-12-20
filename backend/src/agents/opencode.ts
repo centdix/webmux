@@ -13,13 +13,26 @@ export function opencodeSessionsPath(worktreePath: string): string {
 
 /** opencode has no `--append-system-prompt`: the only way to add instructions to a launch is
  *  to point the resolved config at an extra instructions file, here the system prompt file.
- *  `OPENCODE_CONFIG_CONTENT` is merged over the user's own opencode config. */
-function buildOpencodeInstructionsPrefix(systemPromptPath: string): string {
-  return `OPENCODE_CONFIG_CONTENT=${quoteShell(JSON.stringify({ instructions: [systemPromptPath] }))} `;
+ *  `OPENCODE_CONFIG_CONTENT` is merged over the user's own opencode config. `opencode acp`
+ *  ignores ACP `session/new.systemPrompt` and has no `--auto`, so chat also sets the yolo
+ *  permission here, the way `--auto` does. Returns null when there is nothing to set. */
+export function buildOpencodeConfigContent(input: {
+  systemPromptPath: string | null;
+  allowAll: boolean;
+}): string | null {
+  const config = {
+    ...(input.systemPromptPath ? { instructions: [input.systemPromptPath] } : {}),
+    ...(input.allowAll ? { permission: "allow" } : {}),
+  };
+  return Object.keys(config).length > 0 ? JSON.stringify(config) : null;
 }
 
 function buildOpencodeInvocation(input: BuiltInLaunchInput): string {
-  const prefix = input.systemPromptPath ? buildOpencodeInstructionsPrefix(input.systemPromptPath) : "";
+  const configContent = buildOpencodeConfigContent({
+    systemPromptPath: input.systemPromptPath ?? null,
+    allowAll: false,
+  });
+  const prefix = configContent ? `OPENCODE_CONFIG_CONTENT=${quoteShell(configContent)} ` : "";
   // `--auto` approves every permission that isn't explicitly denied by the user's config.
   const autoFlag = input.yolo ? " --auto" : "";
   // `--prompt` is submitted as the first turn while the TUI boots, so there is no
@@ -164,13 +177,25 @@ export const opencodeAdapter: AgentAdapter = {
   capabilities: {
     terminal: true,
     // opencode keeps its transcripts in its own database rather than on-disk session
-    // files, so dashboard chat has no history to read yet — the terminal is the surface.
+    // files, so the legacy dashboard chat has no history to read; it chats over ACP instead.
     inAppChat: false,
     conversationHistory: false,
     interrupt: false,
     resume: true,
   },
   chatProvider: null,
+  acp: {
+    launch: { kind: "cli", args: ["acp"] },
+    // 1.16.0: `session/cancel` aborts the running turn and `session/load` replays every message.
+    minCliVersion: "1.16.0",
+    yoloMode: null,
+    env: {},
+    systemPrompt: "launchEnv",
+    launchEnv: async ({ systemPromptPath, yolo }): Promise<Record<string, string>> => {
+      const configContent = buildOpencodeConfigContent({ systemPromptPath, allowAll: yolo });
+      return configContent ? { OPENCODE_CONFIG_CONTENT: configContent } : {};
+    },
+  },
   supportsPinnedSessionId: false,
   buildCommand: buildOpencodeInvocation,
   generatedArtifactExcludes: [".opencode/plugin/webmux.js", ".opencode/webmux-sessions.jsonl"],

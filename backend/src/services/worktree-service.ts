@@ -9,6 +9,7 @@ import {
   writeRuntimeEnv,
   writeWorktreeMeta,
 } from "../adapters/fs";
+import type { AgentMode } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "../domain/config";
 import {
   WORKTREE_META_SCHEMA_VERSION,
@@ -38,6 +39,7 @@ export interface InitializeManagedWorktreeOptions {
   worktreeId?: string;
   source?: WorktreeSource;
   oneshot?: OneshotMeta;
+  agentMode?: AgentMode;
 }
 
 export interface InitializeManagedWorktreeResult {
@@ -66,6 +68,7 @@ export interface CreateManagedWorktreeOptions {
   deleteBranchOnRollback?: boolean;
   source?: WorktreeSource;
   oneshot?: OneshotMeta;
+  agentMode?: AgentMode;
   sessionLayoutPlan?: SessionLayoutPlan;
   sessionLayoutPlanBuilder?: (initialized: InitializeManagedWorktreeResult) => SessionLayoutPlan;
 }
@@ -157,6 +160,7 @@ export async function initializeManagedWorktree(
     startupEnvValues: { ...(opts.startupEnvValues ?? {}) },
     ...(opts.source ? { source: opts.source } : {}),
     ...(opts.oneshot ? { oneshot: opts.oneshot } : {}),
+    ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
   };
 
   const paths = await ensureWorktreeStorageDirs(opts.gitDir);
@@ -233,6 +237,7 @@ export async function createManagedWorktree(
       worktreeId: opts.worktreeId,
       ...(opts.source ? { source: opts.source } : {}),
       ...(opts.oneshot ? { oneshot: opts.oneshot } : {}),
+      ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
     });
 
     if (deps.tmux) {
