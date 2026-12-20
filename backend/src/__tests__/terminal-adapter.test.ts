@@ -4,7 +4,6 @@ import {
   cleanupStaleSessions,
   detach,
   getScrollback,
-  interruptPrompt,
   resize,
   sendPrompt,
   setCallbacks,
@@ -276,29 +275,6 @@ describe("terminal adapter", () => {
         ";",
       ]),
     ).toBe(true);
-  });
-
-  it("sends ctrl-c to the target pane when interrupting a prompt", async () => {
-    const tmuxCalls: string[][] = [];
-
-    setFakeDependencies({
-      spawnTmuxProcess: (args) => {
-        tmuxCalls.push(args);
-        return {
-          stderr: closedStream(),
-          exited: Promise.resolve(0),
-          kill(): void {},
-        };
-      },
-    });
-
-    const result = await interruptPrompt({
-      ownerSessionName: "owner",
-      windowName: "wm-feature/search",
-    });
-
-    expect(result).toEqual({ ok: true });
-    expect(tmuxCalls).toContainEqual(["tmux", "send-keys", "-t", "owner:=wm-feature/search.0", "C-c"]);
   });
 
   it("waits before submitting a pasted prompt when a submit delay is provided", async () => {

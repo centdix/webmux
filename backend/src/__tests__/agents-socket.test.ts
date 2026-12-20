@@ -67,10 +67,8 @@ function delta(text: string): CodexAppServerNotification {
 function setup(loaded: Promise<AgentsConversationLoadResult>): {
   socket: ReturnType<typeof createAgentsSocket>;
   listeners: Set<(notification: CodexAppServerNotification) => void>;
-  claudeSubscriptions: Set<string>;
   data: AgentsWsData;
 } {
-  const claudeSubscriptions = new Set<string>();
   const listeners = new Set<(notification: CodexAppServerNotification) => void>();
   const socket = createAgentsSocket({
     prefix: "proj",
@@ -83,17 +81,9 @@ function setup(loaded: Promise<AgentsConversationLoadResult>): {
         };
       },
     },
-    claudeStream: {
-      subscribe: (conversationId) => {
-        claudeSubscriptions.add(conversationId);
-        return () => {
-          claudeSubscriptions.delete(conversationId);
-        };
-      },
-    },
   });
   const data: AgentsWsData = { kind: "agents", prefix: "proj", worktreeId: "wt", unsubscribe: null };
-  return { socket, listeners, claudeSubscriptions, data };
+  return { socket, listeners, data };
 }
 
 const emit = (
@@ -149,17 +139,15 @@ describe("agents socket", () => {
     expect(data.unsubscribe).toBeNull();
   });
 
-  it("follows a Claude conversation through its stream instead of codex notifications", async () => {
-    const { socket, listeners, claudeSubscriptions, data } = setup(
-      Promise.resolve({ ok: true, data: conversation("claudeCode") }),
-    );
+  it("does not follow codex notifications for a Claude conversation", async () => {
+    const { socket, listeners, data } = setup(Promise.resolve({ ok: true, data: conversation("claudeCode") }));
+    const ws = fakeWs();
 
-    socket.handlers.open(fakeWs(), data);
+    socket.handlers.open(ws, data);
     await Bun.sleep(0);
     expect(listeners.size).toBe(0);
-    expect([...claudeSubscriptions]).toEqual(["thread-1"]);
 
     socket.handlers.close(data, 1000, "");
-    expect(claudeSubscriptions.size).toBe(0);
+    expect(ws.sent).toEqual([]);
   });
 });

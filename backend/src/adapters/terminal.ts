@@ -392,15 +392,3 @@ export async function sendPrompt(
 
   return { ok: true };
 }
-
-export async function interruptPrompt(
-  target: TerminalAttachTarget,
-  paneIndex = 0,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const paneTarget = `${buildExactWindowTarget(target.ownerSessionName, target.windowName)}.${paneIndex}`;
-  const result = await tmuxExec(["tmux", "send-keys", "-t", paneTarget, "C-c"]);
-  if (result.exitCode !== 0) {
-    return { ok: false, error: `send-keys C-c failed${result.stderr ? `: ${result.stderr}` : ""}` };
-  }
-  return { ok: true };
-}

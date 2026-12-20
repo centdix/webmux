@@ -3,7 +3,6 @@ import type { RouteHandler } from "../api-route";
 import type { AgentsUiConversationMessage, AgentsUiWorktreeConversationResponse } from "../domain/agents-ui";
 import { log } from "../lib/log";
 import { AgentsConversationStreamSession } from "../services/agents-ui-stream-service";
-import type { ClaudeConversationStreamService } from "../services/claude-conversation-stream-service";
 import {
   closeWithInternalError,
   sendAgentsWs,
@@ -20,7 +19,6 @@ export interface AgentsSocketDeps {
   prefix: string;
   loadConversation(worktreeId: string): Promise<AgentsConversationLoadResult>;
   codexNotifications: Pick<CodexAppServerClient, "onNotification">;
-  claudeStream: Pick<ClaudeConversationStreamService, "subscribe">;
 }
 
 export interface AgentsSocket {
@@ -64,13 +62,10 @@ export function createAgentsSocket(deps: AgentsSocketDeps): AgentsSocket {
       send: (event) => sendAgentsWs(ws, event),
     });
 
+    // Claude publishes no live events: its transcript is only read from history.
     if (conversation.provider === "claudeCode") {
       stopCodex();
-      const stopClaude = deps.claudeStream.subscribe(conversation.conversationId, streamSession);
-      data.unsubscribe = () => {
-        streamSession.close();
-        stopClaude();
-      };
+      data.unsubscribe = () => streamSession.close();
       return;
     }
 

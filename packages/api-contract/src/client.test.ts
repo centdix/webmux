@@ -72,17 +72,7 @@ describe("createProjectApi", () => {
     expect(projectApiPaths.uploadWorktreeFiles).toBe("/worktrees/:id/upload");
     expect(projectApiPaths.streamTerminal).toBe("/ws/:id");
     expect(projectApiPaths.streamAgentsWorktreeConversation).toBe("/ws/agents/worktrees/:id");
-    expect([
-      projectApiPaths.attachAgentsWorktreeConversation,
-      projectApiPaths.fetchAgentsWorktreeConversationHistory,
-      projectApiPaths.sendAgentsWorktreeConversationMessage,
-      projectApiPaths.interruptAgentsWorktreeConversation,
-    ]).toEqual([
-      "/agents/worktrees/:id/attach",
-      "/agents/worktrees/:id/history",
-      "/agents/worktrees/:id/messages",
-      "/agents/worktrees/:id/interrupt",
-    ]);
+    expect(projectApiPaths.fetchAgentsWorktreeConversationHistory).toBe("/agents/worktrees/:id/history");
   });
 
   it("addresses worktree lifecycle routes by worktree id", async () => {

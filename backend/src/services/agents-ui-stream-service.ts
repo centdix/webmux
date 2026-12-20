@@ -6,7 +6,6 @@ import {
 import type {
   AgentsUiConversationErrorEvent,
   AgentsUiConversationEvent,
-  AgentsUiConversationMessage,
   AgentsUiConversationMessageDeltaEvent,
   AgentsUiConversationMessageUpsertEvent,
   AgentsUiConversationStatusEvent,
@@ -17,18 +16,6 @@ import { buildCodexItemConversationMessages } from "./worktree-conversation-serv
 type AgentsUiConversationMessageDeltaPayload = Omit<AgentsUiConversationMessageDeltaEvent, "revision">;
 type AgentsUiConversationMessageUpsertPayload = Omit<AgentsUiConversationMessageUpsertEvent, "revision">;
 export type AgentsUiConversationStatusPayload = Omit<AgentsUiConversationStatusEvent, "revision">;
-export type AgentsUiConversationMessageDraft = Omit<AgentsUiConversationMessage, "order">;
-export type AgentsUiConversationMessageDeltaLivePayload = Omit<
-  AgentsUiConversationMessageDeltaEvent,
-  "revision" | "order"
->;
-export type AgentsUiConversationMessageUpsertLivePayload = Omit<
-  AgentsUiConversationMessageUpsertEvent,
-  "revision" | "message"
-> & {
-  message: AgentsUiConversationMessageDraft;
-};
-
 function readNotificationParams(raw: unknown): Record<string, unknown> | null {
   return isRecord(raw) ? raw : null;
 }
@@ -268,27 +255,6 @@ export class AgentsConversationStreamSession {
         this.sendMessageUpsert(upsertEvent);
       }
     }
-  }
-
-  handleLiveMessageDelta(event: AgentsUiConversationMessageDeltaLivePayload): void {
-    if (this.closed || event.conversationId !== this.conversationId) return;
-    this.sendMessageDelta({
-      ...event,
-      order: this.reserveOrder(event.itemId, 1),
-    });
-  }
-
-  handleLiveMessageUpsert(event: AgentsUiConversationMessageUpsertLivePayload, orderKey = event.message.id): void {
-    if (this.closed || event.conversationId !== this.conversationId) return;
-    const order = this.reserveOrder(orderKey, 1);
-    this.itemOrders.set(event.message.id, order);
-    this.sendMessageUpsert({
-      ...event,
-      message: {
-        ...event.message,
-        order,
-      },
-    });
   }
 
   handleConversationStatus(event: AgentsUiConversationStatusPayload): void {

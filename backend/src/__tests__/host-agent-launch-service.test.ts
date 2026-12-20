@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProfileConfig } from "../domain/config";
 import type { WorktreeMeta } from "../domain/model";
-import { buildClaudeStreamingLaunchContext } from "../services/claude-streaming-launch-service";
+import { buildHostAgentLaunchContext } from "../services/host-agent-launch-service";
 import { buildWebmuxCliSystemPrompt } from "../services/port-prompt";
 
 const tempDirs: string[] = [];
@@ -34,17 +34,17 @@ function makeProfile(overrides: Partial<ProfileConfig> = {}): ProfileConfig {
   };
 }
 
-describe("buildClaudeStreamingLaunchContext", () => {
+describe("buildHostAgentLaunchContext", () => {
   afterEach(async () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it("matches the managed terminal runtime env for host Claude streams", async () => {
+  it("matches the managed terminal runtime env for host agents", async () => {
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-claude-stream-"));
     tempDirs.push(worktreePath);
     await Bun.write(join(worktreePath, ".env.local"), "DOTENV_ONLY=local-value\n");
 
-    const context = await buildClaudeStreamingLaunchContext({
+    const context = await buildHostAgentLaunchContext({
       meta: makeMeta(),
       profile: makeProfile({
         yolo: true,
@@ -64,16 +64,16 @@ describe("buildClaudeStreamingLaunchContext", () => {
         WEBMUX_AGENT: "claude",
         WEBMUX_RUNTIME: "host",
       },
-      permissionMode: "bypassPermissions",
+      yolo: true,
       systemPrompt: `Ship carefully\n\n${buildWebmuxCliSystemPrompt()}`,
     });
   });
 
-  it("gives chat-mode Claude the webmux port instructions without a profile prompt", async () => {
+  it("gives the agent the webmux port instructions without a profile prompt", async () => {
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-claude-stream-"));
     tempDirs.push(worktreePath);
 
-    const context = await buildClaudeStreamingLaunchContext({
+    const context = await buildHostAgentLaunchContext({
       meta: makeMeta(),
       profile: makeProfile(),
       worktreePath,
@@ -82,8 +82,8 @@ describe("buildClaudeStreamingLaunchContext", () => {
     expect(context?.systemPrompt).toBe(buildWebmuxCliSystemPrompt());
   });
 
-  it("does not build a streaming launch context for non-host runtimes", async () => {
-    const context = await buildClaudeStreamingLaunchContext({
+  it("does not build a launch context for non-host runtimes", async () => {
+    const context = await buildHostAgentLaunchContext({
       meta: makeMeta({ runtime: "docker" }),
       profile: makeProfile({ runtime: "docker", image: "node:22" }),
       worktreePath: "/repo/__worktrees/feature/claude-stream",

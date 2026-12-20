@@ -24,7 +24,6 @@ import { getAgentDefinition } from "./services/agent-registry";
 import { agentsWorktreeNotFoundMessage } from "./services/agents-ui-service";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
 import { ClaudeConversationService } from "./services/claude-conversation-service";
-import { ClaudeConversationStreamService } from "./services/claude-conversation-stream-service";
 import type { DashboardActivityTracker } from "./services/dashboard-activity";
 import { LifecycleError } from "./services/lifecycle-service";
 import { branchMatchesIssue, readAssignedIssues } from "./services/linear-service";
@@ -82,7 +81,6 @@ export interface ProjectContext
   codexAppServerClient: CodexAppServerClient;
   worktreeConversationService: WorktreeConversationService;
   claudeConversationService: ClaudeConversationService;
-  claudeConversationStreamService: ClaudeConversationStreamService;
   acpSessions: AcpSessionService;
 }
 
@@ -138,9 +136,6 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     claudeConversationService: new ClaudeConversationService({
       claude: claudeCliClient,
       git,
-    }),
-    claudeConversationStreamService: new ClaudeConversationStreamService({
-      claude: claudeCliClient,
     }),
     acpSessions,
   };
@@ -410,31 +405,10 @@ export function resolveWorktreeAgentChatSupport(
   });
 }
 
-function withClaudeLiveConversation(
-  ctx: ProjectContext,
-  response: AgentsUiWorktreeConversationResponse,
-): AgentsUiWorktreeConversationResponse {
-  if (response.conversation.provider !== "claudeCode") return response;
-
-  const activeTurnId = ctx.claudeConversationStreamService.activeTurnId(response.conversation.conversationId);
-  if (!activeTurnId) return response;
-
-  return {
-    ...response,
-    conversation: {
-      ...response.conversation,
-      running: true,
-      activeTurnId,
-    },
-  };
-}
-
-/** The worktree's conversation plus any live Claude turn: `attach` starts or resumes the
- *  provider session, `read` only reads its history. */
+/** The worktree's conversation history, read from its Claude or Codex session. */
 export async function loadWorktreeConversation(
   ctx: ProjectContext,
   worktreeId: string,
-  mode: "attach" | "read",
 ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
   const worktree = await findAgentsWorktree(ctx, worktreeId);
   if (!worktree) return err(404, agentsWorktreeNotFoundMessage(worktreeId));
@@ -444,9 +418,5 @@ export async function loadWorktreeConversation(
 
   const service =
     chatSupport.data.provider === "claude" ? ctx.claudeConversationService : ctx.worktreeConversationService;
-  const result =
-    mode === "attach"
-      ? await service.attachWorktreeConversation(worktree)
-      : await service.readWorktreeConversation(worktree);
-  return result.ok ? ok(withClaudeLiveConversation(ctx, result.data)) : result;
+  return await service.readWorktreeConversation(worktree);
 }

@@ -242,10 +242,6 @@ export const SendWorktreePromptResponseSchema = z.object({
   delivery: z.enum(["typed", "started", "steered", "queued"]),
 });
 
-export const AgentsSendMessageRequestSchema = z.object({
-  text: z.string().trim().min(1),
-});
-
 export const PullMainRequestSchema = z.object({
   force: z.boolean().optional(),
   repo: z.string().optional(),
@@ -523,20 +519,6 @@ export const AgentsUiConversationStateSchema = z.object({
 export const AgentsUiWorktreeConversationResponseSchema = z.object({
   worktree: AgentsUiWorktreeSummarySchema,
   conversation: AgentsUiConversationStateSchema,
-});
-
-export const AgentsUiSendMessageResponseSchema = z.object({
-  conversationId: z.string(),
-  turnId: z.string(),
-  running: z.literal(true),
-  streaming: z.boolean(),
-});
-
-export const AgentsUiInterruptResponseSchema = z.object({
-  conversationId: z.string(),
-  turnId: z.string(),
-  interrupted: z.literal(true),
-  streaming: z.boolean(),
 });
 
 export const AgentsUiConversationMessageDeltaEventSchema = z.object({
@@ -847,7 +829,6 @@ export type SetWorktreeProfileResponse = z.infer<typeof SetWorktreeProfileRespon
 export type ToggleEnabledRequest = z.infer<typeof ToggleEnabledRequestSchema>;
 export type SendWorktreePromptRequest = z.infer<typeof SendWorktreePromptRequestSchema>;
 export type SendWorktreePromptResponse = z.infer<typeof SendWorktreePromptResponseSchema>;
-export type AgentsSendMessageRequest = z.infer<typeof AgentsSendMessageRequestSchema>;
 export type PullMainRequest = z.infer<typeof PullMainRequestSchema>;
 export type PullMainResult = z.infer<typeof PullMainResponseSchema>;
 export type ServiceStatus = z.infer<typeof ServiceStatusSchema>;
@@ -899,8 +880,6 @@ export type AgentsUiConversationMessageKind = z.infer<typeof AgentsUiConversatio
 export type AgentsUiConversationMessage = z.infer<typeof AgentsUiConversationMessageSchema>;
 export type AgentsUiConversationState = z.infer<typeof AgentsUiConversationStateSchema>;
 export type AgentsUiWorktreeConversationResponse = z.infer<typeof AgentsUiWorktreeConversationResponseSchema>;
-export type AgentsUiSendMessageResponse = z.infer<typeof AgentsUiSendMessageResponseSchema>;
-export type AgentsUiInterruptResponse = z.infer<typeof AgentsUiInterruptResponseSchema>;
 export type AgentsUiConversationMessageDeltaEvent = z.infer<typeof AgentsUiConversationMessageDeltaEventSchema>;
 export type AgentsUiConversationMessageUpsertEvent = z.infer<typeof AgentsUiConversationMessageUpsertEventSchema>;
 export type AgentsUiConversationStatusEvent = z.infer<typeof AgentsUiConversationStatusEventSchema>;

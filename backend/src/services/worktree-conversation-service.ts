@@ -13,7 +13,6 @@ import type {
   CodexAppServerPatchApplyStatus,
   CodexAppServerPersonality,
   CodexAppServerReasoningItem,
-  CodexAppServerReasoningSummary,
   CodexAppServerSandboxMode,
   CodexAppServerThread,
   CodexAppServerThreadItem,
@@ -27,8 +26,6 @@ import type { ProfileConfig } from "../domain/config";
 import type {
   AgentsUiConversationMessage,
   AgentsUiConversationState,
-  AgentsUiInterruptResponse,
-  AgentsUiSendMessageResponse,
   AgentsUiWorktreeConversationResponse,
 } from "../domain/agents-ui";
 import type {
@@ -57,7 +54,7 @@ export interface ResolveCodexAppServerLaunchContextInput {
 export interface WorktreeConversationServiceDependencies {
   appServer: Pick<
     import("../adapters/codex-app-server").CodexAppServerGateway,
-    "configRead" | "threadList" | "threadRead" | "threadResume" | "threadStart" | "turnStart" | "turnInterrupt"
+    "threadList" | "threadRead" | "threadResume"
   >;
   git: Pick<GitGateway, "resolveWorktreeGitDir">;
   resolveLaunchContext: (
@@ -154,12 +151,6 @@ function isDynamicToolCallItem(item: CodexAppServerThreadItem): item is CodexApp
 
 function isWebSearchItem(item: CodexAppServerThreadItem): item is CodexAppServerWebSearchItem {
   return item.type === "webSearch";
-}
-
-const CODEX_REASONING_SUMMARIES: readonly CodexAppServerReasoningSummary[] = ["auto", "concise", "detailed", "none"];
-
-function isCodexReasoningSummary(value: string | null | undefined): value is CodexAppServerReasoningSummary {
-  return CODEX_REASONING_SUMMARIES.some((summary) => summary === value);
 }
 
 function isReasoningItem(item: CodexAppServerThreadItem): item is CodexAppServerReasoningItem {
@@ -657,82 +648,17 @@ export class WorktreeConversationService {
     this.writeMeta = deps.writeMeta ?? writeWorktreeMeta;
   }
 
-  async attachWorktreeConversation(
-    worktree: WorktreeSnapshot,
-  ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
-    return await this.withResolvedConversation(worktree, true, async ({ conversationMeta, thread }) => {
-      const sessionMessages = await this.readSessionMessages(thread);
-      return ok(toWorktreeConversationResponse(worktree, conversationMeta, thread, sessionMessages));
-    });
-  }
-
   async readWorktreeConversation(
     worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
-    return await this.withResolvedConversation(worktree, false, async ({ conversationMeta, thread }) => {
+    return await this.withResolvedConversation(worktree, async ({ conversationMeta, thread }) => {
       const sessionMessages = await this.readSessionMessages(thread);
       return ok(toWorktreeConversationResponse(worktree, conversationMeta, thread, sessionMessages));
-    });
-  }
-
-  async sendWorktreeConversationMessage(
-    worktree: WorktreeSnapshot,
-    text: string,
-  ): Promise<WorktreeConversationResult<AgentsUiSendMessageResponse>> {
-    return await this.withResolvedConversation(worktree, true, async ({ thread, launchContext }) => {
-      const started = await this.deps.appServer.turnStart({
-        threadId: thread.id,
-        cwd: worktree.path,
-        approvalPolicy: launchContext.approvalPolicy,
-        summary: await this.resolveReasoningSummary(worktree.path),
-        input: [{ type: "text", text }],
-      });
-      return ok({
-        conversationId: thread.id,
-        turnId: started.turn.id,
-        running: true,
-        streaming: true,
-      });
-    });
-  }
-
-  // turn/start's summary overrides the user's config, and model catalogues can default it to "none".
-  private async resolveReasoningSummary(cwd: string): Promise<CodexAppServerReasoningSummary> {
-    try {
-      const { config } = await this.deps.appServer.configRead({ cwd });
-      return isCodexReasoningSummary(config.model_reasoning_summary) ? config.model_reasoning_summary : "auto";
-    } catch (error) {
-      log.warn(`[agents] codex config/read failed, using reasoning summary "auto" cwd=${cwd} error=${String(error)}`);
-      return "auto";
-    }
-  }
-
-  async interruptWorktreeConversation(
-    worktree: WorktreeSnapshot,
-  ): Promise<WorktreeConversationResult<AgentsUiInterruptResponse>> {
-    return await this.withResolvedConversation(worktree, false, async ({ thread }) => {
-      const conversation = buildConversationState(thread);
-      const turnId = conversation.activeTurnId;
-      if (!turnId) {
-        return err(409, "No active Codex turn to interrupt");
-      }
-
-      await this.deps.appServer.turnInterrupt({
-        threadId: thread.id,
-        turnId,
-      });
-      return ok({
-        conversationId: thread.id,
-        turnId,
-        interrupted: true,
-        streaming: true,
-      });
     });
   }
 
   private async withResolvedConversation<T>(
     worktree: WorktreeSnapshot,
-    allowCreate: boolean,
     fn: (resolved: ResolvedConversation) => Promise<WorktreeConversationResult<T>>,
   ): Promise<WorktreeConversationResult<T>> {
     if (!isCodexWorktree(worktree)) {
@@ -740,7 +666,7 @@ export class WorktreeConversationService {
     }
 
     try {
-      const resolved = await this.resolveConversation(worktree, allowCreate);
+      const resolved = await this.resolveConversation(worktree);
       if (!resolved.ok) return resolved;
       return await fn(resolved.data);
     } catch (error) {
@@ -751,7 +677,6 @@ export class WorktreeConversationService {
 
   private async resolveConversation(
     worktree: WorktreeSnapshot,
-    allowCreate: boolean,
   ): Promise<WorktreeConversationResult<ResolvedConversation>> {
     const gitDir = await this.deps.git.resolveWorktreeGitDir(worktree.path);
     const meta = await this.readMeta(gitDir);
@@ -764,7 +689,7 @@ export class WorktreeConversationService {
     const launchContext = launchContextResult.data;
 
     const now = this.now();
-    const thread = await this.resolveThread(meta, worktree.path, allowCreate, launchContext);
+    const thread = await this.resolveThread(meta, worktree.path, launchContext);
     if (!thread) {
       return err(404, "No Codex thread could be resolved for this worktree");
     }
@@ -796,38 +721,26 @@ export class WorktreeConversationService {
   private async resolveThread(
     meta: WorktreeMeta,
     cwd: string,
-    allowCreate: boolean,
     launchContext: CodexAppServerLaunchContext,
   ): Promise<CodexAppServerThread | null> {
     const savedThreadId = isCodexConversationMeta(meta.conversation) ? meta.conversation.threadId : null;
     if (savedThreadId) {
       const savedThread = await this.tryLoadThread(savedThreadId, cwd, launchContext);
       if (savedThread) return savedThread;
-      log.warn(`[agents] saved codex thread missing, starting fresh conversation cwd=${cwd} threadId=${savedThreadId}`);
-    } else {
-      const discoveredThread = selectDiscoveredThread(
-        (
-          await this.deps.appServer.threadList({
-            cwd,
-            limit: 20,
-            sortKey: "updated_at",
-          })
-        ).data,
-      );
-      if (discoveredThread) {
-        return await this.ensureThreadLoaded(discoveredThread.id, cwd, launchContext);
-      }
+      log.warn(`[agents] saved codex thread missing cwd=${cwd} threadId=${savedThreadId}`);
+      return null;
     }
 
-    if (!allowCreate) return null;
-
-    const started = await this.deps.appServer.threadStart({
-      cwd,
-      approvalPolicy: launchContext.approvalPolicy,
-      personality: launchContext.personality,
-      sandbox: launchContext.sandbox,
-    });
-    return started.thread;
+    const discoveredThread = selectDiscoveredThread(
+      (
+        await this.deps.appServer.threadList({
+          cwd,
+          limit: 20,
+          sortKey: "updated_at",
+        })
+      ).data,
+    );
+    return discoveredThread ? await this.ensureThreadLoaded(discoveredThread.id, cwd, launchContext) : null;
   }
 
   private async tryLoadThread(
