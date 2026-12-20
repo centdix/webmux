@@ -1,4 +1,3 @@
-import type { AgentMode } from "@webmux/api-contract";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isAgentKind } from "../agents";
@@ -18,7 +17,6 @@ import type {
   PaneTemplate,
   ProfileConfig,
   ProjectConfig,
-  WorkspaceConfig,
 } from "../domain/config";
 
 export type { LinkedRepoConfig, MountSpec, PaneTemplate, ProfileConfig, ProjectConfig };
