@@ -254,6 +254,21 @@ export const CiCheckSchema = z.object({
   runId: z.number().nullable(),
 });
 
+export const PrStackLayerSchema = z.object({
+  branch: z.string(),
+  number: z.number(),
+  url: z.string(),
+  state: z.enum(["open", "closed", "merged"]),
+  isDraft: z.boolean(),
+  reviewDecision: z.enum(["none", "approved", "changes_requested", "review_required"]),
+  ciStatus: z.enum(["none", "pending", "success", "failed"]),
+});
+
+export const PrStackSchema = z.object({
+  number: z.number(),
+  layers: z.array(PrStackLayerSchema),
+});
+
 export const PrEntrySchema = z.object({
   repo: z.string(),
   number: z.number(),
@@ -265,6 +280,7 @@ export const PrEntrySchema = z.object({
   ciStatus: z.enum(["none", "pending", "success", "failed"]),
   ciChecks: z.array(CiCheckSchema),
   comments: z.array(PrCommentSchema),
+  stack: PrStackSchema.optional(),
 });
 
 export const LinearIssueLabelSchema = z.object({
@@ -671,6 +687,8 @@ export type ServiceStatus = z.infer<typeof ServiceStatusSchema>;
 export type PrComment = z.infer<typeof PrCommentSchema>;
 export type CiCheck = z.infer<typeof CiCheckSchema>;
 export type PrEntry = z.infer<typeof PrEntrySchema>;
+export type PrStack = z.infer<typeof PrStackSchema>;
+export type PrStackLayer = z.infer<typeof PrStackLayerSchema>;
 export type LinearIssueLabel = z.infer<typeof LinearIssueLabelSchema>;
 export type LinearIssueState = z.infer<typeof LinearIssueStateSchema>;
 export type LinkedLinearIssue = z.infer<typeof LinkedLinearIssueSchema>;

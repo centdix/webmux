@@ -42,7 +42,10 @@ export function attentionLabel(attention: Attention, worktree: WorktreeInfo): st
 /** What a worktree's PR asks of you, most urgent first. */
 export type PrState = "open" | "draft" | "merged" | "closed";
 
-export function prStateOf(pr: PrEntry): PrState {
+/** A PR or a gh stack layer: `repo` is absent on a layer (always the project repo). */
+export type PrMarkSubject = Pick<PrEntry, "number" | "state" | "isDraft"> & { repo?: string };
+
+export function prStateOf(pr: Pick<PrEntry, "state" | "isDraft">): PrState {
   if (pr.state === "merged") return "merged";
   if (pr.state === "closed") return "closed";
   return pr.isDraft ? "draft" : "open";
@@ -57,7 +60,7 @@ export const PR_STATE_TEXT_CLASS: Record<PrState, string> = {
 
 const PR_STATE_TEXT: Record<PrState, string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
 
-export function prStateLabel(pr: PrEntry): string {
+export function prStateLabel(pr: PrMarkSubject): string {
   return `#${pr.number}${pr.repo ? ` (${pr.repo})` : ""} · ${PR_STATE_TEXT[prStateOf(pr)]}`;
 }
 

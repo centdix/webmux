@@ -1,11 +1,11 @@
 import { chmod, mkdir } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { AGENT_ADAPTERS } from "../agents";
 import { claudeSettingsPath } from "../agents/claude";
 import { codexHooksPath } from "../agents/codex";
 import { opencodePluginPath } from "../agents/opencode";
 import { piExtensionPath } from "../agents/pi";
-import { getWorktreeStoragePaths } from "./fs";
+import { getWorktreeStoragePaths, resolveGitCommonDir } from "./fs";
 
 function buildAgentCtlScript(): string {
   return `#!/usr/bin/env python3
@@ -233,16 +233,6 @@ export interface AgentRuntimeArtifacts {
   codexHooksPath: string;
   opencodePluginPath: string;
   piExtensionPath: string;
-}
-
-async function resolveGitCommonDir(gitDir: string): Promise<string> {
-  try {
-    const commonDir = (await Bun.file(join(gitDir, "commondir")).text()).trim();
-    if (!commonDir) return gitDir;
-    return commonDir.startsWith("/") ? commonDir : resolve(gitDir, commonDir);
-  } catch {
-    return gitDir;
-  }
 }
 
 async function ensureGeneratedArtifactsIgnored(gitDir: string): Promise<void> {

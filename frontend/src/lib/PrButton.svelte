@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StackMenu from "./StackMenu.svelte";
   import type { PrEntry } from "./types";
   import { topBarFrameClass, topBarSegmentClass } from "./TopBarButton.svelte";
   import { ciStatusDotClass, isApprovedPr, isChangesRequestedPr, isDraftPr, prLabel } from "./utils";
@@ -28,6 +29,19 @@
           : "text-success",
   );
   let segment = $derived(`${topBarSegmentClass(mobile)} border-l border-edge/70`);
+
+  let stackPosition = $derived(pr.stack ? pr.stack.layers.findIndex((layer) => layer.number === pr.number) + 1 : 0);
+  let stackMenu = $state<{ x: number; y: number; trigger: HTMLElement } | null>(null);
+  const MENU_GAP_PX = 4;
+
+  function toggleStackMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
+    if (stackMenu) {
+      stackMenu = null;
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    stackMenu = { x: rect.left, y: rect.bottom + MENU_GAP_PX, trigger: event.currentTarget };
+  }
 </script>
 
 <div class="{topBarFrameClass(mobile, true)} overflow-hidden">
@@ -142,4 +156,47 @@
       <span class="text-[11px] font-semibold">{pr.comments.length}</span>
     </button>
   {/if}
+
+  {#if pr.stack && stackPosition > 0}
+    <button
+      type="button"
+      class="{segment} text-[11px] font-semibold {stackMenu ? 'bg-hover text-primary' : 'text-accent'}"
+      title="Show the PR stack"
+      aria-label={`Show the stack of ${prLabel(pr)}`}
+      aria-haspopup="menu"
+      aria-expanded={stackMenu !== null}
+      onclick={toggleStackMenu}
+    >
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 3 3 8l9 5 9-5-9-5z" /><path d="m3 13 9 5 9-5" />
+      </svg>
+      {stackPosition}/{pr.stack.layers.length}
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.5"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+  {/if}
 </div>
+
+{#if pr.stack && stackMenu}
+  <StackMenu stack={pr.stack} current={pr.number} {...stackMenu} onclose={() => (stackMenu = null)} />
+{/if}
