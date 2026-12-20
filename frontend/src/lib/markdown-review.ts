@@ -1,5 +1,5 @@
 import { stripTerminalControls } from "./promptUtils";
-import type { MarkdownAnchor } from "./types";
+import type { MarkdownAnchor, MarkdownComment, MarkdownReviewEntry } from "./types";
 
 /** A rendered document's text, blocks separated by `\n`, with where each heading starts. */
 export interface DocText {
@@ -73,6 +73,51 @@ export function locateAnchor(doc: DocText, anchor: MarkdownAnchor): TextSpan | n
     }
   }
   return best === null || tied ? null : { start: best, end: best + quote.length };
+}
+
+/** Comments numbered in document order; those whose passage can't be found come last. */
+export function orderReviewEntries(
+  comments: MarkdownComment[],
+  spans: Map<string, TextSpan | null>,
+): MarkdownReviewEntry[] {
+  const placed = comments
+    .filter((comment) => spans.get(comment.id))
+    .sort((a, b) => (spans.get(a.id)?.start ?? 0) - (spans.get(b.id)?.start ?? 0));
+  const changed = comments.filter((comment) => !spans.get(comment.id));
+  return [...placed, ...changed].map((comment, i) => ({ comment, number: i + 1, changed: !spans.get(comment.id) }));
+}
+
+/** The comments whose passage covers a position of the text. */
+export function commentsAt(
+  entries: MarkdownReviewEntry[],
+  spans: Map<string, TextSpan | null>,
+  offset: number,
+): string[] {
+  return entries
+    .filter(({ comment }) => {
+      const span = spans.get(comment.id);
+      return span && span.start <= offset && offset < span.end;
+    })
+    .map(({ comment }) => comment.id);
+}
+
+export interface MarkerGroup {
+  ids: string[];
+  numbers: number[];
+  top: number;
+}
+
+/** Markers sorted top to bottom; markers closer than `gap` to the previous one join its group. */
+export function groupMarkers(markers: Array<{ id: string; number: number; top: number }>, gap: number): MarkerGroup[] {
+  const groups: MarkerGroup[] = [];
+  for (const marker of [...markers].sort((a, b) => a.top - b.top)) {
+    const last = groups.at(-1);
+    if (last && marker.top - last.top < gap) {
+      last.ids.push(marker.id);
+      last.numbers.push(marker.number);
+    } else groups.push({ ids: [marker.id], numbers: [marker.number], top: marker.top });
+  }
+  return groups;
 }
 
 export interface ReviewPromptComment {

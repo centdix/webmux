@@ -5,7 +5,7 @@
   import { errorMessage, makeIdeUrl } from "./utils";
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
-  import MarkdownView from "./MarkdownView.svelte";
+  import MarkdownReview from "./MarkdownReview.svelte";
   import { createCopyFeedback } from "./copyFeedback.svelte";
 
   const POLL_INTERVAL_MS = 2_000;
@@ -84,7 +84,7 @@
       <div class="text-sm text-danger py-8 px-4 text-center">{error}</div>
     {:else if content !== null}
       {#if current.kind === "markdown"}
-        <MarkdownView source={content} class="overflow-auto h-full px-6 py-4" testid="artifact-markdown" />
+        <MarkdownReview {project} {worktreeId} artifact={current} source={content} />
       {:else if current.kind === "html"}
         <iframe
           title={current.title}

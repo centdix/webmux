@@ -168,6 +168,14 @@ export interface MarkdownReview {
   instruction: string;
 }
 
+/** A review comment as listed and numbered: in document order, those whose passage changed last. */
+export interface MarkdownReviewEntry {
+  comment: MarkdownComment;
+  number: number;
+  /** The passage can no longer be found in the document. */
+  changed: boolean;
+}
+
 export interface ArtifactViewerProps {
   project: string;
   worktreeId: string;
