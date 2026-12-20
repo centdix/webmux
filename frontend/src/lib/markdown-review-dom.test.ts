@@ -69,6 +69,22 @@ describe("rangeToSpan and spanToRange", () => {
     expect(index.text.slice(span.start, span.end)).toBe("Some bold text and a link.");
   });
 
+  it("clamps a selection that ends past the document, as a triple click on the last block does", () => {
+    const root = mount(SAMPLE);
+    const after = document.createElement("div");
+    after.textContent = "controls";
+    document.body.append(after);
+    const index = buildDocIndex(root);
+    const range = document.createRange();
+    const code = root.querySelector("code");
+    if (!code?.firstChild) throw new Error("fixture");
+    range.setStart(code.firstChild, 0);
+    range.setEnd(after, 0);
+    const span = rangeToSpan(index, root, range);
+    if (!span) throw new Error("no span");
+    expect(index.text.slice(span.start, span.end)).toBe("if (x) {\n    run();\n}");
+  });
+
   it("rejects selections outside the document and blank ones", () => {
     const root = mount(SAMPLE);
     const outside = document.createElement("p");

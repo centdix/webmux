@@ -49,26 +49,21 @@ export function createAnchor(doc: DocText, span: TextSpan): MarkdownAnchor {
   }
 }
 
-/** Where the anchor's quote is now. The quote must match exactly; when it occurs more than once,
- *  the one occurrence that best fits the context and heading wins. Null when the quote is gone or
- *  when occurrences tie: no guessing. */
+/** Where the anchor's quote is now. The quote must match exactly, with the text right before or
+ *  right after it unchanged: a quote that only survives elsewhere is not the same passage. Among
+ *  such occurrences the one that also keeps the other side or the heading wins. Null when no
+ *  occurrence qualifies or the best ones tie: no guessing. */
 export function locateAnchor(doc: DocText, anchor: MarkdownAnchor): TextSpan | null {
   const { text } = doc;
   const { quote, prefix, suffix } = anchor;
-  const starts: number[] = [];
-  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) starts.push(at);
-  if (starts.length === 0) return null;
-  if (starts.length === 1) return { start: starts[0], end: starts[0] + quote.length };
-
   let best: number | null = null;
   let bestScore = 0;
   let tied = false;
-  for (const start of starts) {
-    const end = start + quote.length;
-    const score =
-      Number(start >= prefix.length && text.startsWith(prefix, start - prefix.length)) +
-      Number(text.startsWith(suffix, end)) +
-      Number(headingAt(doc, start) === anchor.heading);
+  for (let start = text.indexOf(quote); start !== -1; start = text.indexOf(quote, start + 1)) {
+    const prefixKept = start >= prefix.length && text.startsWith(prefix, start - prefix.length);
+    const suffixKept = text.startsWith(suffix, start + quote.length);
+    if (!prefixKept && !suffixKept) continue;
+    const score = Number(prefixKept) + Number(suffixKept) + Number(headingAt(doc, start) === anchor.heading);
     if (score > bestScore) {
       best = start;
       bestScore = score;

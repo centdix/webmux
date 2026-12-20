@@ -67,11 +67,16 @@ function pointToOffset(index: DocIndex, container: Node, offset: number, side: "
 }
 
 /** The selected span of the indexed text, trimmed; null when it holds nothing but whitespace or
- *  reaches outside `root`. */
+ *  lies wholly outside `root`. */
 export function rangeToSpan(index: DocIndex, root: Element, range: Range): TextSpan | null {
-  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
-  const start = pointToOffset(index, range.startContainer, range.startOffset, "start");
-  const end = pointToOffset(index, range.endContainer, range.endOffset, "end");
+  const whole = root.ownerDocument.createRange();
+  whole.selectNodeContents(root);
+  // An end past the document (a triple click ends at the next block) clamps to its edge.
+  const startSide = whole.comparePoint(range.startContainer, range.startOffset);
+  const endSide = whole.comparePoint(range.endContainer, range.endOffset);
+  if (startSide > 0 || endSide < 0) return null;
+  const start = startSide < 0 ? 0 : pointToOffset(index, range.startContainer, range.startOffset, "start");
+  const end = endSide > 0 ? index.text.length : pointToOffset(index, range.endContainer, range.endOffset, "end");
   return trimSpan(index.text, { start, end });
 }
 

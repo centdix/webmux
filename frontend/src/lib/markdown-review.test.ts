@@ -47,9 +47,23 @@ describe("locateAnchor", () => {
     expect(locateAnchor(doc("Keep this."), anchor)).toBeNull();
   });
 
+  it("does not move a comment to another copy of the passage once its own is gone", () => {
+    const before = doc("A\nTODO fix\nB\nTODO fix", ["A", "B"]);
+    const anchor = createAnchor(before, spanOf(before.text, "TODO fix"));
+    expect(locateAnchor(doc("A\ndone\nB\nTODO fix", ["A", "B"]), anchor)).toBeNull();
+    const three = doc("A\nsame\nsame\nsame\nB", ["A", "B"]);
+    const middle = createAnchor(three, spanOf(three.text, "same", 7));
+    expect(locateAnchor(doc("A\nsame\nother\nB", ["A", "B"]), middle)).toBeNull();
+  });
+
+  it("flags a passage whose surroundings were both rewritten", () => {
+    const anchor = createAnchor(doc("Before. Quote here. After."), spanOf("Before. Quote here. After.", "Quote here."));
+    expect(locateAnchor(doc("Changed. Quote here. Different."), anchor)).toBeNull();
+  });
+
   it("refuses to guess between equally good matches", () => {
-    const anchor: MarkdownAnchor = { quote: "same", prefix: "gone ", suffix: " gone", heading: null };
-    expect(locateAnchor(doc("same\nsame"), anchor)).toBeNull();
+    const anchor: MarkdownAnchor = { quote: "same", prefix: "", suffix: "\n", heading: null };
+    expect(locateAnchor(doc("same\nsame\n"), anchor)).toBeNull();
   });
 
   it("matches multiline and Unicode quotes", () => {
