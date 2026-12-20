@@ -15,6 +15,7 @@
   import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
   import MobileChatSurface from "./lib/MobileChatSurface.svelte";
   import AgentChatWorkspace from "./lib/AgentChatWorkspace.svelte";
+  import ResizeHandle from "./lib/ResizeHandle.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
   import WorktreeProfileDialog from "./lib/WorktreeProfileDialog.svelte";
   import ProjectActionsMenu from "./lib/ProjectActionsMenu.svelte";
@@ -51,7 +52,6 @@
     applyTheme,
     loadSavedSidebarWidth,
     saveSidebarWidth,
-    clampSidebarWidth,
     isTextEntryTarget,
     MIN_SIDEBAR_WIDTH,
     MAX_SIDEBAR_WIDTH,
@@ -369,42 +369,8 @@
     if (initialToast) showToast(initialToast);
   });
 
-  // Sidebar resize
-  const SIDEBAR_KEYBOARD_STEP = 10;
   let sidebarWidth = $state(loadSavedSidebarWidth());
-  let isResizingSidebar = $state(false);
 
-  function handleResizeStart(e: PointerEvent) {
-    e.preventDefault();
-    isResizingSidebar = true;
-    const startX = e.clientX;
-    const startWidth = sidebarWidth;
-
-    function onPointerMove(ev: PointerEvent) {
-      sidebarWidth = clampSidebarWidth(startWidth + ev.clientX - startX);
-    }
-
-    function onPointerUp() {
-      isResizingSidebar = false;
-      saveSidebarWidth(sidebarWidth);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    }
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-  }
-
-  function handleResizeKeydown(e: KeyboardEvent) {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      const delta = e.key === "ArrowRight" ? SIDEBAR_KEYBOARD_STEP : -SIDEBAR_KEYBOARD_STEP;
-      sidebarWidth = clampSidebarWidth(sidebarWidth + delta);
-      saveSidebarWidth(sidebarWidth);
-    }
-  }
-
-  // Mobile state
   let isMobile = $state(false);
   let sidebarOpen = $state(false);
   let activePane = $state(0);
@@ -890,10 +856,7 @@
   });
 </script>
 
-<div
-  class="flex h-dvh bg-surface text-primary {isResizingSidebar ? 'select-none' : ''}"
-  style={isResizingSidebar ? "cursor: col-resize" : ""}
->
+<div class="flex h-dvh bg-surface text-primary">
   <!-- Sidebar: fixed overlay on mobile, static on desktop -->
   {#if !isMobile || sidebarOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1009,20 +972,14 @@
       </div>
     </aside>
     {#if !isMobile}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (focusable ARIA separator used for keyboard-resizable sidebar) -->
-      <div
-        class="w-1 shrink-0 cursor-col-resize hover:bg-accent/50 transition-colors"
-        class:bg-accent={isResizingSidebar}
-        onpointerdown={handleResizeStart}
-        onkeydown={handleResizeKeydown}
-        role="separator"
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        aria-valuenow={sidebarWidth}
-        aria-valuemin={MIN_SIDEBAR_WIDTH}
-        aria-valuemax={MAX_SIDEBAR_WIDTH}
-        tabindex="0"
-      ></div>
+      <ResizeHandle
+        bind:width={sidebarWidth}
+        min={MIN_SIDEBAR_WIDTH}
+        max={MAX_SIDEBAR_WIDTH}
+        direction={1}
+        label="Resize sidebar"
+        oncommit={saveSidebarWidth}
+      />
     {/if}
   {/if}
 
