@@ -49,22 +49,6 @@ export interface WorktreeTab {
   createdAt: string;
 }
 
-export type WorktreeSource = "ui" | "oneshot";
-
-/** Per-worktree oneshot watch state. Persisted on disk; the server-side watcher
- *  reads it to decide when to auto-close. Presence of this
- *  field is the "armed" signal — any browser-originated interaction clears it. */
-export interface OneshotMeta {
-  autoCloseOnDone: boolean;
-}
-
-/** How the latest oneshot run ended, decided by the oneshot watcher (or a user
- *  interaction that disarmed it). Persisted so it survives restarts. */
-export type OneshotOutcome =
-  | { kind: "agentFinished"; agentStatus: "idle" | "stopped" | "error" | "closed"; prOpened: boolean }
-  | { kind: "sessionClosed" }
-  | { kind: "userTookOver" };
-
 export interface WorktreeMeta {
   schemaVersion: number;
   worktreeId: string;
@@ -76,9 +60,6 @@ export interface WorktreeMeta {
   agent: AgentId;
   runtime: RuntimeKind;
   startupEnvValues: Record<string, string>;
-  source?: WorktreeSource;
-  oneshot?: OneshotMeta;
-  oneshotOutcome?: OneshotOutcome;
   conversation?: WorktreeConversationMeta | null;
   agentTerminalStale?: boolean;
   /** Agent-pane tabs. `tabs[0]` is always the root. Absent on worktrees created
@@ -236,7 +217,6 @@ export interface CreatingWorktreeState {
   profile: string | null;
   agentName: AgentId | null;
   phase: ResolvedWorktreeCreationPhase;
-  source: WorktreeSource;
 }
 
 /** A creation whose branch is still being named: it has no branch or path yet. */
@@ -245,7 +225,6 @@ export interface PendingWorktreeCreationState {
   profile: string;
   agentName: AgentId;
   phase: "naming_branch";
-  source: WorktreeSource;
 }
 
 export interface PendingCreationSnapshot {
@@ -254,7 +233,6 @@ export interface PendingCreationSnapshot {
   agentName: AgentId;
   agentLabel: string | null;
   phase: "naming_branch";
-  source: WorktreeSource;
 }
 
 export interface WorktreeCreationSnapshot {
@@ -269,9 +247,6 @@ export interface ManagedWorktreeRuntimeState {
   path: string;
   profile: string | null;
   agentName: AgentId | null;
-  source: WorktreeSource;
-  oneshot: OneshotMeta | null;
-  oneshotOutcome: OneshotOutcome | null;
   agentTerminalStale: boolean;
   tabs: WorktreeTab[];
   activeTabId: string | null;
@@ -315,9 +290,6 @@ export interface WorktreeSnapshot {
   prs: PrEntry[];
   linearIssue: LinkedLinearIssue | null;
   creation: WorktreeCreationSnapshot | null;
-  source: WorktreeSource;
-  oneshot: OneshotMeta | null;
-  oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
   /** null when the worktree cannot chat over ACP at all. */

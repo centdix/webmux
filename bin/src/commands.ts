@@ -244,7 +244,7 @@ export const COMMANDS = [
     description: [
       "Prints one `key<TAB>value` line per field: id, branch, label, status,",
       "mux (true while the tmux session is open), path, baseBranch, profile, agentName, agentMode,",
-      "dirty, unpushed, archived, oneshotOutcome (kind [agentStatus prOpened]). Then one",
+      "dirty, unpushed, archived. Then one",
       "line per entry of prs (number state url), services (name port running),",
       "ports (label port keep running) and artifacts (id kind title path exists).",
       "An empty value prints as -.",
@@ -347,7 +347,7 @@ export const COMMANDS = [
     usage: ["webmux mode <worktree> [chat|terminal] [--interrupt]"],
     description: [
       "Without a mode, prints the current one (null in JSON when chat is not available). Chat",
-      "mode (host profile, an agent with chat support, no armed oneshot) drives the agent",
+      "mode (host profile, an agent with chat support) drives the agent",
       "from the dashboard chat and has no agent pane; terminal mode runs its TUI in the tmux",
       "window.",
       "Both use the same session, so switching keeps the conversation.",

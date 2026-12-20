@@ -14,9 +14,7 @@ import type { AgentId, RuntimeKind } from "../domain/config";
 import {
   WORKTREE_META_SCHEMA_VERSION,
   type ControlEnvMap,
-  type OneshotMeta,
   type WorktreeMeta,
-  type WorktreeSource,
   type WorktreeStoragePaths,
 } from "../domain/model";
 import { ensureSessionLayout, type SessionLayoutPlan } from "./session-service";
@@ -37,8 +35,6 @@ export interface InitializeManagedWorktreeOptions {
   controlToken?: string;
   now?: () => Date;
   worktreeId?: string;
-  source?: WorktreeSource;
-  oneshot?: OneshotMeta;
   agentMode?: AgentMode;
 }
 
@@ -66,8 +62,6 @@ export interface CreateManagedWorktreeOptions {
   now?: () => Date;
   worktreeId?: string;
   deleteBranchOnRollback?: boolean;
-  source?: WorktreeSource;
-  oneshot?: OneshotMeta;
   agentMode?: AgentMode;
   sessionLayoutPlan?: SessionLayoutPlan;
   sessionLayoutPlanBuilder?: (initialized: InitializeManagedWorktreeResult) => SessionLayoutPlan;
@@ -158,8 +152,6 @@ export async function initializeManagedWorktree(
     agent: opts.agent,
     runtime: opts.runtime,
     startupEnvValues: { ...(opts.startupEnvValues ?? {}) },
-    ...(opts.source ? { source: opts.source } : {}),
-    ...(opts.oneshot ? { oneshot: opts.oneshot } : {}),
     ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
   };
 
@@ -235,8 +227,6 @@ export async function createManagedWorktree(
       controlToken: opts.controlToken,
       now: opts.now,
       worktreeId: opts.worktreeId,
-      ...(opts.source ? { source: opts.source } : {}),
-      ...(opts.oneshot ? { oneshot: opts.oneshot } : {}),
       ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
     });
 

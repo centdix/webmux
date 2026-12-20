@@ -4,12 +4,10 @@ import type {
   AppNotification,
   IdeKind,
   LinkedLinearIssue,
-  OneshotConfig,
   PendingWorktreeCreation,
   PrEntry,
   ServiceStatus,
   WorktreeCreationPhase,
-  WorktreeSource,
   WorktreeArtifact,
   WorktreeTab,
 } from "@webmux/api-contract";
@@ -67,7 +65,6 @@ export type {
   LinkedLinearIssue,
   LinkedRepoInfo,
   NotificationDismissal,
-  OneshotConfig,
   FromLinearInput,
   IdeKind,
   PrComment,
@@ -91,7 +88,6 @@ export type {
   WorktreeCreateMode,
   WorktreeDiffResponse,
   WorktreeListResponse,
-  WorktreeSource,
   WorktreeTab,
   ArtifactKind,
   WorktreeArtifact,
@@ -213,7 +209,7 @@ export interface WorktreeInfo extends WorktreeRef {
   agentName: AgentId | null;
   agentLabel: string | null;
   agentTerminalStale: boolean;
-  /** null when the worktree cannot chat over ACP (flag off, Docker, agent without ACP, armed oneshot). */
+  /** null when the worktree cannot chat over ACP (flag off, Docker, agent without ACP). */
   agentMode: AgentMode | null;
   /** In chat mode, the agent waits for an approval or an answer. */
   agentWaiting: boolean;
@@ -223,8 +219,6 @@ export interface WorktreeInfo extends WorktreeRef {
   linearIssue: LinkedLinearIssue | null;
   creating: boolean;
   creationPhase: WorktreeCreationPhase | null;
-  source: WorktreeSource;
-  oneshot: OneshotConfig | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
 }

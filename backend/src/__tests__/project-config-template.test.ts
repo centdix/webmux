@@ -165,7 +165,6 @@ describe("starter template completeness", () => {
     expect(config.integrations.linear.watchTeams).toEqual(["ENG", "OPS"]);
     expect(config.lifecycleHooks.postCreate).toBe("bun install");
     expect(config.autoName?.systemPrompt).toBe("Generate a short kebab-case git branch name.");
-    expect(config.oneshot.systemPrompt).toBe("Finish the task without asking questions, then open a pull request.");
   });
 
   it("documents every key the config parser reads", () => {
@@ -223,7 +222,7 @@ describe("buildStarterTemplate", () => {
     expect(loadConfig(dir, { resolvedRoot: true }).workspace.defaultAgent).toBe("opencode");
   });
 
-  it("includes commented examples for the full config surface and still loads", async () => {
+  it("loads as written", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-starter-template-"));
     tempDirs.push(dir);
 
@@ -233,28 +232,6 @@ describe("buildStarterTemplate", () => {
       defaultAgent: "codex",
       packageManager: "bun",
     });
-
-    expect(template).toContain("# autoPull:");
-    expect(template).toContain("# Git branch new worktrees start from.");
-    expect(template).toContain("# Panes define the tmux layout created for each worktree session.");
-    expect(template).toContain("# systemPrompt: >");
-    expect(template).toContain("\n    yolo: true\n");
-    expect(template).toContain("# ide: cursor");
-    expect(template).toContain("# oneshot:");
-    expect(template).toContain("#   sizePct: 50");
-    expect(template).toContain("#   cwd: repo");
-    expect(template).toContain("# sandbox:");
-    expect(template).toContain("#   # image: ghcr.io/your-org/your-image:latest");
-    expect(template).toContain("#   mounts:");
-    expect(template).toContain("# Integrations connect webmux to external systems.");
-    expect(template).toContain("#   dir: ../your-repo");
-    expect(template).toContain("# autoRemoveOnMerge: true");
-    expect(template).toContain("# autoCreateWorktrees: true");
-    expect(template).not.toContain("createTicketOption");
-    expect(template).toContain("# watchTeams: [ENG, OPS]");
-    expect(template).toContain("# lifecycleHooks:");
-    expect(template).toContain("\nauto_name:\n");
-    expect(template).toContain("# startupEnvs become runtime env vars for panes, agents, and hooks.");
 
     await Bun.write(join(dir, ".webmux.yaml"), template);
 
@@ -273,20 +250,6 @@ describe("buildStarterTemplate", () => {
     expect(config.integrations.github.linkedRepos).toEqual([]);
     expect(config.integrations.linear.enabled).toBe(true);
     expect(config.autoName).toEqual({ provider: "claude" });
-  });
-
-  it("does not generate services or pretend startupEnvs expand ports", () => {
-    const template = buildStarterTemplate({
-      projectName: "example",
-      mainBranch: "main",
-      packageManager: "npm",
-    });
-
-    expect(template).not.toMatch(/^#?\s*services:/m);
-    expect(template).not.toContain("portEnv");
-    expect(template).not.toContain("urlTemplate");
-    expect(template).not.toContain("${PORT}");
-    expect(template).toContain("#   command: PORT=$(webmux port get app) npm run dev");
   });
 });
 

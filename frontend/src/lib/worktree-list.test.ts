@@ -38,8 +38,6 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     linearIssue: null,
     creating: false,
     creationPhase: null,
-    source: "ui",
-    oneshot: null,
     tabs: [],
     activeTabId: null,
     ...overrides,
@@ -204,7 +202,6 @@ function createPending(id: string): PendingCreationInfo {
     agentName: "claude",
     agentLabel: "Claude",
     phase: "naming_branch",
-    source: "ui",
   };
 }
 

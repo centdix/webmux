@@ -17,13 +17,12 @@ function progress(
     profile: "default",
     agent: "claude",
     phase: "creating_worktree",
-    source: "ui",
     ...fields,
   };
 }
 
 function naming(worktreeId: string, agent = "claude"): NamingBranchProgress {
-  return { worktreeId, profile: "default", agent, phase: "naming_branch", source: "ui" };
+  return { worktreeId, profile: "default", agent, phase: "naming_branch" };
 }
 
 describe("WorktreeCreationTracker", () => {
@@ -58,8 +57,8 @@ describe("WorktreeCreationTracker", () => {
     tracker.set(progress("wt_b", "feature/b"));
 
     expect(tracker.listPending()).toEqual([
-      { worktreeId: "wt_z", profile: "default", agentName: "codex", phase: "naming_branch", source: "ui" },
-      { worktreeId: "wt_a", profile: "default", agentName: "claude", phase: "naming_branch", source: "ui" },
+      { worktreeId: "wt_z", profile: "default", agentName: "codex", phase: "naming_branch" },
+      { worktreeId: "wt_a", profile: "default", agentName: "claude", phase: "naming_branch" },
     ]);
     expect(tracker.list().map((state) => state.worktreeId)).toEqual(["wt_b"]);
   });

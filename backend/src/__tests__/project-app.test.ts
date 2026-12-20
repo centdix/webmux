@@ -79,7 +79,6 @@ describe("createProjectApp", () => {
       profile: "default",
       agent: "claude",
       phase: "naming_branch",
-      source: "ui",
     });
     const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
     try {
@@ -150,8 +149,6 @@ describe("createProjectApp", () => {
     upsert("chat", "claude", "chat");
     upsert("terminal", "codex", "terminal");
     upsert("custom", "mine", "chat");
-    upsert("oneshot", "claude", "terminal");
-    runtime.projectRuntime.setOneshot("oneshot", { autoCloseOnDone: true }, null);
     const ctx = {
       projectRuntime: runtime.projectRuntime,
       customAgents: runtime.customAgents,
@@ -163,6 +160,5 @@ describe("createProjectApp", () => {
     expect(modeOf("chat")).toEqual({ agentMode: "chat", agentWaiting: true });
     expect(modeOf("terminal")).toEqual({ agentMode: "terminal", agentWaiting: false });
     expect(modeOf("custom")).toEqual({ agentMode: null, agentWaiting: false });
-    expect(modeOf("oneshot")).toEqual({ agentMode: null, agentWaiting: false });
   });
 });

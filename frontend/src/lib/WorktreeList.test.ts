@@ -39,8 +39,6 @@ function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
     },
     creating: false,
     creationPhase: null,
-    source: "ui",
-    oneshot: null,
     tabs: [],
     activeTabId: null,
   };
@@ -54,7 +52,6 @@ function createPending(id: string): PendingCreationInfo {
     agentName: "claude",
     agentLabel: "Claude Code",
     phase: "naming_branch",
-    source: "ui",
   };
 }
 

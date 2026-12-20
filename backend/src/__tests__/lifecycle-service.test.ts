@@ -315,7 +315,6 @@ const TEST_CONFIG: ProjectConfig = {
     preRemove: "scripts/pre-remove.sh",
   },
   autoName: null,
-  oneshot: { systemPrompt: "be autonomous" },
 };
 
 const NO_DEFAULT_PROFILE_CONFIG: ProjectConfig = {
@@ -747,59 +746,6 @@ describe("LifecycleService", () => {
 
     expect(agentCommand).toContain(path);
     expect(text).toBe(buildWebmuxCliSystemPrompt());
-  });
-
-  it("appends the oneshot system prompt to fresh launches when source is oneshot", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner(), {
-      ...TEST_CONFIG,
-      profiles: {
-        ...TEST_CONFIG.profiles,
-        default: {
-          ...TEST_CONFIG.profiles.default,
-          systemPrompt: "base profile prompt",
-        },
-      },
-      oneshot: { systemPrompt: "complete the task autonomously" },
-    });
-
-    await lifecycle.createWorktree({
-      branch: "feature/oneshot-prompt",
-      source: "oneshot",
-    });
-
-    const { text } = await systemPromptOf(repoRoot, "feature/oneshot-prompt");
-
-    expect(text).toBe(
-      ["base profile prompt", buildWebmuxCliSystemPrompt(), "complete the task autonomously"].join("\n\n"),
-    );
-  });
-
-  it("does not append the oneshot system prompt for ui-sourced worktrees", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, new FakeDockerGateway(), new FakeHookRunner(), {
-      ...TEST_CONFIG,
-      profiles: {
-        ...TEST_CONFIG.profiles,
-        default: {
-          ...TEST_CONFIG.profiles.default,
-          systemPrompt: "base profile prompt",
-        },
-      },
-      oneshot: { systemPrompt: "complete the task autonomously" },
-    });
-
-    await lifecycle.createWorktree({
-      branch: "feature/ui-prompt",
-    });
-
-    const { text } = await systemPromptOf(repoRoot, "feature/ui-prompt");
-
-    expect(text).toBe(["base profile prompt", buildWebmuxCliSystemPrompt()].join("\n\n"));
   });
 
   it("launches custom agents through interpolated command templates", async () => {
@@ -2972,88 +2918,6 @@ describe("LifecycleService", () => {
     expect((await readWorktreeMeta(openedGitDir))?.profile).toBe("slim");
   });
 
-  it("disarmOneshot clears the oneshot block, records the outcome, and preserves other fields", async () => {
-    const repoRoot = await initRepo();
-    const lifecycle = makeLifecycleService(
-      repoRoot,
-      new FakeTmuxGateway(),
-      new ProjectRuntime(),
-      new FakeDockerGateway(),
-    );
-    await lifecycle.createWorktree({ branch: "feature/disarm" });
-    const worktreePath = join(repoRoot, "__worktrees", "feature", "disarm");
-    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(worktreePath);
-
-    const baseMeta = await readWorktreeMeta(gitDir);
-    if (!baseMeta) throw new Error("expected meta after createWorktree");
-    await writeWorktreeMeta(gitDir, {
-      ...baseMeta,
-      oneshot: { autoCloseOnDone: true },
-    });
-    expect((await readWorktreeMeta(gitDir))?.oneshot).toBeDefined();
-
-    const disarmed = await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"), {
-      kind: "agentFinished",
-      agentStatus: "idle",
-      prOpened: true,
-    });
-
-    expect(disarmed).toBe(true);
-    const after = await readWorktreeMeta(gitDir);
-    expect(after?.oneshot).toBeUndefined();
-    expect(after?.oneshotOutcome).toEqual({ kind: "agentFinished", agentStatus: "idle", prOpened: true });
-    expect(after?.branch).toBe(baseMeta.branch);
-    expect(after?.profile).toBe(baseMeta.profile);
-    expect(after?.startupEnvValues).toEqual(baseMeta.startupEnvValues);
-
-    // Idempotent: a second call returns false because there is nothing to clear,
-    // and keeps the outcome of the run that actually ended.
-    expect(
-      await lifecycle.disarmOneshot(await worktreeIdOf(repoRoot, "feature/disarm"), { kind: "userTookOver" }),
-    ).toBe(false);
-    expect((await readWorktreeMeta(gitDir))?.oneshotOutcome).toEqual({
-      kind: "agentFinished",
-      agentStatus: "idle",
-      prOpened: true,
-    });
-  });
-
-  it("re-arming a oneshot run on open drops the previous run's outcome", async () => {
-    const repoRoot = await initRepo();
-    const lifecycle = makeLifecycleService(
-      repoRoot,
-      new FakeTmuxGateway(),
-      new ProjectRuntime(),
-      new FakeDockerGateway(),
-    );
-    await lifecycle.createWorktree({ branch: "feature/rearm" });
-    const gitDir = await new BunGitGateway().resolveWorktreeGitDir(join(repoRoot, "__worktrees", "feature", "rearm"));
-    const baseMeta = await readWorktreeMeta(gitDir);
-    if (!baseMeta) throw new Error("expected meta after createWorktree");
-    await writeWorktreeMeta(gitDir, { ...baseMeta, oneshotOutcome: { kind: "userTookOver" } });
-
-    await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature/rearm"), { oneshot: { autoCloseOnDone: true } });
-
-    const after = await readWorktreeMeta(gitDir);
-    expect(after?.oneshot).toEqual({ autoCloseOnDone: true });
-    expect(after?.oneshotOutcome).toBeUndefined();
-  });
-
-  it("re-appends the oneshot system prompt when a oneshot run is resumed", async () => {
-    const repoRoot = await initRepo();
-    const tmux = new FakeTmuxGateway();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, new ProjectRuntime());
-    await lifecycle.createWorktree({ branch: "feature/oneshot-resume" });
-    const worktreeId = await worktreeIdOf(repoRoot, "feature/oneshot-resume");
-    await lifecycle.closeWorktree(worktreeId);
-
-    await lifecycle.openWorktree(worktreeId, { oneshot: { autoCloseOnDone: true } });
-
-    const { path, text } = await systemPromptOf(repoRoot, "feature/oneshot-resume");
-    expect(text).toContain("be autonomous");
-    expect(tmux.commands.at(-1)?.command).toContain(`--continue --append-system-prompt "$(cat '${path}')"`);
-  });
-
   function makeTabLifecycle(
     repoRoot: string,
     tmux: FakeTmuxGateway,
@@ -3697,7 +3561,6 @@ describe("LifecycleService", () => {
       const { lifecycle, chatChecks } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime());
 
       await lifecycle.createWorktree({ branch: "tui", agentMode: "terminal" });
-      await lifecycle.createWorktree({ branch: "solo", prompt: "go", oneshot: { autoCloseOnDone: true } });
       expect(chatChecks).toEqual([]);
       await lifecycle.createWorktree({ branch: "chatty" });
       expect(chatChecks).toEqual(["check"]);

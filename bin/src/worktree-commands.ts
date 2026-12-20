@@ -590,7 +590,6 @@ export type WorktreeDetails = ProjectWorktreeSnapshot & {
 
 /** `show` as text: one `key<TAB>value` line per field, then one line per entry of each list. */
 export function formatWorktreeDetails(details: WorktreeDetails): string[] {
-  const outcome = details.oneshotOutcome;
   const rows: Cell[][] = [
     ["id", details.id],
     ["branch", details.branch],
@@ -605,11 +604,6 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
     ["dirty", details.dirty],
     ["unpushed", details.unpushed],
     ["archived", details.archived],
-    [
-      "oneshotOutcome",
-      outcome?.kind,
-      ...(outcome?.kind === "agentFinished" ? [outcome.agentStatus, outcome.prOpened] : []),
-    ],
     ...details.prs.map((pr) => ["prs", pr.number, pr.state, pr.url]),
     ...details.services.map((service) => ["services", service.name, service.port, service.running]),
     ...details.ports.map((entry) => ["ports", entry.label, entry.port, entry.keep, entry.running]),

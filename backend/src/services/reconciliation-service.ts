@@ -14,14 +14,7 @@ import {
 } from "../adapters/tmux";
 import { readWorktreeMeta, readWorktreePrs } from "../adapters/fs";
 import type { AgentId } from "../domain/config";
-import type {
-  OneshotMeta,
-  OneshotOutcome,
-  PrEntry,
-  ServiceRuntimeState,
-  WorktreeSource,
-  WorktreeTab,
-} from "../domain/model";
+import type { PrEntry, ServiceRuntimeState, WorktreeTab } from "../domain/model";
 import { mapWithConcurrency } from "../lib/async";
 import type { RegisteredPort } from "./port-registration-service";
 import { ProjectRuntime } from "./project-runtime";
@@ -75,9 +68,6 @@ interface ReconciledWorktreeState {
   agentName: AgentId | null;
   agentTerminalStale: boolean;
   runtime: "host" | "docker";
-  source: WorktreeSource;
-  oneshot: OneshotMeta | null;
-  oneshotOutcome: OneshotOutcome | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;
   agentMode: AgentMode;
@@ -168,9 +158,6 @@ export class ReconciliationService {
         agentName: meta?.agent ?? null,
         agentTerminalStale: meta?.agentTerminalStale === true,
         runtime: meta?.runtime ?? "host",
-        source: meta?.source ?? "ui",
-        oneshot: meta?.oneshot ?? null,
-        oneshotOutcome: meta?.oneshotOutcome ?? null,
         tabs: meta?.tabs ?? [],
         activeTabId: meta?.activeTabId ?? null,
         agentMode: meta?.agentMode ?? "terminal",
@@ -208,9 +195,6 @@ export class ReconciliationService {
         agentName: state.agentName,
         agentTerminalStale: state.agentTerminalStale,
         runtime: state.runtime,
-        source: state.source,
-        oneshot: state.oneshot,
-        oneshotOutcome: state.oneshotOutcome,
         tabs: state.tabs,
         activeTabId: state.activeTabId,
         agentMode: state.agentMode,

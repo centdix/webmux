@@ -78,7 +78,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "claude",
           phase: "starting_session",
-          source: "ui",
         },
       ],
       notifications: notifications.list(),
@@ -164,9 +163,6 @@ describe("buildProjectSnapshot", () => {
         creation: {
           phase: "starting_session",
         },
-        source: "ui",
-        oneshot: null,
-        oneshotOutcome: null,
         tabs: [],
         activeTabId: null,
       },
@@ -216,7 +212,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "codex",
           phase: "creating_worktree",
-          source: "ui",
         },
       ],
       findLinearIssue: (branch) =>
@@ -269,9 +264,6 @@ describe("buildProjectSnapshot", () => {
         creation: {
           phase: "creating_worktree",
         },
-        source: "ui",
-        oneshot: null,
-        oneshotOutcome: null,
         tabs: [],
         activeTabId: null,
       },
@@ -286,7 +278,6 @@ describe("buildProjectSnapshot", () => {
       profile: "default",
       agentName: "claude",
       phase: "starting_session",
-      source: "ui",
     } satisfies CreatingWorktreeState;
     const runtime = new ProjectRuntime();
     const build = (): WorktreeSnapshot[] =>
@@ -318,7 +309,6 @@ describe("buildProjectSnapshot", () => {
       profile: "default",
       agentName: "claude",
       phase: "naming_branch",
-      source: "ui",
     } satisfies PendingWorktreeCreationState;
     const snapshot = buildProjectSnapshot({
       projectName: "Project",
@@ -337,7 +327,6 @@ describe("buildProjectSnapshot", () => {
         agentName: "claude",
         agentLabel: "Claude Code",
         phase: "naming_branch",
-        source: "ui",
       },
     ]);
   });
@@ -381,7 +370,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "claude",
           phase: "reconciling",
-          source: "ui",
         },
       ],
     });
@@ -414,7 +402,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "claude",
           phase: "creating_worktree",
-          source: "ui",
         },
       ],
     });
@@ -437,7 +424,6 @@ describe("buildProjectSnapshot", () => {
       profile: "default",
       agentName: "claude",
       phase: "creating_worktree",
-      source: "ui",
     });
 
     const snapshot = buildProjectSnapshot({
@@ -485,7 +471,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "claude",
           phase: "creating_worktree",
-          source: "ui",
         },
       ],
       findAgentLabel: (agentId) => (agentId === "claude" ? "Claude" : agentId),
@@ -521,7 +506,6 @@ describe("buildProjectSnapshot", () => {
           profile: "default",
           agentName: "claude",
           phase: "creating_worktree",
-          source: "ui",
         },
       ],
     });

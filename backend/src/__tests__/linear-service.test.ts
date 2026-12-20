@@ -230,7 +230,7 @@ describe("fetchAssignedIssues caching", () => {
   });
 });
 
-import { buildLinearPickupMarkdown, findLinkedGitHubPr, type LinearAttachment } from "../services/linear-service";
+import { findLinkedGitHubPr, type LinearAttachment } from "../services/linear-service";
 
 function attachment(partial: Partial<LinearAttachment> & { url: string; createdAt: string }): LinearAttachment {
   return {
@@ -287,7 +287,7 @@ describe("findLinkedGitHubPr", () => {
   it("ignores a linked github issue tagged sourceType 'github' (not a PR)", () => {
     // Linear's "GitHub Issues" sync attaches the source issue with
     // sourceType "github" and an /issues/ URL. It must not be treated as a PR,
-    // else the oneshot seed resolves to a never-created branch.
+    // else the Linear seed resolves to a never-created branch.
     const result = findLinkedGitHubPr({
       attachments: [
         attachment({
@@ -298,17 +298,5 @@ describe("findLinkedGitHubPr", () => {
       ],
     });
     expect(result).toBeNull();
-  });
-});
-
-describe("buildLinearPickupMarkdown", () => {
-  it("renders the pickup comment verbatim", () => {
-    // Pins the exact wire format because external automation greps the
-    // prefix — changing it silently would break those integrations.
-    const md = buildLinearPickupMarkdown({
-      branch: "eng-200-oneshot",
-      pickedUpAt: new Date("2026-05-20T12:34:56.789Z"),
-    });
-    expect(md).toBe("**Webmux pickup — branch `eng-200-oneshot`**\n" + "\n" + "- Picked up: 2026-05-20T12:34:56.789Z");
   });
 });

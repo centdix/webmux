@@ -32,8 +32,6 @@ export interface TerminalSocketDeps {
   prefix: string;
   terminal: TerminalSessions;
   resolveTerminalWorktree(worktreeId: string): Promise<{ worktreeId: string; attachTarget: TerminalAttachTarget }>;
-  /** Called on every keystroke the client types, so it must stay cheap. */
-  disarmOneshot(worktreeId: string, reason: string): void;
 }
 
 export interface TerminalSocket {
@@ -146,11 +144,9 @@ export function createTerminalSocket(deps: TerminalSocketDeps): TerminalSocket {
         const { worktreeId } = data;
         switch (msg.type) {
           case "input":
-            deps.disarmOneshot(worktreeId, "terminal-ws-input");
             terminal.write(attachId, msg.data);
             return;
           case "sendKeys":
-            deps.disarmOneshot(worktreeId, "terminal-ws-send-keys");
             await terminal.sendKeys(attachId, msg.hexBytes);
             return;
           case "selectPane":

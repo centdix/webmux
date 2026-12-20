@@ -5,7 +5,6 @@ import { worktreeRoute, type ProjectRoutes } from "../api-route";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
 import { resolveRouteWorktree, type ProjectContext } from "../project-context";
-import { disarmOneshotIfArmed } from "../services/oneshot-watcher-service";
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
@@ -24,7 +23,6 @@ export function uploadDestPath(uploadDir: string, name: string): string {
 export function createUploadRoutes(ctx: ProjectContext): ProjectRoutes {
   async function apiUploadFiles(id: string, req: Request): Promise<Response> {
     const { worktreeId, branch } = await resolveRouteWorktree(ctx, id);
-    await disarmOneshotIfArmed(ctx, worktreeId, "upload-files");
 
     let formData: FormData;
     try {

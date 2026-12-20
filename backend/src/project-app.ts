@@ -1,7 +1,6 @@
 import { projectApiPaths } from "@webmux/api-contract";
 import * as terminalAdapter from "./adapters/terminal";
 import { mergeRoutes, type ProjectRoutes } from "./api-route";
-import { disarmOneshotIfArmed } from "./services/oneshot-watcher-service";
 import { createProjectBackgroundService } from "./services/project-background-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
 import type { ProjectSnapshot } from "./domain/model";
@@ -54,11 +53,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     prefix: instancePrefix,
     terminal: terminalAdapter,
     resolveTerminalWorktree: (worktreeId) => resolveTerminalWorktree(ctx, worktreeId),
-    disarmOneshot: (worktreeId, reason) => {
-      // Cheap path: in-memory check first — disk read + write only when
-      // actually armed. Survives a re-arm on the same WS (no stale cache).
-      if (ctx.projectRuntime.getWorktree(worktreeId)?.oneshot) void disarmOneshotIfArmed(ctx, worktreeId, reason);
-    },
   });
   const agentChatSocket = createAgentChatSocket({
     prefix: instancePrefix,

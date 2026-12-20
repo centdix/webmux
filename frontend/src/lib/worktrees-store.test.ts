@@ -33,8 +33,6 @@ function worktree(project: string, branch: string, overrides: Partial<WorktreeIn
     linearIssue: null,
     creating: false,
     creationPhase: null,
-    source: "ui",
-    oneshot: null,
     tabs: [],
     activeTabId: null,
     ...overrides,
@@ -82,7 +80,6 @@ const pendingCreation: PendingCreationInfo = {
   agentName: "claude",
   agentLabel: "Claude",
   phase: "naming_branch",
-  source: "ui",
 };
 
 describe("WorktreesStore", () => {

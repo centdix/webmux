@@ -237,7 +237,6 @@
     return [
       wt.label || wt.creating ? wt.branch : null,
       agentProfileLine(wt),
-      wt.source === "oneshot" ? "Autonomous run — auto-closes when done" : null,
       opening ? "Opening…" : attentionLabel(attention, wt),
     ]
       .filter((line) => line !== null)
