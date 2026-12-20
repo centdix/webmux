@@ -254,7 +254,7 @@ export async function createManagedWorktree(
     const rollbackError = await rollbackManagedWorktreeCreation(opts, sessionLayoutPlan, git, deps);
     if (!rollbackError) throw error;
 
-    throw new Error(`${toErrorMessage(error)}; ${rollbackError}`);
+    throw new Error(`${toErrorMessage(error)}; ${rollbackError}`, { cause: error });
   }
 }
 

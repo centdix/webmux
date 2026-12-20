@@ -41,7 +41,9 @@ export async function defaultLlmSpawn(args: string[], options: SpawnOptions = {}
       settled = true;
       try {
         proc.kill("SIGKILL");
-      } catch {}
+      } catch {
+        // already exited
+      }
       reject(new LlmSpawnTimeoutError(timeoutMs));
     }, timeoutMs);
 

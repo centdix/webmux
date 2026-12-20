@@ -1,2 +1,6 @@
 [fmt]
 printWidth = 120
+
+[lint.rules]
+# Terminal code matches ANSI escapes and control characters on purpose.
+"no-control-regex" = "off"

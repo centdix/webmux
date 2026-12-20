@@ -15,7 +15,9 @@ import {
 
 // Mirror the GhCheckEntry shape from pr-service (not exported) closely enough
 // for these summarizers, which only read the fields referenced below.
-function checkRun(over: Record<string, unknown> = {}): any {
+type CheckEntry = Parameters<typeof dedupeLatestChecks>[0][number];
+
+function checkRun(over: Record<string, unknown> = {}): CheckEntry {
   return {
     __typename: "CheckRun",
     name: "codex-review",
@@ -25,7 +27,7 @@ function checkRun(over: Record<string, unknown> = {}): any {
     startedAt: "2026-07-23T09:00:00Z",
     completedAt: "2026-07-23T09:05:00Z",
     ...over,
-  };
+  } as CheckEntry;
 }
 
 describe("parseReviewComments", () => {
@@ -276,7 +278,7 @@ describe("dedupeLatestChecks / mapChecks", () => {
       checkRun({ conclusion: "SUCCESS", completedAt: "2026-07-23T09:40:00Z" }),
     ]);
     expect(deduped).toHaveLength(1);
-    expect((deduped[0] as any).conclusion).toBe("SUCCESS");
+    expect(deduped[0]).toMatchObject({ conclusion: "SUCCESS" });
   });
 
   it("maps a cancelled run to skipped rather than failed", () => {

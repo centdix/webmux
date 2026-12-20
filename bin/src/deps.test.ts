@@ -11,7 +11,7 @@ function probe(opts: { installed: string[]; bunVersion?: string; ghAuthed?: bool
   return {
     which: (tool) => opts.installed.includes(tool),
     run: (cmd, args) => {
-      if (cmd === "bun" && args[0] === "--version") return { success: true, stdout: `${opts.bunVersion ?? "1.4.5"}\n` };
+      if (cmd === "bun" && args[0] === "--version") return { success: true, stdout: `${opts.bunVersion ?? "1.5.0"}\n` };
       if (cmd === "gh" && args.join(" ") === "auth status") return { success: opts.ghAuthed ?? true, stdout: "" };
       throw new Error(`unexpected command: ${cmd} ${args.join(" ")}`);
     },
@@ -35,8 +35,8 @@ describe("checkDependencies", () => {
   });
 
   it("makes a too-old Bun fatal", () => {
-    const report = checkDependencies(probe({ installed: ALL, bunVersion: "1.4.4" }));
-    expect(report.fatal).toEqual(["Bun 1.4.4 is too old; webmux requires Bun >= 1.4.5. Upgrade with: bun upgrade"]);
+    const report = checkDependencies(probe({ installed: ALL, bunVersion: "1.4.9" }));
+    expect(report.fatal).toEqual(["Bun 1.4.9 is too old; webmux requires Bun >= 1.5.0. Upgrade with: bun upgrade"]);
   });
 
   it("skips the Bun version check when bun is missing", () => {
@@ -71,9 +71,9 @@ describe("checkDependencies", () => {
 
 describe("isBunVersionTooOld", () => {
   it("defaults to package.json engines.bun", () => {
-    expect(MIN_BUN_VERSION).toBe("1.4.5");
-    expect(isBunVersionTooOld("1.4.4")).toBe(true);
-    expect(isBunVersionTooOld("1.4.5")).toBe(false);
+    expect(MIN_BUN_VERSION).toBe("1.5.0");
+    expect(isBunVersionTooOld("1.4.9")).toBe(true);
+    expect(isBunVersionTooOld("1.5.0")).toBe(false);
   });
 
   it("compares major, minor and patch", () => {

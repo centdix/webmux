@@ -6,7 +6,9 @@ import { resolveInitialProject } from "./lib/api";
 // Left over from the all-projects sidebar's folds.
 try {
   localStorage.removeItem("wt-collapsed-projects");
-} catch {}
+} catch {
+  // storage unavailable; nothing to clean up
+}
 
 async function start(): Promise<void> {
   const target = document.getElementById("app")!;

@@ -1,3 +1,5 @@
 #!/bin/sh
-# Format staged files and stage them again, so `bun fmt --check` in CI passes.
+# Block commits with lint warnings, then format staged files and stage them
+# again, so `bun lint` and `bun fmt --check` in CI pass.
+bun lint --staged --max-warnings=0 || exit 1
 exec bun fmt --staged

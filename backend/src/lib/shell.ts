@@ -35,7 +35,9 @@ export function detectProjectName(gitRoot: string): string {
     try {
       const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
       if (pkg.name) return pkg.name;
-    } catch {} // malformed package.json, fall back to dir name
+    } catch {
+      // malformed package.json, fall back to dir name
+    }
   }
   return basename(gitRoot);
 }
