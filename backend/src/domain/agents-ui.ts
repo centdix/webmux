@@ -1,5 +1,4 @@
 export type {
-  AgentsSendMessageRequest as AgentsUiSendMessageRequest,
   AgentsUiConversationErrorEvent,
   AgentsUiConversationEvent,
   AgentsUiConversationMessage,
@@ -10,8 +9,6 @@ export type {
   AgentsUiConversationMessageUpsertEvent,
   AgentsUiConversationStatusEvent,
   AgentsUiConversationState,
-  AgentsUiInterruptResponse,
-  AgentsUiSendMessageResponse,
   AgentsUiWorktreeConversationResponse,
   AgentsUiWorktreeSummary,
 } from "@webmux/api-contract";

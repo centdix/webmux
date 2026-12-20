@@ -11,12 +11,6 @@ export interface HostAgentLaunchContext {
   systemPrompt: string;
 }
 
-export interface ClaudeStreamingLaunchContext {
-  env: Record<string, string>;
-  permissionMode: "bypassPermissions" | null;
-  systemPrompt: string;
-}
-
 /** Null for a Docker worktree: the server cannot run its agent. */
 export async function buildHostAgentLaunchContext(input: {
   meta: WorktreeMeta;
@@ -40,19 +34,5 @@ export async function buildHostAgentLaunchContext(input: {
     systemPrompt: [input.profile.systemPrompt, buildWebmuxCliSystemPrompt()]
       .filter((part): part is string => part !== undefined && part.length > 0)
       .join("\n\n"),
-  };
-}
-
-export async function buildClaudeStreamingLaunchContext(input: {
-  meta: WorktreeMeta;
-  profile: ProfileConfig;
-  worktreePath: string;
-}): Promise<ClaudeStreamingLaunchContext | null> {
-  const context = await buildHostAgentLaunchContext(input);
-  if (!context) return null;
-  return {
-    env: context.env,
-    permissionMode: context.yolo ? "bypassPermissions" : null,
-    systemPrompt: context.systemPrompt,
   };
 }

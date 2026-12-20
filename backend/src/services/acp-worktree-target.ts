@@ -18,7 +18,7 @@ import type {
   AcpWorktreeTarget,
 } from "./acp-session-service";
 import type { AgentDefinition } from "./agent-registry";
-import { buildHostAgentLaunchContext } from "./claude-streaming-launch-service";
+import { buildHostAgentLaunchContext } from "./host-agent-launch-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
 
 /** The agent as the chat names it: a built-in agent with an ACP adapter, whatever the runtime; null otherwise. */

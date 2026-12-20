@@ -25,9 +25,6 @@ import {
   SetWorktreeAgentModeResponseSchema,
 } from "./agent-mode";
 import {
-  AgentsSendMessageRequestSchema,
-  AgentsUiInterruptResponseSchema,
-  AgentsUiSendMessageResponseSchema,
   AgentsUiWorktreeConversationResponseSchema,
   AgentIdParamsSchema,
   AgentListResponseSchema,
@@ -124,10 +121,7 @@ export const projectApiPaths = {
   fetchAvailableBranches: "/branches",
   fetchBaseBranches: "/base-branches",
   fetchProject: "/project",
-  attachAgentsWorktreeConversation: "/agents/worktrees/:id/attach",
   fetchAgentsWorktreeConversationHistory: "/agents/worktrees/:id/history",
-  sendAgentsWorktreeConversationMessage: "/agents/worktrees/:id/messages",
-  interruptAgentsWorktreeConversation: "/agents/worktrees/:id/interrupt",
   streamAgentsWorktreeConversation: "/ws/agents/worktrees/:id",
   attachAgentChat: "/agents/worktrees/:id/chat/attach",
   fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
@@ -224,42 +218,12 @@ export const projectContract = c.router(
         502: ErrorResponseSchema,
       },
     },
-    attachAgentsWorktreeConversation: {
-      method: "POST",
-      path: projectApiPaths.attachAgentsWorktreeConversation,
-      pathParams: WorktreeIdParamsSchema,
-      body: c.noBody(),
-      responses: {
-        200: AgentsUiWorktreeConversationResponseSchema,
-        ...commonErrorResponses,
-      },
-    },
     fetchAgentsWorktreeConversationHistory: {
       method: "GET",
       path: projectApiPaths.fetchAgentsWorktreeConversationHistory,
       pathParams: WorktreeIdParamsSchema,
       responses: {
         200: AgentsUiWorktreeConversationResponseSchema,
-        ...commonErrorResponses,
-      },
-    },
-    sendAgentsWorktreeConversationMessage: {
-      method: "POST",
-      path: projectApiPaths.sendAgentsWorktreeConversationMessage,
-      pathParams: WorktreeIdParamsSchema,
-      body: AgentsSendMessageRequestSchema,
-      responses: {
-        200: AgentsUiSendMessageResponseSchema,
-        ...commonErrorResponses,
-      },
-    },
-    interruptAgentsWorktreeConversation: {
-      method: "POST",
-      path: projectApiPaths.interruptAgentsWorktreeConversation,
-      pathParams: WorktreeIdParamsSchema,
-      body: c.noBody(),
-      responses: {
-        200: AgentsUiInterruptResponseSchema,
         ...commonErrorResponses,
       },
     },

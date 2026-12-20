@@ -111,42 +111,12 @@ export class ClaudeConversationService {
     this.writeMeta = deps.writeMeta ?? writeWorktreeMeta;
   }
 
-  async attachWorktreeConversation(
-    worktree: WorktreeSnapshot,
-  ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
-    return await this.withResolvedConversation(worktree, async (resolved) =>
-      ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session)),
-    );
-  }
-
   async readWorktreeConversation(
     worktree: WorktreeSnapshot,
   ): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
     return await this.withResolvedConversation(worktree, async (resolved) =>
       ok(toWorktreeConversationResponse(worktree, resolved.conversationMeta, resolved.session)),
     );
-  }
-
-  async setWorktreeConversationSession(
-    worktree: WorktreeSnapshot,
-    sessionId: string,
-  ): Promise<WorktreeConversationResult<ClaudeWorktreeConversationMeta>> {
-    if (!isClaudeWorktree(worktree)) {
-      return err(409, "Worktree chat is only available for Claude worktrees");
-    }
-
-    try {
-      const gitDir = await this.deps.git.resolveWorktreeGitDir(worktree.path);
-      const meta = await this.readMeta(gitDir);
-      if (!meta) {
-        return err(409, "Worktree metadata is missing");
-      }
-
-      return ok(await this.persistConversationMeta(gitDir, meta, worktree.path, sessionId));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return err(502, message);
-    }
   }
 
   private async withResolvedConversation<T>(

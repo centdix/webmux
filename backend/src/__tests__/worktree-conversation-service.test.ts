@@ -155,40 +155,6 @@ class FakeCodexAppServer implements CodexAppServerGateway {
   }
 }
 
-async function sendWithReasoningSummaryConfig(appServer: FakeCodexAppServer): Promise<string | null | undefined> {
-  const metaStore = new Map<string, WorktreeMeta>();
-  const worktree = makeWorktree();
-  metaStore.set(`${worktree.path}/.git`, {
-    ...makeMeta(),
-    conversation: makeCodexConversationMeta("thread-existing", worktree.path),
-  });
-  appServer.threads.set(
-    "thread-existing",
-    makeThread({
-      id: "thread-existing",
-      cwd: worktree.path,
-      updatedAt: 250,
-      statusType: "idle",
-      source: "cli",
-      turns: [],
-    }),
-  );
-
-  const service = new WorktreeConversationService({
-    appServer,
-    git: new FakeGitGateway(),
-    resolveLaunchContext: allowCodexLaunchContext,
-    readMeta: async (path) => structuredClone(metaStore.get(path) ?? null),
-    writeMeta: async (path, meta) => {
-      metaStore.set(path, structuredClone(meta));
-    },
-  });
-
-  const result = await service.sendWorktreeConversationMessage(worktree, "Ship it");
-  expect(result.ok).toBe(true);
-  return appServer.turnStartParams[0]?.summary;
-}
-
 function makeMeta(): WorktreeMeta {
   return {
     schemaVersion: 1,
@@ -958,7 +924,7 @@ describe("WorktreeConversationService", () => {
       },
     });
 
-    const result = await service.attachWorktreeConversation(worktree);
+    const result = await service.readWorktreeConversation(worktree);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -1052,7 +1018,7 @@ describe("WorktreeConversationService", () => {
       },
     });
 
-    const result = await service.attachWorktreeConversation(worktree);
+    const result = await service.readWorktreeConversation(worktree);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -1060,116 +1026,7 @@ describe("WorktreeConversationService", () => {
     expect(result.data.conversation.messages.map((message) => message.text)).toEqual(["bun test", "pass"]);
   });
 
-  it("creates a new thread on attach when none can be resolved", async () => {
-    const metaStore = new Map<string, WorktreeMeta>();
-    const worktree = makeWorktree();
-    const gitDir = `${worktree.path}/.git`;
-    metaStore.set(gitDir, makeMeta());
-
-    const appServer = new FakeCodexAppServer();
-    const service = new WorktreeConversationService({
-      appServer,
-      git: new FakeGitGateway(),
-      resolveLaunchContext: allowCodexLaunchContext,
-      now: () => new Date("2026-04-14T12:10:00.000Z"),
-      readMeta: async (path) => structuredClone(metaStore.get(path) ?? null),
-      writeMeta: async (path, meta) => {
-        metaStore.set(path, structuredClone(meta));
-      },
-    });
-
-    const result = await service.attachWorktreeConversation(worktree);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-
-    expect(result.data.worktree.conversation?.conversationId).toBe("thread-created");
-    expect(appServer.calls).toEqual(["threadList", "threadStart:/tmp/worktrees/codex-feature"]);
-    expect(appServer.threadStartParams[0]).toEqual({
-      cwd: worktree.path,
-      approvalPolicy: "never",
-      personality: "pragmatic",
-      sandbox: "danger-full-access",
-    });
-    expect(metaStore.get(gitDir)?.conversation).toEqual(
-      makeCodexConversationMeta("thread-created", worktree.path, "2026-04-14T12:10:00.000Z"),
-    );
-  });
-
-  it("starts a Codex turn through the app server", async () => {
-    const metaStore = new Map<string, WorktreeMeta>();
-    const worktree = makeWorktree();
-    const gitDir = `${worktree.path}/.git`;
-    metaStore.set(gitDir, {
-      ...makeMeta(),
-      conversation: makeCodexConversationMeta("thread-existing", worktree.path),
-    });
-
-    const thread = makeThread({
-      id: "thread-existing",
-      cwd: worktree.path,
-      updatedAt: 250,
-      statusType: "idle",
-      source: "cli",
-      turns: [],
-    });
-    const appServer = new FakeCodexAppServer();
-    appServer.threads.set(thread.id, structuredClone(thread));
-
-    const service = new WorktreeConversationService({
-      appServer,
-      git: new FakeGitGateway(),
-      resolveLaunchContext: allowCodexLaunchContext,
-      readMeta: async (path) => structuredClone(metaStore.get(path) ?? null),
-      writeMeta: async (path, meta) => {
-        metaStore.set(path, structuredClone(meta));
-      },
-    });
-
-    const result = await service.sendWorktreeConversationMessage(worktree, "Ship it");
-    expect(result).toEqual({
-      ok: true,
-      data: {
-        conversationId: "thread-existing",
-        turnId: "turn-created",
-        running: true,
-        streaming: true,
-      },
-    });
-    expect(appServer.calls).toEqual([
-      "threadRead:thread-existing:false",
-      "threadRead:thread-existing:true",
-      `configRead:${worktree.path}`,
-      "turnStart:thread-existing:Ship it",
-    ]);
-    expect(appServer.turnStartParams[0]).toEqual({
-      threadId: "thread-existing",
-      cwd: worktree.path,
-      approvalPolicy: "never",
-      summary: "auto",
-      input: [{ type: "text", text: "Ship it" }],
-    });
-  });
-
-  it("passes the configured Codex reasoning summary through on turn start", async () => {
-    const appServer = new FakeCodexAppServer();
-    appServer.configuredReasoningSummary = "detailed";
-    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("detailed");
-  });
-
-  it("falls back to the auto reasoning summary when the configured value is unknown", async () => {
-    const appServer = new FakeCodexAppServer();
-    appServer.configuredReasoningSummary = "verbose";
-    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("auto");
-  });
-
-  it("still starts the Codex turn with the auto reasoning summary when config/read fails", async () => {
-    const appServer = new FakeCodexAppServer();
-    appServer.configReadError = new Error("Method not found: config/read");
-    expect(await sendWithReasoningSummaryConfig(appServer)).toBe("auto");
-    expect(appServer.calls.at(-1)).toBe("turnStart:thread-existing:Ship it");
-  });
-
-  it("rejects Codex turns before app-server calls when launch context is unsupported", async () => {
+  it("rejects reading history before app-server calls when launch context is unsupported", async () => {
     const metaStore = new Map<string, WorktreeMeta>();
     const worktree = makeWorktree();
     const gitDir = `${worktree.path}/.git`;
@@ -1195,69 +1052,13 @@ describe("WorktreeConversationService", () => {
       },
     });
 
-    const result = await service.sendWorktreeConversationMessage(worktree, "Ship it");
+    const result = await service.readWorktreeConversation(worktree);
     expect(result).toEqual({
       ok: false,
       status: 409,
       error: "Codex web chat is only available for host-runtime worktrees. Use the terminal for Docker worktrees.",
     });
     expect(appServer.calls).toEqual([]);
-  });
-
-  it("interrupts the active Codex app-server turn", async () => {
-    const metaStore = new Map<string, WorktreeMeta>();
-    const worktree = makeWorktree();
-    const gitDir = `${worktree.path}/.git`;
-    metaStore.set(gitDir, {
-      ...makeMeta(),
-      conversation: makeCodexConversationMeta("thread-active", worktree.path),
-    });
-
-    const thread = makeThread({
-      id: "thread-active",
-      cwd: worktree.path,
-      updatedAt: 250,
-      statusType: "active",
-      source: "cli",
-      turns: [
-        makeTurn({
-          id: "turn-active",
-          status: "inProgress",
-          startedAt: 111,
-          items: [
-            {
-              type: "userMessage",
-              id: "user-active",
-              content: [{ type: "text", text: "Run checks" }],
-            },
-          ],
-        }),
-      ],
-    });
-    const appServer = new FakeCodexAppServer();
-    appServer.threads.set(thread.id, structuredClone(thread));
-
-    const service = new WorktreeConversationService({
-      appServer,
-      git: new FakeGitGateway(),
-      resolveLaunchContext: allowCodexLaunchContext,
-      readMeta: async (path) => structuredClone(metaStore.get(path) ?? null),
-      writeMeta: async (path, meta) => {
-        metaStore.set(path, structuredClone(meta));
-      },
-    });
-
-    const result = await service.interruptWorktreeConversation(worktree);
-    expect(result).toEqual({
-      ok: true,
-      data: {
-        conversationId: "thread-active",
-        turnId: "turn-active",
-        interrupted: true,
-        streaming: true,
-      },
-    });
-    expect(appServer.calls.at(-1)).toBe("turnInterrupt:thread-active:turn-active");
   });
 
   it("keeps the saved thread when cwd discovery contains a newer unrelated thread", async () => {

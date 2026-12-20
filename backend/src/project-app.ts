@@ -65,7 +65,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
   });
   const agentsSocket = createAgentsSocket({
     prefix: instancePrefix,
-    // The history plus any live Claude turn the socket starts from.
     loadConversation: async (id) => {
       let worktreeId: string;
       try {
@@ -73,11 +72,10 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }
-      const result = await loadWorktreeConversation(ctx, worktreeId, "read");
+      const result = await loadWorktreeConversation(ctx, worktreeId);
       return result.ok ? result : { ok: false, message: result.error };
     },
     codexNotifications: ctx.codexAppServerClient,
-    claudeStream: ctx.claudeConversationStreamService,
   });
 
   const agentChatSocket = createAgentChatSocket({
