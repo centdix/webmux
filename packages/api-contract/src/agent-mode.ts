@@ -38,9 +38,16 @@ export const ActiveChatTurnsResponseSchema = z.object({
   turns: z.array(ActiveChatTurnSchema),
 });
 
+/** Machine-wide settings, kept in the global config file. */
+export const GlobalSettingsSchema = z.object({
+  /** Mode of new worktrees whose request and profile name none. */
+  defaultAgentMode: AgentModeSchema,
+});
+
 export type AgentMode = z.infer<typeof AgentModeSchema>;
 export type AgentChatSendMode = z.infer<typeof AgentChatSendModeSchema>;
 export type SetWorktreeAgentModeRequest = z.infer<typeof SetWorktreeAgentModeRequestSchema>;
 export type SetWorktreeAgentModeResponse = z.infer<typeof SetWorktreeAgentModeResponseSchema>;
 export type ActiveChatTurn = z.infer<typeof ActiveChatTurnSchema>;
 export type ActiveChatTurnsResponse = z.infer<typeof ActiveChatTurnsResponseSchema>;
+export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;

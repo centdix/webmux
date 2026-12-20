@@ -4,6 +4,7 @@ import { createPortRegistrationService } from "./runtime";
 import { DashboardActivityTracker } from "./services/dashboard-activity";
 import { NotificationHub } from "./services/notification-hub-service";
 import { loadCustomAgentsStore, type CustomAgentsStore } from "./services/custom-agents-store";
+import { loadGlobalSettingsStore, type GlobalSettingsStore } from "./services/global-settings-store";
 import type { PortRegistrationService } from "./services/port-registration-service";
 import type { ProjectManager } from "./services/project-manager";
 import type { WsData } from "./sockets/protocol";
@@ -27,6 +28,8 @@ export interface ServerState {
   portRegistrationService: PortRegistrationService;
   /** Process-wide: the machine-wide custom agents, shared by every served project. */
   customAgentsStore: CustomAgentsStore;
+  /** Process-wide: the machine-wide settings, shared by every served project. */
+  globalSettingsStore: GlobalSettingsStore;
   /** Process-wide: Linear issue ID → projectRoot of the project whose
    *  auto-create claimed it, so an issue matching several projects gets one
    *  worktree. */
@@ -43,6 +46,7 @@ export function createServerState(): ServerState {
     notificationHub: new NotificationHub(),
     portRegistrationService,
     customAgentsStore: loadCustomAgentsStore(),
+    globalSettingsStore: loadGlobalSettingsStore(),
     linearClaimedIssues: new Map(),
   };
 }

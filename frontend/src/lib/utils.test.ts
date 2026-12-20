@@ -6,14 +6,12 @@ import {
   LEGACY_SIDEBAR_WIDTH_STORAGE_KEY,
   MAX_SIDEBAR_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
-  WEB_CHAT_UI_STORAGE_KEY,
   FAVORITE_WORKTREE_KEYS_STORAGE_KEY,
   ideLabelForUrl,
   loadFavoriteWorktreeKeys,
   loadLastProject,
   loadSavedSelectedWorktree,
   loadSavedSidebarWidth,
-  loadUseWebChatUi,
   makeIdeUrl,
   projectRepos,
   randomUuid,
@@ -24,7 +22,6 @@ import {
   saveLastProject,
   saveSelectedWorktree,
   saveSidebarWidth,
-  saveUseWebChatUi,
   timeAgo,
 } from "./utils";
 
@@ -128,20 +125,6 @@ describe("worktree selection persistence", () => {
 
     expect(loadFavoriteWorktreeKeys()).toEqual(new Set());
   });
-
-  it("stores and clears the web chat UI preference", () => {
-    expect(loadUseWebChatUi()).toBe(false);
-
-    saveUseWebChatUi(true);
-
-    expect(loadUseWebChatUi()).toBe(true);
-    expect(localStorage.getItem(WEB_CHAT_UI_STORAGE_KEY)).toBe("true");
-
-    saveUseWebChatUi(false);
-
-    expect(loadUseWebChatUi()).toBe(false);
-    expect(localStorage.getItem(WEB_CHAT_UI_STORAGE_KEY)).toBeNull();
-  });
 });
 
 describe("makeIdeUrl", () => {
@@ -179,7 +162,6 @@ describe("projectRepos", () => {
     linkedRepos: [{ alias: "shared", dir: "/repos/shared" }, { alias: "remote-only" }],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
-    defaultAgentMode: "terminal",
     projectDir: "/repos/app",
     mainBranch: "trunk",
     ide: "vscode",

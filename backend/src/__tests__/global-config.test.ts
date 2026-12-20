@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadGlobalCustomAgents, readGlobalCustomAgents, writeGlobalCustomAgent } from "../adapters/global-config";
+import {
+  loadGlobalCustomAgents,
+  loadGlobalDefaultAgentMode,
+  readGlobalCustomAgents,
+  writeGlobalCustomAgent,
+  writeGlobalDefaultAgentMode,
+} from "../adapters/global-config";
 
 describe("global config custom agents", () => {
   const tempDirs: string[] = [];
@@ -90,5 +96,38 @@ describe("global config custom agents", () => {
     expect(() => readGlobalCustomAgents(path)).toThrow();
     await expect(writeGlobalCustomAgent(path, "aider", { label: "Aider", startCommand: "aider" })).rejects.toThrow();
     expect(await Bun.file(path).text()).toBe(malformed);
+  });
+});
+
+describe("global config default agent mode", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function configPath(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-global-config-"));
+    tempDirs.push(dir);
+    return join(dir, "webmux", "config.yaml");
+  }
+
+  it("is terminal when the file is missing or does not set it", async () => {
+    const path = await configPath();
+    expect(loadGlobalDefaultAgentMode(path)).toBe("terminal");
+    await Bun.write(path, "other: kept\n");
+    expect(loadGlobalDefaultAgentMode(path)).toBe("terminal");
+  });
+
+  it("writes the mode next to the agents, neither losing the other when written together", async () => {
+    const path = await configPath();
+
+    await Promise.all([
+      writeGlobalCustomAgent(path, "gemini", { label: "Gemini CLI", startCommand: "gemini" }),
+      writeGlobalDefaultAgentMode(path, "chat"),
+    ]);
+
+    expect(loadGlobalDefaultAgentMode(path)).toBe("chat");
+    expect(loadGlobalCustomAgents(path)).toEqual({ gemini: { label: "Gemini CLI", startCommand: "gemini" } });
   });
 });

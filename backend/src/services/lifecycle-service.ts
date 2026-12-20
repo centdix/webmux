@@ -75,6 +75,7 @@ import {
 import { acpAgentOf, buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
+import type { GlobalSettingsStore } from "./global-settings-store";
 import type { ReconciliationService } from "./reconciliation-service";
 import { findWindow, labelWorktreeBranch, makeUnmanagedWorktreeId, resolveWorktreeId } from "./worktree-identity";
 import { ensureSessionLayout, isWorktreeOpen, planSessionLayout } from "./session-service";
@@ -201,6 +202,8 @@ export interface LifecycleServiceDependencies {
   config: ProjectConfig;
   /** The machine-wide custom agents, read live so edits apply to the next launch. */
   customAgents: Pick<CustomAgentsStore, "list">;
+  /** The machine-wide settings, read live so a change applies to the next worktree. */
+  globalSettings: Pick<GlobalSettingsStore, "get">;
   archiveState: ArchiveStateService;
   git: GitGateway;
   tmux: TmuxGateway;
@@ -1912,7 +1915,7 @@ export class LifecycleService {
     const resolvedMode = resolveCreateAgentMode({
       requested: input.agentMode,
       profileDefault: profile.defaultAgentMode,
-      projectDefault: this.deps.config.workspace.defaultAgentMode,
+      globalDefault: this.deps.globalSettings.get().defaultAgentMode,
       oneshot: source === "oneshot" || input.oneshot !== undefined,
       canChat: this.agentChat.canChat(agent, profile),
       agentPane: profile.panes.some((pane) => pane.kind === "agent"),

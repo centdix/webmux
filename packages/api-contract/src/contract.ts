@@ -20,6 +20,7 @@ import {
 } from "./agent-chat";
 import {
   ActiveChatTurnsResponseSchema,
+  GlobalSettingsSchema,
   SetWorktreeAgentModeRequestSchema,
   SetWorktreeAgentModeResponseSchema,
 } from "./agent-mode";
@@ -105,6 +106,8 @@ export const hubApiPaths = {
   deleteAgent: "/api/agents/:id",
   validateAgent: "/api/agents/validate",
   fetchActiveChatTurns: "/api/chat/turns",
+  fetchSettings: "/api/settings",
+  updateSettings: "/api/settings",
 } as const;
 
 /** Mount point of one project's routes on the shared server. */
@@ -168,7 +171,6 @@ export const projectApiPaths = {
   fetchLinearIssues: "/linear/issues",
   setLinearAutoCreate: "/linear/auto-create",
   setAutoRemoveOnMerge: "/github/auto-remove-on-merge",
-  setChatByDefault: "/agent-mode/chat-by-default",
   pullMain: "/pull-main",
   fetchCiLogs: "/ci-logs/:runId",
   dismissNotification: "/notifications/:id/dismiss",
@@ -675,15 +677,6 @@ export const projectContract = c.router(
         ...commonErrorResponses,
       },
     },
-    setChatByDefault: {
-      method: "PUT",
-      path: projectApiPaths.setChatByDefault,
-      body: ToggleEnabledRequestSchema,
-      responses: {
-        200: EnabledResponseSchema,
-        ...commonErrorResponses,
-      },
-    },
     pullMain: {
       method: "POST",
       path: projectApiPaths.pullMain,
@@ -809,6 +802,24 @@ export const hubContract = c.router(
         200: OkResponseSchema,
         400: ErrorResponseSchema,
         404: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchSettings: {
+      method: "GET",
+      path: hubApiPaths.fetchSettings,
+      responses: {
+        200: GlobalSettingsSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    updateSettings: {
+      method: "PUT",
+      path: hubApiPaths.updateSettings,
+      body: GlobalSettingsSchema,
+      responses: {
+        200: GlobalSettingsSchema,
+        400: ErrorResponseSchema,
         500: ErrorResponseSchema,
       },
     },

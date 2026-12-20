@@ -116,10 +116,6 @@ workspace:
   worktreeRoot: ../worktrees
   # Agent new worktrees use by default.
   defaultAgent: ${defaultAgent}
-  # How Claude, Codex, OpenCode and Pi worktrees start (host runtime) when
-  # neither the request nor the profile says: terminal (the agent's TUI in its
-  # tmux pane, the default) or chat (driven from the web chat).
-  # defaultAgentMode: chat
   # Example background pull settings for keeping the main branch fresh.
   # autoPull:
   #   # Turn automatic pulls on or off.
@@ -144,7 +140,7 @@ profiles:
     # Agents in this profile run without permission prompts. Remove this line
     # to get the prompts back.
     yolo: true
-    # How this profile's worktrees start, overriding workspace.defaultAgentMode:
+    # How this profile's worktrees start, overriding the dashboard's setting:
     # chat (driven from the web chat) or terminal (the agent's TUI in its tmux
     # pane). Switch one any time with \`webmux mode <worktree>\`.
     # defaultAgentMode: chat

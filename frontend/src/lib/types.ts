@@ -38,17 +38,9 @@ export type {
   AgentChatToolKind,
   AgentChatUsage,
   AgentMode,
+  GlobalSettings,
   SetWorktreeAgentModeRequest,
   SetWorktreeAgentModeResponse,
-  AgentsUiConversationEvent,
-  AgentsUiConversationMessage,
-  AgentsUiConversationMessageDeltaEvent,
-  AgentsUiConversationMessageUpsertEvent,
-  AgentsUiConversationStatusEvent,
-  AgentsUiConversationState,
-  AgentsUiInterruptResponse,
-  AgentsUiSendMessageResponse,
-  AgentsUiWorktreeConversationResponse,
   AgentCapabilities,
   AgentDetails,
   AgentId,
@@ -104,7 +96,6 @@ export type {
   ArtifactKind,
   WorktreeArtifact,
 } from "@webmux/api-contract";
-export type { AgentsSendMessageRequest as AgentsUiSendMessageRequest } from "@webmux/api-contract";
 
 export interface FileUploadResult {
   files: Array<{ path: string }>;

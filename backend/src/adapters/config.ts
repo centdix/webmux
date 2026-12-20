@@ -1,4 +1,3 @@
-import type { AgentMode } from "@webmux/api-contract";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isAgentKind } from "../agents";
@@ -18,7 +17,6 @@ import type {
   PaneTemplate,
   ProfileConfig,
   ProjectConfig,
-  WorkspaceConfig,
 } from "../domain/config";
 
 export type { LinkedRepoConfig, MountSpec, PaneTemplate, ProfileConfig, ProjectConfig };
@@ -36,7 +34,6 @@ interface LocalProjectConfigOverlay {
   github: Partial<GitHubIntegrationConfig> | null;
   autoPull: Partial<AutoPullConfig> | null;
   ide: IdeKind | null;
-  defaultAgentMode: AgentMode | null;
   autoName: AutoNameConfig | null;
 }
 
@@ -61,7 +58,6 @@ const DEFAULT_CONFIG: ProjectConfig = {
     mainBranch: "main",
     worktreeRoot: "../worktrees",
     defaultAgent: "claude",
-    defaultAgentMode: "terminal",
     autoPull: { enabled: false, intervalSeconds: 300 },
     ide: "cursor",
   },
@@ -117,10 +113,6 @@ function isStringArray(value: unknown): value is string[] {
 
 function parseAgentKind(value: unknown): AgentKind {
   return isAgentKind(value) ? value : "claude";
-}
-
-function parseAgentMode(value: unknown): AgentMode {
-  return value === "chat" ? "chat" : "terminal";
 }
 
 function parseIdeKind(value: unknown): IdeKind {
@@ -341,9 +333,6 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
       defaultAgent: isRecord(parsed.workspace)
         ? parseAgentKind(parsed.workspace.defaultAgent)
         : DEFAULT_CONFIG.workspace.defaultAgent,
-      defaultAgentMode: isRecord(parsed.workspace)
-        ? parseAgentMode(parsed.workspace.defaultAgentMode)
-        : DEFAULT_CONFIG.workspace.defaultAgentMode,
       autoPull: isRecord(parsed.workspace)
         ? parseAutoPull(parsed.workspace.autoPull)
         : DEFAULT_CONFIG.workspace.autoPull,
@@ -456,7 +445,6 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
         github: null,
         autoPull: null,
         ide: null,
-        defaultAgentMode: null,
         autoName: null,
       };
     }
@@ -471,8 +459,6 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       github: parseLocalGitHubOverlay(parsed),
       autoPull: parseLocalAutoPullOverlay(parsed),
       ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
-      defaultAgentMode:
-        ws && (ws.defaultAgentMode === "chat" || ws.defaultAgentMode === "terminal") ? ws.defaultAgentMode : null,
       autoName: parseAutoName(parsed.auto_name),
     };
   } catch {
@@ -484,7 +470,6 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
       github: null,
       autoPull: null,
       ide: null,
-      defaultAgentMode: null,
       autoName: null,
     };
   }
@@ -543,10 +528,7 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
   const localOverlay = loadLocalProjectConfigOverlay(root);
 
   const workspace =
-    localOverlay.worktreeRoot !== null ||
-    localOverlay.autoPull ||
-    localOverlay.ide !== null ||
-    localOverlay.defaultAgentMode !== null
+    localOverlay.worktreeRoot !== null || localOverlay.autoPull || localOverlay.ide !== null
       ? {
           ...projectConfig.workspace,
           ...(localOverlay.worktreeRoot !== null ? { worktreeRoot: localOverlay.worktreeRoot } : {}),
@@ -554,7 +536,6 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
             ? { autoPull: { ...projectConfig.workspace.autoPull, ...localOverlay.autoPull } }
             : {}),
           ...(localOverlay.ide !== null ? { ide: localOverlay.ide } : {}),
-          ...(localOverlay.defaultAgentMode !== null ? { defaultAgentMode: localOverlay.defaultAgentMode } : {}),
         }
       : projectConfig.workspace;
 
@@ -620,17 +601,6 @@ export async function persistLocalGitHubConfig(dir: string, changes: Partial<Git
   integrations.github = github;
   existing.integrations = integrations;
 
-  await Bun.write(localPath, stringifyYaml(existing));
-}
-
-/** Persist a partial workspace config override into `.webmux.local.yaml`. */
-export async function persistLocalWorkspaceConfig(
-  dir: string,
-  changes: Partial<Pick<WorkspaceConfig, "defaultAgentMode">>,
-): Promise<void> {
-  const root = projectRoot(dir);
-  const { localPath, existing } = readLocalConfigDocument(root);
-  existing.workspace = { ...(isRecord(existing.workspace) ? existing.workspace : {}), ...changes };
   await Bun.write(localPath, stringifyYaml(existing));
 }
 

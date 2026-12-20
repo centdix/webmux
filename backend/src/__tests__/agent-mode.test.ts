@@ -16,15 +16,15 @@ describe("resolveCreateAgentMode", () => {
   const base = {
     requested: undefined,
     profileDefault: undefined,
-    projectDefault: "chat",
+    globalDefault: "chat",
     oneshot: false,
     canChat: true,
     agentPane: true,
   } as const;
 
-  it("falls back to the project's default mode when the request and the profile name none", () => {
-    expect(resolveCreateAgentMode({ ...base, projectDefault: "terminal" })).toEqual({ ok: true, mode: "terminal" });
-    expect(resolveCreateAgentMode({ ...base, projectDefault: "terminal", profileDefault: "chat" })).toEqual({
+  it("falls back to the global default mode when the request and the profile name none", () => {
+    expect(resolveCreateAgentMode({ ...base, globalDefault: "terminal" })).toEqual({ ok: true, mode: "terminal" });
+    expect(resolveCreateAgentMode({ ...base, globalDefault: "terminal", profileDefault: "chat" })).toEqual({
       ok: true,
       mode: "chat",
     });

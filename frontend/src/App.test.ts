@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type {
-  AgentsUiWorktreeConversationResponse,
   AppConfig,
   CreateWorktreeResponse,
   TmuxTarget,
@@ -130,10 +129,7 @@ vi.mock("./lib/api", () => {
   };
   return {
     projectApi: vi.fn(() => client),
-    attachWorktreeConversation: vi.fn(),
-    connectWorktreeConversationStream: vi.fn(),
     dismissNotification: vi.fn(),
-    fetchWorktreeConversationHistory: vi.fn(),
     fetchWorktreeArtifacts: vi.fn(async () => []),
     fetchAllProjectWorktrees: vi.fn(async (): Promise<ProjectWorktreeList[]> => [
       {
@@ -145,9 +141,7 @@ vi.mock("./lib/api", () => {
       },
       ...otherProjects.list,
     ]),
-    interruptWorktreeConversation: vi.fn(),
     refreshWorktreeAgentTerminal: vi.fn(),
-    sendWorktreeConversationMessage: vi.fn(),
     setWorktreeLabel: vi.fn(),
     setWorktreeProfile: vi.fn(),
     subscribeNotifications: vi.fn(),
@@ -162,8 +156,6 @@ vi.mock("./lib/api", () => {
 import App from "./App.svelte";
 import {
   addProject,
-  attachWorktreeConversation,
-  connectWorktreeConversationStream,
   dismissNotification,
   fetchAllProjectWorktrees,
   fetchProjects,
@@ -175,7 +167,7 @@ import {
   subscribeNotifications,
   terminalSocketUrl,
 } from "./lib/api";
-import { DEFAULT_CONFIG_CREATED_TOAST, WEB_CHAT_UI_STORAGE_KEY } from "./lib/utils";
+import { DEFAULT_CONFIG_CREATED_TOAST } from "./lib/utils";
 import { WorktreeSelection } from "./lib/worktree-selection.svelte";
 
 const PROJECT = "webmux";
@@ -284,7 +276,6 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
-    defaultAgentMode: "terminal",
     projectDir: "/repo",
     mainBranch: "main",
     ide: "cursor",
@@ -341,37 +332,6 @@ function createLinearIssuesResponse(overrides: Partial<LinearIssuesResponse> = {
     availability: "ready",
     issues: [],
     ...overrides,
-  };
-}
-
-function createConversationResponse(worktree: WorktreeInfo): AgentsUiWorktreeConversationResponse {
-  return {
-    worktree: {
-      branch: worktree.branch,
-      path: worktree.path,
-      archived: worktree.archived,
-      profile: worktree.profile,
-      agentName: worktree.agentName,
-      agentLabel: worktree.agentLabel,
-      agentTerminalStale: worktree.agentTerminalStale,
-      mux: worktree.mux === "✓",
-      status: worktree.status,
-      dirty: worktree.dirty,
-      unpushed: worktree.unpushed,
-      services: worktree.services,
-      prs: worktree.prs,
-      creating: worktree.creating,
-      creationPhase: worktree.creationPhase,
-      conversation: null,
-    },
-    conversation: {
-      provider: worktree.agentName === "codex" ? "codexAppServer" : "claudeCode",
-      conversationId: worktree.agentName === "codex" ? "thread-1" : "session-1",
-      cwd: worktree.path,
-      running: false,
-      activeTurnId: null,
-      messages: [],
-    },
   };
 }
 
@@ -548,7 +508,6 @@ describe("App create selection", () => {
     vi.mocked(dismissNotification).mockResolvedValue(undefined);
     vi.mocked(api.fetchCiLogs).mockResolvedValue({ logs: "" });
     vi.mocked(api.sendWorktreePrompt).mockResolvedValue({ ok: true, delivery: "typed" });
-    vi.mocked(connectWorktreeConversationStream).mockReturnValue(() => {});
     vi.mocked(refreshWorktreeAgentTerminal).mockResolvedValue(undefined);
     vi.mocked(setWorktreeLabel).mockResolvedValue(null);
     vi.mocked(setWorktreeProfile).mockResolvedValue({ profile: "full", restarted: true });
@@ -2118,39 +2077,6 @@ describe("App create selection", () => {
         prompt: "Add tests",
       }),
     });
-  });
-
-  it("shows the web chat UI on desktop when the local setting is enabled", async () => {
-    const worktree = createWorktree("feature/chat", {
-      mux: "✓",
-      agentName: "claude",
-      agentLabel: "Claude",
-    });
-    localStorage.setItem(WEB_CHAT_UI_STORAGE_KEY, "true");
-    vi.mocked(fetchWorktrees).mockResolvedValue([worktree]);
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse(worktree));
-
-    renderApp();
-
-    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
-    expect(attachWorktreeConversation).toHaveBeenCalledWith(PROJECT, worktree.id);
-  });
-
-  it("does not show the stale terminal banner in the web chat UI", async () => {
-    const worktree = createWorktree("feature/chat-stale-terminal", {
-      mux: "✓",
-      agentName: "codex",
-      agentLabel: "Codex",
-      agentTerminalStale: true,
-    });
-    localStorage.setItem(WEB_CHAT_UI_STORAGE_KEY, "true");
-    vi.mocked(fetchWorktrees).mockResolvedValue([worktree]);
-    vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse(worktree));
-
-    renderApp();
-
-    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
-    expect(screen.queryByText("Terminal stale")).not.toBeInTheDocument();
   });
 
   it("shows prefixed branch previews when multiple agents are selected", async () => {
