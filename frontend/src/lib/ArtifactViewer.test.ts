@@ -9,6 +9,7 @@ vi.mock("./api", () => ({
 
 vi.mock("./clipboard", () => ({ copyToClipboard: vi.fn() }));
 
+import ArtifactViewer from "./ArtifactViewer.svelte";
 import ArtifactViewerDialog from "./ArtifactViewerDialog.svelte";
 import { copyToClipboard } from "./clipboard";
 import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
@@ -33,8 +34,8 @@ function artifact(overrides: Partial<WorktreeArtifact> = {}): WorktreeArtifact {
   };
 }
 
-function renderDialog(a: WorktreeArtifact, extra: Record<string, unknown> = {}): ReturnType<typeof render> {
-  return render(ArtifactViewerDialog, {
+function renderViewer(a: WorktreeArtifact, extra: Record<string, unknown> = {}): ReturnType<typeof render> {
+  return render(ArtifactViewer, {
     props: {
       project: "p",
       worktreeId: "wt-1",
@@ -47,7 +48,7 @@ function renderDialog(a: WorktreeArtifact, extra: Record<string, unknown> = {}):
   });
 }
 
-describe("ArtifactViewerDialog", () => {
+describe("ArtifactViewer", () => {
   beforeEach(() => {
     vi.mocked(fetchWorktreeArtifacts).mockReset().mockResolvedValue([]);
     vi.mocked(fetchWorktreeArtifactContent).mockReset();
@@ -71,7 +72,7 @@ describe("ArtifactViewerDialog", () => {
       content: "# Hello\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(2)>",
       mtimeMs: 100,
     });
-    renderDialog(artifact());
+    renderViewer(artifact());
     const body = await screen.findByTestId("artifact-markdown");
     expect(body.querySelector("h1")?.textContent).toBe("Hello");
     expect(body.innerHTML).not.toContain("<script");
@@ -82,7 +83,7 @@ describe("ArtifactViewerDialog", () => {
   it("renders html in a script-only sandboxed iframe", async () => {
     const html = "<h1>hi</h1><script>1</script>";
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: html, mtimeMs: 100 });
-    renderDialog(artifact({ kind: "html", path: "/tmp/wt/a.html" }));
+    renderViewer(artifact({ kind: "html", path: "/tmp/wt/a.html" }));
     const iframe = await waitFor(() => {
       const el = document.querySelector("iframe");
       expect(el).not.toBeNull();
@@ -94,7 +95,7 @@ describe("ArtifactViewerDialog", () => {
 
   it("renders text in a pre", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "plain <b>text</b>", mtimeMs: 100 });
-    renderDialog(artifact({ kind: "text", path: "/tmp/wt/a.txt" }));
+    renderViewer(artifact({ kind: "text", path: "/tmp/wt/a.txt" }));
     const pre = await waitFor(() => {
       const el = document.querySelector("pre");
       expect(el).not.toBeNull();
@@ -106,7 +107,7 @@ describe("ArtifactViewerDialog", () => {
 
   it("shows the error when the content fetch fails", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockRejectedValue(new Error("File is gone"));
-    renderDialog(artifact());
+    renderViewer(artifact());
     expect(await screen.findByText("File is gone")).toBeInTheDocument();
   });
 
@@ -118,7 +119,7 @@ describe("ArtifactViewerDialog", () => {
     it("refetches content when the polled mtime changes", async () => {
       vi.useFakeTimers();
       vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "v1", mtimeMs: 100 });
-      renderDialog(artifact({ kind: "text" }));
+      renderViewer(artifact({ kind: "text" }));
       await flush(0);
       expect(fetchWorktreeArtifactContent).toHaveBeenCalledTimes(1);
 
@@ -133,7 +134,7 @@ describe("ArtifactViewerDialog", () => {
     it("does not refetch when the mtime is unchanged", async () => {
       vi.useFakeTimers();
       vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "v1", mtimeMs: 100 });
-      renderDialog(artifact({ kind: "text" }));
+      renderViewer(artifact({ kind: "text" }));
       await flush(0);
 
       vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([artifact({ kind: "text", mtimeMs: 100 })]);
@@ -145,7 +146,7 @@ describe("ArtifactViewerDialog", () => {
 
   it("shows open-in-IDE and copy-path actions without reload or remove", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "x", mtimeMs: 100 });
-    renderDialog(artifact());
+    renderViewer(artifact());
     await screen.findByTestId("artifact-markdown");
     const open = screen.getByRole("link", { name: /^Open in / });
     expect(open.getAttribute("href")).toContain("/tmp/wt/doc.md");
@@ -156,14 +157,14 @@ describe("ArtifactViewerDialog", () => {
 
   it("disables copy content until content is loaded", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockRejectedValue(new Error("File is gone"));
-    renderDialog(artifact());
+    renderViewer(artifact());
     await screen.findByText("File is gone");
     expect(screen.getByTitle("Copy content")).toBeDisabled();
   });
 
   it("copies content and path with a temporary confirmation on the clicked button only", async () => {
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "# raw", mtimeMs: 100 });
-    renderDialog(artifact());
+    renderViewer(artifact());
     await screen.findByTestId("artifact-markdown");
     vi.useFakeTimers();
 
@@ -179,5 +180,23 @@ describe("ArtifactViewerDialog", () => {
 
     await vi.advanceTimersByTimeAsync(1600);
     expect(screen.getByTitle("Copy path")).toHaveTextContent("Copy path");
+  });
+
+  it("closes from its Close button", async () => {
+    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "x", mtimeMs: 100 });
+    const onclose = vi.fn();
+    renderViewer(artifact(), { onclose });
+    await screen.findByTestId("artifact-markdown");
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders inside a modal dialog for mobile", async () => {
+    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "x", mtimeMs: 100 });
+    render(ArtifactViewerDialog, {
+      props: { project: "p", worktreeId: "wt-1", artifact: artifact(), sshHost: "", ide: "cursor", onclose: vi.fn() },
+    });
+    await screen.findByTestId("artifact-markdown");
+    expect(document.querySelector("dialog")?.open).toBe(true);
   });
 });

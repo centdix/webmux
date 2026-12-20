@@ -29,7 +29,7 @@
     AppConfig,
     AppNotification,
     CreateWorktreeRequest,
-    ArtifactViewerDialogProps,
+    ArtifactViewerProps,
     DiffDialogProps,
     WorktreeArtifact,
     PrEntry,
@@ -188,7 +188,7 @@
   let commentReviewPr = $state<PrEntry | null>(null);
   let showDiffDialog = $state(false);
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
-  let ArtifactViewerComponent = $state<Component<ArtifactViewerDialogProps> | null>(null);
+  let ArtifactViewerComponent = $state<Component<ArtifactViewerProps> | null>(null);
   let viewedArtifact = $state<WorktreeArtifact | null>(null);
   /** Artifact to open once its worktree is selected: from the link the page
    *  was opened with, or one clicked in a terminal. */

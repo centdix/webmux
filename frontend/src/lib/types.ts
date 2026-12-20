@@ -138,7 +138,7 @@ export interface ArtifactContent {
   mtimeMs: number;
 }
 
-export interface ArtifactViewerDialogProps {
+export interface ArtifactViewerProps {
   project: string;
   worktreeId: string;
   artifact: WorktreeArtifact;
