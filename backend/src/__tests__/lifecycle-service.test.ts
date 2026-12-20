@@ -283,6 +283,7 @@ const TEST_CONFIG: ProjectConfig = {
     mainBranch: "main",
     worktreeRoot: "__worktrees",
     defaultAgent: "claude",
+    defaultAgentMode: "terminal",
     autoPull: { enabled: false, intervalSeconds: 300 },
     ide: "cursor",
   },
@@ -3379,6 +3380,11 @@ describe("LifecycleService", () => {
   });
 
   describe("agent modes", () => {
+    const CHAT_CONFIG: ProjectConfig = {
+      ...TEST_CONFIG,
+      workspace: { ...TEST_CONFIG.workspace, defaultAgentMode: "chat" },
+    };
+
     /** A lifecycle whose agents can chat, recording what it asks of the chat session and the agent pane. */
     function makeChatLifecycle(
       repoRoot: string,
@@ -3403,7 +3409,7 @@ describe("LifecycleService", () => {
         runtime,
         new FakeDockerGateway(),
         new FakeHookRunner(),
-        opts.config ?? TEST_CONFIG,
+        opts.config ?? CHAT_CONFIG,
         new BunGitGateway(),
         new FakeAutoNameService(),
         {},
@@ -3465,6 +3471,21 @@ describe("LifecycleService", () => {
       expect(tmux.commands.some(({ command }) => command.includes("claude"))).toBe(false);
       expect(events).toEqual([`turn ${worktreeId} fix it`]);
       expect(runtime.getWorktree(worktreeId)?.agentMode).toBe("chat");
+    });
+
+    it("creates in terminal when the project's default mode is terminal, without checking the chat", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle, events, chatChecks } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), {
+        config: TEST_CONFIG,
+      });
+
+      await lifecycle.createWorktree({ branch: "tui", prompt: "go" });
+
+      expect((await metaOf(repoRoot, "tui"))?.agentMode).toBe("terminal");
+      expect(tmux.snapshotWindows()[0]?.paneCount).toBe(2);
+      expect(events).toEqual([]);
+      expect(chatChecks).toEqual([]);
     });
 
     it("creates in terminal when asked, and refuses chat for a docker profile", async () => {
@@ -3688,9 +3709,9 @@ describe("LifecycleService", () => {
       const repoRoot = await initRepo();
       const tmux = new FakeTmuxGateway();
       const config: ProjectConfig = {
-        ...TEST_CONFIG,
+        ...CHAT_CONFIG,
         profiles: {
-          ...TEST_CONFIG.profiles,
+          ...CHAT_CONFIG.profiles,
           shells: { runtime: "host", envPassthrough: [], panes: [{ id: "shell", kind: "shell" }] },
         },
       };

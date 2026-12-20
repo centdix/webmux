@@ -154,6 +154,7 @@ describe("starter template completeness", () => {
     const config = parseProjectConfig(fullTemplateDocument());
 
     expect(config.workspace.ide).toBe("cursor");
+    expect(config.workspace.defaultAgentMode).toBe("chat");
     expect(config.workspace.autoPull).toEqual({ enabled: false, intervalSeconds: 300 });
     expect(config.profiles.default.yolo).toBe(true);
     expect(config.profiles.default.envPassthrough).toEqual(["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);

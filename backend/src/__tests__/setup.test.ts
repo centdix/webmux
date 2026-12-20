@@ -87,6 +87,7 @@ describe("loadConfig", () => {
     expect(config.workspace.mainBranch).toBe("trunk");
     expect(config.workspace.worktreeRoot).toBe("worktrees");
     expect(config.workspace.defaultAgent).toBe("codex");
+    expect(config.workspace.defaultAgentMode).toBe("terminal");
     expect(config.profiles.default.runtime).toBe("host");
     expect(config.profiles.default.yolo).toBe(true);
     expect(config.profiles.default.envPassthrough).toEqual(["GITHUB_TOKEN"]);

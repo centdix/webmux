@@ -1,3 +1,4 @@
+import type { AgentMode } from "@webmux/api-contract";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isAgentKind } from "../agents";
@@ -58,6 +59,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
     mainBranch: "main",
     worktreeRoot: "../worktrees",
     defaultAgent: "claude",
+    defaultAgentMode: "terminal",
     autoPull: { enabled: false, intervalSeconds: 300 },
     ide: "cursor",
   },
@@ -113,6 +115,10 @@ function isStringArray(value: unknown): value is string[] {
 
 function parseAgentKind(value: unknown): AgentKind {
   return isAgentKind(value) ? value : "claude";
+}
+
+function parseAgentMode(value: unknown): AgentMode {
+  return value === "chat" ? "chat" : "terminal";
 }
 
 function parseIdeKind(value: unknown): IdeKind {
@@ -333,6 +339,9 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
       defaultAgent: isRecord(parsed.workspace)
         ? parseAgentKind(parsed.workspace.defaultAgent)
         : DEFAULT_CONFIG.workspace.defaultAgent,
+      defaultAgentMode: isRecord(parsed.workspace)
+        ? parseAgentMode(parsed.workspace.defaultAgentMode)
+        : DEFAULT_CONFIG.workspace.defaultAgentMode,
       autoPull: isRecord(parsed.workspace)
         ? parseAutoPull(parsed.workspace.autoPull)
         : DEFAULT_CONFIG.workspace.autoPull,

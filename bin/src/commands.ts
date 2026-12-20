@@ -221,8 +221,9 @@ export const COMMANDS = [
         help: [
           "How the agent runs (host agent with chat support): chat",
           "from the dashboard, or terminal in its tmux pane. Defaults",
-          "to the profile's defaultAgentMode, else chat (terminal when",
-          "the profile has no agent pane). See: webmux help mode",
+          "to the profile's defaultAgentMode, else the workspace's",
+          "(terminal unless set; always terminal when the profile has",
+          "no agent pane). See: webmux help mode",
         ],
       },
       { name: "prompt", value: "<text>", help: "Initial agent prompt (- reads stdin)" },

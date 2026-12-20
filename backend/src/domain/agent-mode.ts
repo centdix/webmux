@@ -5,11 +5,12 @@ import type { AgentLifecycle } from "./model";
 export type AgentModeResult = { ok: true; mode: AgentMode } | { ok: false; error: string };
 
 /** The mode a new worktree starts in (D5, D6): the request's, else the profile's `defaultAgentMode`, else
- *  chat when the agent can chat and the profile has an agent pane (without one, terminal runs no agent).
+ *  the project's when the profile has an agent pane (without one, terminal runs no agent).
  *  A oneshot run and an agent that cannot chat always run in terminal. */
 export function resolveCreateAgentMode(input: {
   requested: AgentMode | undefined;
   profileDefault: AgentMode | undefined;
+  projectDefault: AgentMode;
   oneshot: boolean;
   canChat: boolean;
   agentPane: boolean;
@@ -19,7 +20,10 @@ export function resolveCreateAgentMode(input: {
     if (!input.canChat) return { ok: false, error: CANNOT_CHAT_MESSAGE };
   }
   if (input.oneshot || !input.canChat) return { ok: true, mode: "terminal" };
-  return { ok: true, mode: input.requested ?? input.profileDefault ?? (input.agentPane ? "chat" : "terminal") };
+  return {
+    ok: true,
+    mode: input.requested ?? input.profileDefault ?? (input.agentPane ? input.projectDefault : "terminal"),
+  };
 }
 
 export const CANNOT_CHAT_MESSAGE = "Chat mode needs a host profile and an agent with chat support";

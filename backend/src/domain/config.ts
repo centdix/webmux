@@ -28,6 +28,8 @@ export interface WorkspaceConfig {
   mainBranch: string;
   worktreeRoot: string;
   defaultAgent: AgentKind;
+  /** Mode of new worktrees whose request and profile name none. */
+  defaultAgentMode: AgentMode;
   autoPull: AutoPullConfig;
   ide: IdeKind;
 }

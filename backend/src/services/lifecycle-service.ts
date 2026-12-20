@@ -1912,6 +1912,7 @@ export class LifecycleService {
     const resolvedMode = resolveCreateAgentMode({
       requested: input.agentMode,
       profileDefault: profile.defaultAgentMode,
+      projectDefault: this.deps.config.workspace.defaultAgentMode,
       oneshot: source === "oneshot" || input.oneshot !== undefined,
       canChat: this.agentChat.canChat(agent, profile),
       agentPane: profile.panes.some((pane) => pane.kind === "agent"),
