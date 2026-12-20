@@ -76,6 +76,11 @@ const yesFlag: FlagSpec = {
   help: ["Skip the confirmation prompt. Without a TTY or with --json,", "the command stops unless --yes is passed."],
 };
 
+const forceRestartFlag: FlagSpec = {
+  name: "force",
+  help: ["Restart even while chat turns are in flight,", "which the restart cuts"],
+};
+
 const appFlag: FlagSpec = { name: "app", help: "Open dashboard in browser app mode (minimal window)" };
 const debugFlag: FlagSpec = { name: "debug", help: "Show debug-level logs" };
 
@@ -127,7 +132,7 @@ export const COMMANDS = [
     name: "service",
     summary: "Manage webmux as a system service",
     usage: [
-      "webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes]",
+      "webmux service install|uninstall|restart|status|logs [--server N] [--env KEY=VALUE]... [--no-auto-env] [--yes] [--force]",
     ],
     description: [
       "webmux runs as a single multi-project service per machine. Install it once;",
@@ -167,11 +172,16 @@ export const COMMANDS = [
         name: "no-auto-env",
         help: ["Skip auto-detection of webmux env vars (e.g.", "LINEAR_API_KEY) from the current shell"],
       },
+      {
+        ...forceRestartFlag,
+        help: ["restart: restart even while chat turns are in flight,", "which the restart cuts"],
+      },
     ],
     exitCodes: [
       { code: 1, meaning: "status: the service is not loaded or not running (Linux: not active)" },
       { code: 2, meaning: "install or uninstall in a non-interactive shell without --yes" },
       { code: 3, meaning: "the service is not installed" },
+      { code: 4, meaning: "restart: chat turns are in flight on the service (pass --force)" },
     ],
     json: "status: { installed, running, port } (the other actions have no JSON output)",
     completion: { kind: "choices", label: "action", choices: serviceActions },
@@ -179,29 +189,42 @@ export const COMMANDS = [
   {
     name: "update",
     summary: "Pull and rebuild the webmux checkout",
-    usage: ["webmux update"],
+    usage: ["webmux update [--force]"],
     description: [
       "Pulls the webmux git checkout the CLI runs from (fast-forward only), runs bun install and bun run build, then regenerates and restarts every installed webmux service. Refuses to run when the checkout has uncommitted changes.",
+      "A restart cuts the chat turns in flight (chat mode): while the service runs any, update stops before restarting it and lists them, unless --force is passed.",
     ],
+    flags: [forceRestartFlag],
     exitCodes: [
       {
         code: 1,
         meaning:
           "the checkout is not a git repo or has uncommitted changes, the update or rebuild failed, or the refresh of an installed service failed",
       },
+      { code: 4, meaning: "chat turns are in flight on the service (pass --force)" },
     ],
   },
   {
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
     usage: [
-      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]",
+      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--mode chat|terminal] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]",
     ],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
       { name: "agent", value: "<id>", help: "Agent id to launch (repeatable)" },
+      {
+        name: "mode",
+        value: "chat|terminal",
+        help: [
+          "How the agent runs (host agent with chat support): chat",
+          "from the dashboard, or terminal in its tmux pane. Defaults",
+          "to the profile's defaultAgentMode, else chat (terminal when",
+          "the profile has no agent pane). See: webmux help mode",
+        ],
+      },
       { name: "prompt", value: "<text>", help: "Initial agent prompt (- reads stdin)" },
       { name: "env", value: "KEY=VALUE", help: "Runtime env override (repeatable)" },
       {
@@ -266,7 +289,7 @@ export const COMMANDS = [
     ...branchUsage("show"),
     description: [
       "Prints one `key<TAB>value` line per field: id, branch, label, status,",
-      "mux (true while the tmux session is open), path, baseBranch, profile, agentName,",
+      "mux (true while the tmux session is open), path, baseBranch, profile, agentName, agentMode,",
       "dirty, unpushed, archived, oneshotOutcome (kind [agentStatus prOpened]). Then one",
       "line per entry of prs (number state url), services (name port running),",
       "ports (label port keep running) and artifacts (id kind title path exists).",
@@ -283,6 +306,7 @@ export const COMMANDS = [
       "branch, id, label, status, mux (true while the tmux session is open), archived,",
       "profile, agentName. Archived worktrees are listed too. --all-projects adds a first",
       "column, project (its prefix). The notice for an empty result goes to stderr.",
+      'The status of a chat-mode agent waiting for an approval or an answer is "waiting for approval".',
     ],
     flags: [
       { name: "search", value: "<text>", help: "Filter worktrees by branch/profile/agent" },
@@ -302,6 +326,11 @@ export const COMMANDS = [
     name: "open",
     summary: "Open an existing worktree session",
     usage: ["webmux open <worktree> [--focus | --no-focus]"],
+    description: [
+      "In chat mode the agent has no tmux pane: the window holds only the profile's other panes and",
+      "`webmux pane` panes. When there are none, open prints the dashboard link of the chat and how",
+      "to switch to terminal mode instead of focusing a window.",
+    ],
     flags: focusFlags(true, "the worktree's tmux window"),
     json: "Snapshot, after opening",
     completion: { kind: "branch" },
@@ -342,12 +371,44 @@ export const COMMANDS = [
   {
     name: "send",
     summary: "Send a prompt to a running worktree agent",
-    usage: ["webmux send <worktree> --prompt <text|-> [--preamble <text|->]"],
+    usage: ["webmux send <worktree> --prompt <text|-> [--preamble <text|->] [--steer|--queue]"],
     flags: [
       { name: "prompt", value: "<text>", help: "Prompt text, required (- reads stdin)" },
       { name: "preamble", value: "<text>", help: "Preamble text sent before the prompt (- reads stdin)" },
+      { name: "steer", help: "Chat mode, while a turn runs: send it into the running turn" },
+      { name: "queue", help: "Chat mode, while a turn runs: send it as the next turn, once this one ends" },
     ],
-    json: "{ sent: true, worktree: <id> }",
+    description: [
+      "In terminal mode the prompt is typed into the agent's pane. In chat mode it starts a turn of",
+      "the chat session; while a turn runs it is steered into it (the agent reads it at its next tool",
+      "call) when the agent supports that, else queued and sent when the turn ends. --steer or",
+      "--queue picks one; --steer is refused (exit 4) by an agent that cannot steer.",
+    ],
+    json: "{ sent: true, worktree: <id>, delivery: typed|started|steered|queued }",
+    completion: { kind: "branch" },
+  },
+  {
+    name: "mode",
+    summary: "Show or switch how the agent of a worktree runs: chat or terminal",
+    usage: ["webmux mode <worktree> [chat|terminal] [--interrupt]"],
+    description: [
+      "Without a mode, prints the current one (null in JSON when chat is not available). Chat",
+      "mode (host profile, an agent with chat support, no armed oneshot) drives the agent",
+      "from the dashboard chat and has no agent pane; terminal mode runs its TUI in the tmux",
+      "window.",
+      "Both use the same session, so switching keeps the conversation.",
+      "Switching to terminal adds the agent pane (creating the window if needed); switching",
+      "to chat stops the TUI and removes it.",
+      "A switch is refused while the agent works unless --interrupt is passed.",
+    ],
+    flags: [{ name: "interrupt", help: "Cancel the chat turn or stop the working TUI first" }],
+    exitCodes: [
+      {
+        code: 4,
+        meaning: "the agent is working (pass --interrupt), or chat mode is not available for this worktree",
+      },
+    ],
+    json: "{ worktree: <id>, mode, changed }",
     completion: { kind: "branch" },
   },
   {
@@ -419,6 +480,8 @@ export const COMMANDS = [
       "'PORT=$(webmux port get web) bun run dev' works. New panes stack in the column right",
       "of the agent pane. A pane closes once its command exits; read and ls still show its",
       "exit status and output until rm, or until add starts the label again.",
+      "A chat-mode worktree has no agent pane: its window is created by the first pane added",
+      "and closes with its last pane.",
       "",
       '"read" prints [running] or [exited (<code>)], then the last lines (default 50).',
       '"ls" prints a header line, then one tab-separated line per pane with the columns',
@@ -447,7 +510,10 @@ export const COMMANDS = [
     name: "prune",
     summary: "Remove all closed (not open) worktrees in the current project",
     usage: ["webmux prune [--dry-run] [--yes]"],
-    description: ["Worktrees with uncommitted changes or unpushed commits are skipped."],
+    description: [
+      "Worktrees with uncommitted changes or unpushed commits are skipped, and so are chat-mode worktrees,",
+      "which have no window while they have no pane.",
+    ],
     flags: [{ name: "dry-run", help: "List what would be removed without removing or asking" }, yesFlag],
     exitCodes: [{ code: 1, meaning: "a worktree failed to prune" }],
     json: "{ removed: [<branch>], skipped: [{ branch, reason }], failed: [{ branch, error }] }; with --dry-run, removed lists what would be removed",

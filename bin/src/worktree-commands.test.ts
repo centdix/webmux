@@ -11,6 +11,7 @@ import {
   parseBranchCommandArgs,
   parseLabelCommandArgs,
   parseListCommandArgs,
+  parseModeCommandArgs,
   parsePaneCommandArgs,
   parsePortCommandArgs,
   parseSendCommandArgs,
@@ -103,6 +104,8 @@ function typedSnapshot(branch: string, overrides: Partial<ProjectWorktreeSnapsho
     oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
+    agentMode: "terminal",
+    agentWaiting: false,
     ...overrides,
   };
 }
@@ -252,6 +255,7 @@ describe("formatWorktreeDetails", () => {
       "baseBranch\t-",
       "profile\tdefault",
       "agentName\tcodex",
+      "agentMode\tterminal",
       "dirty\ttrue",
       "unpushed\tfalse",
       "archived\tfalse",
@@ -261,6 +265,25 @@ describe("formatWorktreeDetails", () => {
       "ports\tweb\t3000\tfalse\ttrue",
       "artifacts\ta1\tmarkdown\tPlan\t/repo/wt/plan.md\ttrue\thttp://localhost:5111/?artifact=a1#myproject/feature/search",
     ]);
+  });
+});
+
+describe("parseModeCommandArgs", () => {
+  it("reads the mode to switch to, or none to print the current one", () => {
+    expect(parseModeCommandArgs(["feature/search"])).toEqual({ branch: "feature/search", interrupt: false });
+    expect(parseModeCommandArgs(["feature/search", "terminal", "--interrupt"])).toEqual({
+      branch: "feature/search",
+      mode: "terminal",
+      interrupt: true,
+    });
+    expect(parseModeCommandArgs(["--help"])).toBeNull();
+  });
+
+  it("rejects a missing worktree, an unknown mode, an extra argument and --interrupt without a mode", () => {
+    expect(() => parseModeCommandArgs([])).toThrow();
+    expect(() => parseModeCommandArgs(["feature/search", "tui"])).toThrow("Invalid mode: tui");
+    expect(() => parseModeCommandArgs(["feature/search", "chat", "extra"])).toThrow("Unexpected argument: extra");
+    expect(() => parseModeCommandArgs(["feature/search", "--interrupt"])).toThrow("--interrupt needs a mode");
   });
 });
 
@@ -322,6 +345,13 @@ describe("parseAddCommandArgs", () => {
     );
     expect(() => parseAddCommandArgs(["feature/search", "--detach"])).toThrow("Unknown option: --detach");
     expect(() => parseAddCommandArgs(["-d", "feature/search"])).toThrow("Unknown option: -d");
+  });
+
+  it("parses --mode and rejects a mode that is not chat or terminal", () => {
+    expect(parseAddCommandArgs(["feature/search", "--mode", "chat"])?.input.agentMode).toBe("chat");
+    expect(parseAddCommandArgs(["feature/search", "--mode=terminal"])?.input.agentMode).toBe("terminal");
+    expect(parseAddCommandArgs(["feature/search"])?.input.agentMode).toBeUndefined();
+    expect(() => parseAddCommandArgs(["feature/search", "--mode", "tui"])).toThrow("Invalid mode: tui");
   });
 
   it("parses repeated --agent flags", () => {
@@ -433,6 +463,14 @@ describe("parseSendCommandArgs", () => {
 
   it("returns null for help", () => {
     expect(parseSendCommandArgs(["--help"])).toBeNull();
+  });
+
+  it("parses --steer and --queue, one at a time", () => {
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--steer"])?.mode).toBe("steer");
+    expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--queue"])?.mode).toBe("queue");
+    expect(() => parseSendCommandArgs(["feature/search", "--prompt", "a", "--steer", "--queue"])).toThrow(
+      "Cannot use --steer with --queue",
+    );
   });
 
   it("throws on missing branch", () => {
@@ -611,6 +649,30 @@ describe("runWorktreeCommand", () => {
     expect(stdout.slice(-2)).toEqual(["Created worktree feature/search", "Run webmux open feature/search"]);
     expect(stderr).toEqual([]);
     expect(switchCalls).toEqual([]);
+  });
+
+  it("follows a chat-mode creation, which ends without a window, when the request's connection drops", async () => {
+    let worktreeId: string | null = null;
+    stubFetch(async (input, init) => {
+      const call = `${init?.method ?? "GET"} ${String(input).slice(PROJECT_API_BASE.length)}`;
+      if (call === "GET /project") {
+        return Response.json({
+          project: { name: "repo", mainBranch: "main" },
+          worktrees: worktreeId
+            ? [{ id: worktreeId, branch: "feature/search", creation: null, mux: false, agentMode: "chat" }]
+            : [],
+          pendingCreations: [],
+          notifications: [],
+        });
+      }
+      worktreeId = JSON.parse(String(init?.body)).worktreeId;
+      throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ConnectionClosed" });
+    });
+
+    const { exitCode, stdout } = await runAdd(["feature/search", "--mode", "chat"]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout.at(-1)).toBe("Created worktree feature/search");
   });
 
   it("sends add --existing with mode existing", async () => {
@@ -990,10 +1052,11 @@ describe("runWorktreeCommand", () => {
       stubProjectApi(() => Response.json({ ok: true, label: "Search" }));
       expect((await runJson("label", ["feature/search", "--text", "Search"])).json).toEqual({ label: "Search" });
 
-      stubProjectApi();
+      stubProjectApi(() => Response.json({ ok: true, delivery: "queued" }));
       expect((await runJson("send", ["feature/search", "--prompt", "hi"])).json).toEqual({
         sent: true,
         worktree: "wt_search",
+        delivery: "queued",
       });
     });
 
@@ -1627,6 +1690,33 @@ describe("runWorktreeCommand", () => {
           call: "POST /worktrees/wt_search/send",
           body: { text: "Fix the bug", preamble: "Be concise" },
         },
+      ]);
+    });
+
+    it("passes --steer / --queue and says how the prompt was delivered", async () => {
+      const calls = stubProjectApi((_call, body) =>
+        Response.json({
+          ok: true,
+          delivery:
+            typeof body === "object" && body !== null && "mode" in body && body.mode === "queue" ? "queued" : "steered",
+        }),
+      );
+      const stdout: string[] = [];
+      const run = (flag: string): Promise<number> =>
+        runWorktreeCommand(
+          { command: "send", args: ["feature/search", "--prompt", "Fix it", flag], projectDir: "/repo", port: 5111 },
+          { resolveServedProject: async () => "myproject", stdout: (msg) => stdout.push(msg) },
+        );
+
+      expect(await run("--steer")).toBe(0);
+      expect(await run("--queue")).toBe(0);
+      expect(calls.map(({ body }) => body)).toEqual([
+        { text: "Fix it", mode: "steer" },
+        { text: "Fix it", mode: "queue" },
+      ]);
+      expect(stdout).toEqual([
+        "Steered prompt into the running turn of feature/search",
+        "Queued prompt for feature/search: it is sent when the running turn ends",
       ]);
     });
 

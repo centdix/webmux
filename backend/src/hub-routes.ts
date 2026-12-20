@@ -50,6 +50,17 @@ async function apiDeleteAgent(deps: HubRoutesDeps, agentId: string): Promise<Res
   return resultResponse(await deps.state.customAgentsStore.remove(agentId), () => ({ ok: true }));
 }
 
+/** Chat turns in flight in every served project, for `webmux update` and `webmux service restart` (D4). */
+function apiListActiveChatTurns(deps: HubRoutesDeps): Response {
+  const turns = deps.manager.list().flatMap((project) =>
+    (deps.state.apps.get(project.prefix)?.activeChatTurns() ?? []).map((turn) => ({
+      project: project.prefix,
+      ...turn,
+    })),
+  );
+  return jsonResponse({ turns });
+}
+
 function toProjectSummary(p: ManagedProject<RuntimeLike>): ProjectSummary {
   return { prefix: p.prefix, name: p.entry.name, path: p.entry.path, active: p.active };
 }
@@ -125,6 +136,9 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
     [hubApiPaths.fetchProjects]: {
       GET: () => apiListProjects(deps),
       POST: route("POST", hubApiPaths.addProject, (req) => apiAddProject(deps, req)),
+    },
+    [hubApiPaths.fetchActiveChatTurns]: {
+      GET: route("GET", hubApiPaths.fetchActiveChatTurns, async () => apiListActiveChatTurns(deps)),
     },
     [hubApiPaths.fetchAllProjectWorktrees]: {
       GET: route("GET", hubApiPaths.fetchAllProjectWorktrees, (req) => apiListAllProjectWorktrees(deps, req)),

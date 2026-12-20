@@ -154,20 +154,18 @@ async function exitWith(command: CommandName, run: () => number | Promise<number
   process.exit(code);
 }
 
-/** Runs a no-argument command's handler, printing its usage for `--help`. */
-function parseNoArgs(command: CommandName, args: string[]): boolean {
-  if (parseNoArgCommand(command, args) !== null) return true;
-  console.log(getCommandUsage(command));
-  return false;
-}
-
-async function runUpdate(): Promise<number> {
+async function runUpdate(force: boolean): Promise<number> {
   const { updateFromSource } = await import("./source-update.ts");
   const code = await updateFromSource(PKG_ROOT);
   if (code !== 0) return code;
   const { listInstalledServices, updateExitCode, updateInstalledService } = await import("./service-restart.ts");
   const services = listInstalledServices();
   if (services.length === 0) return 0;
+  const { readPortFromUnit } = await import("./service.ts");
+  const { refuseRestartDuringChatTurns } = await import("./chat-turns-guard.ts");
+  for (const svc of services) {
+    await refuseRestartDuringChatTurns(readPortFromUnit(svc.filePath) ?? 5111, force);
+  }
   const whichResult = Bun.spawnSync(["which", "webmux"], { stdout: "pipe", stderr: "pipe" });
   const webmuxPath = whichResult.success ? whichResult.stdout.toString().trim() : "";
   console.log(`\nRefreshing ${services.length} installed webmux service(s) to pick up the new version...`);
@@ -311,7 +309,14 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   if (parsed.command === "update") {
-    await exitWith("update", async () => (parseNoArgs("update", parsed.commandArgs) ? await runUpdate() : 0));
+    await exitWith("update", async () => {
+      const args = parseNoArgCommand("update", parsed.commandArgs);
+      if (!args) {
+        console.log(getCommandUsage("update"));
+        return 0;
+      }
+      return await runUpdate(args.flag("force"));
+    });
   }
 
   const projectEnvKeys = new Set<string>();

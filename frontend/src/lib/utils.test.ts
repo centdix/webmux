@@ -25,6 +25,7 @@ import {
   saveSelectedWorktree,
   saveSidebarWidth,
   saveUseWebChatUi,
+  timeAgo,
 } from "./utils";
 
 describe("sidebar width persistence", () => {
@@ -237,5 +238,17 @@ describe("randomUuid", () => {
     const ids = new Set(Array.from({ length: 20 }, () => randomUuid()));
     expect(ids.size).toBe(20);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe("timeAgo", () => {
+  const now = Date.parse("2026-12-14T12:00:00Z");
+
+  it("reads compactly up to a month, then as a date", () => {
+    expect(timeAgo("2026-12-14T11:59:30Z", now)).toBe("just now");
+    expect(timeAgo("2026-12-14T11:55:00Z", now)).toBe("5m ago");
+    expect(timeAgo("2026-12-14T09:00:00Z", now)).toBe("3h ago");
+    expect(timeAgo("2026-12-12T12:00:00Z", now)).toBe("2d ago");
+    expect(timeAgo("2026-10-01T12:00:00Z", now)).toBe(new Date("2026-10-01T12:00:00Z").toLocaleDateString());
   });
 });

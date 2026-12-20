@@ -35,8 +35,8 @@ describe("AskUserQuestionCard", () => {
     render(AskUserQuestionCard, { props: { input: singleSelect, disabled: false, onSubmit: vi.fn() } });
 
     expect(screen.getByText("Do you prefer cats or dogs?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Cats/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Dogs/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Cats/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Dogs/ })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Custom answer…")).toBeInTheDocument();
   });
 
@@ -44,7 +44,7 @@ describe("AskUserQuestionCard", () => {
     const onSubmit = vi.fn();
     render(AskUserQuestionCard, { props: { input: singleSelect, disabled: false, onSubmit } });
 
-    await fireEvent.click(screen.getByRole("button", { name: /Cats/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: /Cats/ }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith("Pet type: Cats");
@@ -65,8 +65,8 @@ describe("AskUserQuestionCard", () => {
     const onSubmit = vi.fn();
     render(AskUserQuestionCard, { props: { input: multiSelect, disabled: false, onSubmit } });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Cheese" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Olives" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Cheese" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Olives" }));
     expect(onSubmit).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByRole("button", { name: "Submit answer" }));
@@ -77,7 +77,7 @@ describe("AskUserQuestionCard", () => {
     const onSubmit = vi.fn();
     render(AskUserQuestionCard, { props: { input: singleSelect, disabled: true, onSubmit } });
 
-    await fireEvent.click(screen.getByRole("button", { name: /Cats/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: /Cats/ }));
 
     expect(onSubmit).not.toHaveBeenCalled();
   });

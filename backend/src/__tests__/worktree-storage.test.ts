@@ -15,7 +15,7 @@ import {
   writeWorktreePrs,
   writeWorktreeMeta,
 } from "../adapters/fs";
-import type { WorktreeMeta } from "../domain/model";
+import type { WorktreeConversationMeta, WorktreeMeta } from "../domain/model";
 import { createManagedWorktree, initializeManagedWorktree } from "../services/worktree-service";
 import { runFakeBatch } from "./fake-tmux-batch";
 
@@ -442,6 +442,23 @@ describe("initializeManagedWorktree", () => {
       activeTabId: "root",
       forkCounter: 0,
     });
+  });
+
+  it("reads back the session of an agent that only chats over ACP under its own provider", async () => {
+    gitDir = await mkdtemp(join(tmpdir(), "webmux-meta-normalize-"));
+
+    const paths = getWorktreeStoragePaths(gitDir);
+    await mkdir(paths.webmuxDir, { recursive: true });
+    const conversation: WorktreeConversationMeta = {
+      provider: "opencode",
+      conversationId: "ses_1",
+      sessionId: "ses_1",
+      cwd: "/repo/__worktrees/feature-search",
+      lastSeenAt: "2026-04-14T10:00:00.000Z",
+    };
+    await Bun.write(paths.metaPath, JSON.stringify({ ...makeMeta(), conversation }));
+
+    expect((await readWorktreeMeta(gitDir))?.conversation).toEqual(conversation);
   });
 
   it("loads old metadata that still carries allocatedPorts and drops the key", async () => {

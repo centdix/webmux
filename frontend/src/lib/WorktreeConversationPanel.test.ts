@@ -22,6 +22,8 @@ function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     agentName: "claude",
     agentLabel: "Claude",
     agentTerminalStale: false,
+    agentMode: null,
+    agentWaiting: false,
     services: [],
     paneCount: 1,
     prs: [],
@@ -241,8 +243,8 @@ describe("WorktreeConversationPanel", () => {
     });
 
     expect(screen.getByText("Do you prefer cats or dogs?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cats" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dogs" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Cats" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Dogs" })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Custom answer…")).toBeInTheDocument();
     expect(screen.queryByText("Answer questions?")).not.toBeInTheDocument();
     expect(screen.queryByText("Failed AskUserQuestion")).not.toBeInTheDocument();
@@ -282,7 +284,7 @@ describe("WorktreeConversationPanel", () => {
     const onAnswerQuestion = vi.fn();
     renderPanel({ onAnswerQuestion, conversation: askQuestionConversation(false) });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Cats" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Cats" }));
 
     expect(onAnswerQuestion).toHaveBeenCalledWith("Pet type: Cats");
   });
@@ -291,7 +293,7 @@ describe("WorktreeConversationPanel", () => {
     const onAnswerQuestion = vi.fn();
     renderPanel({ onAnswerQuestion, conversation: askQuestionConversation(true) });
 
-    const option = screen.getByRole("button", { name: "Cats" });
+    const option = screen.getByRole("radio", { name: "Cats" });
     expect(option).not.toBeDisabled();
 
     await fireEvent.click(option);

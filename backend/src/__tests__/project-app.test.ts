@@ -3,9 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectApiPaths, projectContract } from "@webmux/api-contract";
+import { AcpAdapterRegistry } from "../adapters/acp-process";
 import { BunPortProbe, canBind } from "../adapters/port-probe";
 import { createPortRegistry } from "../adapters/port-registry";
 import { createProjectApp } from "../project-app";
+import { resolveWorktreeAgentMode } from "../project-context";
 import { createWebmuxRuntime } from "../runtime";
 import { CustomAgentsStore } from "../services/custom-agents-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
@@ -47,6 +49,7 @@ describe("createProjectApp", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
     });
     return { runtime, routes };
   }
@@ -84,5 +87,76 @@ describe("createProjectApp", () => {
     } finally {
       await server.stop(true);
     }
+  });
+
+  it("serves the ACP chat routes only for worktrees in chat mode (host claude/codex)", async () => {
+    const { runtime, routes } = await makeApp();
+    runtime.projectRuntime.upsertWorktree({
+      worktreeId: "wt-chat",
+      branch: "feat",
+      path: "/tmp/wt-chat",
+      profile: "default",
+      agentName: "claude",
+      agentMode: "chat",
+    });
+    runtime.projectRuntime.upsertWorktree({
+      worktreeId: "wt-terminal",
+      branch: "term",
+      path: "/tmp/wt-terminal",
+      profile: "default",
+      agentName: "claude",
+      agentMode: "terminal",
+    });
+    runtime.projectRuntime.upsertWorktree({
+      worktreeId: "wt-custom",
+      branch: "custom",
+      path: "/tmp/wt-custom",
+      profile: "default",
+      agentName: "mine",
+      agentMode: "chat",
+    });
+    const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
+    try {
+      const cancel = (id: string): Promise<Response> =>
+        fetch(`http://localhost:${server.port}/agents/worktrees/${id}/chat/cancel`, { method: "POST" });
+      const chat = await cancel("wt-chat");
+      expect(chat.status).toBe(200);
+      expect(await chat.json()).toEqual({ cancelled: false });
+      expect((await cancel("wt-terminal")).status).toBe(409);
+      expect((await cancel("wt-custom")).status).toBe(409);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it("exposes the agent mode only for worktrees that can chat over ACP, null otherwise", async () => {
+    const { runtime } = await makeApp();
+    const upsert = (worktreeId: string, agentName: string, agentMode: "chat" | "terminal"): void => {
+      runtime.projectRuntime.upsertWorktree({
+        worktreeId,
+        branch: worktreeId,
+        path: `/tmp/${worktreeId}`,
+        profile: "default",
+        agentName,
+        agentMode,
+      });
+    };
+    upsert("chat", "claude", "chat");
+    upsert("terminal", "codex", "terminal");
+    upsert("custom", "mine", "chat");
+    upsert("oneshot", "claude", "terminal");
+    runtime.projectRuntime.setOneshot("oneshot", { autoCloseOnDone: true }, null);
+    const ctx = {
+      projectRuntime: runtime.projectRuntime,
+      customAgents: runtime.customAgents,
+      config: runtime.config,
+      acpSessions: { activity: () => ({ running: true, waiting: true }) },
+    };
+    const modeOf = (id: string) => resolveWorktreeAgentMode(ctx, id);
+
+    expect(modeOf("chat")).toEqual({ agentMode: "chat", agentWaiting: true });
+    expect(modeOf("terminal")).toEqual({ agentMode: "terminal", agentWaiting: false });
+    expect(modeOf("custom")).toEqual({ agentMode: null, agentWaiting: false });
+    expect(modeOf("oneshot")).toEqual({ agentMode: null, agentWaiting: false });
   });
 });

@@ -44,3 +44,18 @@ export async function terminateProcessGroup(
   if (!signalProcessGroup(pgid, "SIGKILL")) return true;
   return await waitForProcessGroupExit(pgid, 1000, pollMs);
 }
+
+/** The foreground process group of the terminal `pid` runs on (the job an interactive shell runs), null
+ *  when it cannot be read. */
+export function foregroundProcessGroup(pid: number): number | null {
+  const result = Bun.spawnSync(["ps", "-o", "tpgid=", "-p", String(pid)], { stdout: "pipe", stderr: "pipe" });
+  const pgid = Number(result.stdout.toString().trim());
+  return result.exitCode === 0 && Number.isInteger(pgid) && pgid > 1 ? pgid : null;
+}
+
+/** Stop the job the shell of a pane (pid `panePid`) runs in the foreground, such as an agent TUI, and wait
+ *  for it to exit; the shell itself is left to close with its pane. False when processes survived SIGKILL. */
+export async function terminatePaneJob(panePid: number): Promise<boolean> {
+  const job = foregroundProcessGroup(panePid);
+  return job === null || job === panePid ? true : await terminateProcessGroup(job);
+}

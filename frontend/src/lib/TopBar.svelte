@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { WorktreeInfo, AppNotification, PrEntry, LinkedRepoInfo, IdeKind, WorktreeArtifact } from "./types";
   import NotificationItem from "./NotificationItem.svelte";
+  import AgentModeToggle from "./AgentModeToggle.svelte";
   import ArtifactsMenu from "./ArtifactsMenu.svelte";
   import MenuItem from "./MenuItem.svelte";
   import TopBarActions from "./TopBarActions.svelte";
@@ -33,6 +34,7 @@
     onbellopen,
     onnotificationselect,
     onartifactselect,
+    onagentmodeswitched,
     archiving = false,
   }: {
     name: string | null;
@@ -55,6 +57,7 @@
     onbellopen?: () => void;
     onnotificationselect?: (notification: AppNotification) => void;
     onartifactselect?: (artifact: WorktreeArtifact) => void;
+    onagentmodeswitched?: () => void;
     archiving?: boolean;
   } = $props();
 
@@ -209,6 +212,17 @@
           showLabel
           onselect={onartifactselect}
         />
+      {/if}
+      {#if worktree?.agentMode && !worktree.creating && onagentmodeswitched}
+        {#key worktree.id}
+          <AgentModeToggle
+            project={worktree.project}
+            worktreeId={worktree.id}
+            mode={worktree.agentMode}
+            mobile={isMobile}
+            onswitched={onagentmodeswitched}
+          />
+        {/key}
       {/if}
 
       <TopBarMenu

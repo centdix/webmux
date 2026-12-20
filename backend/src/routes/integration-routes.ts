@@ -9,33 +9,15 @@ import {
 import { persistLocalGitHubConfig, persistLocalLinearConfig } from "../adapters/config";
 import { hasValidControlToken } from "../adapters/control-token";
 import { paramsRoute, route, type ProjectRoutes } from "../api-route";
-import { parseJsonBody, type RouteStep } from "../api-validation";
-import { parseRuntimeEvent, type RuntimeEvent } from "../domain/events";
-import type { ManagedWorktreeRuntimeState } from "../domain/model";
+import { parseJsonBody } from "../api-validation";
+import { parseRuntimeEvent } from "../domain/events";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
-import { getWorktreeGitDirs, type ProjectContext } from "../project-context";
+import { resolveWorktreeAcpAgent, runtimeEventPublisher, type ProjectContext } from "../project-context";
 import { forcePullMainBranch, pullMainBranch } from "../services/auto-pull-service";
 import { readAssignedIssues } from "../services/linear-service";
 import type { ProjectBackgroundService } from "../services/project-background-service";
-import type { ProjectRuntime } from "../services/project-runtime";
-import { linkOpenedPr, syncPrStatus } from "../services/pr-service";
-
-/** Apply a runtime event to its worktree. An id missing from the runtime may
- *  belong to a worktree created since the last reconcile, so reconcile once
- *  before answering 404. */
-export async function applyRuntimeEvent(
-  deps: { projectRuntime: Pick<ProjectRuntime, "getWorktree" | "applyEvent">; reconcile: () => Promise<void> },
-  event: RuntimeEvent,
-): Promise<RouteStep<ManagedWorktreeRuntimeState>> {
-  if (!deps.projectRuntime.getWorktree(event.worktreeId)) {
-    await deps.reconcile();
-    if (!deps.projectRuntime.getWorktree(event.worktreeId)) {
-      return { ok: false, response: errorResponse(`Unknown worktree id: ${event.worktreeId}`, 404) };
-    }
-  }
-  return { ok: true, data: deps.projectRuntime.applyEvent(event) };
-}
+import { publishRuntimeEvent } from "../services/runtime-event-service";
 
 export function createIntegrationRoutes(
   ctx: ProjectContext,
@@ -57,25 +39,12 @@ export function createIntegrationRoutes(
     const event = parseRuntimeEvent(raw);
     if (!event) return errorResponse("Invalid runtime event body", 400);
 
-    const applied = await applyRuntimeEvent(
-      { projectRuntime, reconcile: () => reconciliationService.reconcile(projectDir) },
-      event,
-    );
-    if (!applied.ok) return applied.response;
-    const worktree = applied.data;
+    // A worktree chatting over ACP takes its status from the ACP stream; its hooks still fire (D10).
+    if (resolveWorktreeAcpAgent(ctx, event.worktreeId)) return jsonResponse({ ok: true, ignored: true });
 
-    if (event.type === "pr_opened" && event.url) {
-      const { linkedRepos } = config.integrations.github;
-      if (await linkOpenedPr(await git.resolveWorktreeGitDir(worktree.path), event.url, linkedRepos)) {
-        void syncPrStatus(() => getWorktreeGitDirs(ctx), linkedRepos, projectDir, ctx.prSyncState).catch(
-          (err: unknown) => {
-            log.error(`[pr] sync after pr_opened failed: ${err}`);
-          },
-        );
-      }
-    }
-
-    const notification = runtimeNotifications.recordEvent(event, worktree.branch);
+    const published = await publishRuntimeEvent(runtimeEventPublisher(ctx), event);
+    if (!published.ok) return published.response;
+    const notification = published.data;
     return jsonResponse({
       ok: true,
       ...(notification ? { notification } : {}),

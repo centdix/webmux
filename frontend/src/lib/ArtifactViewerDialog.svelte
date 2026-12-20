@@ -2,11 +2,11 @@
   import { untrack } from "svelte";
   import type { ArtifactViewerDialogProps, WorktreeArtifact } from "./types";
   import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
-  import { renderMarkdown } from "./markdown";
   import { errorMessage, makeIdeUrl } from "./utils";
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
+  import MarkdownView from "./MarkdownView.svelte";
   import { createCopyFeedback } from "./copyFeedback.svelte";
 
   const POLL_INTERVAL_MS = 2_000;
@@ -52,7 +52,6 @@
   });
 
   let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
-  let renderedMarkdown = $derived(current.kind === "markdown" && content !== null ? renderMarkdown(content) : "");
 </script>
 
 <BaseDialog {onclose} maxWidth="90vw" className="artifact-dialog">
@@ -85,9 +84,7 @@
       <div class="text-sm text-danger py-8 px-4 text-center">{error}</div>
     {:else if content !== null}
       {#if current.kind === "markdown"}
-        <div class="artifact-prose overflow-auto h-full px-6 py-4" data-testid="artifact-markdown">
-          {@html renderedMarkdown}
-        </div>
+        <MarkdownView source={content} class="overflow-auto h-full px-6 py-4" testid="artifact-markdown" />
       {:else if current.kind === "html"}
         <iframe
           title={current.title}
@@ -130,104 +127,5 @@
     white-space: pre-wrap;
     word-break: break-word;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  }
-
-  .artifact-prose {
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--color-primary);
-  }
-  .artifact-prose :global(h1),
-  .artifact-prose :global(h2),
-  .artifact-prose :global(h3),
-  .artifact-prose :global(h4) {
-    font-weight: 600;
-    line-height: 1.3;
-    margin: 1.4em 0 0.6em;
-  }
-  .artifact-prose :global(h1) {
-    font-size: 1.6em;
-  }
-  .artifact-prose :global(h2) {
-    font-size: 1.3em;
-    border-bottom: 1px solid var(--color-edge);
-    padding-bottom: 0.25em;
-  }
-  .artifact-prose :global(h3) {
-    font-size: 1.1em;
-  }
-  .artifact-prose :global(:first-child) {
-    margin-top: 0;
-  }
-  .artifact-prose :global(p),
-  .artifact-prose :global(ul),
-  .artifact-prose :global(ol),
-  .artifact-prose :global(pre),
-  .artifact-prose :global(table),
-  .artifact-prose :global(blockquote) {
-    margin: 0 0 1em;
-  }
-  .artifact-prose :global(ul) {
-    list-style: disc;
-    padding-left: 1.5em;
-  }
-  .artifact-prose :global(ol) {
-    list-style: decimal;
-    padding-left: 1.5em;
-  }
-  .artifact-prose :global(li > ul),
-  .artifact-prose :global(li > ol) {
-    margin: 0.25em 0 0;
-  }
-  .artifact-prose :global(a) {
-    color: var(--color-accent);
-    text-decoration: underline;
-  }
-  .artifact-prose :global(code) {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.88em;
-    background: var(--color-surface);
-    border: 1px solid var(--color-edge);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-  }
-  .artifact-prose :global(pre) {
-    background: var(--color-surface);
-    border: 1px solid var(--color-edge);
-    border-radius: 6px;
-    padding: 0.75em 1em;
-    overflow-x: auto;
-  }
-  .artifact-prose :global(pre code) {
-    background: none;
-    border: none;
-    padding: 0;
-  }
-  .artifact-prose :global(blockquote) {
-    border-left: 3px solid var(--color-edge);
-    padding-left: 1em;
-    color: var(--color-muted);
-  }
-  .artifact-prose :global(table) {
-    border-collapse: collapse;
-    display: block;
-    overflow-x: auto;
-  }
-  .artifact-prose :global(th),
-  .artifact-prose :global(td) {
-    border: 1px solid var(--color-edge);
-    padding: 0.35em 0.75em;
-  }
-  .artifact-prose :global(th) {
-    background: var(--color-surface);
-    font-weight: 600;
-  }
-  .artifact-prose :global(hr) {
-    border: none;
-    border-top: 1px solid var(--color-edge);
-    margin: 1.5em 0;
-  }
-  .artifact-prose :global(img) {
-    max-width: 100%;
   }
 </style>

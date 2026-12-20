@@ -236,6 +236,20 @@ describe("Terminal reconnect", () => {
     expect(terminal.options.theme).toBe(nextTheme);
   });
 
+  it("leaves the focus alone when autofocus is off, as beside the chat", () => {
+    render(Terminal, {
+      props: {
+        project: "myproject",
+        worktreeId: "wt-no-focus",
+        terminalTheme: getTheme("github-dark").terminal,
+        autofocus: false,
+      },
+    });
+    MockWebSocket.instances[0]!.emitOpen();
+
+    expect(MockTerminal.instances[0]!.focus).not.toHaveBeenCalled();
+  });
+
   it("renders stale terminal refresh controls inside the terminal surface", async () => {
     const onrefreshagentterminal = vi.fn();
     render(Terminal, {

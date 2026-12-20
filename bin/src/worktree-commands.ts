@@ -2,11 +2,15 @@ import * as p from "@clack/prompts";
 import {
   createHubApi,
   createProjectApi,
+  formatWorktreeLink,
+  type AgentChatSendMode,
+  type AgentMode,
   type CreateWorktreeRequest,
   type ProjectApi,
   type ProjectSummary,
   type ProjectWorktreeSnapshot,
   type PruneWorktreesResponse,
+  type SendWorktreePromptResponse,
   type TmuxTarget,
   type WorktreeArtifact,
   type WorktreeCreationPhase,
@@ -112,6 +116,11 @@ function parseFocus(parsed: ParsedCommandArgs, defaultFocus: boolean): boolean {
   return focus ? true : noFocus ? false : defaultFocus;
 }
 
+function parseAgentMode(value: string): AgentMode {
+  if (value === "chat" || value === "terminal") return value;
+  throw new CommandUsageError(`Invalid mode: ${value} (use chat or terminal)`);
+}
+
 export interface ParsedAddCommand {
   input: CreateWorktreeRequest;
   focus: boolean;
@@ -136,6 +145,8 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
 
   const agents = parsed.strings("agent").map(parseAgent);
   if (agents.length > 0) input.agents = agents;
+  const agentMode = parsed.string("mode");
+  if (agentMode !== undefined) input.agentMode = parseAgentMode(agentMode);
 
   const envOverrides = parseEnvOverrides(parsed.strings("env"));
   if (Object.keys(envOverrides).length > 0) input.envOverrides = envOverrides;
@@ -367,6 +378,15 @@ export interface ParsedSendCommand {
   branch: string;
   text: string;
   preamble?: string;
+  /** Chat mode, while a turn runs; absent lets the server pick. */
+  mode?: AgentChatSendMode;
+}
+
+export interface ParsedModeCommand {
+  branch: string;
+  /** The mode to switch to; absent to print the current one. */
+  mode?: AgentMode;
+  interrupt: boolean;
 }
 
 export interface ParsedLabelCommand {
@@ -417,11 +437,39 @@ export function parseSendCommandArgs(args: string[]): ParsedSendCommand | null {
   if (!parsed) return null;
 
   const branch = parseWorktreeArgument(parsed);
+  const steer = parsed.flag("steer");
+  const queue = parsed.flag("queue");
+  if (steer && queue) throw new CommandUsageError("Cannot use --steer with --queue");
   return {
     branch,
     text: requireText("prompt", singleText(parsed, "prompt")),
     preamble: singleText(parsed, "preamble"),
+    ...(steer ? { mode: "steer" as const } : queue ? { mode: "queue" as const } : {}),
   };
+}
+
+export function formatSendDelivery(branch: string, delivery: SendWorktreePromptResponse["delivery"]): string {
+  switch (delivery) {
+    case "steered":
+      return `Steered prompt into the running turn of ${branch}`;
+    case "queued":
+      return `Queued prompt for ${branch}: it is sent when the running turn ends`;
+    default:
+      return `Sent prompt to ${branch}`;
+  }
+}
+
+export function parseModeCommandArgs(args: string[]): ParsedModeCommand | null {
+  const parsed = parseCommandArgs("mode", args);
+  if (!parsed) return null;
+  const [branch, mode, extra] = parsed.positionals;
+  if (extra) throw new CommandUsageError(`Unexpected argument: ${extra}`);
+  const interrupt = parsed.flag("interrupt");
+  if (mode === undefined) {
+    if (interrupt) throw new CommandUsageError("--interrupt needs a mode to switch to");
+    return { branch: requireBranch(branch), interrupt };
+  }
+  return { branch: requireBranch(branch), mode: parseAgentMode(mode), interrupt };
 }
 
 export function parseListCommandArgs(args: string[]): ParsedListCommand | null {
@@ -496,12 +544,17 @@ export function listNotices(totalCount: number, shownCount: number, options: Par
 
 export const WORKTREE_COLUMNS = ["branch", "id", "label", "status", "mux", "archived", "profile", "agentName"] as const;
 
+/** The agent status, or "waiting for approval" while a chat-mode agent waits for an approval or an answer. */
+export function formatWorktreeStatus(worktree: ProjectWorktreeSnapshot): string {
+  return worktree.agentWaiting ? "waiting for approval" : worktree.status;
+}
+
 function worktreeCells(worktree: ProjectWorktreeSnapshot): Cell[] {
   return [
     worktree.branch,
     worktree.id,
     worktree.label,
-    worktree.status,
+    formatWorktreeStatus(worktree),
     worktree.mux,
     worktree.archived,
     worktree.profile,
@@ -542,12 +595,13 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
     ["id", details.id],
     ["branch", details.branch],
     ["label", details.label],
-    ["status", details.status],
+    ["status", formatWorktreeStatus(details)],
     ["mux", details.mux],
     ["path", details.path],
     ["baseBranch", details.baseBranch],
     ["profile", details.profile],
     ["agentName", details.agentName],
+    ["agentMode", details.agentMode],
     ["dirty", details.dirty],
     ["unpushed", details.unpushed],
     ["archived", details.archived],
@@ -624,12 +678,12 @@ export async function runWorktreeCommand(
   const info = infoSink(json, stdout, stderr);
   const printJson = (value: unknown): void => stdout(formatJson(value));
   const resolveServedProject = deps.resolveServedProject ?? resolveServedProjectPrefix;
-  const withProjectApi = async <T>(fn: (api: ProjectApi) => Promise<T>): Promise<T> => {
-    const api = createProjectApi(
-      await withServerConnection(context.port, () => resolveServedProject(context.port, context.projectDir)),
-      { origin: serverOrigin(context.port) },
+  const withProjectApi = async <T>(fn: (api: ProjectApi, prefix: string) => Promise<T>): Promise<T> => {
+    const prefix = await withServerConnection(context.port, () =>
+      resolveServedProject(context.port, context.projectDir),
     );
-    return await withServerConnection(context.port, () => fn(api));
+    const api = createProjectApi(prefix, { origin: serverOrigin(context.port) });
+    return await withServerConnection(context.port, () => fn(api, prefix));
   };
   const withWorktree = <T>(
     branch: string,
@@ -678,7 +732,11 @@ export async function runWorktreeCommand(
             const worktree = await waitForWorktree(
               api,
               worktreeId,
-              ({ worktree }) => (worktree && worktree.creation === null && worktree.mux ? worktree : null),
+              // A chat-mode worktree has no window until it has a pane (D7).
+              ({ worktree }) =>
+                worktree && worktree.creation === null && (worktree.mux || worktree.agentMode === "chat")
+                  ? worktree
+                  : null,
               { intervalMs: deps.creationPollIntervalMs ?? 1000, timeoutMs: CREATION_FOLLOW_TIMEOUT_MS },
             );
             if (!worktree) throw error;
@@ -802,18 +860,19 @@ export async function runWorktreeCommand(
         readStdin,
       );
       const text = requireText("prompt", prompt);
-      const id = await withWorktree(parsed.branch, async (api, { id }) => {
-        await api.sendWorktreePrompt({
+      const { id, delivery } = await withWorktree(parsed.branch, async (api, { id }) => {
+        const sent = await api.sendWorktreePrompt({
           params: { id },
           body: {
             text,
             ...(preamble ? { preamble } : {}),
+            ...(parsed.mode ? { mode: parsed.mode } : {}),
           },
         });
-        return id;
+        return { id, delivery: sent.delivery };
       });
 
-      stdout(json ? formatJson({ sent: true, worktree: id }) : `Sent prompt to ${parsed.branch}`);
+      stdout(json ? formatJson({ sent: true, worktree: id, delivery }) : formatSendDelivery(parsed.branch, delivery));
       return 0;
     }
 
@@ -944,6 +1003,29 @@ export async function runWorktreeCommand(
       return 0;
     }
 
+    if (context.command === "mode") {
+      const parsed = parseModeCommandArgs(context.args);
+      if (!parsed) {
+        stdout(formatCommandHelp("mode", json));
+        return 0;
+      }
+      const { mode } = parsed;
+      const result = await withWorktree(parsed.branch, async (api, worktree) => {
+        if (mode === undefined) return { worktree: worktree.id, mode: worktree.agentMode, changed: false };
+        const body = { mode, ...(parsed.interrupt ? { interrupt: true } : {}) };
+        return { worktree: worktree.id, ...(await api.setWorktreeAgentMode({ params: { id: worktree.id }, body })) };
+      });
+      if (json) printJson(result);
+      else if (mode === undefined) stdout(result.mode ?? "terminal (chat mode is not available for this worktree)");
+      else
+        stdout(
+          result.changed
+            ? `Switched ${parsed.branch} to ${result.mode} mode`
+            : `${parsed.branch} already runs in ${result.mode} mode`,
+        );
+      return 0;
+    }
+
     if (context.command === "label") {
       const parsed = parseLabelCommandArgs(context.args);
       if (!parsed) {
@@ -990,12 +1072,25 @@ export async function runWorktreeCommand(
       }
       case "open": {
         const focus = parseFocus(options, true);
-        const { tmux, worktree } = await withWorktree(branch, async (api, { id }) => {
-          const { tmux } = await api.openWorktree({ params: { id }, body: {} });
-          return { tmux, worktree: json ? await findWorktreeById(api, id) : null };
+        const { tmux, worktree, chatLink } = await withProjectApi(async (api, prefix) => {
+          const found = await findWorktree(api, branch);
+          const { tmux } = await api.openWorktree({ params: { id: found.id }, body: {} });
+          const opened = json || found.agentMode === "chat" ? await findWorktreeById(api, found.id) : null;
+          // Chat mode has no agent pane: with no other pane, there is no window to show (D7).
+          const windowless = opened?.agentMode === "chat" && !opened.mux;
+          return {
+            tmux,
+            worktree: json ? opened : null,
+            chatLink: windowless ? formatWorktreeLink(serverOrigin(context.port), prefix, opened.branch) : null,
+          };
         });
         if (worktree) printJson(worktree);
         else stdout(`Opened worktree ${branch}`);
+        if (chatLink) {
+          info(`${branch} runs in chat mode and has no tmux pane; chat with it at ${chatLink}`);
+          info(`For the agent's terminal instead: webmux mode ${branch} terminal`);
+          return 0;
+        }
         if (focus) switchToTmuxWindow(tmux);
         return 0;
       }

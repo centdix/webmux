@@ -35,8 +35,9 @@ export const OVERFLOW_STATUS_LABELS: Record<OverflowStatusBarStatus, string> = {
   "done-unread": "unread",
 };
 
+/** A chat-mode agent runs without a tmux window, so its status counts too. */
 export function rowShowsAgentStatus(worktree: WorktreeInfo): boolean {
-  return worktree.mux === "✓" && !worktree.creating;
+  return (worktree.mux === "✓" || worktree.agentMode === "chat") && !worktree.creating;
 }
 
 // The countable mark a row contributes to the overflow bars, mirroring the per-row
@@ -47,7 +48,9 @@ export function overflowStatusOf(
   notifiedKeys: ReadonlySet<string>,
 ): OverflowStatusBarStatus | null {
   if (!rowShowsAgentStatus(worktree)) return null;
-  if (worktree.agent === "waiting") return "waiting";
+  // A chat agent is idle until its first turn, or keeps its TUI's idle after a switch: only a pending
+  // permission or question means it waits.
+  if (worktree.agentMode === "chat" ? worktree.agentWaiting : worktree.agent === "waiting") return "waiting";
   if (worktree.agent === "error") return "error";
   if (worktree.agent === "done" && notifiedKeys.has(worktreeKey(worktree))) return "done-unread";
   return null;

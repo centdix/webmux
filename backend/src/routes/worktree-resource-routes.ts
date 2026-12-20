@@ -10,13 +10,18 @@ import {
 } from "@webmux/api-contract";
 import { findContainer } from "../adapters/docker";
 import { getWorktreeStoragePaths } from "../adapters/fs";
-import { buildWorktreeTmuxTarget } from "../adapters/tmux";
+import { buildWorktreeTmuxTarget, buildWorktreeWindowName } from "../adapters/tmux";
 import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody, parseQuery } from "../api-validation";
 import type { ManagedWorktreeRuntimeState } from "../domain/model";
 import { jsonResponse, resultResponse } from "../lib/http";
 import { terminateProcessGroup } from "../lib/process";
-import { resolveIdleRouteWorktree, resolveRouteWorktree, type ProjectContext } from "../project-context";
+import {
+  resolveIdleRouteWorktree,
+  resolveRouteWorktree,
+  resolveWorktreeAcpAgent,
+  type ProjectContext,
+} from "../project-context";
 import {
   addWorktreePane,
   DEFAULT_PANE_OUTPUT_LINES,
@@ -84,13 +89,18 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
 
   function paneWorktree(state: ManagedWorktreeRuntimeState): PaneWorktree {
     const panes = (state.profile ? ctx.config.profiles[state.profile]?.panes : undefined) ?? [];
+    const tmux = buildWorktreeTmuxTarget(projectDir, state.branch);
+    const chat = resolveWorktreeAcpAgent(ctx, state.worktreeId) !== null;
     return {
+      worktreeId: state.worktreeId,
       branch: state.branch,
       path: state.path,
-      windowTarget: buildWorktreeTmuxTarget(projectDir, state.branch).windowTarget,
+      sessionName: tmux.session,
+      windowName: buildWorktreeWindowName(state.branch),
+      windowTarget: tmux.windowTarget,
       runtime: state.agent.runtime,
       profilePaneIds: panes.map((pane) => pane.id),
-      agentPaneId: panes.find((pane) => pane.kind === "agent")?.id ?? "agent",
+      agentPaneId: chat ? null : (panes.find((pane) => pane.kind === "agent")?.id ?? "agent"),
     };
   }
 

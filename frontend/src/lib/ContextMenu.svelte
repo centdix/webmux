@@ -12,6 +12,7 @@
     y,
     label,
     role = "menu",
+    above = false,
     trigger = null,
     onclose,
     children,
@@ -22,6 +23,8 @@
     /** Shown on top and as the menu's name. */
     label: string;
     role?: "menu" | "dialog";
+    /** Opens upward: `y` is the menu's bottom edge. */
+    above?: boolean;
     /** What opened it: focus goes back to it when the menu closes from inside,
      *  and clicks on it are left to its own handler (to toggle the menu). */
     trigger?: HTMLElement | null;
@@ -32,14 +35,18 @@
   setContext(IN_MENU, () => role === "menu");
 
   const MARGIN = 4;
+  const MIN_HEIGHT = 96;
   let left = $state(0);
   let top = $state(0);
 
   function place(node: HTMLElement): () => void {
     function clamp(): void {
+      const room = above ? y - MARGIN : window.innerHeight - 2 * MARGIN;
+      node.style.maxHeight = `${Math.max(MIN_HEIGHT, room)}px`;
       const rect = node.getBoundingClientRect();
       left = Math.max(MARGIN, Math.min(x, window.innerWidth - rect.width - MARGIN));
-      top = Math.max(MARGIN, Math.min(y, window.innerHeight - rect.height - MARGIN));
+      const wanted = above ? y - rect.height : y;
+      top = Math.max(MARGIN, Math.min(wanted, window.innerHeight - rect.height - MARGIN));
     }
     clamp();
     window.addEventListener("resize", clamp);
@@ -47,7 +54,7 @@
   }
 
   function menuItems(node: HTMLElement): HTMLElement[] {
-    return Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
+    return Array.from(node.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'));
   }
 
   /** Focus the first item; closing with the focus inside (Escape, an item)
@@ -91,8 +98,9 @@
 </script>
 
 <div
-  class="fixed z-50 min-w-44 max-w-64 rounded-md border border-edge bg-surface p-1 shadow-lg"
-  style="left:{left}px;top:{top}px"
+  class="fixed z-50 min-w-44 max-w-64 animate-step-in overflow-y-auto overscroll-contain rounded-lg border border-edge surface-glass p-1 shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]"
+  style:left="{left}px"
+  style:top="{top}px"
   {role}
   aria-label={label}
   tabindex="-1"

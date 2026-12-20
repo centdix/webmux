@@ -1,5 +1,6 @@
 import type {
   AgentId,
+  AgentMode,
   AppNotification,
   BuiltInAgentId,
   IdeKind,
@@ -16,6 +17,30 @@ import type {
 
 export type {
   AddProjectResponse,
+  AgentChatCommand,
+  AgentChatConfigOption,
+  AgentChatElicitationAnswerRequest,
+  AgentChatElicitationContent,
+  AgentChatElicitationField,
+  AgentChatElicitationValue,
+  AgentChatEvent,
+  AgentChatHistoryResponse,
+  AgentChatItem,
+  AgentChatPastSession,
+  AgentChatPermissionOption,
+  AgentChatQueuedMessage,
+  AgentChatSendMode,
+  AgentChatSendResponse,
+  AgentChatSession,
+  AgentChatSessionListResponse,
+  AgentChatSnapshot,
+  AgentChatSubagent,
+  AgentChatToolContent,
+  AgentChatToolKind,
+  AgentChatUsage,
+  AgentMode,
+  SetWorktreeAgentModeRequest,
+  SetWorktreeAgentModeResponse,
   AgentsUiConversationEvent,
   AgentsUiConversationMessage,
   AgentsUiConversationMessageDeltaEvent,
@@ -146,6 +171,10 @@ export interface WorktreeInfo extends WorktreeRef {
   agentName: AgentId | null;
   agentLabel: string | null;
   agentTerminalStale: boolean;
+  /** null when the worktree cannot chat over ACP (flag off, Docker, agent without ACP, armed oneshot). */
+  agentMode: AgentMode | null;
+  /** In chat mode, the agent waits for an approval or an answer. */
+  agentWaiting: boolean;
   services: ServiceStatus[];
   paneCount: number;
   prs: PrEntry[];

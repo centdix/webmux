@@ -201,7 +201,7 @@ describe("runCompletionCommand", () => {
     expect(code).toBe(0);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("complete -F _webmux webmux"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("prune"));
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send port artifact pane prune"));
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("send mode port artifact pane prune"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "get ls rm"'));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("compopt -o filenames"));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('compgen -W "--search --all-projects --json"'));

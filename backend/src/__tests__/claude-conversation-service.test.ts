@@ -50,6 +50,8 @@ function makeWorktree(): WorktreeSnapshot {
     agentName: "claude",
     agentLabel: "Claude",
     agentTerminalStale: false,
+    agentMode: "terminal",
+    agentWaiting: false,
     mux: true,
     dirty: false,
     unpushed: false,
