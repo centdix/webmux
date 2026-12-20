@@ -1,0 +1,5 @@
+[test]
+preload = ["./src/test-svelte-plugin.ts", "./src/test-setup.ts"]
+environment = "happy-dom"
+root = "src"
+coveragePathIgnorePatterns = ["src/test-setup.ts", "src/test-svelte-plugin.ts", "src/test-env.d.ts"]
