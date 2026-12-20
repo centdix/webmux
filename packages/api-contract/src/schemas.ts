@@ -143,7 +143,7 @@ export const CreateWorktreeRequestSchema = z.object({
   oneshot: OneshotConfigSchema.optional(),
   /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
   worktreeId: z.string().uuid().optional(),
-  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else chat when the agent can. */
+  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the workspace's (terminal unless set). */
   agentMode: AgentModeSchema.optional(),
 });
 
