@@ -26,6 +26,11 @@ const DEFAULT_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 220;
 // The list keeps at least 140px beside the rail.
 export const MIN_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 140;
 export const MAX_SIDEBAR_WIDTH = 500;
+export const ARTIFACT_PANEL_WIDTH_STORAGE_KEY = "wt-artifact-panel-width";
+export const DEFAULT_ARTIFACT_PANEL_WIDTH = 480;
+export const MIN_ARTIFACT_PANEL_WIDTH = 320;
+/** The terminal or chat keeps at least this much beside the artifact panel. */
+export const MIN_MAIN_CONTENT_WIDTH = 360;
 
 export function prLabel(pr: Pick<PrEntry, "repo" | "number">): string {
   return pr.repo ? `${pr.repo} #${pr.number}` : `PR #${pr.number}`;
@@ -237,21 +242,31 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function clampSidebarWidth(width: number): number {
-  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+export function clampWidth(width: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, width));
 }
 
-function parseSidebarWidth(stored: string | null): number | null {
+export function clampSidebarWidth(width: number): number {
+  return clampWidth(width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+}
+
+/** A width saved under `key`, or null when missing or invalid. */
+export function loadSavedWidth(key: string): number | null {
+  const stored = localStorage.getItem(key);
   const n = stored ? parseInt(stored, 10) : NaN;
   return !Number.isNaN(n) && n > 0 ? n : null;
+}
+
+export function saveWidth(key: string, width: number): void {
+  localStorage.setItem(key, String(Math.round(width)));
 }
 
 /** The saved width, or a pre-rail one widened by the rail (moved to the new
  *  key once). */
 export function loadSavedSidebarWidth(): number {
-  const saved = parseSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+  const saved = loadSavedWidth(SIDEBAR_WIDTH_STORAGE_KEY);
   if (saved !== null) return clampSidebarWidth(saved);
-  const legacy = parseSidebarWidth(localStorage.getItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY));
+  const legacy = loadSavedWidth(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY);
   if (legacy === null) return DEFAULT_SIDEBAR_WIDTH;
   const migrated = clampSidebarWidth(legacy + PROJECT_RAIL_WIDTH);
   saveSidebarWidth(migrated);
@@ -260,7 +275,7 @@ export function loadSavedSidebarWidth(): number {
 }
 
 export function saveSidebarWidth(width: number): void {
-  localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(Math.round(width)));
+  saveWidth(SIDEBAR_WIDTH_STORAGE_KEY, width);
 }
 
 export function loadUseWebChatUi(): boolean {

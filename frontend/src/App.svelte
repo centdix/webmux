@@ -15,6 +15,7 @@
   import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
   import MobileChatSurface from "./lib/MobileChatSurface.svelte";
   import AgentChatWorkspace from "./lib/AgentChatWorkspace.svelte";
+  import ResizeHandle from "./lib/ResizeHandle.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
   import WorktreeProfileDialog from "./lib/WorktreeProfileDialog.svelte";
   import ProjectActionsMenu from "./lib/ProjectActionsMenu.svelte";
@@ -29,7 +30,7 @@
     AppConfig,
     AppNotification,
     CreateWorktreeRequest,
-    ArtifactViewerDialogProps,
+    ArtifactViewerProps,
     DiffDialogProps,
     WorktreeArtifact,
     PrEntry,
@@ -51,10 +52,16 @@
     applyTheme,
     loadSavedSidebarWidth,
     saveSidebarWidth,
-    clampSidebarWidth,
     isTextEntryTarget,
     MIN_SIDEBAR_WIDTH,
     MAX_SIDEBAR_WIDTH,
+    ARTIFACT_PANEL_WIDTH_STORAGE_KEY,
+    DEFAULT_ARTIFACT_PANEL_WIDTH,
+    MIN_ARTIFACT_PANEL_WIDTH,
+    MIN_MAIN_CONTENT_WIDTH,
+    clampWidth,
+    loadSavedWidth,
+    saveWidth,
     loadUseWebChatUi,
     saveUseWebChatUi,
     loadFavoriteWorktreeKeys,
@@ -188,8 +195,16 @@
   let commentReviewPr = $state<PrEntry | null>(null);
   let showDiffDialog = $state(false);
   let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
-  let ArtifactViewerComponent = $state<Component<ArtifactViewerDialogProps> | null>(null);
-  let viewedArtifact = $state<WorktreeArtifact | null>(null);
+  let ArtifactViewerComponent = $state<Component<ArtifactViewerProps> | null>(null);
+  let ArtifactViewerDialogComponent = $state<Component<ArtifactViewerProps> | null>(null);
+  /** The open artifact and its worktree: it closes when another worktree is selected. */
+  let viewedArtifact = $state<{ artifact: WorktreeArtifact; worktree: WorktreeRef } | null>(null);
+  let shownArtifact = $derived(
+    viewedArtifact && sameWorktree(viewedArtifact.worktree, selection.selected) ? viewedArtifact : null,
+  );
+  let artifactPanelWidth = $state(loadSavedWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_ARTIFACT_PANEL_WIDTH);
+  let contentRowWidth = $state(0);
+  let maxArtifactPanelWidth = $derived(Math.max(MIN_ARTIFACT_PANEL_WIDTH, contentRowWidth - MIN_MAIN_CONTENT_WIDTH));
   /** Artifact to open once its worktree is selected: from the link the page
    *  was opened with, or one clicked in a terminal. */
   let pendingArtifactLink = $state<ArtifactLink | null>(takeArtifactLinkFromLocation());
@@ -292,7 +307,8 @@
   }
 
   const loadDiffDialog = lazyDefault(() => import("./lib/DiffDialog.svelte"));
-  const loadArtifactViewer = lazyDefault(() => import("./lib/ArtifactViewerDialog.svelte"));
+  const loadArtifactViewer = lazyDefault(() => import("./lib/ArtifactViewer.svelte"));
+  const loadArtifactViewerDialog = lazyDefault(() => import("./lib/ArtifactViewerDialog.svelte"));
 
   async function openDiffDialog(): Promise<void> {
     try {
@@ -309,8 +325,11 @@
 
   async function openArtifact(artifact: WorktreeArtifact): Promise<void> {
     try {
-      ArtifactViewerComponent = await loadArtifactViewer();
-      viewedArtifact = artifact;
+      [ArtifactViewerComponent, ArtifactViewerDialogComponent] = await Promise.all([
+        loadArtifactViewer(),
+        loadArtifactViewerDialog(),
+      ]);
+      if (selection.selected) viewedArtifact = { artifact, worktree: refOf(selection.selected) };
     } catch (err: unknown) {
       showToast({
         tone: "error",
@@ -369,40 +388,20 @@
     if (initialToast) showToast(initialToast);
   });
 
-  // Sidebar resize
-  const SIDEBAR_KEYBOARD_STEP = 10;
   let sidebarWidth = $state(loadSavedSidebarWidth());
-  let isResizingSidebar = $state(false);
 
-  function handleResizeStart(e: PointerEvent) {
-    e.preventDefault();
-    isResizingSidebar = true;
-    const startX = e.clientX;
-    const startWidth = sidebarWidth;
+  $effect(() => {
+    if (viewedArtifact && !shownArtifact) viewedArtifact = null;
+  });
 
-    function onPointerMove(ev: PointerEvent) {
-      sidebarWidth = clampSidebarWidth(startWidth + ev.clientX - startX);
-    }
-
-    function onPointerUp() {
-      isResizingSidebar = false;
-      saveSidebarWidth(sidebarWidth);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    }
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-  }
-
-  function handleResizeKeydown(e: KeyboardEvent) {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      const delta = e.key === "ArrowRight" ? SIDEBAR_KEYBOARD_STEP : -SIDEBAR_KEYBOARD_STEP;
-      sidebarWidth = clampSidebarWidth(sidebarWidth + delta);
-      saveSidebarWidth(sidebarWidth);
-    }
-  }
+  // The saved width stays the preference; a narrower window only caps it.
+  $effect(() => {
+    const max = maxArtifactPanelWidth;
+    if (contentRowWidth === 0) return;
+    untrack(() => {
+      artifactPanelWidth = clampWidth(artifactPanelWidth, MIN_ARTIFACT_PANEL_WIDTH, max);
+    });
+  });
 
   // Mobile state
   let isMobile = $state(false);
@@ -890,10 +889,7 @@
   });
 </script>
 
-<div
-  class="flex h-dvh bg-surface text-primary {isResizingSidebar ? 'select-none' : ''}"
-  style={isResizingSidebar ? "cursor: col-resize" : ""}
->
+<div class="flex h-dvh bg-surface text-primary">
   <!-- Sidebar: fixed overlay on mobile, static on desktop -->
   {#if !isMobile || sidebarOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1009,20 +1005,14 @@
       </div>
     </aside>
     {#if !isMobile}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (focusable ARIA separator used for keyboard-resizable sidebar) -->
-      <div
-        class="w-1 shrink-0 cursor-col-resize hover:bg-accent/50 transition-colors"
-        class:bg-accent={isResizingSidebar}
-        onpointerdown={handleResizeStart}
-        onkeydown={handleResizeKeydown}
-        role="separator"
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        aria-valuenow={sidebarWidth}
-        aria-valuemin={MIN_SIDEBAR_WIDTH}
-        aria-valuemax={MAX_SIDEBAR_WIDTH}
-        tabindex="0"
-      ></div>
+      <ResizeHandle
+        bind:width={sidebarWidth}
+        min={MIN_SIDEBAR_WIDTH}
+        max={MAX_SIDEBAR_WIDTH}
+        direction={1}
+        label="Resize sidebar"
+        oncommit={saveSidebarWidth}
+      />
     {/if}
   {/if}
 
@@ -1060,119 +1050,151 @@
       archiving={isSelectedArchiving}
     />
 
-    {#snippet terminalView(initialPane: number | undefined)}
-      {#key selectedTerminalKey}
-        <Terminal
-          project={activeProject}
-          worktreeId={selectedWorktree!.id}
-          {isMobile}
-          {initialPane}
-          {terminalTheme}
-          agentTerminalStale={mainView === "terminal" && (selectedWorktree?.agentTerminalStale ?? false)}
-          refreshingAgentTerminal={isSelectedAgentTerminalRefreshing}
-          onrefreshagentterminal={() => {
-            if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
-          }}
-          onartifactlink={handleArtifactLink}
-          autofocus={mainView !== "acp-chat"}
-          bind:this={terminalRef}
-        />
-      {/key}
-    {/snippet}
+    <div class="flex-1 min-h-0 flex" bind:clientWidth={contentRowWidth}>
+      <div class="flex-1 min-w-0 flex flex-col">
+        {#snippet terminalView(initialPane: number | undefined)}
+          {#key selectedTerminalKey}
+            <Terminal
+              project={activeProject}
+              worktreeId={selectedWorktree!.id}
+              {isMobile}
+              {initialPane}
+              {terminalTheme}
+              agentTerminalStale={mainView === "terminal" && (selectedWorktree?.agentTerminalStale ?? false)}
+              refreshingAgentTerminal={isSelectedAgentTerminalRefreshing}
+              onrefreshagentterminal={() => {
+                if (selection.selected) void actions.refreshAgentTerminal(selection.selected);
+              }}
+              onartifactlink={handleArtifactLink}
+              autofocus={mainView !== "acp-chat"}
+              bind:this={terminalRef}
+            />
+          {/key}
+        {/snippet}
 
-    {#if mainView === "acp-chat" && selectedWorktree}
-      {#key worktreeKey(selectedWorktree)}
-        <AgentChatWorkspace
-          project={activeProject}
-          worktree={selectedWorktree}
-          {isMobile}
-          terminal={terminalView}
-          onselectpane={handlePaneSelect}
-        />
-      {/key}
-    {:else if mainView === "legacy-chat"}
-      {#key selectedTerminalKey}
-        <MobileChatSurface
-          project={activeProject}
-          worktree={selectedWorktree!}
-          onConversationMessageSent={() => void store.refresh()}
-        />
-      {/key}
-    {:else if mainView === "terminal"}
-      {#if showTabBar && selectedWorktree}
-        <TabBar
-          tabs={selectedWorktree.tabs}
-          activeTabId={selectedWorktree.activeTabId}
-          busy={actions.tabBusy}
-          oncreate={() => {
-            if (selection.selected) void actions.createTab(selection.selected);
-          }}
-          onselect={(tabId) => {
-            if (selection.selected) void actions.selectTab(selection.selected, tabId);
-          }}
-          ondelete={(tabId) => {
-            if (selection.selected) void actions.deleteTab(selection.selected, tabId);
-          }}
-        />
-      {/if}
-      {@render terminalView(isMobile ? activePane : undefined)}
-    {:else if mainView === "creating" && selectedWorktree}
-      <div class="flex-1 flex items-center justify-center px-6">
-        <div class="flex flex-col items-center gap-3 text-center">
-          <span class="spinner" style="width: 24px; height: 24px; border-width: 2px;"></span>
-          <div>
-            <p class="text-sm text-primary font-medium">{selectedWorktree.label ?? selectedWorktree.branch}</p>
-            {#if selectedWorktree.label}
-              <p class="text-[10px] text-muted">{selectedWorktree.branch}</p>
-            {/if}
+        {#if mainView === "acp-chat" && selectedWorktree}
+          {#key worktreeKey(selectedWorktree)}
+            <AgentChatWorkspace
+              project={activeProject}
+              worktree={selectedWorktree}
+              {isMobile}
+              terminal={terminalView}
+              onselectpane={handlePaneSelect}
+            />
+          {/key}
+        {:else if mainView === "legacy-chat"}
+          {#key selectedTerminalKey}
+            <MobileChatSurface
+              project={activeProject}
+              worktree={selectedWorktree!}
+              onConversationMessageSent={() => void store.refresh()}
+            />
+          {/key}
+        {:else if mainView === "terminal"}
+          {#if showTabBar && selectedWorktree}
+            <TabBar
+              tabs={selectedWorktree.tabs}
+              activeTabId={selectedWorktree.activeTabId}
+              busy={actions.tabBusy}
+              oncreate={() => {
+                if (selection.selected) void actions.createTab(selection.selected);
+              }}
+              onselect={(tabId) => {
+                if (selection.selected) void actions.selectTab(selection.selected, tabId);
+              }}
+              ondelete={(tabId) => {
+                if (selection.selected) void actions.deleteTab(selection.selected, tabId);
+              }}
+            />
+          {/if}
+          {@render terminalView(isMobile ? activePane : undefined)}
+        {:else if mainView === "creating" && selectedWorktree}
+          <div class="flex-1 flex items-center justify-center px-6">
+            <div class="flex flex-col items-center gap-3 text-center">
+              <span class="spinner" style="width: 24px; height: 24px; border-width: 2px;"></span>
+              <div>
+                <p class="text-sm text-primary font-medium">{selectedWorktree.label ?? selectedWorktree.branch}</p>
+                {#if selectedWorktree.label}
+                  <p class="text-[10px] text-muted">{selectedWorktree.branch}</p>
+                {/if}
+              </div>
+              <p class="text-xs text-muted">{worktreeCreationPhaseLabel(selectedWorktree.creationPhase)}</p>
+            </div>
           </div>
-          <p class="text-xs text-muted">{worktreeCreationPhaseLabel(selectedWorktree.creationPhase)}</p>
-        </div>
-      </div>
-    {:else if mainView === "closed" && selectedWorktree}
-      <div class="flex-1 flex items-center justify-center px-6">
-        <div class="flex flex-col items-center gap-4 text-center">
-          <div>
-            <p class="text-sm text-primary font-medium">{selectedWorktree.label ?? selectedWorktree.branch}</p>
-            {#if selectedWorktree.label}
-              <p class="text-[10px] text-muted">{selectedWorktree.branch}</p>
-            {/if}
+        {:else if mainView === "closed" && selectedWorktree}
+          <div class="flex-1 flex items-center justify-center px-6">
+            <div class="flex flex-col items-center gap-4 text-center">
+              <div>
+                <p class="text-sm text-primary font-medium">{selectedWorktree.label ?? selectedWorktree.branch}</p>
+                {#if selectedWorktree.label}
+                  <p class="text-[10px] text-muted">{selectedWorktree.branch}</p>
+                {/if}
+              </div>
+              <div class="flex flex-col items-center gap-1">
+                {#if selectedWorktree.profile}
+                  <span class="text-xs text-muted">Profile: {selectedWorktree.profile}</span>
+                {/if}
+                {#if selectedWorktree.agentLabel ?? selectedWorktree.agentName}
+                  <span class="text-xs text-muted"
+                    >Agent: {selectedWorktree.agentLabel ?? selectedWorktree.agentName}</span
+                  >
+                {/if}
+                {#if selectedWorktree.agentName && !worktreeSupportsChat(selectedWorktree)}
+                  <span class="text-xs text-muted">This agent runs in the terminal only.</span>
+                {/if}
+              </div>
+              <button
+                class="mt-2 px-5 py-2 rounded-md bg-accent text-white text-sm font-medium cursor-pointer border-none hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                onclick={openSelectedWorktree}
+                disabled={isSelectedOpening}
+              >
+                {#if isSelectedOpening}
+                  <span class="spinner" style="width: 14px; height: 14px; border-width: 1.5px;"></span>
+                  Opening...
+                {:else}
+                  Open Session
+                {/if}
+              </button>
+            </div>
           </div>
-          <div class="flex flex-col items-center gap-1">
-            {#if selectedWorktree.profile}
-              <span class="text-xs text-muted">Profile: {selectedWorktree.profile}</span>
-            {/if}
-            {#if selectedWorktree.agentLabel ?? selectedWorktree.agentName}
-              <span class="text-xs text-muted">Agent: {selectedWorktree.agentLabel ?? selectedWorktree.agentName}</span>
-            {/if}
-            {#if selectedWorktree.agentName && !worktreeSupportsChat(selectedWorktree)}
-              <span class="text-xs text-muted">This agent runs in the terminal only.</span>
-            {/if}
-          </div>
-          <button
-            class="mt-2 px-5 py-2 rounded-md bg-accent text-white text-sm font-medium cursor-pointer border-none hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-            onclick={openSelectedWorktree}
-            disabled={isSelectedOpening}
-          >
-            {#if isSelectedOpening}
-              <span class="spinner" style="width: 14px; height: 14px; border-width: 1.5px;"></span>
-              Opening...
-            {:else}
-              Open Session
-            {/if}
-          </button>
-        </div>
-      </div>
-    {:else}
-      <div class="flex-1 flex flex-col items-center justify-center gap-3 text-muted text-sm">
-        {#if hasLoadedWorktrees && store.worktreesOf(activeProject).length === 0 && store.pendingCreationsOf(activeProject).length === 0 && store.errorOf(activeProject) === null}
-          <p>No worktrees in {activeProjectName} yet</p>
-          <Btn variant="accent-outline" onclick={() => openCreateDialog(activeProject)}>New worktree</Btn>
         {:else}
-          <p>Select a worktree from the sidebar to connect</p>
+          <div class="flex-1 flex flex-col items-center justify-center gap-3 text-muted text-sm">
+            {#if hasLoadedWorktrees && store.worktreesOf(activeProject).length === 0 && store.pendingCreationsOf(activeProject).length === 0 && store.errorOf(activeProject) === null}
+              <p>No worktrees in {activeProjectName} yet</p>
+              <Btn variant="accent-outline" onclick={() => openCreateDialog(activeProject)}>New worktree</Btn>
+            {:else}
+              <p>Select a worktree from the sidebar to connect</p>
+            {/if}
+          </div>
         {/if}
       </div>
-    {/if}
+      {#if !isMobile && shownArtifact && ArtifactViewerComponent}
+        <ResizeHandle
+          bind:width={artifactPanelWidth}
+          min={MIN_ARTIFACT_PANEL_WIDTH}
+          max={maxArtifactPanelWidth}
+          direction={-1}
+          label="Resize artifact panel"
+          oncommit={(width) => saveWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY, width)}
+        />
+        <aside
+          class="shrink-0 min-h-0 flex flex-col bg-sidebar border-l border-edge p-3"
+          style:width="{artifactPanelWidth}px"
+          aria-label="Artifact"
+        >
+          {#key shownArtifact.artifact.id}
+            <ArtifactViewerComponent
+              project={shownArtifact.worktree.project}
+              worktreeId={shownArtifact.worktree.id}
+              artifact={shownArtifact.artifact}
+              {sshHost}
+              ide={config.ide}
+              onclose={() => (viewedArtifact = null)}
+            />
+          {/key}
+        </aside>
+      {/if}
+    </div>
 
     {#if showPaneBar}
       <PaneBar {activePane} panes={paneBarPanes} onselect={handlePaneSelect} />
@@ -1334,12 +1356,12 @@
   />
 {/if}
 
-{#if viewedArtifact && selectedWorktree && ArtifactViewerComponent}
-  {#key viewedArtifact.id}
-    <ArtifactViewerComponent
-      project={activeProject}
-      worktreeId={selectedWorktree.id}
-      artifact={viewedArtifact}
+{#if isMobile && shownArtifact && ArtifactViewerDialogComponent}
+  {#key shownArtifact.artifact.id}
+    <ArtifactViewerDialogComponent
+      project={shownArtifact.worktree.project}
+      worktreeId={shownArtifact.worktree.id}
+      artifact={shownArtifact.artifact}
       {sshHost}
       ide={config.ide}
       onclose={() => (viewedArtifact = null)}
