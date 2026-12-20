@@ -3,11 +3,8 @@ import type { TmuxTarget } from "@webmux/api-contract";
 import type { AgentChatAgent, AgentMode } from "@webmux/api-contract";
 import { type AcpAdapterRegistry, checkAcpAdapterReady, createAcpAdapterLauncher } from "./adapters/acp-process";
 import { getAgentAdapter } from "./agents";
-import { ClaudeCliClient } from "./adapters/claude-cli";
-import { CodexAppServerClient } from "./adapters/codex-app-server";
 import type { TerminalAttachTarget } from "./adapters/terminal";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
-import type { AgentsUiWorktreeConversationResponse } from "./domain/agents-ui";
 import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
@@ -19,11 +16,8 @@ import {
   fileTurnMarkers,
   saveAcpSessionId,
 } from "./services/acp-worktree-target";
-import { resolveAgentChatSupport, type AgentChatSupportResult } from "./services/agent-chat-service";
 import { getAgentDefinition } from "./services/agent-registry";
-import { agentsWorktreeNotFoundMessage } from "./services/agents-ui-service";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
-import { ClaudeConversationService } from "./services/claude-conversation-service";
 import type { DashboardActivityTracker } from "./services/dashboard-activity";
 import { LifecycleError } from "./services/lifecycle-service";
 import { branchMatchesIssue, readAssignedIssues } from "./services/linear-service";
@@ -33,10 +27,6 @@ import type { ReconcileOptions } from "./services/reconciliation-service";
 import { buildProjectSnapshot } from "./services/snapshot-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
 import { err, ok, type WorktreeConversationResult } from "./services/worktree-conversation-result";
-import {
-  WorktreeConversationService,
-  resolveCodexAppServerLaunchContext,
-} from "./services/worktree-conversation-service";
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
 import { publishRuntimeEvent, type RuntimeEventPublisherDeps } from "./services/runtime-event-service";
 
@@ -78,19 +68,11 @@ export interface ProjectContext
   prefix: string;
   prSyncState: PrSyncState;
   busyGuards: WorktreeBusyGuards;
-  codexAppServerClient: CodexAppServerClient;
-  worktreeConversationService: WorktreeConversationService;
-  claudeConversationService: ClaudeConversationService;
   acpSessions: AcpSessionService;
 }
 
 export function createProjectContext(runtime: WebmuxRuntime, prefix: string, deps: ProjectAppDeps): ProjectContext {
   const { config, git, worktreeCreationTracker } = runtime;
-  const codexAppServerClient = new CodexAppServerClient({
-    clientName: "webmux-agents",
-    clientVersion: "0.0.0",
-  });
-  const claudeCliClient = new ClaudeCliClient();
   const acpSessions = new AcpSessionService({
     launch: createAcpAdapterLauncher(deps.acpAdapters),
     resolveTarget: (worktreeId) => resolveContextAcpTarget(ctx, worktreeId),
@@ -122,21 +104,6 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     lifecycleService: runtime.lifecycleService,
     prSyncState: createPrSyncState(),
     busyGuards: new WorktreeBusyGuards((worktreeId) => worktreeCreationTracker.has(worktreeId)),
-    codexAppServerClient,
-    worktreeConversationService: new WorktreeConversationService({
-      appServer: codexAppServerClient,
-      git,
-      resolveLaunchContext: ({ worktree, meta }) =>
-        resolveCodexAppServerLaunchContext({
-          worktree,
-          meta,
-          profile: config.profiles[meta.profile],
-        }),
-    }),
-    claudeConversationService: new ClaudeConversationService({
-      claude: claudeCliClient,
-      git,
-    }),
     acpSessions,
   };
   runtime.lifecycleService.bindAgentChat({
@@ -378,45 +345,4 @@ export async function readProjectWorktrees(
 ): Promise<Pick<ProjectSnapshot, "worktrees" | "pendingCreations">> {
   const snapshot = await readProjectSnapshot(ctx, reconcileOptions);
   return { worktrees: snapshot.worktrees, pendingCreations: snapshot.pendingCreations };
-}
-
-/** The worktree's snapshot, or null (logged) when the project has no worktree with this id. */
-export async function findAgentsWorktree(ctx: ProjectContext, worktreeId: string): Promise<WorktreeSnapshot | null> {
-  const snapshot = await readProjectSnapshot(ctx);
-  const worktree = snapshot.worktrees.find((worktree) => worktree.id === worktreeId) ?? null;
-  if (!worktree) log.warn(`[api:404] agents worktree not found: ${worktreeId}`);
-  return worktree;
-}
-
-export function resolveWorktreeAgentChatSupport(
-  ctx: ProjectContext,
-  worktree: WorktreeSnapshot,
-  action: "chat" | "interrupt",
-): AgentChatSupportResult {
-  // One writer per session: a worktree chatting over ACP never goes through the old chat paths.
-  if (resolveWorktreeAcpAgent(ctx, worktree.id)) {
-    return { ok: false, error: "This worktree chats over ACP: use the /chat routes", status: 409 };
-  }
-  return resolveAgentChatSupport({
-    agentId: worktree.agentName,
-    agentLabel: worktree.agentLabel,
-    agent: worktree.agentName ? getAgentDefinition(ctx.customAgents.list(), worktree.agentName) : null,
-    action,
-  });
-}
-
-/** The worktree's conversation history, read from its Claude or Codex session. */
-export async function loadWorktreeConversation(
-  ctx: ProjectContext,
-  worktreeId: string,
-): Promise<WorktreeConversationResult<AgentsUiWorktreeConversationResponse>> {
-  const worktree = await findAgentsWorktree(ctx, worktreeId);
-  if (!worktree) return err(404, agentsWorktreeNotFoundMessage(worktreeId));
-
-  const chatSupport = resolveWorktreeAgentChatSupport(ctx, worktree, "chat");
-  if (!chatSupport.ok) return err(chatSupport.status, chatSupport.error);
-
-  const service =
-    chatSupport.data.provider === "claude" ? ctx.claudeConversationService : ctx.worktreeConversationService;
-  return await service.readWorktreeConversation(worktree);
 }

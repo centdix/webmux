@@ -107,17 +107,6 @@ describe("a worktree in chat mode has one writer", () => {
     }
   });
 
-  it("refuses the old chat routes for a chat worktree", async () => {
-    const { server, url } = await serve();
-    try {
-      const refused = await fetch(url("/agents/worktrees/wt-chat/history"));
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toEqual({ error: "This worktree chats over ACP: use the /chat routes" });
-    } finally {
-      await server.stop(true);
-    }
-  });
-
   it("serves the queued-message routes of a chat worktree, and refuses them for a terminal one", async () => {
     const { server, url } = await serve();
     try {

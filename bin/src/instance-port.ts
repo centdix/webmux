@@ -9,7 +9,7 @@ export interface ResolvedPort {
 
 /**
  * Pick the port of the live webmux server. Server-backed CLI commands
- * (`oneshot`, `send`) talk to a running `webmux serve`, whose port is
+ * (`send`, `list`, ...) talk to a running `webmux serve`, whose port is
  * whatever it bound at startup — not necessarily the 5111 default (e.g. a
  * service installed with `--server`). Reading the registry lets those commands
  * find the server instead of blindly hitting 5111.

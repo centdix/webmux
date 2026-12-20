@@ -8,7 +8,6 @@ import type { ProjectSnapshot } from "./domain/model";
 import type { WebmuxRuntime } from "./runtime";
 import { composeWsHandlers, type WsHandlers } from "./sockets/protocol";
 import { createAgentChatSocket } from "./sockets/agent-chat-socket";
-import { createAgentsSocket } from "./sockets/agents-socket";
 import { createTerminalSocket } from "./sockets/terminal-socket";
 import { createProjectRoutes } from "./routes/project-routes";
 import { createWorktreeRoutes } from "./routes/worktree-routes";
@@ -20,10 +19,8 @@ import {
   createProjectContext,
   getWorktreeGitDirs,
   openGuardedWorktree,
-  loadWorktreeConversation,
   readProjectWorktrees,
   resolveAcpRouteWorktree,
-  resolveRouteWorktree,
   resolveTerminalWorktree,
   type ProjectAppDeps,
 } from "./project-context";
@@ -63,21 +60,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
       if (ctx.projectRuntime.getWorktree(worktreeId)?.oneshot) void disarmOneshotIfArmed(ctx, worktreeId, reason);
     },
   });
-  const agentsSocket = createAgentsSocket({
-    prefix: instancePrefix,
-    loadConversation: async (id) => {
-      let worktreeId: string;
-      try {
-        ({ worktreeId } = await resolveRouteWorktree(ctx, id));
-      } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
-      }
-      const result = await loadWorktreeConversation(ctx, worktreeId);
-      return result.ok ? result : { ok: false, message: result.error };
-    },
-    codexNotifications: ctx.codexAppServerClient,
-  });
-
   const agentChatSocket = createAgentChatSocket({
     prefix: instancePrefix,
     resolve: async (id) => {
@@ -96,7 +78,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     prefix: instancePrefix,
     routes: mergeRoutes(
       {
-        [projectApiPaths.streamAgentsWorktreeConversation]: agentsSocket.upgrade,
         [projectApiPaths.streamTerminal]: terminalSocket.upgrade,
         [projectApiPaths.streamAgentChat]: agentChatSocket.upgrade,
       },
@@ -109,7 +90,6 @@ export function createProjectApp(runtime: WebmuxRuntime, instancePrefix: string,
     ),
     wsHandlers: composeWsHandlers({
       terminal: terminalSocket.handlers,
-      agents: agentsSocket.handlers,
       chat: agentChatSocket.handlers,
     }),
     readWorktrees: (reconcileOptions) => readProjectWorktrees(ctx, reconcileOptions),

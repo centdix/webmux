@@ -3,7 +3,7 @@ import type { AgentChatAgent } from "@webmux/api-contract";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { encodeClaudeProjectDir } from "../adapters/claude-cli";
+import { encodeClaudeProjectDir } from "../agents/claude";
 import { writeWorktreeMeta } from "../adapters/fs";
 import { WORKTREE_META_SCHEMA_VERSION, type WorktreeMeta } from "../domain/model";
 import {

@@ -29,7 +29,7 @@ describe("formatServerError", () => {
 
   test("translates Bun's ConnectionRefused errors", () => {
     // Bun throws this (code ConnectionRefused) when nothing is listening on the
-    // port — e.g. `webmux oneshot` with no `webmux serve`.
+    // port — e.g. `webmux send` with no `webmux serve`.
     const err = Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), {
       code: "ConnectionRefused",
     });

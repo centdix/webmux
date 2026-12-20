@@ -15,12 +15,7 @@ import {
 import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody, parseQuery } from "../api-validation";
 import { resultResponse } from "../lib/http";
-import {
-  loadWorktreeConversation,
-  resolveAcpRouteWorktree,
-  resolveRouteWorktree,
-  type ProjectContext,
-} from "../project-context";
+import { resolveAcpRouteWorktree, type ProjectContext } from "../project-context";
 import { disarmOneshotIfArmed } from "../services/oneshot-watcher-service";
 
 export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
@@ -31,7 +26,7 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
   }
 
   const { acpSessions } = ctx;
-  const chatRoutes: ProjectRoutes = {
+  return {
     [projectApiPaths.attachAgentChat]: {
       POST: worktreeRoute("POST", projectApiPaths.attachAgentChat, (id) =>
         withAcpWorktree(id, async (worktreeId) => resultResponse(await acpSessions.attach(worktreeId))),
@@ -168,16 +163,6 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
           return resultResponse(await acpSessions.resumeSession(worktreeId, parsed.data.sessionId));
         }),
       ),
-    },
-  };
-
-  return {
-    ...chatRoutes,
-    [projectApiPaths.fetchAgentsWorktreeConversationHistory]: {
-      GET: worktreeRoute("GET", projectApiPaths.fetchAgentsWorktreeConversationHistory, async (id) => {
-        const { worktreeId } = await resolveRouteWorktree(ctx, id);
-        return resultResponse(await loadWorktreeConversation(ctx, worktreeId));
-      }),
     },
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { getAgentDefinition } from "../services/agent-registry";
-import { resolveAgentChatSupport, resolveAgentTerminalSubmitDelayMs } from "../services/agent-chat-service";
+import { resolveAgentTerminalSubmitDelayMs } from "../services/agent-chat-service";
 import type { CustomAgents } from "../domain/config";
 
 const CUSTOM_AGENTS: CustomAgents = {
@@ -10,69 +10,7 @@ const CUSTOM_AGENTS: CustomAgents = {
   },
 };
 
-describe("resolveAgentChatSupport", () => {
-  it("maps built-in agents to their dashboard chat providers", () => {
-    expect(
-      resolveAgentChatSupport({
-        agentId: "claude",
-        agentLabel: "Claude",
-        agent: getAgentDefinition(CUSTOM_AGENTS, "claude"),
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: true,
-      data: {
-        provider: "claude",
-        submitDelayMs: 0,
-      },
-    });
-
-    expect(
-      resolveAgentChatSupport({
-        agentId: "codex",
-        agentLabel: "Codex",
-        agent: getAgentDefinition(CUSTOM_AGENTS, "codex"),
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: true,
-      data: {
-        provider: "codex",
-        submitDelayMs: 200,
-      },
-    });
-  });
-
-  it("rejects opencode, a built-in agent with no chat backend", () => {
-    expect(
-      resolveAgentChatSupport({
-        agentId: "opencode",
-        agentLabel: "opencode",
-        agent: getAgentDefinition(CUSTOM_AGENTS, "opencode"),
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: false,
-      error: "opencode does not support in-app chat",
-      status: 409,
-    });
-  });
-
-  it("rejects pi, a built-in agent with no chat backend", () => {
-    expect(
-      resolveAgentChatSupport({
-        agentId: "pi",
-        agentLabel: "pi",
-        agent: getAgentDefinition(CUSTOM_AGENTS, "pi"),
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: false,
-      error: "pi does not support in-app chat",
-      status: 409,
-    });
-  });
-
+describe("resolveAgentTerminalSubmitDelayMs", () => {
   it("sends opencode terminal prompts without a submit delay", () => {
     expect(
       resolveAgentTerminalSubmitDelayMs({
@@ -80,49 +18,6 @@ describe("resolveAgentChatSupport", () => {
         agent: getAgentDefinition(CUSTOM_AGENTS, "opencode"),
       }),
     ).toBe(0);
-  });
-
-  it("rejects terminal-only custom agents", () => {
-    expect(
-      resolveAgentChatSupport({
-        agentId: "gemini",
-        agentLabel: "Gemini CLI",
-        agent: getAgentDefinition(CUSTOM_AGENTS, "gemini"),
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: false,
-      error: "Gemini CLI does not support in-app chat",
-      status: 409,
-    });
-  });
-
-  it("rejects missing and unknown agents", () => {
-    expect(
-      resolveAgentChatSupport({
-        agentId: null,
-        agentLabel: null,
-        agent: null,
-        action: "chat",
-      }),
-    ).toEqual({
-      ok: false,
-      error: "This worktree has no agent configured",
-      status: 409,
-    });
-
-    expect(
-      resolveAgentChatSupport({
-        agentId: "missing",
-        agentLabel: null,
-        agent: null,
-        action: "interrupt",
-      }),
-    ).toEqual({
-      ok: false,
-      error: "Unknown agent: missing",
-      status: 404,
-    });
   });
 
   it("uses the same terminal submit delay for built-in Codex prompts", () => {
