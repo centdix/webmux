@@ -10,7 +10,14 @@
     orderReviewEntries,
     type TextSpan,
   } from "./markdown-review";
-  import { buildDocIndex, offsetAtPoint, rangeToSpan, spanToRange, type DocIndex } from "./markdown-review-dom";
+  import {
+    buildDocIndex,
+    offsetAtPoint,
+    rangeToSpan,
+    spanLines,
+    spanToRange,
+    type DocIndex,
+  } from "./markdown-review-dom";
   import { MarkdownReviewSession } from "./markdown-review-session.svelte";
   import { getToastController } from "./toast-context";
   import { errorMessage } from "./utils";
@@ -200,7 +207,10 @@
     const text = formatMarkdownReviewPrompt(
       artifact.path,
       submitted.instruction,
-      entries.map(({ comment, changed }) => ({ anchor: comment.anchor, text: comment.text, outdated: changed })),
+      entries.map(({ comment }) => {
+        const span = spans.get(comment.id);
+        return { anchor: comment.anchor, text: comment.text, lines: index && span ? spanLines(index, span) : null };
+      }),
     );
     sending = true;
     sendError = "";

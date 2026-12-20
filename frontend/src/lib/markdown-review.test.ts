@@ -95,36 +95,36 @@ describe("headingAt and trimSpan", () => {
 describe("formatMarkdownReviewPrompt", () => {
   const auth: MarkdownAnchor = { quote: "We will store tokens.", prefix: "", suffix: "", heading: "Authentication" };
   const code: MarkdownAnchor = { quote: "if (x) {\n    run();\n}", prefix: "", suffix: "", heading: null };
+  const NOTE = "(line numbers are for the file as it is now)";
 
-  it("asks to revise the document and numbers comments in order", () => {
+  it("asks to revise the file and gives each comment the lines of its quote", () => {
     const prompt = formatMarkdownReviewPrompt("docs/plan.md", "", [
-      { anchor: auth, text: "Use HTTP-only cookies?", outdated: false },
-      { anchor: code, text: "Rename run.", outdated: false },
+      { anchor: auth, text: "Use HTTP-only cookies?", lines: { start: 43, end: 43 } },
+      { anchor: code, text: "Rename run.", lines: { start: 54, end: 58 } },
     ]);
     expect(prompt).toBe(
       [
-        "Please revise docs/plan.md using this feedback.",
-        "Lines starting with > quote the document; the text under each quote is the reviewer's comment.",
-        "1. Authentication\n> We will store tokens.\n\nUse HTTP-only cookies?",
-        "2.\n> if (x) {\n>     run();\n> }\n\nRename run.",
+        `Please revise docs/plan.md ${NOTE} using these comments:`,
+        "[L43] > We will store tokens.\nUse HTTP-only cookies?",
+        "[L54-58] > if (x) {\n>     run();\n> }\nRename run.",
       ].join("\n\n"),
     );
   });
 
   it("puts a custom instruction in place of the default request", () => {
     const prompt = formatMarkdownReviewPrompt("docs/plan.md", "  Revise the plan only.  ", [
-      { anchor: auth, text: "Why?", outdated: false },
+      { anchor: auth, text: "Why?", lines: { start: 3, end: 3 } },
     ]);
-    expect(prompt.startsWith("Revise the plan only.\n\nReview of docs/plan.md:\n\n")).toBe(true);
-    expect(prompt).not.toContain("Please revise");
+    expect(prompt).toBe(
+      `Revise the plan only.\n\nComments on docs/plan.md ${NOTE}:\n\n[L3] > We will store tokens.\nWhy?`,
+    );
   });
 
-  it("flags outdated quotes and keeps Unicode while removing control characters", () => {
+  it("marks quotes no longer in the file and keeps Unicode while removing control characters", () => {
     const prompt = formatMarkdownReviewPrompt("a.md", "", [
-      { anchor: { ...auth, quote: "café\n\nnext" }, text: "Plus de détails \x1B[31m日本", outdated: true },
+      { anchor: { ...auth, quote: "café\n\nnext" }, text: "Plus de détails \x1B[31m日本", lines: null },
     ]);
-    expect(prompt).toContain("> café\n>\n> next\n(This passage has changed");
-    expect(prompt).toContain("Plus de détails 日本");
+    expect(prompt).toContain("\n\n[no longer in the file] > café\n>\n> next\nPlus de détails 日本");
     expect(prompt).not.toContain("\x1B");
   });
 });

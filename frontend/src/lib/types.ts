@@ -140,6 +140,20 @@ export interface ArtifactContent {
   mtimeMs: number;
 }
 
+/** Lines of a source file, 1-based and inclusive. */
+export interface LineRange {
+  start: number;
+  end: number;
+}
+
+/** One top-level block of rendered Markdown and the source lines it came from. */
+export interface MarkdownBlock {
+  html: string;
+  lines: LineRange;
+  /** For a block that is one list: the lines of each top-level item, in order. */
+  itemLines: LineRange[];
+}
+
 /** Where a review comment points in a rendered Markdown document: text only, so it can be found
  *  again after the document changes. */
 export interface MarkdownAnchor {

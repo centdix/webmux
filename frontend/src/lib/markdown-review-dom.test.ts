@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { buildDocIndex, rangeToSpan, spanToRange } from "./markdown-review-dom";
-import { renderMarkdownBlocks } from "./markdown";
+import { buildDocIndex, rangeToSpan, spanLines, spanToRange } from "./markdown-review-dom";
+import { renderMarkdownBlocks, renderMarkdownBlocksWithLines } from "./markdown";
 
 function mount(markdown: string): HTMLElement {
   const root = document.createElement("div");
@@ -108,5 +108,32 @@ describe("rangeToSpan and spanToRange", () => {
     expect(spanToRange(index, { start, end: start + "item\nsecond".length })?.toString()).toBe("item\nsecond");
     const code = index.text.indexOf("    run();");
     expect(spanToRange(index, { start: code, end: code + 10 })?.toString()).toBe("    run();");
+  });
+});
+
+describe("spanLines", () => {
+  it("names the source lines of a quote from the block, or list item, it is in", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdownBlocksWithLines(SAMPLE)
+      .map(({ html, lines, itemLines }) => {
+        const items = itemLines.map((item) => `${item.start}-${item.end}`).join(",");
+        return `<div data-lines="${lines.start}-${lines.end}" data-item-lines="${items}">${html}</div>`;
+      })
+      .join("");
+    document.body.replaceChildren(root);
+    const index = buildDocIndex(root);
+    const lines = (quote: string): unknown => {
+      const start = index.text.indexOf(quote);
+      return spanLines(index, { start, end: start + quote.length });
+    };
+    expect(lines("bold")).toEqual({ start: 3, end: 3 });
+    expect(lines("second item")).toEqual({ start: 6, end: 6 });
+    expect(lines("item\nsecond")).toEqual({ start: 5, end: 6 });
+    expect(lines("run();")).toEqual({ start: 10, end: 14 });
+  });
+
+  it("knows no lines for text the renderer did not mark", () => {
+    const index = buildDocIndex(mount(SAMPLE));
+    expect(spanLines(index, { start: 0, end: 4 })).toBeNull();
   });
 });

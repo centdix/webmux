@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getArtifactLinkHandler } from "./artifact-link-context";
-  import { renderMarkdownBlocks } from "./markdown";
+  import { renderMarkdownBlocksWithLines } from "./markdown";
+  import type { LineRange } from "./types";
   import { parseArtifactLink } from "./project-location";
 
   let {
@@ -18,7 +19,9 @@
 
   // Through a derived of its own: blocks re-render only when the text itself changes.
   let text = $derived(source);
-  let blocks = $derived(renderMarkdownBlocks(text));
+  let blocks = $derived(renderMarkdownBlocksWithLines(text));
+
+  const formatLines = (lines: LineRange): string => `${lines.start}-${lines.end}`;
 
   const onartifactlink = getArtifactLinkHandler();
 
@@ -43,8 +46,15 @@
   data-streaming={streaming || undefined}
   onclick={handleClick}
 >
+  <!-- Source lines per block, for review comments to name where they point. -->
   {#each blocks as block, index (index)}
-    <div class="md-block">{@html block}</div>
+    <div
+      class="md-block"
+      data-lines={formatLines(block.lines)}
+      data-item-lines={block.itemLines.map(formatLines).join(",") || undefined}
+    >
+      {@html block.html}
+    </div>
   {/each}
 </div>
 
