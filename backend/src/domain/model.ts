@@ -184,6 +184,26 @@ export interface PrEntry {
   ciStatus: "none" | "pending" | "success" | "failed";
   ciChecks: CiCheck[];
   comments: PrComment[];
+  /** The gh stack this PR belongs to, when it has at least one other layer. */
+  stack?: PrStack;
+}
+
+/** One branch of a gh stack and its PR. */
+export interface PrStackLayer {
+  branch: string;
+  number: number;
+  url: string;
+  state: PrEntry["state"];
+  isDraft: boolean;
+  reviewDecision: PrEntry["reviewDecision"];
+  ciStatus: PrEntry["ciStatus"];
+}
+
+export interface PrStack {
+  /** gh-stack's stack number. */
+  number: number;
+  /** Bottom (next to trunk) to top. */
+  layers: PrStackLayer[];
 }
 
 export interface LinearIssueState {

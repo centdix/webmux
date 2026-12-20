@@ -69,6 +69,7 @@ export type {
   IdeKind,
   PrComment,
   PrEntry,
+  PrStack,
   ProfileConfig,
   ProjectSnapshot,
   ProjectSummary,

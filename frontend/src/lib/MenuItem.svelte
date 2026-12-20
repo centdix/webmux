@@ -4,6 +4,7 @@
 
   let {
     href,
+    external = false,
     disabled = false,
     danger = false,
     checked,
@@ -12,6 +13,8 @@
   }: {
     /** Renders a link instead of a button. */
     href?: string;
+    /** Opens the link in a new tab. */
+    external?: boolean;
     disabled?: boolean;
     danger?: boolean;
     /** One of a set of choices in a menu: whether it is the current one. */
@@ -29,7 +32,14 @@
 </script>
 
 {#if href}
-  <a {href} {role} class={className} {onclick}>{@render children()}</a>
+  <a
+    {href}
+    {role}
+    class={className}
+    target={external ? "_blank" : undefined}
+    rel={external ? "noopener" : undefined}
+    {onclick}>{@render children()}</a
+  >
 {:else}
   <button
     type="button"

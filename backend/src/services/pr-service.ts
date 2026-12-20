@@ -3,6 +3,14 @@ import type { LinkedRepoConfig } from "../domain/config";
 import type { CiCheck, PrComment, PrEntry } from "../domain/model";
 import { mapWithConcurrency, startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
+import {
+  buildPrStack,
+  findStackForBranch,
+  readGhStacks,
+  unlistedStackPrs,
+  type GhStack,
+  type StackPrStatus,
+} from "./gh-stack";
 
 const PR_FETCH_LIMIT = 50;
 const GH_TIMEOUT_MS = 15_000;
@@ -77,6 +85,8 @@ export type GhRunner = (args: string[], cwd: string | undefined) => Promise<GhRu
 export interface PrSyncDeps {
   runGh: GhRunner;
   now: () => number;
+  /** gh-stack's stacks for the repository of a worktree git dir. */
+  readGhStacks: (gitDir: string) => Promise<GhStack[]>;
 }
 
 // ── Per-project state for rate-limit mitigation ──────────────────────────────
@@ -108,6 +118,8 @@ export interface PrSyncState {
   reviewComments: Map<string, CachedReviewComments>;
   /** Keyed by `backoffKey` (bucket + repo label). */
   backoff: Map<string, RepoBackoff>;
+  /** Merged or closed stack PRs, keyed by URL: final, so never fetched again. */
+  finalStackPrs: Map<string, StackPrStatus>;
 }
 
 /** Backoff key for a repo label ("" for the project repo, else the alias) and bucket. */
@@ -116,7 +128,7 @@ export function backoffKey(repoLabel: string, bucket: GhBucket): string {
 }
 
 export function createPrSyncState(): PrSyncState {
-  return { reviewComments: new Map(), backoff: new Map() };
+  return { reviewComments: new Map(), backoff: new Map(), finalStackPrs: new Map() };
 }
 
 const BACKOFF_BASE_MS = 10_000;
@@ -370,7 +382,7 @@ function ghOutcome(result: { ok: true } | { ok: false; rateLimited: boolean }): 
   return result.rateLimited ? "rate_limited" : "failed";
 }
 
-const DEFAULT_PR_SYNC_DEPS: PrSyncDeps = { runGh: spawnGh, now: Date.now };
+const DEFAULT_PR_SYNC_DEPS: PrSyncDeps = { runGh: spawnGh, now: Date.now, readGhStacks };
 
 function isBackingOff(state: PrSyncState, repoLabel: string, bucket: GhBucket, now: number): boolean {
   const backoff = state.backoff.get(backoffKey(repoLabel, bucket));
@@ -641,6 +653,64 @@ export async function linkOpenedPr(gitDir: string, url: string, linkedRepos: Lin
   return true;
 }
 
+/** Set `stack` on each worktree's project-repo PR that belongs to a gh stack. Stack PRs
+ *  missing from the open list are read with one GraphQL call; merged or closed ones
+ *  are cached for good. */
+async function attachStacks(
+  branchPrs: Map<string, PrEntry[]>,
+  worktreeGitDirs: Map<string, string>,
+  state: PrSyncState,
+  deps: PrSyncDeps,
+): Promise<void> {
+  const anyGitDir = worktreeGitDirs.values().next().value;
+  if (anyGitDir === undefined) return;
+  const stacks = await deps.readGhStacks(anyGitDir);
+  if (stacks.length === 0) return;
+
+  const openPrs = new Map<string, PrEntry>();
+  for (const [branch, entries] of branchPrs) {
+    const own = entries.find((e) => e.repo === "");
+    if (own) openPrs.set(branch, own);
+  }
+  const targets: Array<{ entry: PrEntry; stack: GhStack }> = [];
+  for (const branch of worktreeGitDirs.keys()) {
+    const entry = openPrs.get(branch);
+    const stack = entry ? findStackForBranch(stacks, branch) : null;
+    if (entry && stack) targets.push({ entry, stack });
+  }
+  if (targets.length === 0) return;
+
+  const statuses = new Map<number, StackPrStatus>();
+  /** PR number → URL of stack PRs whose state is not known yet. */
+  const toFetch = new Map<number, string>();
+  for (const pr of unlistedStackPrs(
+    targets.map((t) => t.stack),
+    openPrs,
+  )) {
+    const final = state.finalStackPrs.get(pr.url);
+    if (final) statuses.set(pr.number, final);
+    else toFetch.set(pr.number, pr.url);
+  }
+  const ref = parsePrUrl(toFetch.values().next().value ?? "");
+  const now = deps.now();
+  if (ref && !isBackingOff(state, "", "graphql", now)) {
+    const result = await fetchPrStatuses(ref, [...toFetch.keys()], deps.runGh);
+    recordGhOutcome(state, "", "graphql", ghOutcome(result), now);
+    if (result.ok) {
+      for (const [number, status] of result.data) {
+        statuses.set(number, status);
+        const url = toFetch.get(number);
+        if (url && status.state !== "open") state.finalStackPrs.set(url, status);
+      }
+    }
+  }
+
+  for (const { entry, stack } of targets) {
+    const prStack = buildPrStack(stack, openPrs, statuses);
+    if (prStack) entry.stack = prStack;
+  }
+}
+
 /** Sync PR status into per-worktree webmux storage for all worktrees that have open PRs.
  *  `state` holds this project's caches and backoff and must not be shared with
  *  another project. */
@@ -761,6 +831,8 @@ export async function syncPrStatus(
       if (!rateLimitedRepos.has(repo)) recordGhOutcome(state, repo, "rest", "ok", deps.now());
     }
   }
+  await attachStacks(branchPrs, worktreeGitDirs, state, deps);
+
   const seen = new Set<string>();
 
   for (const [branch, entries] of branchPrs) {

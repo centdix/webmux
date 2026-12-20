@@ -26,7 +26,9 @@ export default function (pi: ExtensionAPI): void {
   const tell = (channel: string, data: object): void => {
     try {
       pi.events.emit(channel, data);
-    } catch {}
+    } catch {
+      // Stale pi: nothing left to tell.
+    }
   };
   pi.registerTool({
     name: "agent_start",
@@ -50,7 +52,9 @@ export default function (pi: ExtensionAPI): void {
               { customType: "agent-done", display: true, content: `Agent ${id} "${name}" finished:\n${report}` },
               { triggerTurn: true, deliverAs: "followUp" },
             );
-          } catch {}
+          } catch {
+            // Stale pi: the session is gone.
+          }
         },
       };
       subagents.set(name, subagent);

@@ -84,7 +84,9 @@ export class Subagents {
           // Only its `type` is checked: the child is the same pi, whose RPC mode prints its session events as they
           // are. One that is not what pi sends is dropped.
           subagent.stream.handle(parsed.data.event as AgentSessionEvent);
-        } catch {}
+        } catch {
+          // Dropped, as said above.
+        }
         break;
       }
       case "subagent:end": {

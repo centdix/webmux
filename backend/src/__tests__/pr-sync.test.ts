@@ -214,7 +214,7 @@ function sync(project: TestProject, deps: PrSyncDeps, linked: TestProject[] = []
 }
 
 function makeDeps(gh: FakeGh, clock: { now: number } = { now: 0 }): PrSyncDeps {
-  return { runGh: gh.run, now: () => clock.now };
+  return { runGh: gh.run, now: () => clock.now, readGhStacks: async () => [] };
 }
 
 describe("syncPrStatus — review comment caches across projects", () => {
@@ -512,5 +512,53 @@ describe("linkOpenedPr", () => {
     await sync(a, deps);
 
     expect(await readWorktreePrs(gitDir)).toMatchObject([{ number: 42, state: "open" }]);
+  });
+});
+
+describe("syncPrStatus — gh stacks", () => {
+  it("attaches the whole stack, reading a merged layer once", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [
+      { number: 2, branch: "mid", updatedAt: "t1" },
+      { number: 3, branch: "top", updatedAt: "t1" },
+    ]);
+    gh.closedStates.set(`${a.slug}#1`, "MERGED");
+    const prUrl = (n: number): string => `https://github.com/${a.slug}/pull/${n}`;
+    const deps: PrSyncDeps = {
+      ...makeDeps(gh),
+      readGhStacks: async () => [
+        {
+          number: 40,
+          branches: [
+            { branch: "base", pr: { number: 1, url: prUrl(1) } },
+            { branch: "mid", pr: { number: 2, url: prUrl(2) } },
+            { branch: "top", pr: { number: 3, url: prUrl(3) } },
+          ],
+        },
+      ],
+    };
+
+    await sync(a, deps);
+    await sync(a, deps);
+
+    expect(gh.graphqlCalls()).toHaveLength(1);
+    const [top] = await readWorktreePrs(a.gitDirs.get("top") ?? "");
+    expect(top.stack?.number).toBe(40);
+    expect(top.stack?.layers.map((l) => [l.number, l.branch, l.state])).toEqual([
+      [1, "base", "merged"],
+      [2, "mid", "open"],
+      [3, "top", "open"],
+    ]);
+  });
+
+  it("leaves PRs outside any stack without one", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 5, branch: "solo", updatedAt: "t1" }]);
+
+    await sync(a, makeDeps(gh));
+
+    const [solo] = await readWorktreePrs(a.gitDirs.get("solo") ?? "");
+    expect(solo.stack).toBeUndefined();
+    expect(gh.graphqlCalls()).toHaveLength(0);
   });
 });

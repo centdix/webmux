@@ -390,6 +390,68 @@ describe("TopBar", () => {
     expect(onReviewsClick).toHaveBeenCalledWith(pr);
   });
 
+  it("lists the PR's gh stack, top layer first, from its stack segment", async () => {
+    const layer = (number: number, branch: string, state: "open" | "merged") => ({
+      branch,
+      number,
+      url: `https://github.com/example/repo/pull/${number}`,
+      state,
+      isDraft: false,
+      reviewDecision: "none" as const,
+      ciStatus: "none" as const,
+    });
+    renderTopBar("top", {
+      prs: [
+        {
+          repo: "",
+          number: 3,
+          state: "open",
+          isDraft: false,
+          reviewDecision: "none",
+          url: "https://github.com/example/repo/pull/3",
+          updatedAt: "2026-03-23T12:00:00.000Z",
+          ciStatus: "none",
+          ciChecks: [],
+          comments: [],
+          stack: { number: 40, layers: [layer(1, "base", "merged"), layer(2, "mid", "open"), layer(3, "top", "open")] },
+        },
+      ],
+    });
+
+    const toggle = screen.getByRole("button", { name: "Show the stack of PR #3" });
+    expect(toggle).toHaveTextContent("3/3");
+    await fireEvent.click(toggle);
+
+    const menu = screen.getByRole("menu", { name: "Stack #40" });
+    const items = Array.from(menu.querySelectorAll("a"));
+    expect(items.map((a) => a.getAttribute("href"))).toEqual(
+      [3, 2, 1].map((n) => `https://github.com/example/repo/pull/${n}`),
+    );
+    expect(items[0]).toHaveAttribute("target", "_blank");
+    expect(items[0].querySelector("[aria-current]")).not.toBeNull();
+    expect(items[1].querySelector("[aria-current]")).toBeNull();
+  });
+
+  it("shows no stack segment for a PR outside a stack", () => {
+    renderTopBar("solo", {
+      prs: [
+        {
+          repo: "",
+          number: 9,
+          state: "open",
+          isDraft: false,
+          reviewDecision: "none",
+          url: "https://github.com/example/repo/pull/9",
+          updatedAt: "2026-03-23T12:00:00.000Z",
+          ciStatus: "none",
+          ciChecks: [],
+          comments: [],
+        },
+      ],
+    });
+    expect(screen.queryByRole("button", { name: /Show the stack/ })).not.toBeInTheDocument();
+  });
+
   it("labels draft PRs in the link title", () => {
     renderTopBar("feature/draft", {
       prs: [

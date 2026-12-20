@@ -1,13 +1,12 @@
 <script lang="ts">
-  import type { PrEntry } from "./types";
-  import { PR_STATE_TEXT_CLASS, prStateLabel, prStateOf } from "./worktree-status";
+  import { PR_STATE_TEXT_CLASS, prStateLabel, prStateOf, type PrMarkSubject } from "./worktree-status";
 
-  let { pr }: { pr: PrEntry } = $props();
+  let { pr }: { pr: PrMarkSubject } = $props();
 
   let state = $derived(prStateOf(pr));
 </script>
 
-<!-- A row's PR, as its state only (see `rowPr`). -->
+<!-- A PR as its state only: a row's PR (see `rowPr`) or a stack layer. -->
 <span
   class="inline-flex shrink-0 items-center {PR_STATE_TEXT_CLASS[state]}"
   title={prStateLabel(pr)}

@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type {
   ArchivedWorktreeEntry,
   ClaudeWorktreeConversationMeta,
@@ -9,6 +9,7 @@ import type {
   OpenSessionsState,
   PrComment,
   PrEntry,
+  PrStack,
   WorktreeConversationMeta,
   WorktreeArchiveState,
   WorktreeMeta,
@@ -359,6 +360,25 @@ function isCiCheck(raw: unknown): raw is CiCheck {
   );
 }
 
+function isPrStack(raw: unknown): raw is PrStack {
+  if (!isRecord(raw)) return false;
+  return (
+    typeof raw.number === "number" &&
+    Array.isArray(raw.layers) &&
+    raw.layers.every(
+      (layer) =>
+        isRecord(layer) &&
+        typeof layer.branch === "string" &&
+        typeof layer.number === "number" &&
+        typeof layer.url === "string" &&
+        typeof layer.state === "string" &&
+        typeof layer.isDraft === "boolean" &&
+        typeof layer.reviewDecision === "string" &&
+        typeof layer.ciStatus === "string",
+    )
+  );
+}
+
 /** `isDraft` is absent in entries written before draft tracking existed; the read
  *  path defaults it to false rather than discarding the stored PR. */
 function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecision"> & {
@@ -381,8 +401,20 @@ function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecisi
     Array.isArray(raw.ciChecks) &&
     raw.ciChecks.every((check) => isCiCheck(check)) &&
     Array.isArray(raw.comments) &&
-    raw.comments.every((comment) => isPrComment(comment))
+    raw.comments.every((comment) => isPrComment(comment)) &&
+    (raw.stack === undefined || isPrStack(raw.stack))
   );
+}
+
+/** The repository's shared git dir for a worktree's git dir (itself for the main worktree). */
+export async function resolveGitCommonDir(gitDir: string): Promise<string> {
+  try {
+    const commonDir = (await Bun.file(join(gitDir, "commondir")).text()).trim();
+    if (!commonDir) return gitDir;
+    return commonDir.startsWith("/") ? commonDir : resolve(gitDir, commonDir);
+  } catch {
+    return gitDir;
+  }
 }
 
 export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {

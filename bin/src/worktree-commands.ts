@@ -605,6 +605,11 @@ export function formatWorktreeDetails(details: WorktreeDetails): string[] {
     ["unpushed", details.unpushed],
     ["archived", details.archived],
     ...details.prs.map((pr) => ["prs", pr.number, pr.state, pr.url]),
+    ...details.prs.flatMap((pr) =>
+      [...(pr.stack?.layers ?? [])]
+        .reverse()
+        .map((layer) => ["stack", layer.number, layer.state, layer.branch, layer.url]),
+    ),
     ...details.services.map((service) => ["services", service.name, service.port, service.running]),
     ...details.ports.map((entry) => ["ports", entry.label, entry.port, entry.keep, entry.running]),
     ...details.artifacts.map((artifact) => ["artifacts", ...artifactRow(artifact)]),
