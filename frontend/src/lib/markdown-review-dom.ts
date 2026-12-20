@@ -66,6 +66,11 @@ function pointToOffset(index: DocIndex, container: Node, offset: number, side: "
   return before ? before.start + before.node.data.length : 0;
 }
 
+/** The position in the indexed text of a DOM boundary point, such as a collapsed selection. */
+export function offsetAtPoint(index: DocIndex, container: Node, offset: number): number {
+  return pointToOffset(index, container, offset, "start");
+}
+
 /** The selected span of the indexed text, trimmed; null when it holds nothing but whitespace or
  *  lies wholly outside `root`. */
 export function rangeToSpan(index: DocIndex, root: Element, range: Range): TextSpan | null {

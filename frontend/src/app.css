@@ -197,3 +197,11 @@ dialog textarea:focus {
     height: 100dvh;
   }
 }
+
+/* Passages commented in a Markdown review (MarkdownReview.svelte). */
+::highlight(md-review) {
+  background-color: color-mix(in srgb, var(--color-warning) 28%, transparent);
+}
+::highlight(md-review-active) {
+  background-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
