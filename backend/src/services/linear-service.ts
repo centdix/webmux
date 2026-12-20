@@ -315,18 +315,6 @@ const ISSUE_WITH_ATTACHMENTS_QUERY = `
   }
 `;
 
-const COMMENT_CREATE_MUTATION = `
-  mutation CommentCreate($issueId: String!, $body: String!) {
-    commentCreate(input: { issueId: $issueId, body: $body }) {
-      success
-      comment {
-        id
-        url
-      }
-    }
-  }
-`;
-
 interface GqlAttachmentNode {
   url: string;
   sourceType: string | null;
@@ -347,13 +335,6 @@ interface IssueWithAttachmentsQueryData {
   issue: GqlIssueWithAttachments | null;
 }
 
-interface CommentCreateMutationData {
-  commentCreate: {
-    success: boolean;
-    comment: { id: string; url: string } | null;
-  };
-}
-
 export interface LinearAttachment {
   url: string;
   sourceType: string | null;
@@ -372,8 +353,6 @@ export interface LinearIssueWithAttachments {
 
 export type FetchIssueWithAttachmentsResult =
   { ok: true; data: LinearIssueWithAttachments } | { ok: false; error: string; status: number };
-
-export type CreateCommentResult = { ok: true; data: { id: string; url: string } } | { ok: false; error: string };
 
 export interface LinkedGitHubPr {
   branch: string | null;
@@ -410,7 +389,7 @@ export function findLinkedGitHubPr(issue: { attachments: LinearAttachment[] }): 
     }
     // `sourceType: "github"` covers both linked PRs and linked issues, so it is
     // not enough on its own — a synced GitHub *issue* (Linear's "GitHub Issues"
-    // team) would otherwise be treated as a PR, and the oneshot seed resolves to
+    // team) would otherwise be treated as a PR, and the Linear seed resolves to
     // a branch that was never created ("Branch not found"). Only /pull/ URLs are PRs.
     return /github\.com\/.+\/pull\/\d+/i.test(a.url);
   });
@@ -429,20 +408,6 @@ export function findLinkedGitHubPr(issue: { attachments: LinearAttachment[] }): 
     return b.attachment.createdAt.localeCompare(a.attachment.createdAt);
   });
   return indexed[0].pr;
-}
-
-export interface LinearPickupMarkdownInput {
-  branch: string;
-  pickedUpAt: Date;
-}
-
-/** Build the structured pickup comment posted when the auto-create watcher picks up a
- *  `webmux_oneshot`-labeled issue. The prefix (`**Webmux pickup — branch ...**`) is the
- *  contract external automation greps on, so the format is fixed by tests. */
-export function buildLinearPickupMarkdown(input: LinearPickupMarkdownInput): string {
-  return [`**Webmux pickup — branch \`${input.branch}\`**`, "", `- Picked up: ${input.pickedUpAt.toISOString()}`].join(
-    "\n",
-  );
 }
 
 export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Promise<FetchIssueWithAttachmentsResult> {
@@ -476,19 +441,4 @@ export async function fetchIssueWithAttachments(issueIdentifierOrId: string): Pr
       })),
     },
   };
-}
-
-export async function createIssueComment(input: { issueId: string; body: string }): Promise<CreateCommentResult> {
-  const response = await postLinearGraphql<CommentCreateMutationData>(COMMENT_CREATE_MUTATION, {
-    issueId: input.issueId,
-    body: input.body,
-  });
-  if (!response.ok) return { ok: false, error: response.error };
-  const error = gqlErrorMessage(response.data);
-  if (error) return { ok: false, error };
-  const payload = response.data.data?.commentCreate;
-  if (!payload?.success || !payload.comment) {
-    return { ok: false, error: "Linear commentCreate did not succeed" };
-  }
-  return { ok: true, data: payload.comment };
 }

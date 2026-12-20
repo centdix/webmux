@@ -52,8 +52,6 @@ function worktree(agentName: string | null): WorktreeInfo {
     linearIssue: null,
     creating: false,
     creationPhase: null,
-    source: "ui",
-    oneshot: null,
     tabs: [],
     activeTabId: null,
   };

@@ -32,28 +32,6 @@ export const FromLinearInputSchema = z.object({
   issueId: LinearIssueIdSchema,
 });
 
-/** Oneshot watch config carried on create/open requests. When present, the server-side
- *  oneshot watcher will auto-close the session once the agent finishes. Any
- *  browser-originated interaction with the session disarms the watcher. */
-export const OneshotConfigSchema = z.object({
-  autoCloseOnDone: z.boolean().optional(),
-});
-
-/** How the latest oneshot run on a worktree ended, decided by the server-side
- *  oneshot watcher. `agentFinished`: the agent went idle/stopped/errored/closed
- *  (`prOpened` after a forced PR sync). `sessionClosed`: the session vanished
- *  while the agent was still running. `userTookOver`: a user interaction
- *  disarmed the watcher. */
-export const OneshotOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("agentFinished"),
-    agentStatus: z.enum(["idle", "stopped", "error", "closed"]),
-    prOpened: z.boolean(),
-  }),
-  z.object({ kind: z.literal("sessionClosed") }),
-  z.object({ kind: z.literal("userTookOver") }),
-]);
-
 export const AgentCapabilitiesSchema = z.object({
   terminal: z.literal(true),
   inAppChat: z.boolean(),
@@ -127,8 +105,6 @@ export const BranchListResponseSchema = z.object({
   branches: z.array(AvailableBranchSchema),
 });
 
-export const WorktreeSourceSchema = z.enum(["ui", "oneshot"]);
-
 export const CreateWorktreeRequestSchema = z.object({
   mode: WorktreeCreateModeSchema.optional(),
   branch: z.string().optional(),
@@ -139,17 +115,14 @@ export const CreateWorktreeRequestSchema = z.object({
   prompt: z.string().optional(),
   envOverrides: z.record(z.string()).optional(),
   fromLinear: FromLinearInputSchema.optional(),
-  source: WorktreeSourceSchema.optional(),
-  oneshot: OneshotConfigSchema.optional(),
   /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
   worktreeId: z.string().uuid().optional(),
-  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the workspace's (terminal unless set). */
+  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the global setting (terminal unless set). */
   agentMode: AgentModeSchema.optional(),
 });
 
 export const OpenWorktreeRequestSchema = z.object({
   prompt: z.string().optional(),
-  oneshot: OneshotConfigSchema.optional(),
 });
 
 /** Where a worktree's agent window lives in tmux. */
@@ -394,18 +367,11 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   prs: z.array(PrEntrySchema),
   linearIssue: LinkedLinearIssueSchema.nullable(),
   creation: WorktreeCreationStateSchema.nullable(),
-  source: WorktreeSourceSchema,
-  /** Present when the server-side oneshot watcher is armed for this worktree.
-   *  Cleared by `disarmOneshot` on the first browser-originated interaction. */
-  oneshot: OneshotConfigSchema.nullable(),
-  /** Outcome of the latest oneshot run; null while it runs or when there was none.
-   *  Cleared when a new run is armed. Default keeps older servers valid. */
-  oneshotOutcome: OneshotOutcomeSchema.nullable().default(null),
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
   activeTabId: z.string().nullable().default(null),
   /** How the agent runs; null when the worktree cannot chat over ACP at all (flag off, docker, an agent
-   *  without ACP, an armed oneshot): it runs its TUI the way it always did. */
+   *  without ACP): it runs its TUI the way it always did. */
   agentMode: AgentModeSchema.nullable().default(null),
   /** In chat mode, the agent waits for an approval or an answer. Default keeps older servers valid. */
   agentWaiting: z.boolean().default(false),
@@ -419,7 +385,6 @@ export const PendingWorktreeCreationSchema = z.object({
   agentName: AgentIdSchema,
   agentLabel: z.string().nullable(),
   phase: z.literal("naming_branch"),
-  source: WorktreeSourceSchema,
 });
 
 export const ProjectSnapshotSchema = z.object({
@@ -677,8 +642,6 @@ export type ValidateCustomAgentResponse = z.infer<typeof ValidateCustomAgentResp
 export type WorktreeCreateMode = z.infer<typeof WorktreeCreateModeSchema>;
 export type LinearIssueId = z.infer<typeof LinearIssueIdSchema>;
 export type FromLinearInput = z.infer<typeof FromLinearInputSchema>;
-export type OneshotConfig = z.infer<typeof OneshotConfigSchema>;
-export type OneshotOutcome = z.infer<typeof OneshotOutcomeSchema>;
 export type WorktreeCreationPhase = z.infer<typeof WorktreeCreationPhaseSchema>;
 export type AvailableBranch = z.infer<typeof AvailableBranchSchema>;
 // Keep this manual so frontend callers pass booleans instead of raw `"true"`/`"false"` query literals.
@@ -686,7 +649,6 @@ export type AvailableBranchesQuery = { includeRemote?: boolean };
 export type BranchListResponse = z.infer<typeof BranchListResponseSchema>;
 export type CreateWorktreeRequest = z.infer<typeof CreateWorktreeRequestSchema>;
 export type OpenWorktreeRequest = z.infer<typeof OpenWorktreeRequestSchema>;
-export type WorktreeSource = z.infer<typeof WorktreeSourceSchema>;
 export type CreateWorktreeResponse = z.infer<typeof CreateWorktreeResponseSchema>;
 export type TmuxTarget = z.infer<typeof TmuxTargetSchema>;
 export type OpenWorktreeResponse = z.infer<typeof OpenWorktreeResponseSchema>;

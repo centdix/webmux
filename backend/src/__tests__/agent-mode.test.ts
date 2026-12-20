@@ -17,7 +17,6 @@ describe("resolveCreateAgentMode", () => {
     requested: undefined,
     profileDefault: undefined,
     globalDefault: "chat",
-    oneshot: false,
     canChat: true,
     agentPane: true,
   } as const;
@@ -52,16 +51,8 @@ describe("resolveCreateAgentMode", () => {
     });
   });
 
-  it("runs a oneshot and an agent that cannot chat in terminal, refusing an explicit chat request", () => {
-    expect(resolveCreateAgentMode({ ...base, oneshot: true, profileDefault: "chat" })).toEqual({
-      ok: true,
-      mode: "terminal",
-    });
+  it("runs an agent that cannot chat in terminal, refusing an explicit chat request", () => {
     expect(resolveCreateAgentMode({ ...base, canChat: false })).toEqual({ ok: true, mode: "terminal" });
-    expect(resolveCreateAgentMode({ ...base, requested: "chat", oneshot: true })).toEqual({
-      ok: false,
-      error: "A oneshot run always runs in terminal mode",
-    });
     expect(resolveCreateAgentMode({ ...base, requested: "chat", canChat: false })).toEqual({
       ok: false,
       error: CANNOT_CHAT_MESSAGE,

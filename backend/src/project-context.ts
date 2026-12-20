@@ -5,7 +5,7 @@ import { type AcpAdapterRegistry, checkAcpAdapterReady, createAcpAdapterLauncher
 import { getAgentAdapter } from "./agents";
 import type { TerminalAttachTarget } from "./adapters/terminal";
 import { buildWorktreeTmuxTarget } from "./adapters/tmux";
-import type { ManagedWorktreeRuntimeState, OneshotMeta, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
+import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
 import { AcpSessionService } from "./services/acp-session-service";
@@ -175,8 +175,7 @@ export function resolveWorktreeAgentMode(
   worktreeId: string,
 ): { agentMode: AgentMode | null; agentWaiting: boolean } {
   const state = ctx.projectRuntime.getWorktree(worktreeId);
-  // An armed oneshot runs its TUI unattended: no mode to pick (D6).
-  if (!state || state.oneshot || !resolveCapableAcpAgent(ctx, state)) return { agentMode: null, agentWaiting: false };
+  if (!state || !resolveCapableAcpAgent(ctx, state)) return { agentMode: null, agentWaiting: false };
   if (state.agentMode !== "chat") return { agentMode: "terminal", agentWaiting: false };
   return { agentMode: "chat", agentWaiting: ctx.acpSessions.activity(worktreeId)?.waiting === true };
 }
@@ -278,7 +277,7 @@ export async function openGuardedWorktree(
   ctx: ProjectContext,
   worktreeId: string,
   branch: string,
-  options: { prompt?: string; oneshot?: OneshotMeta } = {},
+  options: { prompt?: string } = {},
 ): Promise<TmuxTarget> {
   return await ctx.busyGuards.withMutatingTab(worktreeId, branch, async () => {
     const startedAt = Date.now();

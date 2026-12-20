@@ -1,7 +1,5 @@
-import { readWorktreePrs } from "../adapters/fs";
 import { buildProjectSessionName } from "../adapters/tmux";
 import { isIsolatedDev } from "../adapters/webmux-paths";
-import { log } from "../lib/log";
 import { createMonitorToggle } from "../lib/monitor-toggle";
 import type { TmuxTarget } from "@webmux/api-contract";
 import type { ProjectContext } from "../project-context";
@@ -12,12 +10,8 @@ import {
   createLinearAutoCreateToggle,
   resolveLinearAutoCreatePollIntervalMs,
   startLinearAutoCreateMonitor,
-  type LinearAutoCreateLifecycleService,
 } from "./linear-auto-create-service";
-import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "./linear-seed-service";
-import { buildLinearPickupMarkdown, createIssueComment } from "./linear-service";
-import { startOneshotWatcher } from "./oneshot-watcher-service";
-import { fetchBranchPrStates, startAutoRemoveMonitor, startPrMonitor, syncPrStatus } from "./pr-service";
+import { fetchBranchPrStates, startAutoRemoveMonitor, startPrMonitor } from "./pr-service";
 import {
   readOpenSessionsSnapshot,
   restoreOpenSessions,
@@ -62,59 +56,6 @@ export type ProjectBackgroundDeps = Pick<
   openWorktree: (worktreeId: string, branch: string) => Promise<TmuxTarget>;
 };
 
-/** Create a worktree in oneshot mode for the given Linear issue and arm the
- *  server-side watcher to close the session when done. Returns the resolved
- *  working branch — the seed may pick `pr.branch ?? issue.branchName`, so the
- *  caller (e.g. the pickup-comment poster) must use this value, not `issue.branchName`. */
-async function runOneshotForIssue(
-  lifecycleService: LinearAutoCreateLifecycleService,
-  issueId: string,
-): Promise<{ branch: string }> {
-  const seed = await buildSeedFromLinear({ issueId }, defaultSeedFromLinearDeps);
-  if (!seed.ok) {
-    throw new Error(`Linear seed failed for ${issueId}: ${seed.error}`);
-  }
-
-  const branch = seed.data.branch;
-  if (!branch) {
-    throw new Error(`Linear seed for ${issueId} did not resolve to a branch`);
-  }
-  const mode = seed.data.source !== "none" ? "existing" : "new";
-  const prompt = seed.data.conversationMarkdown.trim();
-
-  await lifecycleService.createWorktree({
-    mode,
-    branch,
-    ...(prompt ? { prompt } : {}),
-    source: "oneshot",
-    oneshot: { autoCloseOnDone: true },
-  });
-  return { branch };
-}
-
-/** Post the structured pickup comment on the Linear issue when the auto-create watcher
- *  picks up a `webmux_oneshot` issue, so external automation can see the autonomous run
- *  started. `branch` is the *actual* working branch (which can differ from
- *  `issue.branchName` — see `runOneshotForIssue`). Failures are logged and swallowed —
- *  pickup itself must not depend on this. Markdown is built by the pure
- *  `buildLinearPickupMarkdown` in `linear-service.ts` so the grep-able prefix has a
- *  unit-test contract. */
-async function postLinearOneshotPickupComment(input: {
-  issue: { id: string; identifier: string };
-  branch: string;
-}): Promise<void> {
-  const body = buildLinearPickupMarkdown({
-    branch: input.branch,
-    pickedUpAt: new Date(),
-  });
-  const result = await createIssueComment({ issueId: input.issue.id, body });
-  if (!result.ok) {
-    log.warn(`[linear-auto-create] failed to post pickup comment for ${input.issue.identifier}: ${result.error}`);
-    return;
-  }
-  log.info(`[linear-auto-create] posted pickup comment for ${input.issue.identifier}: ${result.data.url}`);
-}
-
 export function createProjectBackgroundService(deps: ProjectBackgroundDeps): ProjectBackgroundService {
   const {
     config,
@@ -145,8 +86,6 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
           lifecycleService,
           git,
           ...linearAutoCreateState,
-          runOneshotForIssue: (issueId) => runOneshotForIssue(lifecycleService, issueId),
-          onOneshotPickedUp: postLinearOneshotPickupComment,
           ...(watchTeamKeys && watchTeamKeys.length > 0 ? { watchTeamKeys } : {}),
         },
         { pollIntervalMs: resolveLinearAutoCreatePollIntervalMs(Bun.env.LINEAR_AUTO_CREATE_POLL_INTERVAL_MS) },
@@ -190,7 +129,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
   }
 
   // Light-tier loops run for every known project (PR/CI poll, Linear
-  // auto-create, oneshot watcher, auto-pull). Heavy work is on-demand:
+  // auto-create, auto-pull). Heavy work is on-demand:
   // reconciliation runs when a project is read (idle projects in the hub's
   // cross-project listing only on a 30 s staleness window, see
   // `hubReconcileOptions`) and terminals attach only when a client opens one.
@@ -211,18 +150,6 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
     ];
     autoRemove.resume();
     linearAutoCreate.resume();
-    loops.push(
-      startOneshotWatcher({
-        projectRuntime,
-        lifecycleService,
-        refreshPrs: async (worktree) => {
-          await syncPrStatus(listWorktreeGitDirs, linkedRepos, projectDir, prSyncState);
-          const prs = await readWorktreePrs(await git.resolveWorktreeGitDir(worktree.path));
-          if (projectRuntime.getWorktree(worktree.worktreeId)) projectRuntime.setPrs(worktree.worktreeId, prs);
-          return prs;
-        },
-      }),
-    );
     const { autoPull, mainBranch } = config.workspace;
     if (autoPull.enabled) {
       loops.push(startAutoPullMonitor({ git, projectRoot: projectDir, mainBranch }, autoPull.intervalSeconds * 1000));

@@ -80,9 +80,6 @@ function mapWorktreeSnapshot(
     prs: state.prs.map((pr) => clonePrEntry(pr)),
     linearIssue: findLinearIssue ? findLinearIssue(state.branch) : null,
     creation: mapCreationSnapshot(creating),
-    source: state.source,
-    oneshot: state.oneshot,
-    oneshotOutcome: state.oneshotOutcome,
     tabs: state.tabs.map((tab) => ({ ...tab })),
     activeTabId: state.activeTabId,
     ...agentMode,
@@ -117,9 +114,6 @@ function mapCreatingWorktreeSnapshot(
     prs: [],
     linearIssue: findLinearIssue ? findLinearIssue(creating.branch) : null,
     creation: mapCreationSnapshot(creating),
-    source: creating.source,
-    oneshot: null,
-    oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
     agentMode: null,
@@ -198,7 +192,6 @@ function mapPendingCreationSnapshot(
     agentName: pending.agentName,
     agentLabel: findAgentLabel ? findAgentLabel(pending.agentName) : pending.agentName,
     phase: pending.phase,
-    source: pending.source,
   };
 }
 

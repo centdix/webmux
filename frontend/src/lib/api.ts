@@ -104,8 +104,6 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
     linearIssue: snapshot.linearIssue,
     creating: snapshot.creation !== null,
     creationPhase: snapshot.creation?.phase ?? null,
-    source: snapshot.source,
-    oneshot: snapshot.oneshot,
     tabs: snapshot.tabs,
     activeTabId: snapshot.activeTabId,
   };

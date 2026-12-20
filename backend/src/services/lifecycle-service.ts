@@ -43,11 +43,8 @@ import { findRootAgentPane } from "../domain/worktree-panes";
 import {
   conversationSessionId,
   ROOT_TAB_ID,
-  type OneshotMeta,
-  type OneshotOutcome,
   type WorktreeConversationMeta,
   type WorktreeMeta,
-  type WorktreeSource,
   type WorktreeTab,
 } from "../domain/model";
 import {
@@ -259,8 +256,6 @@ export interface CreateLifecycleWorktreeInput {
   profile?: string;
   agent?: AgentId;
   envOverrides?: Record<string, string>;
-  source?: WorktreeSource;
-  oneshot?: OneshotMeta;
   /** How the agent runs; see `resolveCreateAgentMode` for the default. */
   agentMode?: AgentMode;
 }
@@ -437,7 +432,7 @@ export class LifecycleService {
 
   async openWorktree(
     worktreeId: string,
-    options: { prompt?: string; oneshot?: OneshotMeta; rebuildChatWindow?: boolean } = {},
+    options: { prompt?: string; rebuildChatWindow?: boolean } = {},
   ): Promise<{
     branch: string;
     worktreeId: string;
@@ -450,16 +445,10 @@ export class LifecycleService {
         : await this.initializeUnmanagedWorktree(resolved);
       const { profileName, profile } = this.resolveProfile(initialized.meta.profile);
       const agent = this.resolveAgentDefinition(initialized.meta.agent);
-      if (options.oneshot) {
-        const nextMeta: WorktreeMeta = { ...initialized.meta, oneshot: options.oneshot };
-        delete nextMeta.oneshotOutcome;
-        await writeWorktreeMeta(initialized.paths.gitDir, nextMeta);
-        initialized = { ...initialized, meta: nextMeta };
-      }
-      // A oneshot run always runs in terminal mode (D6), and a chat that cannot start falls back to it (D1). A
+      // A chat that cannot start falls back to terminal mode (D1). A
       // TUI about to run makes the worktree terminal for good, even when it only runs because chat is off now:
       // turning chat back on must not add a chat to it.
-      const storedMode = options.oneshot ? "terminal" : this.agentModeOf(initialized.meta, agent, profile);
+      const storedMode = this.agentModeOf(initialized.meta, agent, profile);
       const chatBlocker = storedMode === "chat" ? await this.agentChat.chatBlocker(agent) : null;
       if (chatBlocker) log.warn(`[worktree:mode] branch=${branch} falls back to terminal mode: ${chatBlocker}`);
       const agentMode = chatBlocker ? "terminal" : storedMode;
@@ -870,24 +859,6 @@ export class LifecycleService {
       nextMeta = setActiveTab(nextMeta, ROOT_TAB_ID);
     }
     await writeWorktreeMeta(input.gitDir, nextMeta);
-  }
-
-  /** Clears the oneshot watch state from a worktree's persisted meta, if present,
-   *  and records how the run ended. Idempotent: returns true when armed state was
-   *  cleared, false otherwise (the recorded outcome is then left untouched).
-   *  Called by the oneshot watcher and on any browser-originated interaction. */
-  async disarmOneshot(worktreeId: string, outcome: OneshotOutcome): Promise<boolean> {
-    let resolved: ResolvedLifecycleWorktree;
-    try {
-      resolved = await this.resolveExistingWorktree(worktreeId);
-    } catch {
-      return false;
-    }
-    if (!resolved.meta?.oneshot) return false;
-    const nextMeta: WorktreeMeta = { ...resolved.meta, oneshotOutcome: outcome };
-    delete nextMeta.oneshot;
-    await writeWorktreeMeta(resolved.gitDir, nextMeta);
-    return true;
   }
 
   async closeWorktree(worktreeId: string): Promise<void> {
@@ -1551,7 +1522,6 @@ export class LifecycleService {
     creationPrompt?: string;
     followUpPrompt?: string;
     launchMode: AgentLaunchMode;
-    source?: WorktreeSource;
     resumeConversationId?: string;
     agentMode: AgentMode;
   }): Promise<string> {
@@ -1577,7 +1547,6 @@ export class LifecycleService {
           creationPrompt: input.creationPrompt,
           followUpPrompt: input.followUpPrompt,
           launchMode: input.launchMode,
-          source: input.source,
           resumeConversationId: input.resumeConversationId,
           systemPromptPath,
           containerName,
@@ -1603,7 +1572,6 @@ export class LifecycleService {
         creationPrompt: input.creationPrompt,
         followUpPrompt: input.followUpPrompt,
         launchMode: input.launchMode,
-        source: input.source,
         resumeConversationId: input.resumeConversationId,
         systemPromptPath,
       }),
@@ -1616,14 +1584,11 @@ export class LifecycleService {
   private async writeLaunchSystemPrompt(input: {
     profile: ProfileConfig;
     initialized: InitializeManagedWorktreeResult;
-    source?: WorktreeSource;
   }): Promise<string> {
     const baseSystemPrompt = input.profile.systemPrompt
       ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
       : undefined;
-    const isOneshot = input.source === "oneshot" || input.initialized.meta.oneshot !== undefined;
-    const oneshotPrompt = isOneshot ? this.deps.config.oneshot.systemPrompt : undefined;
-    const systemPromptParts = [baseSystemPrompt, buildWebmuxCliSystemPrompt(), oneshotPrompt].filter(
+    const systemPromptParts = [baseSystemPrompt, buildWebmuxCliSystemPrompt()].filter(
       (part): part is string => part !== undefined && part.length > 0,
     );
     return writeSystemPrompt(input.initialized.paths.gitDir, systemPromptParts.join("\n\n"));
@@ -1639,7 +1604,6 @@ export class LifecycleService {
     creationPrompt?: string;
     followUpPrompt?: string;
     launchMode: AgentLaunchMode;
-    source?: WorktreeSource;
     resumeConversationId?: string;
     systemPromptPath?: string;
     containerName?: string;
@@ -1849,7 +1813,6 @@ export class LifecycleService {
         profile: input.profile ?? getDefaultProfileName(this.deps.config),
         agent: target.agent,
         phase: "naming_branch",
-        source: input.source ?? "ui",
       });
     }
   }
@@ -1872,7 +1835,6 @@ export class LifecycleService {
       path: this.resolveWorktreePath(input.branch),
       profile: input.profile ?? getDefaultProfileName(this.deps.config),
       agent: input.agent,
-      source: input.source ?? "ui",
     };
   }
 
@@ -1911,12 +1873,11 @@ export class LifecycleService {
     const { profileName, profile } = this.resolveProfile(input.profile);
     const agent = this.resolveAgentDefinition(input.agent);
     const createProgressBase = this.createProgressBase(input);
-    const { baseBranch, path: worktreePath, source } = createProgressBase;
+    const { baseBranch, path: worktreePath } = createProgressBase;
     const resolvedMode = resolveCreateAgentMode({
       requested: input.agentMode,
       profileDefault: profile.defaultAgentMode,
       globalDefault: this.deps.globalSettings.get().defaultAgentMode,
-      oneshot: source === "oneshot" || input.oneshot !== undefined,
       canChat: this.agentChat.canChat(agent, profile),
       agentPane: profile.panes.some((pane) => pane.kind === "agent"),
     });
@@ -1951,9 +1912,7 @@ export class LifecycleService {
           runtimeEnvExtras: { WEBMUX_WORKTREE_PATH: worktreePath },
           ...(await this.controlEnvFields()),
           deleteBranchOnRollback,
-          source,
           worktreeId: input.worktreeId,
-          ...(input.oneshot ? { oneshot: input.oneshot } : {}),
           agentMode,
         },
         {
@@ -1998,7 +1957,6 @@ export class LifecycleService {
         worktreePath,
         creationPrompt: input.prompt,
         launchMode: "fresh",
-        source,
         agentMode,
       });
 

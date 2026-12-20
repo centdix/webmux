@@ -16,7 +16,6 @@ import { paramsRoute, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody, parseQuery } from "../api-validation";
 import { resultResponse } from "../lib/http";
 import { resolveAcpRouteWorktree, type ProjectContext } from "../project-context";
-import { disarmOneshotIfArmed } from "../services/oneshot-watcher-service";
 
 export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
   /** Run `fn` for a worktree whose chat runs over ACP; 409 for any other. */
@@ -57,7 +56,6 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     [projectApiPaths.sendAgentChatMessage]: {
       POST: worktreeRoute("POST", projectApiPaths.sendAgentChatMessage, (id, req) =>
         withAcpWorktree(id, async (worktreeId) => {
-          await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
           const parsed = await parseJsonBody(req, AgentChatSendRequestSchema);
           if (!parsed.ok) return parsed.response;
           return resultResponse(await acpSessions.send(worktreeId, parsed.data.text, parsed.data.mode));
@@ -93,7 +91,6 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
         AgentChatQueuedParamsSchema,
         ({ id, queuedId }) =>
           withAcpWorktree(id, async (worktreeId) => {
-            await disarmOneshotIfArmed(ctx, worktreeId, "agents-send-message");
             return resultResponse(await acpSessions.sendQueuedNow(worktreeId, queuedId));
           }),
       ),
@@ -101,7 +98,6 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
     [projectApiPaths.cancelAgentChatTurn]: {
       POST: worktreeRoute("POST", projectApiPaths.cancelAgentChatTurn, (id) =>
         withAcpWorktree(id, async (worktreeId) => {
-          await disarmOneshotIfArmed(ctx, worktreeId, "agents-interrupt");
           return resultResponse(await acpSessions.cancel(worktreeId));
         }),
       ),

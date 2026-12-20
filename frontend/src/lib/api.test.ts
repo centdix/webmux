@@ -119,9 +119,6 @@ function snapshot(branch: string): ProjectWorktreeSnapshot {
     prs: [],
     linearIssue: null,
     creation: null,
-    source: "ui",
-    oneshot: null,
-    oneshotOutcome: null,
     tabs: [],
     activeTabId: null,
   };
@@ -355,7 +352,6 @@ describe("notifications", () => {
       agentName: "claude",
       agentLabel: "Claude",
       phase: "naming_branch",
-      source: "ui",
     };
     vi.stubGlobal(
       "fetch",

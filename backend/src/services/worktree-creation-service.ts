@@ -3,7 +3,6 @@ import type {
   CreatingWorktreeState,
   PendingWorktreeCreationState,
   ResolvedWorktreeCreationPhase,
-  WorktreeSource,
 } from "../domain/model";
 
 export interface ResolvedWorktreeCreationProgress {
@@ -14,7 +13,6 @@ export interface ResolvedWorktreeCreationProgress {
   profile: string;
   agent: AgentId;
   phase: ResolvedWorktreeCreationPhase;
-  source: WorktreeSource;
 }
 
 export interface NamingBranchProgress {
@@ -22,7 +20,6 @@ export interface NamingBranchProgress {
   profile: string;
   agent: AgentId;
   phase: "naming_branch";
-  source: WorktreeSource;
 }
 
 export type WorktreeCreationProgress = ResolvedWorktreeCreationProgress | NamingBranchProgress;
@@ -42,7 +39,6 @@ export class WorktreeCreationTracker {
             profile: progress.profile,
             agentName: progress.agent,
             phase: progress.phase,
-            source: progress.source,
           }
         : {
             worktreeId: progress.worktreeId,
@@ -52,7 +48,6 @@ export class WorktreeCreationTracker {
             profile: progress.profile,
             agentName: progress.agent,
             phase: progress.phase,
-            source: progress.source,
           };
     this.worktrees.set(progress.worktreeId, next);
   }

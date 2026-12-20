@@ -18,7 +18,7 @@ View and interact with your agents directly in the browser. Each worktree gets i
 
 ### Chat Mode
 
-Claude, Codex, OpenCode and Pi worktrees on a host profile can run in chat mode: you talk to the agent from a chat view in the dashboard (messages, tool calls, approvals, questions) instead of its terminal. New worktrees start in terminal mode unless you turn on "Start new worktrees in chat" in the dashboard settings, which applies to every project (saved as `defaultAgentMode: chat` in `~/.config/webmux/config.yaml`). The agent runs through its ACP adapter (`opencode acp` for OpenCode) and shares one session with its TUI, so the Chat/Terminal toggle in the dashboard switches without losing the conversation. Pick the mode for a new worktree with `webmux add --mode chat|terminal`, or `defaultAgentMode` in a profile (over the dashboard setting), and change it later with `webmux mode <worktree> [chat|terminal]`. Existing worktrees stay in terminal mode until you switch them. Pi has no approvals, in chat as in its TUI: its tools just run. `oneshot` runs and Docker and custom-agent worktrees always use the terminal; a profile without an agent pane uses it unless the request or the profile asks for chat.
+Claude, Codex, OpenCode and Pi worktrees on a host profile can run in chat mode: you talk to the agent from a chat view in the dashboard (messages, tool calls, approvals, questions) instead of its terminal. New worktrees start in terminal mode unless you turn on "Start new worktrees in chat" in the dashboard settings, which applies to every project (saved as `defaultAgentMode: chat` in `~/.config/webmux/config.yaml`). The agent runs through its ACP adapter (`opencode acp` for OpenCode) and shares one session with its TUI, so the Chat/Terminal toggle in the dashboard switches without losing the conversation. Pick the mode for a new worktree with `webmux add --mode chat|terminal`, or `defaultAgentMode` in a profile (over the dashboard setting), and change it later with `webmux mode <worktree> [chat|terminal]`. Existing worktrees stay in terminal mode until you switch them. Pi has no approvals, in chat as in its TUI: its tools just run. Docker and custom-agent worktrees always use the terminal; a profile without an agent pane uses it unless the request or the profile asks for chat.
 
 A server restart interrupts a chat turn in flight: `webmux update` and `webmux service restart` list the running turns and stop, unless you pass `--force`. If the adapter or the `claude`/`codex`/`opencode`/`pi` CLI is not available (Claude needs 2.1.328 or newer, OpenCode 1.16.0, Pi 0.99.0), new worktrees start in terminal mode, a chat worktree reopens in terminal mode, and a switch to chat is refused with the reason.
 
@@ -66,14 +66,9 @@ Containers use host networking (`--network host`): a dev server in the container
 
 See your assigned Linear issues alongside your worktrees. Webmux matches branches to issues automatically, so you can browse your backlog, pick an issue, and spin up a worktree for it in one click.
 
-**Auto-create from labels.** When the server polls your assigned Linear issues, it acts on two labels:
-
-- **`webmux`** — auto-creates a worktree for the issue, seeded with the issue title + description as the agent prompt.
-- **`webmux_oneshot`** — launches the issue via `webmux oneshot` (autonomous run; auto-closes the session when the agent terminates or opens a PR). When both labels are present, `webmux_oneshot` wins.
+**Auto-create from labels.** When the server polls your assigned Linear issues, it auto-creates a worktree for each issue labeled **`webmux`**, seeded with the issue title + description as the agent prompt.
 
 Each issue is processed once while it stays in Todo + labeled. Remove the label and re-add it to retrigger.
-
-When the auto-create watcher picks up a `webmux_oneshot` issue, it posts a structured comment on the Linear issue (prefix ``**Webmux pickup — branch `<branch>`**``) so external automation can track when the autonomous run starts. (Regular `webmux` pickups are user-driven and skip the comment.)
 
 The watcher polls every 60 seconds by default. Override with `LINEAR_AUTO_CREATE_POLL_INTERVAL_MS` (milliseconds) in `~/.config/webmux/.env`.
 

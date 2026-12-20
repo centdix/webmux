@@ -68,7 +68,6 @@ function setup(resolved: Promise<{ worktreeId: string; attachTarget: TerminalAtt
     prefix: "proj",
     terminal: fakeTerminal(calls),
     resolveTerminalWorktree: () => resolved,
-    disarmOneshot: () => {},
   });
   const data: TerminalWsData = { kind: "terminal", prefix: "proj", worktreeId: "wt", attach: { phase: "detached" } };
   return { socket, calls, ws: fakeWs(), data };

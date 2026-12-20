@@ -40,8 +40,6 @@ const worktree = {
   prs: [],
   linearIssue: null,
   creation: null,
-  source: "ui",
-  oneshot: null,
 };
 
 describe("ProjectWorktreeSnapshotSchema", () => {
@@ -53,17 +51,6 @@ describe("ProjectWorktreeSnapshotSchema", () => {
     const { id: _id, ...withoutId } = worktree;
     expect(ProjectWorktreeSnapshotSchema.safeParse(withoutId).success).toBe(false);
   });
-
-  it("carries the oneshot run outcome, defaulting to none for older servers", () => {
-    expect(ProjectWorktreeSnapshotSchema.parse(worktree).oneshotOutcome).toBeNull();
-    const outcome = { kind: "agentFinished", agentStatus: "idle", prOpened: true };
-    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, oneshotOutcome: outcome }).oneshotOutcome).toEqual(
-      outcome,
-    );
-    expect(ProjectWorktreeSnapshotSchema.safeParse({ ...worktree, oneshotOutcome: { kind: "done" } }).success).toBe(
-      false,
-    );
-  });
 });
 
 const pendingCreation = {
@@ -72,7 +59,6 @@ const pendingCreation = {
   agentName: "claude",
   agentLabel: "Claude Code",
   phase: "naming_branch",
-  source: "ui",
 };
 
 describe("pending creations", () => {

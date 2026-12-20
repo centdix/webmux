@@ -1,15 +1,7 @@
 import type { AgentStatusChangedEvent, RuntimeEvent, RuntimeErrorEvent } from "../domain/events";
 import type { AgentMode } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "../domain/config";
-import type {
-  ManagedWorktreeRuntimeState,
-  OneshotMeta,
-  OneshotOutcome,
-  PrEntry,
-  ServiceRuntimeState,
-  WorktreeSource,
-  WorktreeTab,
-} from "../domain/model";
+import type { ManagedWorktreeRuntimeState, PrEntry, ServiceRuntimeState, WorktreeTab } from "../domain/model";
 import { buildWorktreeWindowName } from "../adapters/tmux";
 
 function isoNow(now?: () => Date): string {
@@ -26,9 +18,6 @@ function makeDefaultState(input: {
   agentName?: AgentId | null;
   agentTerminalStale?: boolean;
   runtime?: RuntimeKind;
-  source?: WorktreeSource;
-  oneshot?: OneshotMeta | null;
-  oneshotOutcome?: OneshotOutcome | null;
   tabs?: WorktreeTab[];
   activeTabId?: string | null;
   agentMode?: AgentMode;
@@ -41,9 +30,6 @@ function makeDefaultState(input: {
     path: input.path,
     profile: input.profile ?? null,
     agentName: input.agentName ?? null,
-    source: input.source ?? "ui",
-    oneshot: input.oneshot ?? null,
-    oneshotOutcome: input.oneshotOutcome ?? null,
     tabs: input.tabs ?? [],
     activeTabId: input.activeTabId ?? null,
     agentTerminalStale: input.agentTerminalStale === true,
@@ -95,9 +81,6 @@ export class ProjectRuntime {
     agentName?: AgentId | null;
     agentTerminalStale?: boolean;
     runtime?: RuntimeKind;
-    source?: WorktreeSource;
-    oneshot?: OneshotMeta | null;
-    oneshotOutcome?: OneshotOutcome | null;
     tabs?: WorktreeTab[];
     activeTabId?: string | null;
     agentMode?: AgentMode;
@@ -113,9 +96,6 @@ export class ProjectRuntime {
       existing.agentName = input.agentName ?? existing.agentName;
       if (input.agentTerminalStale !== undefined) existing.agentTerminalStale = input.agentTerminalStale;
       if (input.runtime) existing.agent.runtime = input.runtime;
-      if (input.source !== undefined) existing.source = input.source;
-      if (input.oneshot !== undefined) existing.oneshot = input.oneshot;
-      if (input.oneshotOutcome !== undefined) existing.oneshotOutcome = input.oneshotOutcome;
       if (input.tabs !== undefined) existing.tabs = input.tabs;
       if (input.activeTabId !== undefined) existing.activeTabId = input.activeTabId;
       if (input.agentMode !== undefined) existing.agentMode = input.agentMode;
@@ -129,20 +109,6 @@ export class ProjectRuntime {
     this.worktrees.set(input.worktreeId, created);
     this.worktreeIdsByBranch.set(input.branch, input.worktreeId);
     return created;
-  }
-
-  /** Update the per-worktree oneshot meta and run outcome in the runtime state.
-   *  Called on disarm (watcher or user interaction) and when a new oneshot run is
-   *  armed, so the next snapshot picks up the change without waiting for reconciliation. */
-  setOneshot(
-    worktreeId: string,
-    oneshot: OneshotMeta | null,
-    outcome: OneshotOutcome | null,
-  ): ManagedWorktreeRuntimeState {
-    const state = this.requireWorktree(worktreeId);
-    state.oneshot = oneshot;
-    state.oneshotOutcome = outcome;
-    return state;
   }
 
   removeWorktree(worktreeId: string): boolean {

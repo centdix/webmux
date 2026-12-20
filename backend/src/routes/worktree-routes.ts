@@ -33,7 +33,6 @@ import { getAgentDefinition } from "../services/agent-registry";
 import { buildCreateWorktreeTargets, resolveSelectedAgentIds } from "../services/lifecycle-service";
 import { applyFromLinearSeed, buildSeedFromLinear, defaultSeedFromLinearDeps } from "../services/linear-seed-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "../services/native-terminal-service";
-import { disarmOneshotIfArmed, normalizeOneshotConfig } from "../services/oneshot-watcher-service";
 
 function trimmedOrUndefined(value: string | undefined): string | undefined {
   return value?.trim() || undefined;
@@ -96,7 +95,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     return withRouteTabGuard(id, async ({ worktreeId, branch }) => {
       log.info(`[worktree:mode] branch=${branch} mode=${mode} interrupt=${interrupt}`);
       const result = await lifecycleService.setAgentMode(worktreeId, mode, { interrupt });
-      if (result.changed) await disarmOneshotIfArmed(ctx, worktreeId, "agent-mode-switch");
       return jsonResponse(result);
     });
   }
@@ -156,9 +154,8 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       }
     }
 
-    const oneshot = normalizeOneshotConfig(body.oneshot);
     log.info(
-      `[worktree:add] mode=${mode ?? "new"}${target.branch ? ` branch=${target.branch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
+      `[worktree:add] mode=${mode ?? "new"}${target.branch ? ` branch=${target.branch}` : ""}${baseBranch ? ` base=${baseBranch}` : ""}${profile ? ` profile=${profile}` : ""} agents=${selectedAgents.join(",")}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}`,
     );
     const startedAt = Date.now();
     const result = await lifecycleService.createWorktrees({
@@ -169,8 +166,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       profile,
       ...(agents && agents.length > 0 ? { agents } : { agent }),
       envOverrides,
-      ...(body.source ? { source: body.source } : {}),
-      ...(oneshot ? { oneshot } : {}),
       ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
       ...(body.agentMode ? { agentMode: body.agentMode } : {}),
     });
@@ -207,17 +202,8 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     const parsed = await parseJsonBody(req, OpenWorktreeRequestSchema);
     if (!parsed.ok) return parsed.response;
     const prompt = trimmedOrUndefined(parsed.data.prompt);
-    const oneshot = normalizeOneshotConfig(parsed.data.oneshot);
-    log.info(
-      `[worktree:open] branch=${branch}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}${oneshot ? " oneshot=armed" : ""}`,
-    );
-    // Intentionally NOT disarming here: opening a closed session is "let me peek
-    // at the agent's progress", not "I'm taking over". The actual interaction
-    // (terminal input, chat send, upload, etc.) is what fires disarm.
-    const tmuxTarget = await openGuardedWorktree(ctx, worktreeId, branch, { prompt, ...(oneshot ? { oneshot } : {}) });
-    // Drop the previous run's outcome before answering, so a resumed run is not
-    // reported as already finished by a snapshot read before the next reconcile.
-    if (oneshot && projectRuntime.getWorktree(worktreeId)) projectRuntime.setOneshot(worktreeId, oneshot, null);
+    log.info(`[worktree:open] branch=${branch}${prompt ? ` prompt="${prompt.slice(0, 80)}"` : ""}`);
+    const tmuxTarget = await openGuardedWorktree(ctx, worktreeId, branch, { prompt });
     return jsonResponse({ ok: true, tmux: tmuxTarget });
   }
 
@@ -245,7 +231,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     const { worktreeId, branch } = await resolveIdleRouteWorktree(ctx, id);
     log.info(`[worktree:close] branch=${branch}`);
     const startedAt = Date.now();
-    await disarmOneshotIfArmed(ctx, worktreeId, "close-worktree");
     await lifecycleService.closeWorktree(worktreeId);
     log.info(`[worktree:close] done branch=${branch} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true });
@@ -259,7 +244,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
 
     log.info(`[worktree:archive] branch=${branch} archived=${archived}`);
     const startedAt = Date.now();
-    await disarmOneshotIfArmed(ctx, worktreeId, "archive-worktree");
     await lifecycleService.setWorktreeArchived(worktreeId, archived);
     log.info(`[worktree:archive] done branch=${branch} archived=${archived} ms=${Date.now() - startedAt}`);
     return jsonResponse({ ok: true, archived });
@@ -325,7 +309,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     if (!parsed.ok) return parsed.response;
     const { text, preamble, mode } = parsed.data;
     log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
-    await disarmOneshotIfArmed(ctx, worktreeId, "send-prompt");
     // Chat mode has no agent pane to type into: the prompt is a turn of the ACP session (D8).
     if (resolveWorktreeAcpAgent(ctx, worktreeId)) {
       const sent = await ctx.acpSessions.send(worktreeId, preamble ? `${preamble}\n\n${text}` : text, mode);

@@ -241,7 +241,7 @@ integrations:
   linear:
     # Enable Linear issue lookup and linking in the UI.
     enabled: true
-    # Auto-create worktrees for assigned issues labeled "webmux" or "webmux_oneshot".
+    # Auto-create worktrees for assigned issues labeled "webmux".
     # autoCreateWorktrees: true
     # Restrict the auto-create watcher to issues from these teams. Useful when
     # the authenticated Linear user is in multiple teams or when running webmux
@@ -271,12 +271,5 @@ auto_name:
   # Prompt that tells the model how to name branches.
   # system_prompt: >
   #   Generate a short kebab-case git branch name.
-
-# oneshot configures worktrees created in oneshot mode, where the agent works
-# unattended until it opens a pull request.
-# oneshot:
-#   # Replaces webmux's built-in oneshot instructions for the agent.
-#   systemPrompt: >
-#     Finish the task without asking questions, then open a pull request.
 `;
 }
