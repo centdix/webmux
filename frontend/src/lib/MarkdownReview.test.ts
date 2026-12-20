@@ -136,7 +136,9 @@ describe("MarkdownReview", () => {
     await fireEvent.click(screen.getByRole("checkbox"));
     expect(sendButton).toHaveProperty("disabled", false);
     await fireEvent.click(sendButton);
-    expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toContain("(This passage has changed");
+    expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toContain(
+      "[no longer in the file] > All records migrate.",
+    );
   });
 
   it("reattaches a changed comment to a new selection", async () => {
@@ -166,8 +168,13 @@ describe("MarkdownReview", () => {
     expect(sendWorktreePrompt).toHaveBeenCalledTimes(1);
     const [project, worktreeId, body] = vi.mocked(sendWorktreePrompt).mock.calls[0];
     expect([project, worktreeId, body.mode]).toEqual(["p", "wt-1", "queue"]);
-    expect(body.text).toMatch(
-      /^Revise the plan only\.\n\nReview of \/wt\/docs\/plan\.md:[\s\S]*1\. Authentication\n> store tokens\n\nCookies\?[\s\S]*2\. Database\n> All records migrate\.\n\nRecovery\?$/,
+    expect(body.text).toBe(
+      [
+        "Revise the plan only.",
+        "Comments on /wt/docs/plan.md (line numbers are for the file as it is now):",
+        "[L3] > store tokens\nCookies?",
+        "[L7] > All records migrate.\nRecovery?",
+      ].join("\n\n"),
     );
 
     resolve({ ok: true, delivery: "queued" });

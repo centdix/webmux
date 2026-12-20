@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import DOMPurify from "dompurify";
 import { describe, expect, it, vi } from "vitest";
-import { renderMarkdownBlocks } from "./markdown";
+import { renderMarkdownBlocks, renderMarkdownBlocksWithLines } from "./markdown";
 
 const renderMarkdown = (source: string): string => renderMarkdownBlocks(source).join("");
 
@@ -41,6 +41,24 @@ describe("renderMarkdown", () => {
     expect(link?.getAttribute("href")).toBe("https://example.com");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("gives each block its source lines, and each top-level list item its own", () => {
+    const source =
+      "# Title\r\n\n\nPara one\nstill para\n\n- a\n  more a\n\n- b\n  - nested\n\n```\ncode\n```\n\n[x]: https://x";
+    const blocks = renderMarkdownBlocksWithLines(source).map(({ lines, itemLines }) => ({ lines, itemLines }));
+    expect(blocks).toEqual([
+      { lines: { start: 1, end: 1 }, itemLines: [] },
+      { lines: { start: 4, end: 5 }, itemLines: [] },
+      {
+        lines: { start: 7, end: 11 },
+        itemLines: [
+          { start: 7, end: 8 },
+          { start: 10, end: 11 },
+        ],
+      },
+      { lines: { start: 13, end: 15 }, itemLines: [] },
+    ]);
   });
 
   it("keeps a raw HTML element spanning blank lines in one block", () => {

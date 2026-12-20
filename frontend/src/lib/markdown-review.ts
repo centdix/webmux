@@ -1,5 +1,5 @@
 import { stripTerminalControls } from "./promptUtils";
-import type { MarkdownAnchor, MarkdownComment, MarkdownReviewEntry } from "./types";
+import type { LineRange, MarkdownAnchor, MarkdownComment, MarkdownReviewEntry } from "./types";
 
 /** A rendered document's text, blocks separated by `\n`, with where each heading starts. */
 export interface DocText {
@@ -123,30 +123,28 @@ export function groupMarkers(markers: Array<{ id: string; number: number; top: n
 export interface ReviewPromptComment {
   anchor: MarkdownAnchor;
   text: string;
-  /** The quote is no longer in the document as it stands. */
-  outdated: boolean;
+  /** Where the quote is in the file now; null when it can no longer be found there. */
+  lines: LineRange | null;
 }
 
-function quoteLines(quote: string): string {
-  return quote
-    .split("\n")
-    .map((line) => (line ? `> ${line}` : ">"))
-    .join("\n");
+function label(lines: LineRange | null): string {
+  if (!lines) return "[no longer in the file]";
+  return lines.end > lines.start ? `[L${lines.start}-${lines.end}]` : `[L${lines.start}]`;
 }
 
-/** The single message a review sends to the agent: the request, then each comment in order with
- *  the passage it is about. */
+/** The single message a review sends to the agent: the request, then each comment in document
+ *  order, as the quoted passage after the lines it is on, then the reviewer's text. */
 export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
+  const where = `${path} (line numbers are for the file as it is now)`;
   const request = instruction.trim()
-    ? `${instruction.trim()}\n\nReview of ${path}:`
-    : `Please revise ${path} using this feedback.`;
-  const items = comments.map((comment, index) => {
-    const title = comment.anchor.heading ? `${index + 1}. ${comment.anchor.heading}` : `${index + 1}.`;
-    const outdated = comment.outdated
-      ? "\n(This passage has changed in the document since the comment was written.)"
-      : "";
-    return `${title}\n${quoteLines(comment.anchor.quote)}${outdated}\n\n${comment.text.trim()}`;
+    ? `${instruction.trim()}\n\nComments on ${where}:`
+    : `Please revise ${where} using these comments:`;
+  const items = comments.map(({ anchor, text, lines }) => {
+    const quote = anchor.quote
+      .split("\n")
+      .map((line, i) => `${i === 0 ? `${label(lines)} ` : ""}>${line ? ` ${line}` : ""}`)
+      .join("\n");
+    return `${quote}\n${text.trim()}`;
   });
-  const legend = "Lines starting with > quote the document; the text under each quote is the reviewer's comment.";
-  return stripTerminalControls([request, legend, ...items].join("\n\n"));
+  return stripTerminalControls([request, ...items].join("\n\n"));
 }

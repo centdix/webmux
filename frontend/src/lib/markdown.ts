@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
-import { marked, type Token } from "marked";
+import { marked, type Token, type Tokens } from "marked";
+import type { LineRange, MarkdownBlock } from "./types";
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A" && node.hasAttribute("href")) {
@@ -72,14 +73,63 @@ function renderBlock(tokens: Token[], links: string): string {
   return html;
 }
 
+function newlines(text: string): number {
+  let count = 0;
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) count++;
+  return count;
+}
+
+/** The lines `raw` covers when it starts on `start`, trailing line breaks left out. */
+function linesOf(raw: string, start: number): LineRange {
+  return { start, end: start + newlines(raw.replace(/\n+$/, "")) };
+}
+
+function isList(token: Token): token is Tokens.List {
+  return token.type === "list";
+}
+
+/** Lines of each top-level item of a list token, or none if an item can't be found in the list. */
+function listItemLines(list: Tokens.List, start: number): LineRange[] {
+  const lines: LineRange[] = [];
+  let cursor = 0;
+  for (const item of list.items) {
+    const at = list.raw.indexOf(item.raw, cursor);
+    if (at === -1) return [];
+    lines.push(linesOf(item.raw, start + newlines(list.raw.slice(0, at))));
+    cursor = at + item.raw.length;
+  }
+  return lines;
+}
+
 /** Markdown to HTML that is safe to `{@html}` (GFM, then sanitized), one string per top-level
  *  block: while a reply streams in, only its last block changes. Blocks that render to nothing
  *  (link definitions, comments) are left out. */
 export function renderMarkdownBlocks(source: string): string[] {
+  return renderMarkdownBlocksWithLines(source).map((block) => block.html);
+}
+
+/** `renderMarkdownBlocks`, with the source lines of each block. The tokens' raw text adds up to
+ *  the source, so counting line breaks through it places every block. */
+export function renderMarkdownBlocksWithLines(source: string): MarkdownBlock[] {
   const tokens = marked.lexer(source, { gfm: true });
+  const starts = new Map<Token, number>();
+  let line = 1;
+  for (const token of tokens) {
+    starts.set(token, line);
+    line += newlines(token.raw);
+  }
   // Reference links resolve against the definitions: a new definition must re-render the blocks.
   const links = Object.keys(tokens.links).length > 0 ? `${JSON.stringify(tokens.links)}\0` : "";
   return groupBlocks(tokens)
-    .map((block) => renderBlock(block, links))
-    .filter((html) => html.trim() !== "");
+    .map((block): MarkdownBlock => {
+      const first = block[0];
+      const last = block[block.length - 1];
+      const start = starts.get(first) ?? 1;
+      return {
+        html: renderBlock(block, links),
+        lines: { start, end: linesOf(last.raw, starts.get(last) ?? start).end },
+        itemLines: block.length === 1 && isList(first) ? listItemLines(first, start) : [],
+      };
+    })
+    .filter((block) => block.html.trim() !== "");
 }
