@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  commentsAt,
   createAnchor,
   formatMarkdownReviewPrompt,
+  groupMarkers,
   headingAt,
   locateAnchor,
+  orderReviewEntries,
   trimSpan,
   type DocText,
 } from "./markdown-review";
-import type { MarkdownAnchor } from "./types";
+import type { MarkdownAnchor, MarkdownComment } from "./types";
 
 function doc(text: string, headings: string[] = []): DocText {
   return { text, headings: headings.map((heading) => ({ start: text.indexOf(heading), text: heading })) };
@@ -123,5 +126,50 @@ describe("formatMarkdownReviewPrompt", () => {
     expect(prompt).toContain("> café\n>\n> next\n(This passage has changed");
     expect(prompt).toContain("Plus de détails 日本");
     expect(prompt).not.toContain("\x1B");
+  });
+});
+
+describe("orderReviewEntries, commentsAt and groupMarkers", () => {
+  const comment = (id: string): MarkdownComment => ({
+    id,
+    anchor: { quote: id, prefix: "", suffix: "", heading: null },
+    text: id,
+    sendOriginal: false,
+  });
+  const spans = new Map([
+    ["late", { start: 20, end: 30 }],
+    ["gone", null],
+    ["early", { start: 0, end: 10 }],
+  ]);
+
+  it("numbers comments in document order with changed ones last", () => {
+    const entries = orderReviewEntries([comment("late"), comment("gone"), comment("early")], spans);
+    expect(entries.map(({ comment, number, changed }) => [comment.id, number, changed])).toEqual([
+      ["early", 1, false],
+      ["late", 2, false],
+      ["gone", 3, true],
+    ]);
+  });
+
+  it("finds the comments covering a position, end excluded", () => {
+    const entries = orderReviewEntries([comment("late"), comment("gone"), comment("early")], spans);
+    expect(commentsAt(entries, spans, 5)).toEqual(["early"]);
+    expect(commentsAt(entries, spans, 10)).toEqual([]);
+    expect(commentsAt(entries, spans, 20)).toEqual(["late"]);
+  });
+
+  it("groups markers that would overlap", () => {
+    const groups = groupMarkers(
+      [
+        { id: "c", number: 3, top: 100 },
+        { id: "a", number: 1, top: 0 },
+        { id: "b", number: 2, top: 10 },
+      ],
+      22,
+    );
+    expect(groups).toEqual([
+      { ids: ["a", "b"], numbers: [1, 2], top: 0 },
+      { ids: ["c"], numbers: [3], top: 100 },
+    ]);
   });
 });

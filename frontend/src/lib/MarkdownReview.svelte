@@ -1,7 +1,15 @@
 <script lang="ts">
   import type { MarkdownAnchor, WorktreeArtifact } from "./types";
   import { sendWorktreePrompt } from "./api";
-  import { createAnchor, formatMarkdownReviewPrompt, locateAnchor, type TextSpan } from "./markdown-review";
+  import {
+    commentsAt,
+    createAnchor,
+    formatMarkdownReviewPrompt,
+    groupMarkers,
+    locateAnchor,
+    orderReviewEntries,
+    type TextSpan,
+  } from "./markdown-review";
   import { buildDocIndex, offsetAtPoint, rangeToSpan, spanToRange, type DocIndex } from "./markdown-review-dom";
   import { MarkdownReviewSession } from "./markdown-review-session.svelte";
   import { getToastController } from "./toast-context";
@@ -32,9 +40,7 @@
   let docEl = $state<HTMLDivElement>();
   let index = $state.raw<DocIndex | null>(null);
   let selection = $state.raw<{ span: TextSpan; top: number; left: number } | null>(null);
-  let editing = $state.raw<{ id: string | null; anchor: MarkdownAnchor; span: TextSpan | null; text: string } | null>(
-    null,
-  );
+  let editing = $state.raw<{ id: string | null; anchor: MarkdownAnchor; text: string } | null>(null);
   let shownId = $state<string | null>(null);
   let reattachingId = $state<string | null>(null);
   let listOpen = $state(false);
@@ -53,13 +59,7 @@
   let spans = $derived(
     new Map(session.review.comments.map((comment) => [comment.id, index && locateAnchor(index, comment.anchor)])),
   );
-  let entries = $derived.by(() => {
-    const placed = session.review.comments
-      .filter((comment) => spans.get(comment.id))
-      .sort((a, b) => (spans.get(a.id)?.start ?? 0) - (spans.get(b.id)?.start ?? 0));
-    const changed = session.review.comments.filter((comment) => !spans.get(comment.id));
-    return [...placed, ...changed].map((comment, i) => ({ comment, number: i + 1, changed: !spans.get(comment.id) }));
-  });
+  let entries = $derived(orderReviewEntries(session.review.comments, spans));
   let ranges = $derived.by(() => {
     const result = new Map<string, Range>();
     for (const [id, span] of spans) {
@@ -68,7 +68,10 @@
     }
     return result;
   });
-  let activeSpan = $derived(editing ? editing.span : shownId ? (spans.get(shownId) ?? null) : null);
+  // From the current index: the document may have changed since the editor opened.
+  let activeSpan = $derived(
+    editing ? index && locateAnchor(index, editing.anchor) : shownId ? (spans.get(shownId) ?? null) : null,
+  );
   let unresolved = $derived(entries.filter((entry) => entry.changed && !entry.comment.sendOriginal).length);
   let count = $derived(entries.length);
   let reattachingNumber = $derived(entries.find((entry) => entry.comment.id === reattachingId)?.number);
@@ -79,22 +82,11 @@
     void layoutVersion;
     if (!contentEl) return [];
     const base = contentEl.getBoundingClientRect();
-    const placed: Array<{ ids: string[]; numbers: number[]; top: number }> = [];
-    const measured = entries
-      .flatMap(({ comment, number }) => {
-        const range = ranges.get(comment.id);
-        const rect = range && typeof range.getClientRects === "function" ? range.getClientRects()[0] : undefined;
-        return rect ? [{ id: comment.id, number, top: rect.top - base.top }] : [];
-      })
-      .sort((a, b) => a.top - b.top);
-    for (const marker of measured) {
-      const last = placed.at(-1);
-      if (last && marker.top - last.top < MARKER_GAP_PX) {
-        last.ids.push(marker.id);
-        last.numbers.push(marker.number);
-      } else placed.push({ ids: [marker.id], numbers: [marker.number], top: marker.top });
-    }
-    return placed;
+    const measured = entries.flatMap(({ comment, number }) => {
+      const rect = ranges.get(comment.id)?.getClientRects()[0];
+      return rect ? [{ id: comment.id, number, top: rect.top - base.top }] : [];
+    });
+    return groupMarkers(measured, MARKER_GAP_PX);
   });
 
   $effect(() => {
@@ -132,13 +124,9 @@
       selection = null;
       return;
     }
-    const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+    const rect = range.getBoundingClientRect();
     const base = contentEl.getBoundingClientRect();
-    selection = {
-      span,
-      top: rect ? rect.bottom - base.top + 4 : 0,
-      left: rect ? Math.max(0, rect.left - base.left) : 0,
-    };
+    selection = { span, top: rect.bottom - base.top + 4, left: Math.max(0, rect.left - base.left) };
   }
 
   function startComment(): void {
@@ -150,12 +138,16 @@
       document.getSelection()?.removeAllRanges();
       return;
     }
-    editing = { id: null, anchor, span: selection.span, text: "" };
+    shownId = null;
+    editing = { id: null, anchor, text: "" };
   }
 
+  // An open editor keeps its unsaved text: it must be saved or cancelled first.
   function editComment(id: string): void {
     const comment = session.review.comments.find((candidate) => candidate.id === id);
-    if (comment) editing = { id, anchor: comment.anchor, span: spans.get(id) ?? null, text: comment.text };
+    if (!comment || editing) return;
+    shownId = null;
+    editing = { id, anchor: comment.anchor, text: comment.text };
   }
 
   function closeEditor(): void {
@@ -188,20 +180,18 @@
     else if (ids.length > 1) listOpen = true;
   }
 
-  // Clicking a highlighted passage edits its comment; links and selections behave as usual.
+  function toggleList(): void {
+    listOpen = !listOpen;
+    if (!listOpen) shownId = null;
+  }
+
+  // Clicking a highlighted passage edits its comment; links, selections and double clicks behave
+  // as usual.
   function handleDocClick(event: MouseEvent): void {
     const current = document.getSelection();
-    if (!index || !docEl || !(event.target instanceof Element) || event.target.closest("a")) return;
+    if (!index || !docEl || event.detail > 1 || !(event.target instanceof Element) || event.target.closest("a")) return;
     if (!current?.isCollapsed || !current.anchorNode || !docEl.contains(current.anchorNode)) return;
-    const offset = offsetAtPoint(index, current.anchorNode, current.anchorOffset);
-    openFromPoint(
-      entries
-        .filter(({ comment }) => {
-          const span = spans.get(comment.id);
-          return span && span.start <= offset && offset <= span.end;
-        })
-        .map(({ comment }) => comment.id),
-    );
+    openFromPoint(commentsAt(entries, spans, offsetAtPoint(index, current.anchorNode, current.anchorOffset)));
   }
 
   async function send(): Promise<void> {
@@ -313,9 +303,7 @@
       {#if count === 0}
         <span class="text-[11px] text-muted">Select text to leave a comment for the agent.</span>
       {:else}
-        <Btn small aria-expanded={listOpen} onclick={() => (listOpen = !listOpen)}
-          >{count} comment{count === 1 ? "" : "s"}</Btn
-        >
+        <Btn small aria-expanded={listOpen} onclick={toggleList}>{count} comment{count === 1 ? "" : "s"}</Btn>
         <input
           type="text"
           class="flex-1 min-w-40 px-2.5 py-1 rounded-md border border-edge bg-surface text-primary text-[12px] placeholder:text-muted/50 outline-none focus:border-accent"

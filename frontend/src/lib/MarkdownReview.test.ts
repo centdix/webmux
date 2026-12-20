@@ -176,6 +176,33 @@ describe("MarkdownReview", () => {
     expect(stored()).toBeNull();
   });
 
+  it("keeps an open editor's text when another comment is chosen", async () => {
+    renderReview();
+    await addComment("store tokens", "First");
+    await addComment("All records migrate.", "Second");
+    await fireEvent.click(screen.getByRole("button", { name: "2 comments" }));
+    const [editFirst, editSecond] = screen.getAllByRole("button", { name: "Edit" });
+    await fireEvent.click(editFirst);
+    await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "Unsaved" } });
+    await fireEvent.click(editSecond);
+    expect(screen.getByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Unsaved");
+  });
+
+  it("keeps a comment changed while its review was being sent", async () => {
+    let resolve: (value: { ok: true; delivery: "typed" }) => void = () => {};
+    vi.mocked(sendWorktreePrompt).mockReturnValue(new Promise((done) => (resolve = done)));
+    renderReview();
+    await addComment("store tokens", "Before");
+    await fireEvent.click(screen.getByRole("button", { name: "Send 1 comment to agent" }));
+    await fireEvent.click(screen.getByRole("button", { name: "1 comment" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "After" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    resolve({ ok: true, delivery: "typed" });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(stored()).toMatchObject({ comments: [{ text: "After" }] });
+  });
+
   it("keeps the review after a failed send so it can be retried", async () => {
     vi.mocked(sendWorktreePrompt).mockRejectedValueOnce(new Error("Agent not running"));
     renderReview();

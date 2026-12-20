@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MarkdownComment } from "./types";
+  import type { MarkdownReviewEntry } from "./types";
   import Btn from "./Btn.svelte";
   import LinkBtn from "./LinkBtn.svelte";
 
@@ -12,7 +12,7 @@
     onsendoriginal,
   }: {
     /** In document order; comments whose passage changed come last. */
-    entries: Array<{ comment: MarkdownComment; number: number; changed: boolean }>;
+    entries: MarkdownReviewEntry[];
     onselect: (id: string) => void;
     onedit: (id: string) => void;
     ondelete: (id: string) => void;

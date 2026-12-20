@@ -80,6 +80,17 @@ describe("ArtifactViewer", () => {
     expect(fetchWorktreeArtifactContent).toHaveBeenCalledWith("p", "wt-1", "a1");
   });
 
+  it("offers review comments on markdown only", async () => {
+    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "# Hello", mtimeMs: 100 });
+    renderViewer(artifact());
+    expect(await screen.findByText("Select text to leave a comment for the agent.")).toBeInTheDocument();
+    cleanup();
+    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "plain", mtimeMs: 100 });
+    renderViewer(artifact({ kind: "text", path: "/tmp/wt/a.txt" }));
+    await screen.findByText("plain");
+    expect(screen.queryByText("Select text to leave a comment for the agent.")).toBeNull();
+  });
+
   it("renders html in a script-only sandboxed iframe", async () => {
     const html = "<h1>hi</h1><script>1</script>";
     vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: html, mtimeMs: 100 });

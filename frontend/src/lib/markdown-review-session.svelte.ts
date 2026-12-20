@@ -50,7 +50,8 @@ export class MarkdownReviewSession {
   /** Drops what a successful send delivered, keeping anything added or changed meanwhile. */
   clearSubmitted(submitted: MarkdownReview): void {
     this.review.comments = this.review.comments.filter(
-      (comment) => !submitted.comments.some((sent) => sent.id === comment.id && sent.text === comment.text),
+      (comment) =>
+        !submitted.comments.some((sent) => JSON.stringify(sent) === JSON.stringify($state.snapshot(comment))),
     );
     if (this.review.instruction === submitted.instruction) this.review.instruction = "";
     this.save();
