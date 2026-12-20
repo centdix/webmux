@@ -23,14 +23,13 @@
   let expanded = $state(untrack(() => defaultExpanded));
   let config = $derived(configs.get(project));
 
-  type ToggleKey = "autoCreate" | "autoRemove" | "chatByDefault";
+  type ToggleKey = "autoCreate" | "autoRemove";
   /** Toggles being saved, at the value they are being saved to. */
   let pending = $state<Partial<Record<ToggleKey, boolean>>>({});
   let toggleError = $state<string | null>(null);
 
   let autoCreate = $derived(pending.autoCreate ?? config?.linearAutoCreateWorktrees ?? false);
   let autoRemove = $derived(pending.autoRemove ?? config?.autoRemoveOnMerge ?? false);
-  let chatByDefault = $derived(pending.chatByDefault ?? config?.defaultAgentMode === "chat");
 
   // A section loads its project's config the first time it is expanded.
   $effect(() => {
@@ -73,15 +72,6 @@
       (c, saved) => ({ ...c, autoRemoveOnMerge: saved }),
     );
   }
-
-  function handleChatByDefaultToggle(enabled: boolean): void {
-    saveToggle(
-      "chatByDefault",
-      enabled,
-      () => projectApi(project).setChatByDefault({ body: { enabled } }),
-      (c, saved) => ({ ...c, defaultAgentMode: saved ? "chat" : "terminal" }),
-    );
-  }
 </script>
 
 <section class="rounded-lg border border-edge" aria-label={name}>
@@ -100,18 +90,6 @@
 
   {#if expanded}
     <div id={bodyId} class="px-3 pb-3 space-y-4">
-      <div>
-        <span class="block text-xs text-muted mb-2">Agents</span>
-        <SettingToggle
-          title="Start new worktrees in chat"
-          description="Run the agent of new Claude, Codex, OpenCode and Pi worktrees in the dashboard chat instead of its terminal. A profile's defaultAgentMode and webmux add --mode still win."
-          checked={chatByDefault}
-          disabled={!config || pending.chatByDefault !== undefined}
-          ontoggle={handleChatByDefaultToggle}
-          aria-label={`Start new worktrees in chat in ${name}`}
-        />
-      </div>
-
       <div>
         <span class="block text-xs text-muted mb-2">Linear</span>
         <SettingToggle

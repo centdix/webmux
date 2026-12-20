@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { ThemeKey } from "./themes";
-  import { SSH_STORAGE_KEY, applyTheme, ideLabel } from "./utils";
+  import { SSH_STORAGE_KEY, applyTheme, errorMessage, ideLabel } from "./utils";
+  import { fetchSettings, updateSettings } from "./api";
   import { THEMES } from "./themes";
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
@@ -8,7 +10,7 @@
   import CustomAgentsSection from "./CustomAgentsSection.svelte";
   import ProjectSettingsSection from "./ProjectSettingsSection.svelte";
   import type { ProjectCache } from "./project-cache.svelte";
-  import type { AppConfig, IdeKind, ProjectWorktreeList } from "./types";
+  import type { AgentMode, AppConfig, GlobalSettings, IdeKind, ProjectWorktreeList } from "./types";
 
   const FORM_ID = "settings-global-form";
 
@@ -17,10 +19,8 @@
     activeProject,
     configs,
     currentTheme,
-    useWebChatUi,
     ide,
     onthemechange,
-    onwebchatuichange,
     onsave,
     onclose,
   }: {
@@ -29,15 +29,32 @@
     activeProject: string;
     configs: ProjectCache<AppConfig>;
     currentTheme: ThemeKey;
-    useWebChatUi: boolean;
     ide: IdeKind;
     onthemechange: (key: ThemeKey) => void;
-    onwebchatuichange: (enabled: boolean) => void;
     onsave: (sshHost: string) => void;
     onclose: () => void;
   } = $props();
 
   let sshHost = $state(localStorage.getItem(SSH_STORAGE_KEY) ?? "");
+  let settings = $state<GlobalSettings | null>(null);
+  /** The default mode being saved, shown meanwhile. */
+  let pendingMode = $state<AgentMode | null>(null);
+  let settingsError = $state<string | null>(null);
+
+  onMount(() => {
+    fetchSettings()
+      .then((loaded) => (settings = loaded))
+      .catch((err: unknown) => (settingsError = errorMessage(err)));
+  });
+
+  function handleChatByDefaultToggle(enabled: boolean): void {
+    pendingMode = enabled ? "chat" : "terminal";
+    settingsError = null;
+    updateSettings({ defaultAgentMode: pendingMode })
+      .then((saved) => (settings = saved))
+      .catch((err: unknown) => (settingsError = errorMessage(err)))
+      .finally(() => (pendingMode = null));
+  }
 
   function handleSave(): void {
     const trimmed = sshHost.trim();
@@ -91,12 +108,16 @@
     <div class="mb-5">
       <span class="block text-xs text-muted mb-2">Interface</span>
       <SettingToggle
-        title="Use web chat UI"
-        description="Show the in-app agent conversation instead of the terminal for supported agents."
-        checked={useWebChatUi}
-        ontoggle={onwebchatuichange}
-        aria-label="Use web chat UI"
+        title="Start new worktrees in chat"
+        description="Run new agents in the dashboard chat instead of the terminal."
+        checked={(pendingMode ?? settings?.defaultAgentMode) === "chat"}
+        disabled={!settings || pendingMode !== null}
+        ontoggle={handleChatByDefaultToggle}
+        aria-label="Start new worktrees in chat"
       />
+      {#if settingsError}
+        <p class="text-[12px] text-danger mt-1.5" role="alert">{settingsError}</p>
+      {/if}
     </div>
 
     <div class="mb-5">

@@ -19,6 +19,7 @@ const { createPortRegistry } = await import("../adapters/port-registry");
 const { createProjectApp } = await import("../project-app");
 const { createWebmuxRuntime } = await import("../runtime");
 const { CustomAgentsStore } = await import("../services/custom-agents-store");
+const { GlobalSettingsStore } = await import("../services/global-settings-store");
 const { DashboardActivityTracker } = await import("../services/dashboard-activity");
 const { PortRegistrationService } = await import("../services/port-registration-service");
 
@@ -47,6 +48,11 @@ describe("a worktree in chat mode has one writer", () => {
       port: 0,
       prefix: "test",
       portRegistrations: portRegistrationService,
+      globalSettings: new GlobalSettingsStore({
+        path: join(projectDir, "config.yaml"),
+        defaultAgentMode: "terminal",
+        writeDefaultAgentMode: async () => {},
+      }),
       customAgents: new CustomAgentsStore({
         path: join(projectDir, "agents.yaml"),
         agents: {},

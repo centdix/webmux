@@ -37,7 +37,7 @@ export function webmuxConfigDir(): string {
   return join(Bun.env.HOME ?? "/root", ".config", "webmux");
 }
 
-/** Machine-wide webmux config (custom agents), shared by every project the
+/** Machine-wide webmux config (custom agents, default agent mode), shared by every project the
  *  server serves. */
 export function webmuxGlobalConfigPath(): string {
   return join(webmuxConfigDir(), "config.yaml");

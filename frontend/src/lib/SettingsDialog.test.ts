@@ -14,7 +14,6 @@ vi.mock("./api", () => {
           fetchConfig: vi.fn(),
           setAutoRemoveOnMerge: vi.fn(),
           setLinearAutoCreate: vi.fn(),
-          setChatByDefault: vi.fn(),
         };
         clients.set(project, client);
       }
@@ -25,10 +24,12 @@ vi.mock("./api", () => {
     updateAgent: vi.fn(),
     deleteAgent: vi.fn(),
     validateAgent: vi.fn(),
+    fetchSettings: vi.fn(),
+    updateSettings: vi.fn(),
   };
 });
 
-import { fetchAgents, projectApi } from "./api";
+import { fetchAgents, fetchSettings, projectApi, updateSettings } from "./api";
 
 const PROJECTS = [
   { prefix: "webmux", name: "webmux" },
@@ -71,7 +72,6 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
-    defaultAgentMode: "terminal",
     projectDir: "/repo",
     mainBranch: "main",
     ide: "cursor",
@@ -87,7 +87,6 @@ function renderDialog(
   overrides: {
     configs?: ProjectCache<AppConfig>;
     activeProject?: string;
-    onwebchatuichange?: (enabled: boolean) => void;
   } = {},
 ): ProjectCache<AppConfig> {
   const configs = overrides.configs ?? newConfigs();
@@ -96,10 +95,8 @@ function renderDialog(
     activeProject: overrides.activeProject ?? "webmux",
     configs,
     currentTheme: "github-dark",
-    useWebChatUi: false,
     ide: "cursor",
     onthemechange: vi.fn(),
-    onwebchatuichange: overrides.onwebchatuichange ?? vi.fn(),
     onsave: vi.fn(),
     onclose: vi.fn(),
   });
@@ -128,6 +125,7 @@ describe("SettingsDialog", () => {
       this.removeAttribute("open");
     };
     vi.mocked(fetchAgents).mockResolvedValue([]);
+    vi.mocked(fetchSettings).mockResolvedValue({ defaultAgentMode: "terminal" });
     vi.mocked(webmuxApi.fetchConfig).mockResolvedValue(createConfig({ name: "webmux" }));
     vi.mocked(imagesApi.fetchConfig).mockResolvedValue(createConfig({ name: "images" }));
   });
@@ -139,14 +137,30 @@ describe("SettingsDialog", () => {
     vi.clearAllMocks();
   });
 
-  it("reports web chat UI preference changes", async () => {
-    const onwebchatuichange = vi.fn();
+  it("saves starting new worktrees in chat as a global setting", async () => {
+    vi.mocked(updateSettings).mockResolvedValue({ defaultAgentMode: "chat" });
+    renderDialog();
+    const toggle = screen.getByRole("switch", { name: "Start new worktrees in chat" });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-checked", "false");
 
-    renderDialog({ onwebchatuichange });
+    await fireEvent.click(toggle);
 
-    await fireEvent.click(screen.getByRole("switch", { name: "Use web chat UI" }));
+    expect(updateSettings).toHaveBeenCalledWith({ defaultAgentMode: "chat" });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+  });
 
-    expect(onwebchatuichange).toHaveBeenCalledWith(true);
+  it("shows an error and reverts the chat setting when its save fails", async () => {
+    vi.mocked(updateSettings).mockRejectedValue(new Error("config is read-only"));
+    renderDialog();
+    const toggle = screen.getByRole("switch", { name: "Start new worktrees in chat" });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+
+    await fireEvent.click(toggle);
+
+    expect(await screen.findByText("config is read-only")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
   it("lists a section per project and expands only the active one", async () => {
@@ -241,26 +255,6 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(configs.get("images")?.autoRemoveOnMerge).toBe(true));
     await waitFor(() => expect(configs.get("webmux")).toBeDefined());
     expect(configs.get("webmux")?.autoRemoveOnMerge).toBe(false);
-  });
-
-  it("saves chat by default on the section's project and updates only its cached config", async () => {
-    vi.mocked(imagesApi.setChatByDefault).mockResolvedValue({ ok: true, enabled: true });
-    const configs = renderDialog({ activeProject: "images" });
-    configs.ensure("webmux");
-    const toggle = within(section("Image Generator")).getByRole("switch", {
-      name: "Start new worktrees in chat in Image Generator",
-    });
-    await waitFor(() => expect(toggle).not.toBeDisabled());
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    await fireEvent.click(toggle);
-
-    expect(imagesApi.setChatByDefault).toHaveBeenCalledWith({ body: { enabled: true } });
-    expect(webmuxApi.setChatByDefault).not.toHaveBeenCalled();
-    await waitFor(() => expect(configs.get("images")?.defaultAgentMode).toBe("chat"));
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(configs.get("webmux")).toBeDefined());
-    expect(configs.get("webmux")?.defaultAgentMode).toBe("terminal");
   });
 
   it("shows an error and reverts a toggle whose save fails", async () => {

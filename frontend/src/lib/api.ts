@@ -1,6 +1,5 @@
 import {
   AgentChatEventSchema,
-  AgentsUiConversationEventSchema,
   AppNotificationSchema,
   NotificationDismissalSchema,
   createHubApi,
@@ -24,14 +23,10 @@ import type {
   AgentChatSnapshot,
   AgentDetails,
   AgentResponse,
-  AgentsUiConversationEvent,
-  AgentsUiInterruptResponse,
-  AgentsUiSendMessageRequest,
-  AgentsUiSendMessageResponse,
-  AgentsUiWorktreeConversationResponse,
   AppNotification,
   ArtifactContent,
   FileUploadResult,
+  GlobalSettings,
   InitialProject,
   NotificationDismissal,
   ProjectSummary,
@@ -202,41 +197,6 @@ export async function setWorktreeProfile(
   return { profile: response.profile, restarted: response.restarted };
 }
 
-export function attachWorktreeConversation(
-  project: string,
-  worktreeId: string,
-): Promise<AgentsUiWorktreeConversationResponse> {
-  return projectApi(project).attachAgentsWorktreeConversation({
-    params: { id: worktreeId },
-  });
-}
-
-export function fetchWorktreeConversationHistory(
-  project: string,
-  worktreeId: string,
-): Promise<AgentsUiWorktreeConversationResponse> {
-  return projectApi(project).fetchAgentsWorktreeConversationHistory({
-    params: { id: worktreeId },
-  });
-}
-
-export function sendWorktreeConversationMessage(
-  project: string,
-  worktreeId: string,
-  body: AgentsUiSendMessageRequest,
-): Promise<AgentsUiSendMessageResponse> {
-  return projectApi(project).sendAgentsWorktreeConversationMessage({
-    params: { id: worktreeId },
-    body,
-  });
-}
-
-export function interruptWorktreeConversation(project: string, worktreeId: string): Promise<AgentsUiInterruptResponse> {
-  return projectApi(project).interruptAgentsWorktreeConversation({
-    params: { id: worktreeId },
-  });
-}
-
 export function refreshWorktreeAgentTerminal(project: string, worktreeId: string): Promise<void> {
   return projectApi(project)
     .refreshWorktreeAgentTerminal({
@@ -381,45 +341,6 @@ export function terminalSocketUrl(project: string, worktreeId: string): string {
   return projectSocketUrl(project, withWorktreeId(projectApiPaths.streamTerminal, worktreeId));
 }
 
-export function connectWorktreeConversationStream(
-  project: string,
-  worktreeId: string,
-  callbacks: {
-    onEvent: (event: AgentsUiConversationEvent) => void;
-    onError: (message: string) => void;
-    onClose?: () => void;
-  },
-): () => void {
-  const socket = new WebSocket(
-    projectSocketUrl(project, withWorktreeId(projectApiPaths.streamAgentsWorktreeConversation, worktreeId)),
-  );
-  let closedByClient = false;
-
-  socket.addEventListener("message", (event) => {
-    if (typeof event.data !== "string") return;
-    try {
-      callbacks.onEvent(AgentsUiConversationEventSchema.parse(JSON.parse(event.data)));
-    } catch {
-      callbacks.onError("Received malformed conversation stream data");
-    }
-  });
-
-  socket.addEventListener("error", () => {
-    callbacks.onError("Conversation stream connection failed");
-  });
-
-  socket.addEventListener("close", () => {
-    if (!closedByClient) {
-      callbacks.onClose?.();
-    }
-  });
-
-  return () => {
-    closedByClient = true;
-    socket.close();
-  };
-}
-
 /** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change. `onClose` fires only when
  *  the server or the network closes the socket, not when the returned function does. */
 export function connectAgentChatStream(
@@ -471,6 +392,14 @@ export function deleteAgent(id: string): Promise<void> {
 
 export function validateAgent(body: UpsertCustomAgentRequest): Promise<ValidateCustomAgentResponse> {
   return hubApi.validateAgent({ body });
+}
+
+export function fetchSettings(): Promise<GlobalSettings> {
+  return hubApi.fetchSettings();
+}
+
+export function updateSettings(body: GlobalSettings): Promise<GlobalSettings> {
+  return hubApi.updateSettings({ body });
 }
 
 export async function fetchProjects(): Promise<ProjectSummary[]> {

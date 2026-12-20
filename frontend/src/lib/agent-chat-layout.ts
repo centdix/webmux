@@ -1,17 +1,14 @@
 import type { WorktreeInfo } from "./types";
 
 /** What the main panel shows for the selected worktree. */
-export type WorktreeMainView = "none" | "creating" | "acp-chat" | "closed" | "legacy-chat" | "terminal";
+export type WorktreeMainView = "none" | "creating" | "acp-chat" | "closed" | "terminal";
 
-/** A worktree in chat mode shows the ACP chat whether or not its tmux window exists; the legacy
- *  chat (`legacyChat`: the local web chat setting, for agents that support it) only applies to
- *  worktrees without a mode. */
-export function resolveWorktreeMainView(worktree: WorktreeInfo | undefined, legacyChat: boolean): WorktreeMainView {
+/** A worktree in chat mode shows the ACP chat whether or not its tmux window exists. */
+export function resolveWorktreeMainView(worktree: WorktreeInfo | undefined): WorktreeMainView {
   if (!worktree) return "none";
   if (worktree.creating) return "creating";
   if (worktree.agentMode === "chat") return "acp-chat";
   if (worktree.mux !== "✓") return "closed";
-  if (legacyChat && worktree.agentMode === null) return "legacy-chat";
   return "terminal";
 }
 

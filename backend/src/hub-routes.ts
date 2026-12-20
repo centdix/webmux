@@ -2,6 +2,7 @@ import type { BunRequest } from "bun";
 import {
   AgentIdParamsSchema,
   AllProjectWorktreesQuerySchema,
+  GlobalSettingsSchema,
   hubApiPaths,
   UpsertCustomAgentRequestSchema,
   type ProjectSummary,
@@ -23,7 +24,10 @@ import type { ManagedProject, ProjectManager, RuntimeLike } from "./services/pro
  *  manager, and a way to republish the route map after a project is added or
  *  removed. */
 export interface HubRoutesDeps {
-  state: Pick<ServerState, "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore">;
+  state: Pick<
+    ServerState,
+    "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore" | "globalSettingsStore"
+  >;
   manager: Pick<ProjectManager<RuntimeLike>, "list" | "getByPath" | "add" | "remove">;
   reloadRoutes: () => void;
 }
@@ -48,6 +52,12 @@ async function apiUpdateAgent(deps: HubRoutesDeps, agentId: string, req: Request
 
 async function apiDeleteAgent(deps: HubRoutesDeps, agentId: string): Promise<Response> {
   return resultResponse(await deps.state.customAgentsStore.remove(agentId), () => ({ ok: true }));
+}
+
+async function apiUpdateSettings(deps: HubRoutesDeps, req: Request): Promise<Response> {
+  const parsed = await parseJsonBody(req, GlobalSettingsSchema);
+  if (!parsed.ok) return parsed.response;
+  return jsonResponse(await deps.state.globalSettingsStore.update(parsed.data));
 }
 
 /** Chat turns in flight in every served project, for `webmux update` and `webmux service restart` (D4). */
@@ -130,7 +140,7 @@ async function apiRemoveProject(deps: HubRoutesDeps, prefix: string): Promise<Re
 }
 
 /** The process-wide hub endpoints: projects, every project's worktrees, the
- *  merged notification stream and the custom agents. */
+ *  merged notification stream, the custom agents and the global settings. */
 export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
   return {
     [hubApiPaths.fetchProjects]: {
@@ -153,6 +163,10 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
     [hubApiPaths.fetchAgents]: {
       GET: () => jsonResponse({ agents: deps.state.customAgentsStore.details() }),
       POST: route("POST", hubApiPaths.createAgent, (req) => apiCreateAgent(deps, req)),
+    },
+    [hubApiPaths.fetchSettings]: {
+      GET: () => jsonResponse(deps.state.globalSettingsStore.get()),
+      PUT: route("PUT", hubApiPaths.updateSettings, (req) => apiUpdateSettings(deps, req)),
     },
     [hubApiPaths.validateAgent]: {
       POST: route("POST", hubApiPaths.validateAgent, apiValidateAgent),

@@ -5,12 +5,12 @@ import type { AgentLifecycle } from "./model";
 export type AgentModeResult = { ok: true; mode: AgentMode } | { ok: false; error: string };
 
 /** The mode a new worktree starts in (D5, D6): the request's, else the profile's `defaultAgentMode`, else
- *  the project's when the profile has an agent pane (without one, terminal runs no agent).
+ *  the global one when the profile has an agent pane (without one, terminal runs no agent).
  *  A oneshot run and an agent that cannot chat always run in terminal. */
 export function resolveCreateAgentMode(input: {
   requested: AgentMode | undefined;
   profileDefault: AgentMode | undefined;
-  projectDefault: AgentMode;
+  globalDefault: AgentMode;
   oneshot: boolean;
   canChat: boolean;
   agentPane: boolean;
@@ -22,7 +22,7 @@ export function resolveCreateAgentMode(input: {
   if (input.oneshot || !input.canChat) return { ok: true, mode: "terminal" };
   return {
     ok: true,
-    mode: input.requested ?? input.profileDefault ?? (input.agentPane ? input.projectDefault : "terminal"),
+    mode: input.requested ?? input.profileDefault ?? (input.agentPane ? input.globalDefault : "terminal"),
   };
 }
 

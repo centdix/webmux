@@ -614,8 +614,6 @@ export const AppConfigSchema = z.object({
   linkedRepos: z.array(LinkedRepoInfoSchema),
   linearAutoCreateWorktrees: z.boolean(),
   autoRemoveOnMerge: z.boolean(),
-  /** Mode of new worktrees whose request and profile name none. */
-  defaultAgentMode: AgentModeSchema.default("terminal"),
   projectDir: z.string(),
   mainBranch: z.string(),
   ide: IdeKindSchema.default("cursor"),

@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectsRegistry } from "../adapters/projects-registry";
 import type { ProjectEntry } from "../domain/projects";
-import { createHubRoutes } from "../hub-routes";
+import { createHubRoutes, type HubRoutesDeps } from "../hub-routes";
 import type { ProjectApp } from "../project-app";
-import type { ServerState } from "../server-state";
 import { CustomAgentsStore } from "../services/custom-agents-store";
+import { loadGlobalSettingsStore } from "../services/global-settings-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
 import { NotificationHub } from "../services/notification-hub-service";
 import { ProjectManager } from "../services/project-manager";
@@ -40,7 +40,7 @@ function fakeApp(prefix: string, turns: ReturnType<ProjectApp["activeChatTurns"]
 
 let tempDir: string;
 let server: Server<WsData>;
-let state: Pick<ServerState, "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore">;
+let state: HubRoutesDeps["state"];
 let manager: ProjectManager<{ config: { name: string } }>;
 let reloads: number;
 let registry: ProjectsRegistry;
@@ -68,6 +68,7 @@ beforeEach(() => {
       read: () => ({}),
       write: async () => ({}),
     }),
+    globalSettingsStore: loadGlobalSettingsStore(join(tempDir, "config.yaml")),
   };
   manager = new ProjectManager({
     registry,
@@ -200,6 +201,27 @@ describe("hub chat turns", () => {
 describe("hub custom agent routes", () => {
   it("rejects a blank agent id with a 400", async () => {
     const res = await fetch(url("/api/agents/%20"), { method: "DELETE" });
+
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("hub settings routes", () => {
+  it("serves the global settings and keeps a change in the global config file", async () => {
+    expect(await (await fetch(url("/api/settings"))).json()).toEqual({ defaultAgentMode: "terminal" });
+
+    const res = await fetch(url("/api/settings"), {
+      method: "PUT",
+      body: JSON.stringify({ defaultAgentMode: "chat" }),
+    });
+
+    expect(await res.json()).toEqual({ defaultAgentMode: "chat" });
+    expect(await (await fetch(url("/api/settings"))).json()).toEqual({ defaultAgentMode: "chat" });
+    expect(await Bun.file(join(tempDir, "config.yaml")).text()).toBe("defaultAgentMode: chat\n");
+  });
+
+  it("rejects an unknown mode with a 400", async () => {
+    const res = await fetch(url("/api/settings"), { method: "PUT", body: JSON.stringify({ defaultAgentMode: "tui" }) });
 
     expect(res.status).toBe(400);
   });

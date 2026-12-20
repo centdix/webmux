@@ -19,39 +19,19 @@ afterEach(() => {
 });
 
 describe("project-scoped network calls", () => {
-  function stubWebSocket(): string[] {
-    const urls: string[] = [];
-    class MockWebSocket {
-      constructor(url: string) {
-        urls.push(url);
-      }
-      addEventListener(): void {}
-      close(): void {}
-    }
-    vi.stubGlobal("WebSocket", MockWebSocket);
-    return urls;
-  }
-
   it("targets each project's own base path through the same module (no hidden global)", async () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request) => jsonResponse({ worktrees: [] }));
     vi.stubGlobal("fetch", fetchMock);
-    const urls = stubWebSocket();
 
     const api = await loadApi();
     await api.projectApi("alpha").fetchWorktrees();
     await api.projectApi("beta").fetchWorktrees();
     await api.projectApi("alpha").fetchWorktrees();
-    api.connectWorktreeConversationStream("beta", "wt-1", { onEvent: () => {}, onError: () => {} });
-    api.connectWorktreeConversationStream("alpha", "wt-1", { onEvent: () => {}, onError: () => {} });
 
     expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual([
       "/api/projects/alpha/worktrees",
       "/api/projects/beta/worktrees",
       "/api/projects/alpha/worktrees",
-    ]);
-    expect(urls).toEqual([
-      `ws://${window.location.host}/api/projects/beta/ws/agents/worktrees/wt-1`,
-      `ws://${window.location.host}/api/projects/alpha/ws/agents/worktrees/wt-1`,
     ]);
     expect(api.projectApi("alpha")).toBe(api.projectApi("alpha"));
     expect(api.projectApi("alpha")).not.toBe(api.projectApi("beta"));
@@ -93,7 +73,7 @@ describe("project-scoped network calls", () => {
     );
   });
 
-  it("addresses tab and agents conversation calls by worktree id", async () => {
+  it("addresses tab calls by worktree id", async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) =>
       urlOf(input).endsWith("/tabs")
         ? new Response(JSON.stringify({ tab: {} }), { status: 201, headers: { "content-type": "application/json" } })
@@ -105,20 +85,12 @@ describe("project-scoped network calls", () => {
     await api.createWorktreeTab("myproject", "wt-1");
     await api.selectWorktreeTab("myproject", "wt-1", "fork-1");
     await api.deleteWorktreeTab("myproject", "wt-1", "fork-1");
-    await api.attachWorktreeConversation("myproject", "wt-1");
-    await api.fetchWorktreeConversationHistory("myproject", "wt-1");
-    await api.sendWorktreeConversationMessage("myproject", "wt-1", { text: "hi" });
-    await api.interruptWorktreeConversation("myproject", "wt-1");
 
     const base = "/api/projects/myproject";
     expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual([
       `${base}/worktrees/wt-1/tabs`,
       `${base}/worktrees/wt-1/tabs/fork-1/select`,
       `${base}/worktrees/wt-1/tabs/fork-1`,
-      `${base}/agents/worktrees/wt-1/attach`,
-      `${base}/agents/worktrees/wt-1/history`,
-      `${base}/agents/worktrees/wt-1/messages`,
-      `${base}/agents/worktrees/wt-1/interrupt`,
     ]);
   });
 });

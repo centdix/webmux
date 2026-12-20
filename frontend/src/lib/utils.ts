@@ -17,7 +17,6 @@ export const LAST_SELECTED_WORKTREE_STORAGE_KEY = "wt-last-selected-worktree";
 /** Rail included; the legacy key saved the list's width alone. */
 export const SIDEBAR_WIDTH_STORAGE_KEY = "wt-sidebar-width-with-rail";
 export const LEGACY_SIDEBAR_WIDTH_STORAGE_KEY = "wt-sidebar-width";
-export const WEB_CHAT_UI_STORAGE_KEY = "wt-use-web-chat-ui";
 export const FAVORITE_WORKTREE_KEYS_STORAGE_KEY = "wt-favorite-worktree-keys";
 export const LAST_PROJECT_STORAGE_KEY = "wt-last-project";
 const PROJECT_RAIL_WIDTH = 48;
@@ -276,19 +275,6 @@ export function loadSavedSidebarWidth(): number {
 
 export function saveSidebarWidth(width: number): void {
   saveWidth(SIDEBAR_WIDTH_STORAGE_KEY, width);
-}
-
-export function loadUseWebChatUi(): boolean {
-  return localStorage.getItem(WEB_CHAT_UI_STORAGE_KEY) === "true";
-}
-
-export function saveUseWebChatUi(enabled: boolean): void {
-  if (enabled) {
-    localStorage.setItem(WEB_CHAT_UI_STORAGE_KEY, "true");
-    return;
-  }
-
-  localStorage.removeItem(WEB_CHAT_UI_STORAGE_KEY);
 }
 
 export function worktreeCreationPhaseLabel(phase: WorktreeCreationPhase | null): string {

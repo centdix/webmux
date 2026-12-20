@@ -39,23 +39,19 @@ function worktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
 
 describe("resolveWorktreeMainView", () => {
   it("shows the ACP chat in chat mode, with or without a tmux window", () => {
-    expect(resolveWorktreeMainView(worktree({ agentMode: "chat" }), false)).toBe("acp-chat");
-    expect(resolveWorktreeMainView(worktree({ agentMode: "chat", mux: "" }), false)).toBe("acp-chat");
+    expect(resolveWorktreeMainView(worktree({ agentMode: "chat" }))).toBe("acp-chat");
+    expect(resolveWorktreeMainView(worktree({ agentMode: "chat", mux: "" }))).toBe("acp-chat");
   });
 
-  it("shows the terminal in terminal mode, even with the legacy chat setting on", () => {
-    expect(resolveWorktreeMainView(worktree({ agentMode: "terminal" }), true)).toBe("terminal");
-  });
-
-  it("keeps the legacy paths for worktrees without a mode", () => {
-    expect(resolveWorktreeMainView(worktree(), true)).toBe("legacy-chat");
-    expect(resolveWorktreeMainView(worktree(), false)).toBe("terminal");
-    expect(resolveWorktreeMainView(worktree({ mux: "" }), true)).toBe("closed");
+  it("shows the terminal outside chat mode, and closed without a tmux window", () => {
+    expect(resolveWorktreeMainView(worktree({ agentMode: "terminal" }))).toBe("terminal");
+    expect(resolveWorktreeMainView(worktree())).toBe("terminal");
+    expect(resolveWorktreeMainView(worktree({ mux: "" }))).toBe("closed");
   });
 
   it("shows creation first and nothing without a worktree", () => {
-    expect(resolveWorktreeMainView(worktree({ agentMode: "chat", creating: true }), false)).toBe("creating");
-    expect(resolveWorktreeMainView(undefined, false)).toBe("none");
+    expect(resolveWorktreeMainView(worktree({ agentMode: "chat", creating: true }))).toBe("creating");
+    expect(resolveWorktreeMainView(undefined)).toBe("none");
   });
 });
 

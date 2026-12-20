@@ -13,7 +13,6 @@
   import ToastStack from "./lib/ToastStack.svelte";
   import LinearPanel from "./lib/LinearPanel.svelte";
   import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
-  import MobileChatSurface from "./lib/MobileChatSurface.svelte";
   import AgentChatWorkspace from "./lib/AgentChatWorkspace.svelte";
   import ResizeHandle from "./lib/ResizeHandle.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
@@ -62,8 +61,6 @@
     clampWidth,
     loadSavedWidth,
     saveWidth,
-    loadUseWebChatUi,
-    saveUseWebChatUi,
     loadFavoriteWorktreeKeys,
     saveFavoriteWorktreeKeys,
     projectRepos,
@@ -115,7 +112,6 @@
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
-    defaultAgentMode: "terminal",
     projectDir: "",
     mainBranch: "",
     ide: "cursor",
@@ -214,7 +210,6 @@
   let nextBaseBranchFetchId = 0;
   let sshHost = $state(localStorage.getItem(SSH_STORAGE_KEY) ?? "");
   let currentTheme = $state<ThemeKey>(loadSavedTheme());
-  let useWebChatUi = $state(loadUseWebChatUi());
   let terminalTheme = $derived(getTheme(currentTheme).terminal);
   /** Auto-select target of a create in flight: the id this client chose for its primary worktree. */
   let pendingCreate = $state<WorktreeRef | null>(null);
@@ -443,9 +438,7 @@
   let removeWorktree = $derived(removeRef ? store.find(removeRef) : undefined);
   let labelWorktree = $derived(labelRef ? store.find(labelRef) : undefined);
   let profileWorktree = $derived(profileRef ? store.find(profileRef) : undefined);
-  let mainView = $derived(
-    resolveWorktreeMainView(selectedWorktree, useWebChatUi && worktreeSupportsChat(selectedWorktree)),
-  );
+  let mainView = $derived(resolveWorktreeMainView(selectedWorktree));
   // Tabs are only meaningful for the built-in terminal agents that have a forkable session.
   let showTabBar = $derived(mainView === "terminal" && worktreeSupportsTabs(selectedWorktree));
   let isSelectedOpening = $derived(selection.selected ? store.opening.has(selection.selected) : false);
@@ -1082,14 +1075,6 @@
               onselectpane={handlePaneSelect}
             />
           {/key}
-        {:else if mainView === "legacy-chat"}
-          {#key selectedTerminalKey}
-            <MobileChatSurface
-              project={activeProject}
-              worktree={selectedWorktree!}
-              onConversationMessageSent={() => void store.refresh()}
-            />
-          {/key}
         {:else if mainView === "terminal"}
           {#if showTabBar && selectedWorktree}
             <TabBar
@@ -1307,13 +1292,8 @@
     {activeProject}
     {configs}
     {currentTheme}
-    {useWebChatUi}
     ide={config.ide}
     onthemechange={(key) => (currentTheme = key)}
-    onwebchatuichange={(enabled) => {
-      useWebChatUi = enabled;
-      saveUseWebChatUi(enabled);
-    }}
     onsave={(host) => {
       sshHost = host;
       showSettingsDialog = false;

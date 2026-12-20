@@ -126,6 +126,7 @@ const manager = new ProjectManager({
       prefix,
       portRegistrations: state.portRegistrationService,
       customAgents: state.customAgentsStore,
+      globalSettings: state.globalSettingsStore,
     }),
   createLoops: (project): ProjectLoopController => {
     const app = createProjectApp(project.runtime, project.prefix, {

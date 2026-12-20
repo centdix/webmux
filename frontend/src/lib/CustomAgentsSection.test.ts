@@ -59,7 +59,6 @@ function createConfig(agents: AgentSummary[]): AppConfig {
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
-    defaultAgentMode: "terminal",
     projectDir: "/repo",
     mainBranch: "main",
     ide: "cursor",

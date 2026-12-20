@@ -9,6 +9,7 @@ import { createPortRegistry } from "./adapters/port-registry";
 import { BunTmuxGateway } from "./adapters/tmux";
 import { FileSessionDiscovery } from "./adapters/session-discovery";
 import type { CustomAgentsStore } from "./services/custom-agents-store";
+import type { GlobalSettingsStore } from "./services/global-settings-store";
 import { AutoNameService } from "./services/auto-name-service";
 import { ArchiveStateService } from "./services/archive-state-service";
 import { LifecycleService } from "./services/lifecycle-service";
@@ -30,6 +31,8 @@ export interface WebmuxRuntimeOptions {
   portRegistrations: PortRegistrationService;
   /** The server's single, process-wide custom agents store. */
   customAgents: CustomAgentsStore;
+  /** The server's single, process-wide settings. */
+  globalSettings: GlobalSettingsStore;
 }
 
 export function createPortRegistrationService(): PortRegistrationService {
@@ -90,6 +93,7 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     getControlToken: loadControlToken,
     config,
     customAgents: options.customAgents,
+    globalSettings: options.globalSettings,
     archiveState: archiveStateService,
     git,
     tmux,

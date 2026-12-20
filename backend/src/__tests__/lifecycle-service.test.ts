@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { AgentMode } from "@webmux/api-contract";
 import type { CustomAgents, ProjectConfig } from "../domain/config";
 import { BunGitGateway, type GitGateway } from "../adapters/git";
 import type { LifecycleHookRunner, RunLifecycleHookInput } from "../adapters/hooks";
@@ -283,7 +284,6 @@ const TEST_CONFIG: ProjectConfig = {
     mainBranch: "main",
     worktreeRoot: "__worktrees",
     defaultAgent: "claude",
-    defaultAgentMode: "terminal",
     autoPull: { enabled: false, intervalSeconds: 300 },
     ide: "cursor",
   },
@@ -404,6 +404,7 @@ function makeLifecycleService(
     getControlToken: async () => "secret-token",
     config,
     customAgents: { list: () => customAgents },
+    globalSettings: { get: () => ({ defaultAgentMode: "terminal" }) },
     archiveState: new ArchiveStateService(git.resolveWorktreeGitDir(repoRoot)),
     git,
     tmux,
@@ -3380,11 +3381,6 @@ describe("LifecycleService", () => {
   });
 
   describe("agent modes", () => {
-    const CHAT_CONFIG: ProjectConfig = {
-      ...TEST_CONFIG,
-      workspace: { ...TEST_CONFIG.workspace, defaultAgentMode: "chat" },
-    };
-
     /** A lifecycle whose agents can chat, recording what it asks of the chat session and the agent pane. */
     function makeChatLifecycle(
       repoRoot: string,
@@ -3397,6 +3393,7 @@ describe("LifecycleService", () => {
         chatEnabled?: () => boolean;
         chatBlocker?: () => string | null;
         config?: ProjectConfig;
+        defaultAgentMode?: AgentMode;
         chatAgents?: string[];
       } = {},
     ) {
@@ -3409,7 +3406,7 @@ describe("LifecycleService", () => {
         runtime,
         new FakeDockerGateway(),
         new FakeHookRunner(),
-        opts.config ?? CHAT_CONFIG,
+        opts.config ?? TEST_CONFIG,
         new BunGitGateway(),
         new FakeAutoNameService(),
         {},
@@ -3419,6 +3416,7 @@ describe("LifecycleService", () => {
         {},
         () => false,
         {
+          globalSettings: { get: () => ({ defaultAgentMode: opts.defaultAgentMode ?? "chat" }) },
           agentPanes: {
             listPanes: async () => opts.agentPanes?.() ?? null,
             splitLeftEdgePane: async (split) => {
@@ -3473,11 +3471,11 @@ describe("LifecycleService", () => {
       expect(runtime.getWorktree(worktreeId)?.agentMode).toBe("chat");
     });
 
-    it("creates in terminal when the project's default mode is terminal, without checking the chat", async () => {
+    it("creates in terminal when the default mode is terminal, without checking the chat", async () => {
       const repoRoot = await initRepo();
       const tmux = new FakeTmuxGateway();
       const { lifecycle, events, chatChecks } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime(), {
-        config: TEST_CONFIG,
+        defaultAgentMode: "terminal",
       });
 
       await lifecycle.createWorktree({ branch: "tui", prompt: "go" });
@@ -3709,9 +3707,9 @@ describe("LifecycleService", () => {
       const repoRoot = await initRepo();
       const tmux = new FakeTmuxGateway();
       const config: ProjectConfig = {
-        ...CHAT_CONFIG,
+        ...TEST_CONFIG,
         profiles: {
-          ...CHAT_CONFIG.profiles,
+          ...TEST_CONFIG.profiles,
           shells: { runtime: "host", envPassthrough: [], panes: [{ id: "shell", kind: "shell" }] },
         },
       };
