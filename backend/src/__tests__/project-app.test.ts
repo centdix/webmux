@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectApiPaths, projectContract } from "@webmux/api-contract";
 import { AcpAdapterRegistry } from "../adapters/acp-process";
+import { loadConfig } from "../adapters/config";
 import { BunPortProbe, canBind } from "../adapters/port-probe";
 import { createPortRegistry } from "../adapters/port-registry";
 import { createProjectApp } from "../project-app";
@@ -63,6 +64,30 @@ describe("createProjectApp", () => {
     for (const { method, path } of Object.values(projectContract)) {
       const entry = routes[path];
       expect(typeof entry === "object" && typeof entry[method], `${method} ${path}`).toBe("function");
+    }
+  });
+
+  it("switches new worktrees to chat by default, serving it in the config and keeping it in the local config", async () => {
+    const { runtime, routes } = await makeApp();
+    const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
+    const base = `http://localhost:${server.port}`;
+    const readMode = async (): Promise<unknown> =>
+      ((await (await fetch(`${base}${projectApiPaths.fetchConfig}`)).json()) as { defaultAgentMode: unknown })
+        .defaultAgentMode;
+    try {
+      expect(await readMode()).toBe("terminal");
+
+      const response = await fetch(`${base}${projectApiPaths.setChatByDefault}`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled: true }),
+      });
+
+      expect(await response.json()).toEqual({ ok: true, enabled: true });
+      expect(await readMode()).toBe("chat");
+      expect(runtime.config.workspace.defaultAgentMode).toBe("chat");
+      expect(loadConfig(runtime.projectDir).workspace.defaultAgentMode).toBe("chat");
+    } finally {
+      await server.stop(true);
     }
   });
 

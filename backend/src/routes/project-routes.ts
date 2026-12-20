@@ -39,6 +39,7 @@ export function createProjectRoutes(
       })),
       linearAutoCreateWorktrees: background.isLinearAutoCreateEnabled(),
       autoRemoveOnMerge: background.isAutoRemoveOnMergeEnabled(),
+      defaultAgentMode: config.workspace.defaultAgentMode,
       projectDir,
       mainBranch: config.workspace.mainBranch,
       ide: config.workspace.ide,

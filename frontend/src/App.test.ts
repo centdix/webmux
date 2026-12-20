@@ -284,6 +284,7 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
+    defaultAgentMode: "terminal",
     projectDir: "/repo",
     mainBranch: "main",
     ide: "cursor",

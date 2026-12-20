@@ -108,6 +108,7 @@
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
+    defaultAgentMode: "terminal",
     projectDir: "",
     mainBranch: "",
     ide: "cursor",

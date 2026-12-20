@@ -280,4 +280,26 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     expect(await cliJson(["mode", branch, "chat"])).toMatchObject({ mode: "chat", changed: true });
     expect(fakeTuiRunning("opencode")).toBe(false);
   }, 60_000);
+
+  it("starts a worktree added without --mode in terminal, and in chat once the project turns chat on by default", async () => {
+    expect(await cliJson(["add", "e2e-default-terminal", "--no-focus"])).toMatchObject({
+      worktrees: [{ agentMode: "terminal" }],
+    });
+
+    const { projects } = (await (await fetch(`http://localhost:${port}/api/projects`)).json()) as {
+      projects: Array<{ prefix: string }>;
+    };
+    const toggled = await fetch(
+      `http://localhost:${port}/api/projects/${projects[0]?.prefix}/agent-mode/chat-by-default`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ enabled: true }),
+      },
+    );
+    expect(toggled.status).toBe(200);
+
+    expect(await cliJson(["add", "e2e-default-chat", "--no-focus"])).toMatchObject({
+      worktrees: [{ agentMode: "chat" }],
+    });
+  }, 60_000);
 });

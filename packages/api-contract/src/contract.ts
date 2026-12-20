@@ -168,6 +168,7 @@ export const projectApiPaths = {
   fetchLinearIssues: "/linear/issues",
   setLinearAutoCreate: "/linear/auto-create",
   setAutoRemoveOnMerge: "/github/auto-remove-on-merge",
+  setChatByDefault: "/agent-mode/chat-by-default",
   pullMain: "/pull-main",
   fetchCiLogs: "/ci-logs/:runId",
   dismissNotification: "/notifications/:id/dismiss",
@@ -668,6 +669,15 @@ export const projectContract = c.router(
     setAutoRemoveOnMerge: {
       method: "PUT",
       path: projectApiPaths.setAutoRemoveOnMerge,
+      body: ToggleEnabledRequestSchema,
+      responses: {
+        200: EnabledResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setChatByDefault: {
+      method: "PUT",
+      path: projectApiPaths.setChatByDefault,
       body: ToggleEnabledRequestSchema,
       responses: {
         200: EnabledResponseSchema,

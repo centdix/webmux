@@ -179,6 +179,7 @@ describe("projectRepos", () => {
     linkedRepos: [{ alias: "shared", dir: "/repos/shared" }, { alias: "remote-only" }],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
+    defaultAgentMode: "terminal",
     projectDir: "/repos/app",
     mainBranch: "trunk",
     ide: "vscode",

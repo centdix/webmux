@@ -10,7 +10,12 @@ vi.mock("./api", () => {
     projectApi: vi.fn((project: string) => {
       let client = clients.get(project);
       if (!client) {
-        client = { fetchConfig: vi.fn(), setAutoRemoveOnMerge: vi.fn(), setLinearAutoCreate: vi.fn() };
+        client = {
+          fetchConfig: vi.fn(),
+          setAutoRemoveOnMerge: vi.fn(),
+          setLinearAutoCreate: vi.fn(),
+          setChatByDefault: vi.fn(),
+        };
         clients.set(project, client);
       }
       return client;
@@ -66,6 +71,7 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
     autoRemoveOnMerge: false,
+    defaultAgentMode: "terminal",
     projectDir: "/repo",
     mainBranch: "main",
     ide: "cursor",
@@ -235,6 +241,26 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(configs.get("images")?.autoRemoveOnMerge).toBe(true));
     await waitFor(() => expect(configs.get("webmux")).toBeDefined());
     expect(configs.get("webmux")?.autoRemoveOnMerge).toBe(false);
+  });
+
+  it("saves chat by default on the section's project and updates only its cached config", async () => {
+    vi.mocked(imagesApi.setChatByDefault).mockResolvedValue({ ok: true, enabled: true });
+    const configs = renderDialog({ activeProject: "images" });
+    configs.ensure("webmux");
+    const toggle = within(section("Image Generator")).getByRole("switch", {
+      name: "Start new worktrees in chat in Image Generator",
+    });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await fireEvent.click(toggle);
+
+    expect(imagesApi.setChatByDefault).toHaveBeenCalledWith({ body: { enabled: true } });
+    expect(webmuxApi.setChatByDefault).not.toHaveBeenCalled();
+    await waitFor(() => expect(configs.get("images")?.defaultAgentMode).toBe("chat"));
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(configs.get("webmux")).toBeDefined());
+    expect(configs.get("webmux")?.defaultAgentMode).toBe("terminal");
   });
 
   it("shows an error and reverts a toggle whose save fails", async () => {
