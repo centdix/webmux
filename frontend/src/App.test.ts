@@ -126,6 +126,7 @@ vi.mock("./lib/api", () => {
     removeWorktree: vi.fn(),
     setWorktreeArchived: vi.fn(),
     sendWorktreePrompt: vi.fn(),
+    updateDefaultAgent: vi.fn(),
   };
   return {
     projectApi: vi.fn(() => client),
@@ -2096,6 +2097,28 @@ describe("App create selection", () => {
     });
   });
 
+  it("saves the selected agent as the project default after creating a worktree", async () => {
+    vi.mocked(fetchWorktrees).mockResolvedValue([]);
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("feature/new"));
+    vi.mocked(api.updateDefaultAgent).mockResolvedValue(
+      createConfig({ defaultAgentId: "codex", localDefaultAgentId: "codex" }),
+    );
+    renderApp();
+
+    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await screen.findByText("New Worktree");
+    await fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    const setDefault = screen.getByRole("checkbox", { name: "Set as project default" });
+    expect(setDefault).not.toBeChecked();
+    await fireEvent.click(setDefault);
+    expect(api.updateDefaultAgent).not.toHaveBeenCalled();
+    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "feature/new" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.updateDefaultAgent).toHaveBeenCalledWith({ body: { agent: "codex" } }));
+    expect(api.createWorktree).toHaveBeenCalledWith({ body: expect.objectContaining({ agents: ["codex"] }) });
+  });
+
   it("shows prefixed branch previews when multiple agents are selected", async () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([]);
 
@@ -2112,6 +2135,7 @@ describe("App create selection", () => {
 
     expect(screen.getByText("claude-feature/new")).toBeInTheDocument();
     expect(screen.getByText("codex-feature/new")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Set as project default" })).not.toBeInTheDocument();
   });
 
   it("submits multi-agent worktree creation when multiple agents are selected", async () => {
