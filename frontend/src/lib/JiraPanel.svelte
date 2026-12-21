@@ -11,7 +11,6 @@
     error,
     loading,
     onretry,
-    onassign,
     onselect,
     collapsed = $bindable(true),
   }: {
@@ -23,7 +22,6 @@
     error: string | null;
     loading: boolean;
     onretry: () => void;
-    onassign: (issue: TrackerIssue) => void;
     onselect: (issue: TrackerIssue) => void;
     /** Kept by the parent so it survives the panel remounting across projects. */
     collapsed?: boolean;
@@ -42,7 +40,6 @@
     {note}
     issues={response?.availability === "ready" ? response.issues.map(fromJiraIssue) : null}
     emptyMessage="No open Jira tickets assigned to you right now."
-    {onassign}
     {onselect}
     bind:collapsed
   >

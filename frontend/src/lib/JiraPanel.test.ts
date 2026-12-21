@@ -10,7 +10,7 @@ function ready(...issues: JiraIssue[]): JiraIssuesResponse {
 }
 
 function renderPanel(props: Partial<ComponentProps<typeof JiraPanel>> = {}) {
-  const callbacks = { onretry: vi.fn(), onassign: vi.fn(), onselect: vi.fn() };
+  const callbacks = { onretry: vi.fn(), onselect: vi.fn() };
   render(JiraPanel, {
     props: {
       projectName: "webmux",
@@ -34,7 +34,7 @@ const UPLOAD = createJiraIssue("WEB2-45", "Resume upload", {
 describe("JiraPanel", () => {
   afterEach(cleanup);
 
-  it("lists the tickets in the server's order, with their key, status, priority and link", () => {
+  it("lists the tickets in the server's order, with their key, status and link, without priority", () => {
     renderPanel({ response: ready(UPLOAD, LOGIN) });
 
     expect(screen.getByRole("button", { name: /^Jira \(2\) · webmux/ })).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe("JiraPanel", () => {
     ]);
     expect(screen.getByText("To Do")).toBeInTheDocument();
     expect(screen.getByText("In Progress")).toBeInTheDocument();
-    expect(screen.getAllByText("High")).toHaveLength(1);
+    expect(screen.queryByText("High")).not.toBeInTheDocument();
   });
 
   it("filters by key or title", async () => {
@@ -101,12 +101,10 @@ describe("JiraPanel", () => {
     expect(onretry).toHaveBeenCalledOnce();
   });
 
-  it("hands over the ticket to implement or open, named as a Jira one", async () => {
-    const { onassign, onselect } = renderPanel({ response: ready(LOGIN) });
+  it("opens the Jira ticket without an inline Implement action", async () => {
+    const { onselect } = renderPanel({ response: ready(LOGIN) });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Implement" }));
-    expect(onassign).toHaveBeenCalledWith(expect.objectContaining({ provider: "jira", key: "ENG-123" }));
-    expect(onselect).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Implement" })).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByText("Fix login"));
     expect(onselect).toHaveBeenCalledWith(expect.objectContaining({ provider: "jira", key: "ENG-123" }));

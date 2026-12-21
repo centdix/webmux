@@ -1999,27 +1999,6 @@ describe("App create selection", () => {
     expect(docs.fetchLinearIssues).toHaveBeenCalledTimes(1);
   });
 
-  it("creates a worktree from a Linear issue in the Linear panel's project", async () => {
-    useThreeProjects();
-    const docs = useDocsClient();
-    vi.mocked(docs.createWorktree).mockResolvedValue(createdResult("doc-1"));
-
-    renderApp();
-    await screen.findByTitle("main");
-    await chooseProject("docs");
-    await fireEvent.click(await screen.findByRole("button", { name: /^Linear \(1\) · docs\b/ }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Implement" }));
-    await screen.findByText("New Worktree");
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "doc-1" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
-
-    await waitFor(() => expect(docs.createWorktree).toHaveBeenCalledTimes(1));
-    expect(docs.createWorktree).toHaveBeenCalledWith({
-      body: expect.objectContaining({ fromLinear: { issueId: "DOC-1" } }),
-    });
-    expect(api.createWorktree).not.toHaveBeenCalled();
-  });
-
   it("creates from a Linear issue's details in the project it was opened from", async () => {
     useThreeProjects();
     const docs = useDocsClient();
@@ -2050,7 +2029,14 @@ describe("App create selection", () => {
     expect(api.createWorktree).not.toHaveBeenCalled();
   });
 
-  /** Opens the create dialog from the Implement button of an issue with a description. */
+  async function implementIssue(card: HTMLElement): Promise<HTMLElement> {
+    await fireEvent.click(card);
+    const details = within(await screen.findByRole("dialog"));
+    await fireEvent.click(details.getByRole("button", { name: "Implement" }));
+    await screen.findByText("New Worktree");
+    return screen.getByRole("dialog");
+  }
+
   async function implementLinearIssue(): Promise<void> {
     vi.mocked(api.fetchLinearIssues).mockResolvedValue(
       createLinearIssuesResponse({
@@ -2060,8 +2046,7 @@ describe("App create selection", () => {
     vi.mocked(api.createWorktree).mockResolvedValue(createdResult("web-1"));
     renderApp();
     await fireEvent.click(await screen.findByRole("button", { name: /^Linear \(1\) · webmux\b/ }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Implement" }));
-    await screen.findByText("New Worktree");
+    await implementIssue(await screen.findByRole("button", { name: /Webmux issue/ }));
   }
 
   it("leaves the issue text, branch and mode of an untouched Linear Implement to the server", async () => {
@@ -2119,10 +2104,8 @@ describe("App create selection", () => {
       return panel;
     }
 
-    async function implement(panel: HTMLElement): Promise<HTMLElement> {
-      await fireEvent.click(await within(panel).findByRole("button", { name: "Implement" }));
-      await screen.findByText("New Worktree");
-      return screen.getByRole("dialog");
+    async function implementJiraIssue(panel: HTMLElement): Promise<HTMLElement> {
+      return implementIssue(await within(panel).findByRole("button", { name: /Fix login/ }));
     }
 
     it("shows no panel in a project where Jira is disabled", async () => {
@@ -2152,7 +2135,7 @@ describe("App create selection", () => {
       vi.mocked(api.createWorktree).mockResolvedValue(createdResult(LOGIN.branchName));
 
       renderApp();
-      const dialog = within(await implement(await openPanel(/^Jira \(1\) · webmux\b/)));
+      const dialog = within(await implementJiraIssue(await openPanel(/^Jira \(1\) · webmux\b/)));
       expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("");
       expect(dialog.getByLabelText(/Branch name/i)).toHaveAttribute("placeholder", "ENG-123-fix-login");
       await fireEvent.click(dialog.getByRole("button", { name: "Create" }));
@@ -2174,7 +2157,7 @@ describe("App create selection", () => {
       renderApp();
       await screen.findByTitle("main");
       await chooseProject("docs");
-      const dialog = within(await implement(await openPanel(/^Jira \(1\) · docs\b/)));
+      const dialog = within(await implementJiraIssue(await openPanel(/^Jira \(1\) · docs\b/)));
       const target = (): string | undefined =>
         dialog
           .getByText(/^Starts in/)
@@ -2202,7 +2185,7 @@ describe("App create selection", () => {
       expect(api.createWorktree).not.toHaveBeenCalled();
     });
 
-    it("tells a Jira ticket from a Linear issue with the same key, from the list or the details", async () => {
+    it("tells a Jira ticket from a Linear issue with the same key", async () => {
       vi.mocked(fetchJiraIssues).mockResolvedValue(ready(LOGIN));
       vi.mocked(api.fetchLinearIssues).mockResolvedValue(
         createLinearIssuesResponse({ issues: [createLinearIssue("ENG-123", "Write the changelog")] }),
@@ -2224,7 +2207,7 @@ describe("App create selection", () => {
       expect(lastBody()).toMatchObject({ fromJira: { issueKey: "ENG-123" } });
       expect(lastBody()).not.toHaveProperty("fromLinear");
 
-      const dialog = await implement(linear);
+      const dialog = await implementIssue(within(linear).getByRole("button", { name: /Write the changelog/ }));
       expect(within(dialog).queryByText(/Starts in/)).not.toBeInTheDocument();
       await fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
@@ -2244,12 +2227,12 @@ describe("App create selection", () => {
 
       renderApp();
       const panel = await openPanel(/^Jira \(1\) · webmux\b/);
-      await implement(panel);
+      await implementJiraIssue(panel);
       await fireEvent.click(screen.getByRole("button", { name: "Create" }));
       expect(await screen.findByText(`Failed to create: ${message}`)).toBeInTheDocument();
       await fireEvent.click(await within(panel).findByRole("button", { name: "Check again" }));
 
-      await implement(panel);
+      await implementJiraIssue(panel);
       await fireEvent.click(screen.getByRole("button", { name: "Create" }));
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
       expect(vi.mocked(api.createWorktree).mock.calls[1]?.[0]?.body).toMatchObject({
