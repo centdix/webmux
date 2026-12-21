@@ -18,6 +18,7 @@ import { createWebmuxRuntime } from "./runtime";
 import { createServerState, trackSocket, untrackSocket, type ServerState } from "./server-state";
 import { buildNoProjectsMessage } from "./services/no-projects-message";
 import { ProjectManager, type ProjectLoopController } from "./services/project-manager";
+import { startSessionSnapshotLoop } from "./services/session-restore-service";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import type { WsData } from "./sockets/protocol";
 
@@ -134,6 +135,7 @@ const manager = new ProjectManager({
       portRegistrationService: state.portRegistrationService,
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,
+      sessionSnapshots: state.sessionSnapshots,
       acpAdapters,
     });
     state.apps.set(project.prefix, app);
@@ -181,6 +183,8 @@ startSerializedInterval(
     }),
   15_000,
 );
+// Projects join once their startup restore settles; never in isolated dev (see project-background-service).
+startSessionSnapshotLoop(state.sessionSnapshots);
 
 // Self-register so the CLI (host and sandbox containers) can discover this
 // server's port.

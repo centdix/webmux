@@ -65,6 +65,7 @@ describe("a worktree in chat mode has one writer", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      sessionSnapshots: { register: () => () => {} },
       acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
     });
     // Real worktrees with their meta: the routes reconcile the runtime with git first.
