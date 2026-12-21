@@ -24,9 +24,7 @@
   let expanded = $state(untrack(() => defaultExpanded));
   let config = $derived(configs.get(project));
   let savingAgent = $state(false);
-  let pendingAgent = $state<AgentId | null>(null);
   let agentError = $state<string | null>(null);
-  let defaultAgent = $derived(pendingAgent ?? config?.defaultAgentId);
 
   type ToggleKey = "autoCreate" | "autoRemove";
   /** Toggles being saved, at the value they are being saved to. */
@@ -60,8 +58,13 @@
       });
   }
 
+  async function handleDefaultAgentChange(event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
+    const select = event.currentTarget;
+    await saveDefaultAgent(select.value);
+    select.value = configs.get(project)?.defaultAgentId ?? "";
+  }
+
   async function saveDefaultAgent(agent: AgentId | null): Promise<void> {
-    pendingAgent = agent;
     savingAgent = true;
     agentError = null;
     try {
@@ -71,7 +74,6 @@
       agentError = errorMessage(err);
     } finally {
       savingAgent = false;
-      pendingAgent = null;
     }
   }
 
@@ -117,12 +119,8 @@
             id={`${bodyId}-agent`}
             class="rounded-md border border-edge bg-surface text-primary text-[13px] px-2 py-1"
             disabled={!config || savingAgent}
-            bind:value={
-              () => defaultAgent,
-              (agent) => {
-                if (agent !== undefined) void saveDefaultAgent(agent);
-              }
-            }
+            value={config?.defaultAgentId}
+            onchange={handleDefaultAgentChange}
           >
             {#each config?.agents ?? [] as agent (agent.id)}
               <option value={agent.id}>{agent.label}</option>

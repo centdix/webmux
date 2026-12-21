@@ -213,6 +213,7 @@ describe("SettingsDialog", () => {
     const project = within(section("webmux"));
     const select = project.getByRole("combobox", { name: "Default agent" });
     await waitFor(() => expect(select).toHaveValue("claude"));
+    expect(webmuxApi.updateDefaultAgent).not.toHaveBeenCalled();
 
     await fireEvent.change(select, { target: { value: "gemini" } });
     expect(webmuxApi.updateDefaultAgent).toHaveBeenLastCalledWith({ body: { agent: "gemini" } });
