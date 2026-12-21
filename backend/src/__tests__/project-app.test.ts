@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,11 +62,12 @@ describe("createProjectApp", () => {
 
   it("mounts a handler for every project API path, with the contract's method", async () => {
     const { routes } = await makeApp();
+    // Declared before its handler (docs/jira-cloud-plan.md, step 3). Once mounted it fails here: empty the list then.
+    const notMountedYet: string[] = [projectApiPaths.fetchJiraIssues];
 
-    for (const path of Object.values(projectApiPaths)) {
-      expect(routes[path], path).toBeDefined();
-    }
+    expect(notMountedYet).toEqual(Object.values(projectApiPaths).filter((path) => routes[path] === undefined));
     for (const { method, path } of Object.values(projectContract)) {
+      if (notMountedYet.includes(path)) continue;
       const entry = routes[path];
       expect(typeof entry === "object" && typeof entry[method], `${method} ${path}`).toBe("function");
     }
@@ -89,6 +90,37 @@ describe("createProjectApp", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ label: "app", port: expect.any(Number) });
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it("creates no worktree from a Jira ticket it cannot read, or from two tickets at once", async () => {
+    const { runtime, routes } = await makeApp();
+    const createWorktrees = spyOn(runtime.lifecycleService, "createWorktrees").mockResolvedValue({
+      worktrees: [{ worktreeId: "wt-new", branch: "plain" }],
+    });
+    const server = Bun.serve<WsData>({ port: 0, routes, fetch: () => new Response("not found", { status: 404 }) });
+    try {
+      const create = (body: Record<string, unknown>): Promise<Response> =>
+        fetch(`http://localhost:${server.port}/worktrees`, { method: "POST", body: JSON.stringify(body) });
+      const fromJira = { issueKey: "WEB2-45" };
+
+      const unsupported = await create({ branch: "plain", fromJira });
+      expect(unsupported.status).toBe(503);
+      expect(await unsupported.json()).toEqual({
+        error: "Creating a worktree from a Jira ticket is not supported yet",
+      });
+
+      const conflicting = await create({ fromJira, fromLinear: { issueId: "ENG-123" } });
+      expect(conflicting.status).toBe(400);
+      expect(await conflicting.json()).toEqual({
+        error: "Invalid request body: fromJira: Cannot be combined with fromLinear",
+      });
+      expect(createWorktrees).not.toHaveBeenCalled();
+
+      expect((await create({ branch: "plain" })).status).toBe(201);
+      expect(createWorktrees).toHaveBeenCalledTimes(1);
     } finally {
       await server.stop(true);
     }

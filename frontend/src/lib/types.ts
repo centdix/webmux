@@ -3,6 +3,7 @@ import type {
   AgentMode,
   AppNotification,
   IdeKind,
+  LinkedJiraIssue,
   LinkedLinearIssue,
   PendingWorktreeCreation,
   PrEntry,
@@ -57,14 +58,20 @@ export type {
   CreateWorktreeRequest,
   CreateWorktreeResponse,
   TmuxTarget,
+  JiraIssue,
+  JiraIssueAvailability,
+  JiraIssueStatus,
+  JiraIssuesResponse,
   LinearIssue,
   LinearIssueAvailability,
   LinearIssueLabel,
   LinearIssueState,
   LinearIssuesResponse,
+  LinkedJiraIssue,
   LinkedLinearIssue,
   LinkedRepoInfo,
   NotificationDismissal,
+  FromJiraInput,
   FromLinearInput,
   IdeKind,
   PrComment,
@@ -218,6 +225,7 @@ export interface WorktreeInfo extends WorktreeRef {
   paneCount: number;
   prs: PrEntry[];
   linearIssue: LinkedLinearIssue | null;
+  jiraIssue: LinkedJiraIssue | null;
   creating: boolean;
   creationPhase: WorktreeCreationPhase | null;
   tabs: WorktreeTab[];

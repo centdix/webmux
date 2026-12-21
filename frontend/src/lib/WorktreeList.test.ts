@@ -37,6 +37,7 @@ function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
         type: "started",
       },
     },
+    jiraIssue: null,
     creating: false,
     creationPhase: null,
     tabs: [],

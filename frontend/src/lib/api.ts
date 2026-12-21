@@ -28,6 +28,7 @@ import type {
   FileUploadResult,
   GlobalSettings,
   InitialProject,
+  JiraIssuesResponse,
   NotificationDismissal,
   ProjectSummary,
   ProjectWorktreeList,
@@ -102,6 +103,7 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
     paneCount: snapshot.paneCount,
     prs: snapshot.prs,
     linearIssue: snapshot.linearIssue,
+    jiraIssue: snapshot.jiraIssue ?? null,
     creating: snapshot.creation !== null,
     creationPhase: snapshot.creation?.phase ?? null,
     tabs: snapshot.tabs,
@@ -169,6 +171,11 @@ export async function fetchAllProjectWorktrees(focus?: string): Promise<ProjectW
     pendingCreations: project.pendingCreations.map((pending) => ({ ...pending, project: project.prefix })),
     error: project.error,
   }));
+}
+
+/** The server account's open Jira tickets, from every Jira project. `project` only decides whether Jira is enabled. */
+export function fetchJiraIssues(project: string): Promise<JiraIssuesResponse> {
+  return projectApi(project).fetchJiraIssues();
 }
 
 export async function setWorktreeLabel(

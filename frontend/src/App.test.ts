@@ -317,6 +317,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     paneCount: 1,
     prs: [],
     linearIssue: null,
+    jiraIssue: null,
     creating: false,
     creationPhase: null,
     tabs: [],

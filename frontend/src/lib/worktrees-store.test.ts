@@ -31,6 +31,7 @@ function worktree(project: string, branch: string, overrides: Partial<WorktreeIn
     paneCount: 0,
     prs: [],
     linearIssue: null,
+    jiraIssue: null,
     creating: false,
     creationPhase: null,
     tabs: [],

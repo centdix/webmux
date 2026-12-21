@@ -1,4 +1,4 @@
-import type { AgentMode } from "@webmux/api-contract";
+import type { AgentMode, LinkedJiraIssue } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "./config";
 
 export const WORKTREE_META_SCHEMA_VERSION = 1;
@@ -309,6 +309,7 @@ export interface WorktreeSnapshot {
   services: ServiceRuntimeState[];
   prs: PrEntry[];
   linearIssue: LinkedLinearIssue | null;
+  jiraIssue?: LinkedJiraIssue | null;
   creation: WorktreeCreationSnapshot | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;

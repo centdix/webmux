@@ -104,6 +104,8 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     if (!parsed.ok) return parsed.response;
 
     const body = parsed.data;
+    // Nothing reads the ticket yet, and a worktree without it would look like it worked.
+    if (body.fromJira) return errorResponse("Creating a worktree from a Jira ticket is not supported yet", 503);
     const { profile, agent, agents, mode } = body;
     const envOverrides = body.envOverrides && Object.keys(body.envOverrides).length > 0 ? body.envOverrides : undefined;
     const baseBranch = trimmedOrUndefined(body.baseBranch);
