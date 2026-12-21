@@ -349,11 +349,12 @@ webmux port rm web               # release it
 
 ### Artifacts
 
-Register a file (a plan, report or generated document) to show it in the dashboard's artifacts menu:
+Register a file (a plan, report, screenshot, or other generated file) to show it in the dashboard's artifacts menu:
 
 ```bash
 webmux artifact add plan.md                 # register a file, print its id and viewer link
 webmux artifact add plan.md --title "Plan"  # same, with a custom title
+webmux artifact add screenshot.png          # preview PNG, JPEG, WebP, or GIF (up to 5 MiB)
 webmux artifact ls                          # list this worktree's artifacts
 webmux artifact rm <id|path>                # unregister it (never deletes the file)
 ```

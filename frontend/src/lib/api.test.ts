@@ -533,6 +533,21 @@ describe("worktree artifacts", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/projects/webmux/worktrees/wt_1/artifacts/plan/content");
   });
 
+  it("reads image content as a blob without decoding its bytes as text", async () => {
+    const bytes = Uint8Array.of(137, 80, 78, 71);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(bytes, { headers: { "Content-Type": "image/png", "X-Artifact-Mtime": "42" } })),
+    );
+    const api = await loadApi();
+
+    const { content, mtimeMs } = await api.fetchWorktreeArtifactContent("webmux", "wt_1", "screenshot");
+    expect(mtimeMs).toBe(42);
+    if (typeof content === "string") throw new Error("Expected a blob");
+    expect(content.type).toBe("image/png");
+    expect(new Uint8Array(await content.arrayBuffer())).toEqual(bytes);
+  });
+
   it("surfaces the server error when the content cannot be read", async () => {
     vi.stubGlobal(
       "fetch",
