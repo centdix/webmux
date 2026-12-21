@@ -2146,7 +2146,7 @@ describe("App create selection", () => {
       expect(panel.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     });
 
-    it("leaves the ticket text and branch of an untouched Implement to the server", async () => {
+    it("lets the server resolve the ticket, branch and default agent for an untouched Implement", async () => {
       vi.mocked(fetchJiraIssues).mockResolvedValue(ready({ ...LOGIN, description: "Clear the cookie" }));
       vi.mocked(api.createWorktree).mockResolvedValue(createdResult(LOGIN.branchName));
 
@@ -2160,7 +2160,6 @@ describe("App create selection", () => {
       expect(vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body).toEqual({
         fromJira: { issueKey: "ENG-123" },
         profile: "default",
-        agents: ["claude"],
         worktreeId: expect.any(String),
       });
     });
