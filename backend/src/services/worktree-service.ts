@@ -238,7 +238,7 @@ export async function createManagedWorktree(
     if (deps.tmux) {
       sessionLayoutPlan = sessionLayoutPlan ?? opts.sessionLayoutPlanBuilder?.(initialized);
       if (sessionLayoutPlan) {
-        await ensureSessionLayout(deps.tmux, sessionLayoutPlan);
+        await ensureSessionLayout(deps.tmux, sessionLayoutPlan, initialized.paths.webmuxDir);
       }
     }
 

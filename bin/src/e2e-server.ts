@@ -35,6 +35,7 @@ export interface TmuxPane {
 
 export interface E2eServer {
   port: number;
+  repo: string;
   /** Runs in the first repository unless `cwd` names another one. */
   cli(args: string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }>;
   /** Runs a CLI command with `--json` and fails when the command does. */
@@ -139,7 +140,13 @@ export async function startE2eServer(
     );
 
     const port = await freePort();
-    const baseEnv = { ...env, HOME: join(root, "home"), WEBMUX_DEV_ISOLATED: "1", WEBMUX_DEV_STATE_SCOPE: repo };
+    const baseEnv = {
+      ...env,
+      HOME: join(root, "home"),
+      SHELL: "/bin/bash",
+      WEBMUX_DEV_ISOLATED: "1",
+      WEBMUX_DEV_STATE_SCOPE: repo,
+    };
 
     // PATH is extended inside the isolated env, after the wrapper put its tmux shim first, and the server
     // refuses to start unless `tmux` resolves to that shim.
@@ -191,6 +198,7 @@ export async function startE2eServer(
 
     return {
       port,
+      repo,
       cli,
       cliJson: async (args) => {
         const result = await cli([...args, "--json"]);

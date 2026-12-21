@@ -8,6 +8,7 @@ import { REAL_TMUX, startE2eServer, waitFor, writeExecutable, type E2eServer } f
 const BRANCH = "e2e-chat";
 
 let e2e: E2eServer;
+let promptPath: string;
 
 /** The labels of the panes of the worktree's window, left to right; null when it has no window. */
 function worktreeWindowLabels(): string[] | null {
@@ -36,11 +37,19 @@ function fakeTuiRunning(agent = "claude"): boolean {
 
 describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolated tmux)", () => {
   beforeAll(async () => {
-    e2e = await startE2eServer("mode", async ({ binDir }) => {
-      // The TUI the server launches in terminal mode: it only has to keep running.
+    e2e = await startE2eServer("mode", async ({ binDir, dataDir }) => {
+      promptPath = join(dataDir, "terminal-prompt");
       await writeExecutable(
         join(binDir, "claude"),
-        '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }\nexec -a fake-claude-marker sleep 600\n',
+        [
+          "#!/usr/bin/env bash",
+          '[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }',
+          'while [ "$#" -gt 0 ]; do',
+          `  if [ "$1" = "--" ]; then printf "%s" "$2" > "${promptPath}.tmp"; mv "${promptPath}.tmp" "${promptPath}"; break; fi`,
+          "  shift",
+          "done",
+          "exec -a fake-claude-marker sleep 600",
+        ].join("\n"),
       );
       await writeExecutable(
         join(binDir, "opencode"),
@@ -116,6 +125,22 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     await waitFor(() => fakeTuiRunning("opencode"), "the opencode TUI to start");
     expect(await e2e.cliJson(["mode", branch, "chat"])).toMatchObject({ mode: "chat", changed: true });
     expect(fakeTuiRunning("opencode")).toBe(false);
+  }, 60_000);
+
+  it("passes a long initial prompt as the terminal agent's user prompt", async () => {
+    const branch = "e2e-long-prompt";
+    const prompt =
+      "Jira ticket ENG-123\n\n" + "Details: café, 'quotes', and $(literal shell syntax)\n".repeat(400) + "End.";
+    expect(Buffer.byteLength(prompt)).toBeGreaterThan(16_000);
+    const added = await e2e.cli(["add", branch, "--mode", "terminal", "--prompt", prompt, "--no-focus", "--json"]);
+    expect(added.code, added.stdout + added.stderr).toBe(0);
+    expect(JSON.parse(added.stdout)).toMatchObject({ worktrees: [{ branch, agentMode: "terminal", mux: true }] });
+    const captured = Bun.file(promptPath);
+    await waitFor(() => captured.exists(), "the terminal agent to receive its initial user prompt");
+    expect(await captured.text()).toBe(prompt);
+    const launchFiles = new Bun.Glob(".git/worktrees/*/webmux/agent-launch-*.sh");
+    expect([...launchFiles.scanSync({ cwd: e2e.repo, dot: true })]).toEqual([]);
+    expect((await e2e.cli(["close", branch])).code).toBe(0);
   }, 60_000);
 
   it("starts a worktree added without --mode in terminal, and in chat once chat is the global default", async () => {
