@@ -1,6 +1,6 @@
 import { JiraIssueKeySchema, JiraIssueStatusSchema, type JiraIssue } from "@webmux/api-contract";
 import { z } from "zod";
-import { adfToMarkdown } from "../lib/adf-markdown";
+import { descriptionToMarkdown, type MarkdownReader } from "../lib/adf-markdown";
 import { log } from "../lib/log";
 import { runWithTimeout, type ProcessResult } from "../lib/process";
 
@@ -33,8 +33,10 @@ export type JiraWorkItem = Pick<JiraIssue, "key" | "title" | "status" | "priorit
 
 export interface JiraClient {
   readAccount(): Promise<JiraLookup<JiraAccount>>;
-  /** The account's open tickets in every Jira project, most recently updated first. */
+  /** The account's open tickets in every Jira project, most recently updated first. Their descriptions are escaped for
+   *  a Markdown renderer. */
   searchAssigned(): Promise<JiraLookup<JiraWorkItem[]>>;
+  /** One ticket, with its description as an agent reads it. */
   fetchWorkItem(key: string): Promise<JiraLookup<JiraWorkItem>>;
 }
 
@@ -83,34 +85,36 @@ function plainText(text: string): string {
     .replace(/(?!\n)\p{Cc}/gu, "");
 }
 
-const WorkItemSchema = z
-  .object({
-    key: JiraIssueKeySchema,
-    fields: z.object({
-      summary: z.string(),
-      status: z.object({
-        name: z.string(),
-        statusCategory: z.object({ key: JiraIssueStatusSchema.shape.category.catch("new") }).nullish(),
-      }),
-      priority: z.object({ name: z.string() }).nullish(),
-      /** A rich text document, or plain text. */
-      description: z.unknown(),
+const RawWorkItemSchema = z.object({
+  key: JiraIssueKeySchema,
+  fields: z.object({
+    summary: z.string(),
+    status: z.object({
+      name: z.string(),
+      statusCategory: z.object({ key: JiraIssueStatusSchema.shape.category.catch("new") }).nullish(),
     }),
-  })
-  .transform(({ key, fields: { summary, status, priority, description } }): JiraWorkItem => {
-    const markdown = typeof description === "string" ? description : adfToMarkdown(description);
-    return {
-      key,
-      title: plainText(summary).replace(/\s+/g, " ").trim(),
-      status: { name: status.name, category: status.statusCategory?.key ?? "new" },
-      priority: priority?.name ?? null,
-      description: plainText(markdown).trim() || null,
-    };
-  });
+    priority: z.object({ name: z.string() }).nullish(),
+    /** A rich text document, or plain text. */
+    description: z.unknown(),
+  }),
+});
+
+function workItemSchema(reader: MarkdownReader) {
+  return RawWorkItemSchema.transform(({ key, fields: { summary, status, priority, description } }): JiraWorkItem => ({
+    key,
+    title: summary.replace(/\s+/g, " ").trim(),
+    status: { name: status.name, category: status.statusCategory?.key ?? "new" },
+    priority: priority?.name ?? null,
+    description: descriptionToMarkdown(description, reader) || null,
+  }));
+}
 
 function parseOutput<T>(stdout: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>): JiraLookup<T> {
   try {
-    return { ok: true, data: schema.parse(JSON.parse(stdout)) };
+    const output: unknown = JSON.parse(stdout, (_key, value: unknown) =>
+      typeof value === "string" ? plainText(value) : value,
+    );
+    return { ok: true, data: schema.parse(output) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log.warn(`[jira] unexpected acli output: ${reason.replace(/\s+/g, " ").slice(0, 300)}`);
@@ -134,7 +138,7 @@ export class AcliJiraClient implements JiraClient {
       ["workitem", "search", "--jql", ASSIGNED_JQL, "--fields", FIELDS, "--paginate", "--json"],
       (message) => failed(`Jira search failed: ${message}`),
     );
-    return found.ok ? parseOutput(found.data, z.array(WorkItemSchema)) : found;
+    return found.ok ? parseOutput(found.data, z.array(workItemSchema("renderer"))) : found;
   }
 
   async fetchWorkItem(key: string): Promise<JiraLookup<JiraWorkItem>> {
@@ -147,7 +151,7 @@ export class AcliJiraClient implements JiraClient {
           }
         : failed(`Jira ticket lookup failed: ${message}`),
     );
-    return viewed.ok ? parseOutput(viewed.data, WorkItemSchema) : viewed;
+    return viewed.ok ? parseOutput(viewed.data, workItemSchema("agent")) : viewed;
   }
 
   /** The output of an `acli jira` command. Only its exit code tells success: it can print notices to stderr then too. */

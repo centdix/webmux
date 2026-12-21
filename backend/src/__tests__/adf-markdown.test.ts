@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { adfToMarkdown } from "../lib/adf-markdown";
+import { descriptionToMarkdown } from "../lib/adf-markdown";
 import workItems from "./fixtures/jira/work-items.json";
 
 interface Node {
@@ -11,6 +11,9 @@ const doc = (...content: Node[]): Node => ({ type: "doc", version: 1, content })
 const text = (value: string, ...marks: Node[]): Node => ({ type: "text", text: value, marks });
 const block = (type: string, ...content: Node[]): Node => ({ type, content });
 const paragraph = (value: string): Node => block("paragraph", text(value));
+
+/** What an agent reads. `jira-description.test.ts` in the frontend covers what the dashboard shows. */
+const adfToMarkdown = (description: unknown): string => descriptionToMarkdown(description, "agent");
 
 describe("adfToMarkdown", () => {
   it("keeps the links, lists and code of a ticket", () => {
@@ -29,6 +32,14 @@ describe("adfToMarkdown", () => {
         "```",
       ].join("\n"),
     );
+  });
+
+  it("leaves typed text as it is", () => {
+    const typed = "GET /users/<id> returns Promise<User>: see __init__\n- C:\\*.txt";
+    expect(adfToMarkdown(doc(block("paragraph", text(typed), { type: "hardBreak" }, text("# done"))))).toBe(
+      `${typed}\n# done`,
+    );
+    expect(adfToMarkdown(typed)).toBe(typed);
   });
 
   it("indents what belongs to a list item", () => {
@@ -153,7 +164,7 @@ describe("adfToMarkdown", () => {
     ).toBe("Logs: [attachment: server.log] and [attachment: file]");
   });
 
-  it.each([[null], [undefined], [doc()], [doc(block("paragraph"))], ["text"], [{ type: "doc", content: "text" }]])(
+  it.each([[null], [undefined], [doc()], [doc(block("paragraph"))], [{ type: "doc", content: "text" }]])(
     "has nothing to show for %j",
     (document) => {
       expect(adfToMarkdown(document)).toBe("");

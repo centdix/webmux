@@ -77,10 +77,48 @@ describe("AcliJiraClient", () => {
           title: "Tabs and lines",
           status: { name: "Open", category: "new" },
           priority: null,
-          description: "if x:\n    return[31m",
+          description: "if x\\:<br>\u00a0\u00a0\u00a0\u00a0return\\[31m",
         },
       ],
     });
+    expect(await answering(exited({ stdout: JSON.stringify(items[1]) })).fetchWorkItem("ENG-2")).toMatchObject({
+      ok: true,
+      data: { title: "Tabs and lines", description: "if x:\n    return[31m" },
+    });
+  });
+
+  it("escapes typed text in the list, which is rendered, and not in a ticket, which an agent reads", async () => {
+    const client = new AcliJiraClient(createFakeAcliRunner().run);
+    const listed = await client.searchAssigned();
+    expect(listed.ok && listed.data.find((item) => item.key === "WEB2-7")?.description).toBe(
+      [
+        "GET \\/users\\/\\<id\\> returns Promise\\<User\\>\\, but the \\_\\_init\\_\\_ method needs a map\\.<br>Do not load \\<img src\\=https\\:\\/\\/example\\.com\\/map\\.png\\>",
+        "Compare <strong>price</strong> \\& \\*terms\\*\\.",
+      ].join("\n\n"),
+    );
+    expect(await client.fetchWorkItem("WEB2-7")).toMatchObject({
+      ok: true,
+      data: {
+        description: [
+          "GET /users/<id> returns Promise<User>, but the __init__ method needs a map.\nDo not load <img src=https://example.com/map.png>",
+          "Compare **price** & *terms*.",
+        ].join("\n\n"),
+      },
+    });
+  });
+
+  it("cleans control characters before it escapes", async () => {
+    const description = {
+      type: "doc",
+      content: ["a", "\u0001 \u0001 \u0001\tx"].map((text) => ({
+        type: "paragraph",
+        content: [{ type: "text", text }],
+      })),
+    };
+    const found = await answering(
+      exited({ stdout: JSON.stringify([workItem("ENG-1", { description })]) }),
+    ).searchAssigned();
+    expect(found.ok && found.data[0]?.description).toBe(`a\n\n${"\u00a0".repeat(6)}x`);
   });
 
   it("tells an empty search from output it cannot read", async () => {

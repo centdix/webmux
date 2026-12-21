@@ -54,7 +54,50 @@
         }
       },
       "priority": null,
-      "description": null,
+      "description": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "GET /users/<id> returns Promise<User>, but the __init__ method needs a map."
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "text",
+                "text": "Do not load <img src=https://example.com/map.png>"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Compare "
+              },
+              {
+                "type": "text",
+                "text": "price",
+                "marks": [
+                  {
+                    "type": "strong"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " & *terms*."
+              }
+            ]
+          }
+        ]
+      },
       "assignee": {
         "accountId": "712020:me",
         "accountType": "atlassian",

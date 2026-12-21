@@ -83,6 +83,37 @@ webmux service restart
 
 Your assigned issues appear in the dashboard once the service restarts.
 
+### Jira Cloud Integration
+
+See the open Jira tickets assigned to you, from every Jira project your account can access, and start an agent on one of them. webmux only reads from Jira: it never edits, moves or comments on a ticket.
+
+**From the dashboard.** The Jira section under the worktree list finds tickets by key or title. Click a ticket to read it, or **Implement** to start work. The dialog names the webmux project the work starts in: the one you had open, whatever Jira project the ticket is from. Leave the branch empty to get one like `ENG-123-fix-login`, or choose your own branch, agent and profile. The agent gets the ticket's key, link, title and description, followed by any instructions you add.
+
+**From the CLI.** Run this inside the repository to work in. It takes any ticket your account can see, assigned to you or not:
+
+```bash
+webmux add --from-jira ENG-123
+webmux add my-login-work --from-jira ENG-123 --prompt "Start with a failing test."
+```
+
+**Linked worktrees.** The top bar links a worktree to its ticket and shows the ticket's status, and the worktree search and `webmux list --search ENG-123` find it by ticket key. A worktree created from a ticket stays linked whatever its branch is called. Any other worktree is linked when its branch contains the key of an open ticket assigned to you, such as `feature/eng-123-fix`.
+
+**Setup.** webmux reads Jira through Atlassian's CLI, with the login of the user that runs webmux:
+
+1. Install [`acli`](https://developer.atlassian.com/cloud/acli/) on the machine that runs webmux, in a directory on the server's `PATH`.
+2. Sign in as the user that runs webmux: `acli jira auth login --web`.
+3. Enable Jira in each project's `.webmux.yaml`, or in `.webmux.local.yaml` to enable it only for you. It is off by default:
+
+   ```yaml
+   integrations:
+     jira:
+       enabled: true
+   ```
+
+4. Restart webmux: `webmux service restart`.
+
+If `acli` is missing or its login expires, the Jira section says what to run.
+
 ## Quick Start
 
 ```bash
@@ -151,6 +182,7 @@ Projects added with `webmux project add` are remembered in `~/.webmux/projects.j
 | **git**                   | Worktree management                    |
 | **gh**                    | PR and CI status (optional)            |
 | **docker**                | Sandbox profile only (optional)        |
+| **acli**                  | Jira Cloud tickets (optional)          |
 
 `webmux serve` and `webmux service install` check these at startup; see [Quick Start](#quick-start).
 
@@ -261,6 +293,7 @@ For fresh agents using a host profile, webmux automatically includes capture com
 | `integrations.github.autoRemoveOnMerge`   | boolean           | no                  | Automatically remove worktrees when their PR is merged (default: `false`)                                                                                         |
 | `integrations.github.linkedRepos[].repo`  | string            | yes                 | GitHub repo slug (e.g. `org/repo`)                                                                                                                                |
 | `integrations.github.linkedRepos[].alias` | string            | no                  | Short label for the UI                                                                                                                                            |
+| `integrations.jira.enabled`               | boolean           | no                  | Show your Jira Cloud tickets and create worktrees from them; needs `acli` (default: `false`)                                                                      |
 | `startupEnvs.<KEY>`                       | string or boolean | no                  | Extra env vars materialized into worktree runtime env                                                                                                             |
 | `auto_name.provider`                      | string            | yes                 | CLI used to name branches when the branch field is left empty: `claude` or `codex`. Without it, auto-naming is off                                                |
 | `auto_name.model`                         | string            | no                  | Model passed to the provider CLI (default: `claude-haiku-4-5-20251001` for `claude`, the CLI's default for `codex`)                                               |
@@ -330,7 +363,7 @@ When `auto_name` is enabled, `webmux` runs the provider's CLI (`claude -p` or `c
 The CLI drives the same server as the dashboard. `webmux help` lists the commands, `webmux help <command>` shows one command's options, and `webmux help --json` describes the whole CLI for scripts and agents.
 
 ```bash
-webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>, --mode chat|terminal; --focus/--no-focus)
+webmux add [<branch>] --prompt "…"      # create a worktree (--existing, --base, --profile, --agent (repeatable), --env, --from-linear <id>, --from-jira <key>, --mode chat|terminal; --focus/--no-focus)
 webmux list [--search x] [--all-projects]
 webmux show <worktree>                  # one worktree with its ports and artifacts
 webmux open <worktree> [--no-focus]     # --focus (default) switches tmux to the worktree

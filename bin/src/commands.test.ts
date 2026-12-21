@@ -58,6 +58,8 @@ describe("getCommandUsage", () => {
     expect(usage).toContain("  --no-focus               Stay in the current tmux window (default)");
     expect(usage).toContain("  --from-linear ID         Bootstrap from a Linear issue");
     expect(usage).toContain("\n                           context, plus the branch of any linked PR");
+    expect(usage).toContain("  --from-jira KEY          Start from a Jira ticket such as ENG-123");
+    expect(usage).toContain("[--from-linear <issue-id> | --from-jira <key>]");
     expect(usage).not.toContain("--branch");
   });
 });

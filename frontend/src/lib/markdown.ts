@@ -73,6 +73,13 @@ function renderBlock(tokens: Token[], links: string): string {
   return html;
 }
 
+/** The text of a Markdown document on one line. The parsed page is never shown, so it loads and runs nothing. */
+export function markdownToLine(source: string): string {
+  const { body } = new DOMParser().parseFromString(marked.parse(source, { gfm: true, async: false }), "text/html");
+  for (const lineBreak of body.querySelectorAll("br")) lineBreak.replaceWith(" ");
+  return (body.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 function newlines(text: string): number {
   let count = 0;
   for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) count++;

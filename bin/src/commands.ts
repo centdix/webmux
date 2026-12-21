@@ -208,7 +208,7 @@ export const COMMANDS = [
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
     usage: [
-      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--mode chat|terminal] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id>] [--focus | --no-focus]",
+      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--mode chat|terminal] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id> | --from-jira <key>] [--focus | --no-focus]",
     ],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
@@ -232,6 +232,14 @@ export const COMMANDS = [
         name: "from-linear",
         value: "ID",
         help: ["Bootstrap from a Linear issue — loads the issue body as", "context, plus the branch of any linked PR"],
+      },
+      {
+        name: "from-jira",
+        value: "KEY",
+        help: [
+          "Start from a Jira ticket such as ENG-123 — loads its title",
+          "and description as context, and names the branch after it",
+        ],
       },
       ...focusFlags(false, "the new worktree's tmux window"),
     ],
@@ -264,7 +272,11 @@ export const COMMANDS = [
       'The status of a chat-mode agent waiting for an approval or an answer is "waiting for approval".',
     ],
     flags: [
-      { name: "search", value: "<text>", help: "Filter worktrees by branch/profile/agent" },
+      {
+        name: "search",
+        value: "<text>",
+        help: "Filter worktrees by label/branch/base branch/profile/agent/Jira ticket key",
+      },
       {
         name: "all-projects",
         help: "List worktrees of every project the server serves, grouped by project (missing or broken registry entries are skipped by the server)",

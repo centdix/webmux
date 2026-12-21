@@ -173,6 +173,9 @@
     padding: 0.4em 0.75em;
     text-align: left;
   }
+  .markdown-prose :global(:is(th, td) > :last-child) {
+    margin-bottom: 0;
+  }
   .markdown-prose :global(th:first-child),
   .markdown-prose :global(td:first-child) {
     padding-left: 0;

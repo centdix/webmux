@@ -83,6 +83,7 @@ export class JiraService {
       : new Map();
   }
 
+  /** One ticket for an agent's prompt: unlike in the list, its description is not escaped. */
   async fetchIssue(key: string): Promise<JiraLookup<JiraIssue>> {
     // The account comes first: it names the site, and a lookup that fails signed out does not say why.
     const account = await this.client.readAccount();

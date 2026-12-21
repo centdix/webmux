@@ -4,8 +4,8 @@ import { projectApiBasePath, type ProjectWorktreeSnapshot } from "@webmux/api-co
 import { FAKE_JIRA_SITE, installFakeAcli, UNEXPECTED_CALL, type FakeAcli } from "../../backend/src/__tests__/fake-acli";
 import { REAL_TMUX, startE2eServer, waitFor, writeExecutable, type E2eServer } from "./e2e-server.ts";
 
-/** End to end: starting work from Jira tickets. `acli` is the fake one, and a fake `claude` records the prompt it was
- *  launched with. */
+/** End to end: starting work from Jira tickets, through the API as the dashboard does and with the CLI. `acli` is the
+ *  fake one, and a fake `claude` records the prompt it was launched with. */
 
 let e2e: E2eServer;
 let acli: FakeAcli;
@@ -37,9 +37,9 @@ async function launchedPrompt(branch: string): Promise<string> {
   return await file.text();
 }
 
-function projectFetch(path: string, init?: RequestInit): Promise<Response> {
-  // The project's prefix is the name of the repository's directory.
-  return fetch(`http://localhost:${e2e.port}${projectApiBasePath("repo")}${path}`, init);
+/** `project` is a prefix: the name of the repository's directory. */
+function projectFetch(path: string, init?: RequestInit, project = "repo"): Promise<Response> {
+  return fetch(`http://localhost:${e2e.port}${projectApiBasePath(project)}${path}`, init);
 }
 
 async function createWorktree(body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
@@ -47,8 +47,8 @@ async function createWorktree(body: Record<string, unknown>): Promise<{ status: 
   return { status: response.status, body: await response.json() };
 }
 
-async function worktrees(): Promise<ProjectWorktreeSnapshot[]> {
-  const response = await projectFetch("/worktrees");
+async function worktrees(project?: string): Promise<ProjectWorktreeSnapshot[]> {
+  const response = await projectFetch("/worktrees", undefined, project);
   return ((await response.json()) as { worktrees: ProjectWorktreeSnapshot[] }).worktrees;
 }
 
@@ -140,6 +140,70 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
     expect(await jiraIssueOf(request.branch)).toEqual({ key: "ENG-1234", url: browseUrl("ENG-1234"), status: null });
   }, 60_000);
 
+  it("starts the same ticket from the CLI in the repository it runs in, on the branch given", async () => {
+    const website = await e2e.addProject("website");
+    const instructions = "Only touch the login page.";
+
+    const { code, stdout, stderr } = await e2e.cli(
+      ["add", "my-login-work", "--from-jira", "eng-123", "--prompt", instructions, "--json"],
+      website,
+    );
+
+    expect({ code, progress: stderr.split("\n")[0] }).toEqual({
+      code: 0,
+      progress: "Resolving Jira ticket ENG-123...",
+    });
+    expect(JSON.parse(stdout)).toEqual({
+      worktrees: [
+        expect.objectContaining({
+          branch: "my-login-work",
+          jiraIssue: expect.objectContaining({ key: "ENG-123", url: browseUrl("ENG-123") }),
+        }),
+      ],
+    });
+    expect((await worktrees("website")).map((worktree) => worktree.branch)).toEqual(["my-login-work"]);
+    expect((await worktrees()).map((worktree) => worktree.branch)).not.toContain("my-login-work");
+    const prompt = await launchedPrompt("my-login-work");
+    expect(prompt).toContain("## Ticket: Fix login");
+    expect(prompt.split(instructions)).toHaveLength(2);
+    expect(prompt).toEndWith(`\n\n---\n\n${instructions}`);
+  }, 60_000);
+
+  it("reports a failed lookup from the CLI, and creates the worktree on a retry", async () => {
+    const before = (await worktrees()).map((worktree) => worktree.branch);
+
+    await acli.setState("failing");
+    const failed = await e2e.cli(["add", "--from-jira", "WEB2-7"]);
+    expect(failed).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: expect.stringContaining("error: Jira ticket lookup failed: failed to fetch work item details"),
+    });
+    await acli.setState("ready");
+    const unknown = await e2e.cli(["add", "--from-jira", "WEB2-999", "--json"]);
+    expect(unknown.code).toBe(3);
+    expect(JSON.parse(unknown.stdout)).toEqual({
+      error: { code: "not_found", message: expect.stringContaining("WEB2-999 does not exist") },
+    });
+    expect((await worktrees()).map((worktree) => worktree.branch)).toEqual(before);
+
+    const branch = "WEB2-7-pick-a-map-provider";
+    expect(await e2e.cli(["add", "--from-jira", "web2-7"])).toMatchObject({
+      code: 0,
+      stdout: `Created worktree ${branch}\n`,
+    });
+    // The agent reads what was typed in Jira, without escapes.
+    expect(await launchedPrompt(branch)).toEndWith(
+      "## Ticket: Pick a map provider\n\nGET /users/<id> returns Promise<User>, but the __init__ method needs a map.\nDo not load <img src=https://example.com/map.png>\n\nCompare **price** & *terms*.",
+    );
+  }, 60_000);
+
+  it("serves only the test repositories, not the project of the webmux pane the tests run in", async () => {
+    const response = await fetch(`http://localhost:${e2e.port}/api/projects`);
+    const { projects } = (await response.json()) as { projects: { prefix: string }[] };
+    expect(projects.map((project) => project.prefix).sort()).toEqual(["repo", "website"]);
+  });
+
   it("only makes the calls the fake acli knows", async () => {
     const calls = await acli.calls();
     expect(calls.length).toBeGreaterThan(0);
@@ -160,6 +224,11 @@ describe.skipIf(!REAL_TMUX)("Jira disabled end to end (real server and CLI, isol
     expect(await createWorktree({ fromJira: { issueKey: "ENG-123" } })).toEqual({
       status: 503,
       body: { error: expect.stringContaining("integrations.jira.enabled") },
+    });
+    expect(await e2e.cli(["add", "--from-jira", "ENG-123"])).toMatchObject({
+      code: 1,
+      stdout: "",
+      stderr: expect.stringContaining("integrations.jira.enabled"),
     });
     expect(await (await projectFetch("/jira/issues")).json()).toEqual({ availability: "disabled", issues: [] });
     expect((await worktrees()).map((worktree) => [worktree.branch, worktree.jiraIssue])).toEqual([

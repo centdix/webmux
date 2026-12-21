@@ -6,6 +6,8 @@ import type {
   TmuxTarget,
   AppNotification,
   PendingCreationInfo,
+  JiraIssue,
+  JiraIssuesResponse,
   LinearIssue,
   LinearIssuesResponse,
   ProjectWorktreeList,
@@ -130,6 +132,7 @@ vi.mock("./lib/api", () => {
   return {
     projectApi: vi.fn(() => client),
     dismissNotification: vi.fn(),
+    fetchJiraIssues: vi.fn(),
     fetchWorktreeArtifacts: vi.fn(async () => []),
     fetchAllProjectWorktrees: vi.fn(async (): Promise<ProjectWorktreeList[]> => [
       {
@@ -158,6 +161,7 @@ import {
   addProject,
   dismissNotification,
   fetchAllProjectWorktrees,
+  fetchJiraIssues,
   fetchProjects,
   projectApi,
   refreshWorktreeAgentTerminal,
@@ -168,6 +172,7 @@ import {
   terminalSocketUrl,
 } from "./lib/api";
 import { DEFAULT_CONFIG_CREATED_TOAST } from "./lib/utils";
+import { createJiraIssue } from "./test-fixtures/jira";
 import { WorktreeSelection } from "./lib/worktree-selection.svelte";
 
 const PROJECT = "webmux";
@@ -492,6 +497,7 @@ describe("App create selection", () => {
     vi.mocked(api.fetchAvailableBranches).mockResolvedValue({ branches: [] });
     vi.mocked(api.fetchBaseBranches).mockResolvedValue({ branches: [] });
     vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse());
+    vi.mocked(fetchJiraIssues).mockResolvedValue({ availability: "disabled", issues: [] });
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
       uncommitted: "",
       uncommittedTruncated: false,
@@ -2073,6 +2079,162 @@ describe("App create selection", () => {
         branch: "custom/web-1",
         prompt: "Add tests",
       }),
+    });
+  });
+
+  describe("Jira", () => {
+    const LOGIN = createJiraIssue("ENG-123", "Fix login");
+
+    function ready(...issues: JiraIssue[]): JiraIssuesResponse {
+      return { availability: "ready", issues };
+    }
+
+    async function openPanel(header: RegExp): Promise<HTMLElement> {
+      const toggle = await screen.findByRole("button", { name: header });
+      await fireEvent.click(toggle);
+      const panel = toggle.parentElement;
+      if (!panel) throw new Error("The panel's header has no panel");
+      return panel;
+    }
+
+    async function implement(panel: HTMLElement): Promise<HTMLElement> {
+      await fireEvent.click(await within(panel).findByRole("button", { name: "Implement" }));
+      await screen.findByText("New Worktree");
+      return screen.getByRole("dialog");
+    }
+
+    it("shows no panel in a project where Jira is disabled", async () => {
+      renderApp();
+
+      await waitFor(() => expect(fetchJiraIssues).toHaveBeenCalledWith(PROJECT));
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Jira/ })).not.toBeInTheDocument());
+    });
+
+    it("shows a failed load as an error, and the tickets once a retry works", async () => {
+      vi.mocked(fetchJiraIssues)
+        .mockRejectedValueOnce(new Error("Jira search failed: failed to search work items"))
+        .mockResolvedValue(ready(LOGIN));
+
+      renderApp();
+      const panel = within(await openPanel(/^Jira \(failed\) · webmux\b/));
+      expect(panel.getByText("Jira search failed: failed to search work items")).toBeInTheDocument();
+      expect(panel.queryByText(/No open Jira tickets/)).not.toBeInTheDocument();
+      await fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+
+      expect(await panel.findByText("Fix login")).toBeInTheDocument();
+      expect(panel.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    });
+
+    it("leaves the ticket text and branch of an untouched Implement to the server", async () => {
+      vi.mocked(fetchJiraIssues).mockResolvedValue(ready({ ...LOGIN, description: "Clear the cookie" }));
+      vi.mocked(api.createWorktree).mockResolvedValue(createdResult(LOGIN.branchName));
+
+      renderApp();
+      const dialog = within(await implement(await openPanel(/^Jira \(1\) · webmux\b/)));
+      expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("");
+      expect(dialog.getByLabelText(/Branch name/i)).toHaveAttribute("placeholder", "ENG-123-fix-login");
+      await fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+      await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body).toEqual({
+        fromJira: { issueKey: "ENG-123" },
+        profile: "default",
+        agents: ["claude"],
+        worktreeId: expect.any(String),
+      });
+    });
+
+    it("creates in the project named in the dialog, even after a project switch, with the branch and instructions given", async () => {
+      useThreeProjects();
+      const docs = useDocsClient();
+      vi.mocked(fetchJiraIssues).mockResolvedValue(ready(LOGIN));
+      vi.mocked(docs.createWorktree).mockResolvedValue(createdResult("my-login-work"));
+
+      renderApp();
+      await screen.findByTitle("main");
+      await chooseProject("docs");
+      const dialog = within(await implement(await openPanel(/^Jira \(1\) · docs\b/)));
+      const target = (): string | undefined =>
+        dialog
+          .getByText(/^Starts in/)
+          .textContent?.replace(/\s+/g, " ")
+          .trim();
+      expect(target()).toBe("Starts in docs");
+
+      await fireEvent.input(dialog.getByLabelText(/Prompt/i), { target: { value: "Start with a failing test." } });
+      await chooseProject(PROJECT);
+      expect(await screen.findByRole("button", { name: /^Jira \(1\) · webmux\b/ })).toBeInTheDocument();
+      expect(target()).toBe("Starts in docs");
+      expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("Start with a failing test.");
+      await fireEvent.input(dialog.getByLabelText(/Branch name/i), { target: { value: "my-login-work" } });
+      await fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+
+      await waitFor(() => expect(docs.createWorktree).toHaveBeenCalledTimes(1));
+      expect(docs.createWorktree).toHaveBeenCalledWith({
+        body: expect.objectContaining({
+          fromJira: { issueKey: "ENG-123" },
+          mode: "new",
+          branch: "my-login-work",
+          prompt: "Start with a failing test.",
+        }),
+      });
+      expect(api.createWorktree).not.toHaveBeenCalled();
+    });
+
+    it("tells a Jira ticket from a Linear issue with the same key, from the list or the details", async () => {
+      vi.mocked(fetchJiraIssues).mockResolvedValue(ready(LOGIN));
+      vi.mocked(api.fetchLinearIssues).mockResolvedValue(
+        createLinearIssuesResponse({ issues: [createLinearIssue("ENG-123", "Write the changelog")] }),
+      );
+      vi.mocked(api.createWorktree).mockResolvedValue(createdResult("eng-123"));
+      const lastBody = () => vi.mocked(api.createWorktree).mock.calls.at(-1)?.[0]?.body;
+
+      renderApp();
+      const linear = await openPanel(/^Linear \(1\)/);
+      const jira = await openPanel(/^Jira \(1\)/);
+
+      await fireEvent.click(within(jira).getByText("Fix login"));
+      const details = within(screen.getByRole("dialog"));
+      expect(details.getByRole("link", { name: "ENG-123" })).toHaveAttribute("href", LOGIN.url);
+      await fireEvent.click(details.getByRole("button", { name: "Implement" }));
+      await screen.findByText("New Worktree");
+      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+      expect(lastBody()).toMatchObject({ fromJira: { issueKey: "ENG-123" } });
+      expect(lastBody()).not.toHaveProperty("fromLinear");
+
+      const dialog = await implement(linear);
+      expect(within(dialog).queryByText(/Starts in/)).not.toBeInTheDocument();
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+      await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
+      expect(lastBody()).toMatchObject({ fromLinear: { issueId: "ENG-123" } });
+      expect(lastBody()).not.toHaveProperty("fromJira");
+    });
+
+    it("shows the server's message when the lookup fails, asks Jira again, and creates on a retry", async () => {
+      const message = "The webmux server is not signed in to Jira. Run `acli jira auth login --web`, then try again.";
+      vi.mocked(fetchJiraIssues)
+        .mockResolvedValueOnce(ready(LOGIN))
+        .mockResolvedValueOnce({ availability: "unauthenticated", issues: [] })
+        .mockResolvedValue(ready(LOGIN));
+      vi.mocked(api.createWorktree)
+        .mockRejectedValueOnce(new Error(message))
+        .mockResolvedValue(createdResult(LOGIN.branchName));
+
+      renderApp();
+      const panel = await openPanel(/^Jira \(1\) · webmux\b/);
+      await implement(panel);
+      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      expect(await screen.findByText(`Failed to create: ${message}`)).toBeInTheDocument();
+      await fireEvent.click(await within(panel).findByRole("button", { name: "Check again" }));
+
+      await implement(panel);
+      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.createWorktree).mock.calls[1]?.[0]?.body).toMatchObject({
+        fromJira: { issueKey: "ENG-123" },
+      });
+      expect(fetchJiraIssues).toHaveBeenCalledTimes(3);
     });
   });
 

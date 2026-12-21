@@ -49,6 +49,52 @@ describe("ProjectCache", () => {
     expect(load).toHaveBeenCalledTimes(3);
   });
 
+  it("tells a failed load from a value, keeps the value loaded before it, and forgets the error once a retry works", async () => {
+    const load = vi
+      .fn<(project: string) => Promise<number>>()
+      .mockResolvedValueOnce(1)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(2);
+    const cache = new ProjectCache(load, { maxAgeMs: Infinity });
+
+    cache.ensure("alpha");
+    expect(cache.isLoading("alpha")).toBe(true);
+    await flush();
+    expect([cache.get("alpha"), cache.errorOf("alpha"), cache.isLoading("alpha")]).toEqual([1, null, false]);
+
+    cache.reload("alpha");
+    await flush();
+    expect([cache.get("alpha"), cache.errorOf("alpha"), cache.isLoading("alpha")]).toEqual([1, "boom", false]);
+    expect(cache.errorOf("beta")).toBeNull();
+
+    cache.reload("alpha");
+    expect([cache.errorOf("alpha"), cache.isLoading("alpha")]).toEqual(["boom", true]);
+    await flush();
+    expect([cache.get("alpha"), cache.errorOf("alpha"), cache.isLoading("alpha")]).toEqual([2, null, false]);
+  });
+
+  it("ignores the failure of a load that a newer one or a delete replaced", async () => {
+    const rejects: Array<(reason: Error) => void> = [];
+    const load = vi
+      .fn<(project: string) => Promise<string>>()
+      .mockImplementationOnce(() => new Promise((_, reject) => rejects.push(reject)))
+      .mockResolvedValueOnce("fresh")
+      .mockImplementationOnce(() => new Promise((_, reject) => rejects.push(reject)));
+    const cache = new ProjectCache(load, { maxAgeMs: Infinity });
+
+    cache.ensure("alpha");
+    cache.reload("alpha");
+    cache.ensure("beta");
+    cache.delete("beta");
+    await flush();
+    for (const reject of rejects) reject(new Error("late"));
+    await flush();
+
+    expect(cache.get("alpha")).toBe("fresh");
+    expect([cache.errorOf("alpha"), cache.errorOf("beta")]).toEqual([null, null]);
+    expect([cache.isLoading("alpha"), cache.isLoading("beta")]).toEqual([false, false]);
+  });
+
   it("keeps the newest load when an older one resolves after it", async () => {
     let resolveStale!: (value: string) => void;
     const load = vi
@@ -84,6 +130,7 @@ describe("ProjectCache", () => {
     await flush();
 
     expect(cache.get("alpha")).toEqual({ agents: 5 });
+    expect(cache.isLoading("alpha")).toBe(false);
   });
 
   it("reloads only the projects already loaded", async () => {

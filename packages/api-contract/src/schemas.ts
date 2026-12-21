@@ -358,7 +358,7 @@ export const JiraIssueSchema = LinkedJiraIssueSchema.extend({
   title: z.string(),
   projectKey: z.string(),
   priority: z.string().nullable(),
-  /** Markdown. */
+  /** Markdown to render: what was typed in Jira is escaped. */
   description: z.string().nullable(),
   /** Suggested branch for a new worktree. */
   branchName: z.string(),

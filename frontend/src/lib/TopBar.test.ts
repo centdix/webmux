@@ -253,6 +253,38 @@ describe("TopBar", () => {
     open.mockRestore();
   });
 
+  it("links to the Jira ticket and shows its status, unless the server does not know it", () => {
+    const url = "https://example.atlassian.net/browse/ENG-42";
+
+    renderTopBar("ENG-42-fix", {
+      jiraIssue: { key: "ENG-42", url, status: { name: "In Progress", category: "indeterminate" } },
+    });
+    const link = screen.getByRole("link", { name: "Jira ENG-42 In Progress" });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("title", "Open ENG-42 in Jira");
+    cleanup();
+
+    renderTopBar("my-fix", { jiraIssue: { key: "ENG-42", url, status: null } });
+    expect(screen.getByRole("link", { name: "Jira ENG-42" })).toHaveAttribute("href", url);
+  });
+
+  it("keeps a Linear issue and a Jira ticket with the same key apart", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const linearUrl = "https://linear.app/example/issue/ENG-42";
+    const jiraUrl = "https://example.atlassian.net/browse/ENG-42";
+
+    renderTopBar("eng-42-fix", {
+      linearIssue: { identifier: "ENG-42", url: linearUrl, state: { name: "Todo", color: "#e2e2e2", type: "backlog" } },
+      jiraIssue: { key: "ENG-42", url: jiraUrl, status: null },
+    });
+    expect(screen.getByRole("link", { name: "Jira ENG-42" })).toHaveAttribute("href", jiraUrl);
+    await fireEvent.click(screen.getByTitle("Worktree"));
+    await fireEvent.click(screen.getByRole("button", { name: "Open ENG-42 in Linear" }));
+
+    expect(open).toHaveBeenCalledWith(linearUrl, "_blank", "noopener,noreferrer");
+    open.mockRestore();
+  });
+
   it("runs close, archive and remove from the worktree menu", async () => {
     const onclose = vi.fn();
     const onarchive = vi.fn();
@@ -523,6 +555,7 @@ describe("TopBar", () => {
       agentMode: "chat",
       dirty: true,
       services: [{ name: "web", port: 3000, running: true }],
+      jiraIssue: { key: "ENG-9", url: "https://example.atlassian.net/browse/ENG-9", status: null },
       prs: [
         {
           repo: "",
@@ -558,6 +591,7 @@ describe("TopBar", () => {
     const controls = [
       screen.getByTitle("Uncommitted changes — open diff"),
       screen.getByTitle("Open PR #9").parentElement,
+      screen.getByTitle("Open ENG-9 in Jira"),
       screen.getByTitle("Services"),
       screen.getByTitle("Open in Cursor"),
       screen.getByTitle("Artifacts"),

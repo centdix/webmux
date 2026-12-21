@@ -3,6 +3,7 @@ import type {
   AgentMode,
   AppNotification,
   IdeKind,
+  LinearIssueLabel,
   LinkedJiraIssue,
   LinkedLinearIssue,
   PendingWorktreeCreation,
@@ -191,6 +192,25 @@ export interface ArtifactViewerProps {
   sshHost: string;
   ide: IdeKind;
   onclose: () => void;
+}
+
+/** A Linear issue or Jira ticket as the panels and dialogs show it. Both trackers can have an `ENG-123`: only
+ *  `provider` tells them apart. */
+export interface TrackerIssue {
+  provider: "linear" | "jira";
+  key: string;
+  url: string;
+  title: string;
+  /** Markdown for Jira. */
+  description: string | null;
+  /** Suggested branch for a new worktree. */
+  branchName: string;
+  status: { name: string; /** A CSS color. */ color: string };
+  priority: string | null;
+  /** The Linear team, then its project if any. */
+  scope: string[];
+  labels: LinearIssueLabel[];
+  dueDate: string | null;
 }
 
 /** Identity of a worktree across projects: its runtime id, which stays the
