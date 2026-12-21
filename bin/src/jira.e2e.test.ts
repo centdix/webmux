@@ -207,11 +207,11 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
     const branch = "jira-long-seed";
     const instructions = "Details: café, 'quotes', and $(literal shell syntax)\n".repeat(400) + "End.";
     expect(Buffer.byteLength(instructions)).toBeGreaterThan(16_000);
-    expect(await createWorktree({ branch, fromJira: { issueKey: "ENG-123" }, prompt: instructions })).toMatchObject({
-      status: 201,
-      body: { worktrees: [{ branch, agentMode: "terminal" }] },
-    });
+    expect(
+      await createWorktree({ branch, fromJira: { issueKey: "ENG-123" }, prompt: instructions, agentMode: "terminal" }),
+    ).toMatchObject({ status: 201, body: { worktrees: [{ branch }] } });
     const prompt = await launchedPrompt(branch);
+    expect((await worktrees()).find((tree) => tree.branch === branch)?.agentMode).toBe("terminal");
     expect(prompt).toStartWith(`This worktree is for Jira ticket **ENG-123** — ${browseUrl("ENG-123")}`);
     expect(prompt).toEndWith(`\n\n---\n\n${instructions}`);
   }, 60_000);
