@@ -14,9 +14,8 @@ const FIELDS = "key,summary,status,priority,description";
 
 export interface JiraLookupFailure {
   ok: false;
-  /** `missing_cli` and `unauthenticated` need setup on the server: the ticket list reports them as its availability.
-   *  `not_found` also covers a ticket the account may not see: Jira does not tell the two apart. */
-  reason: "missing_cli" | "unauthenticated" | "not_found" | "failed";
+  /** `missing_cli` and `unauthenticated` need setup on the server: the ticket list reports them as its availability. */
+  reason: "missing_cli" | "unauthenticated" | "failed";
   error: string;
 }
 
@@ -143,13 +142,7 @@ export class AcliJiraClient implements JiraClient {
 
   async fetchWorkItem(key: string): Promise<JiraLookup<JiraWorkItem>> {
     const viewed = await this.call(["workitem", "view", key, "--fields", FIELDS, "--json"], (message) =>
-      /does not exist/i.test(message)
-        ? {
-            ok: false,
-            reason: "not_found",
-            error: `Jira ticket ${key} does not exist, or the server's Jira account cannot see it`,
-          }
-        : failed(`Jira ticket lookup failed: ${message}`),
+      failed(`Jira ticket lookup failed: ${message}`),
     );
     return viewed.ok ? parseOutput(viewed.data, workItemSchema("agent")) : viewed;
   }

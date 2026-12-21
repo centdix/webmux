@@ -142,7 +142,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     let jiraIssue: JiraIssueLink | undefined;
     if (body.fromJira) {
       const seedResult = await buildSeedFromJira(
-        { integrationEnabled: config.integrations.jira.enabled, issueKey: body.fromJira.issueKey },
+        { integrationEnabled: ctx.config.integrations.jira.enabled, issueKey: body.fromJira.issueKey },
         ctx.jira,
       );
       if (!seedResult.ok) return errorResponse(seedResult.error, seedResult.status);

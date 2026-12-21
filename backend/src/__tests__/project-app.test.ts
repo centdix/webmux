@@ -216,15 +216,10 @@ describe("createProjectApp", () => {
       };
       const fromJira = { issueKey: "ENG-999" };
 
-      expect(await refusal({ branch: "plain", fromJira })).toEqual([
-        404,
-        "Jira ticket ENG-999 does not exist, or the server's Jira account cannot see it",
-      ]);
+      const lookupFailure = [502, "Couldn't load this Jira ticket. Check the key and your access, then try again."];
+      expect(await refusal({ branch: "plain", fromJira })).toEqual(lookupFailure);
       acli.state = "failing";
-      expect(await refusal({ fromJira })).toEqual([
-        502,
-        "Jira ticket lookup failed: failed to fetch work item details",
-      ]);
+      expect(await refusal({ fromJira })).toEqual(lookupFailure);
       acli.state = "signed-out";
       expect(await refusal({ fromJira })).toEqual([503, expect.stringContaining("acli jira auth login --web")]);
       expect(await refusal({ fromJira, fromLinear: { issueId: "ENG-123" } })).toEqual([
@@ -257,7 +252,13 @@ describe("createProjectApp", () => {
     const url = (key: string): string => `https://${FAKE_JIRA_SITE}/browse/${key}`;
     const upsert = (branch: string, key?: string): void => {
       const jiraIssue = key ? { key, url: url(key) } : null;
-      runtime.projectRuntime.upsertWorktree({ worktreeId: branch, branch, path: `/tmp/${branch}`, jiraIssue });
+      runtime.projectRuntime.upsertWorktree({
+        worktreeId: branch,
+        managed: true,
+        branch,
+        path: `/tmp/${branch}`,
+        jiraIssue,
+      });
     };
     upsert("feature/eng-123-fix");
     upsert("my-own-name", "WEB2-45");

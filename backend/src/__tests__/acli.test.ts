@@ -132,10 +132,17 @@ describe("AcliJiraClient", () => {
     });
   });
 
-  it("opens a ticket of someone else, and reports one that does not exist", async () => {
+  it("opens a ticket of someone else", async () => {
     const client = new AcliJiraClient(createFakeAcliRunner().run);
     expect(await client.fetchWorkItem("ENG-1234")).toMatchObject({ ok: true, data: { title: "Fix logout" } });
-    expect(await client.fetchWorkItem("ENG-999")).toMatchObject({ ok: false, reason: "not_found" });
+  });
+
+  it.each([
+    "Issue does not exist or you do not have permission to see it.",
+    "Le ticket n'existe pas ou vous n'êtes pas autorisé à la voir.",
+  ])("does not infer a status from acli's human-readable error: %s", async (message) => {
+    const client = answering(exited({ exitCode: 1, stderr: `✗ Error: ${message}\n` }));
+    expect(await client.fetchWorkItem("ENG-999")).toMatchObject({ ok: false, reason: "failed" });
   });
 
   it("separates what needs setup from a Jira failure", async () => {

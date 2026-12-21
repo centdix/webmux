@@ -37,12 +37,19 @@ describe("buildSeedFromJira", () => {
     });
   });
 
-  it.each([
-    ["missing_cli", 503],
-    ["unauthenticated", 503],
-    ["not_found", 404],
-    ["failed", 502],
-  ] as const)("answers a lookup that ends in %s with %d", async (reason, status) => {
-    expect(await build({ ok: false, reason, error: "why" })).toEqual({ ok: false, status, error: "why" });
+  it.each(["missing_cli", "unauthenticated"] as const)("preserves setup help for %s", async (reason) => {
+    expect(await build({ ok: false, reason, error: "setup help" })).toEqual({
+      ok: false,
+      status: 503,
+      error: "setup help",
+    });
+  });
+
+  it("reports a generic lookup failure without passing through acli's output", async () => {
+    expect(await build({ ok: false, reason: "failed", error: "internal error" })).toEqual({
+      ok: false,
+      status: 502,
+      error: "Couldn't load this Jira ticket. Check the key and your access, then try again.",
+    });
   });
 });

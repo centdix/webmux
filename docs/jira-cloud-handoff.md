@@ -4,13 +4,7 @@ For whoever continues the `jira-linear-integration` branch, on a machine with ac
 
 ## Where it stands
 
-Steps 1 to 4 of the plan are built, reviewed and committed: the backend, the dashboard and the CLI. **None of it has run against a signed-in `acli` yet.** Every test uses a fake `acli` with made-up tickets. The fake's argument checks and signed-out errors match the real `acli` 1.3.43. Its signed-in output is based on samples other projects published from versions 1.3.19 to 1.3.39.
-
-What is left, in order:
-
-1. [Check it against real Jira](#1-check-it-against-real-jira) and fix what differs.
-2. [Merge `main`](#2-merge-main), which now conflicts.
-3. [Lift the limit on long tickets](#3-lift-the-limit-on-long-tickets) in terminal mode.
+The backend, dashboard and CLI are implemented. Automated tests use made-up tickets. The signed-in smoke test checked the dashboard and CLI on Jira Cloud with `acli` 1.3.22, and direct read-only probes confirmed the response format with 1.3.43. The branch includes the `main` merge and the long-terminal-prompt fix from #265.
 
 ## Before you start
 
@@ -73,7 +67,7 @@ search | jq '[.[].key | select(test("^[A-Z][A-Z0-9]+-[0-9]+$") | not)] | length'
 
 Then check the errors:
 
-- **Unknown ticket.** `acli jira workitem view <a key that does not exist> --json` should say "does not exist". That wording is what gives a 404 instead of a 502.
+- **Missing or inaccessible ticket.** `acli` returns localized stderr and no structured status, even with `--json`. Webmux returns 502 with generic lookup help rather than guessing a 404 from the language.
 - **Expired login.** This is the least certain part. Webmux shows the sign-in help only when the error starts with `unauthorized`, which is what a signed-out `acli` says. Nobody has seen what an _expired_ login says. If it differs, the panel shows a general error instead. `acli jira auth logout` only reproduces the signed-out case, and it signs the user out, so ask them first.
 
 ### Try it in Webmux
@@ -108,25 +102,9 @@ Check that:
 - [ ] With `integrations.jira.enabled: false` and a restart, there is no Jira section and ordinary worktrees still work.
 - [ ] If Webmux runs as a service, it still finds `acli` and its login after `webmux service restart`.
 
-## 2. Merge `main`
+## Long terminal prompts
 
-`main` has two commits this branch does not: #185 and #262. They conflict in five files, always because both sides added something in the same place. Keep both sides:
-
-| File                                           | From `main`                                           | From this branch                    |
-| ---------------------------------------------- | ----------------------------------------------------- | ----------------------------------- |
-| `backend/src/project-context.ts`               | `sessionSnapshots` and its mention in the comment     | `jira`, and its mention too         |
-| `backend/src/server-state.ts`                  | `sessionSnapshots`, `BunTmuxGateway` import           | `jira`, `AcliJiraClient` import     |
-| `backend/src/server.ts`                        | `sessionSnapshots`                                    | `jira`                              |
-| `backend/src/__tests__/acp-one-writer.test.ts` | `sessionSnapshots`                                    | `jira`                              |
-| `backend/src/__tests__/project-app.test.ts`    | `sessionSnapshots`, `createAgentConfigChoices` import | `jira`, `type WebmuxRuntime` import |
-
-Run all the checks afterwards. #185 also changed how snapshots and branch data are refreshed, so confirm that worktrees still link to their tickets.
-
-## 3. Lift the limit on long tickets
-
-In terminal mode, a prompt above about 16,000 bytes cannot start a worktree. tmux answers `command too long`, the create fails with 422 and everything is rolled back. A long ticket reaches that limit, and so do a long Linear issue and a long `--prompt`.
-
-The prompt is written into the command itself (`promptSuffix` in `backend/src/agents/claude.ts`, and the same in the other agents). The likely fix is to read it from a file, as system prompts already are with `shellFileContents` in `backend/src/agents/shared.ts`. Make it a separate change, and start with a failing test.
+Oversized agent launch commands are staged in a private file under the worktree's Git metadata directory and removed as the shell opens them. tmux sees only the path; the agent still receives the full ticket and any additional instructions as its first user message.
 
 ## Smaller known gaps
 

@@ -122,7 +122,7 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
     await acli.setState("failing");
     expect(await createWorktree(request)).toEqual({
       status: 502,
-      body: { error: "Jira ticket lookup failed: failed to fetch work item details" },
+      body: { error: "Couldn't load this Jira ticket. Check the key and your access, then try again." },
     });
     await acli.setState("signed-out");
     expect(await createWorktree(request)).toMatchObject({ status: 503 });
@@ -171,20 +171,19 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
 
   it("reports a failed lookup from the CLI, and creates the worktree on a retry", async () => {
     const before = (await worktrees()).map((worktree) => worktree.branch);
+    const message = "Couldn't load this Jira ticket. Check the key and your access, then try again.";
 
     await acli.setState("failing");
     const failed = await e2e.cli(["add", "--from-jira", "WEB2-7"]);
     expect(failed).toEqual({
       code: 1,
       stdout: "",
-      stderr: expect.stringContaining("error: Jira ticket lookup failed: failed to fetch work item details"),
+      stderr: expect.stringContaining(`error: ${message}`),
     });
     await acli.setState("ready");
     const unknown = await e2e.cli(["add", "--from-jira", "WEB2-999", "--json"]);
-    expect(unknown.code).toBe(3);
-    expect(JSON.parse(unknown.stdout)).toEqual({
-      error: { code: "not_found", message: expect.stringContaining("WEB2-999 does not exist") },
-    });
+    expect(unknown.code).toBe(1);
+    expect(JSON.parse(unknown.stdout)).toEqual({ error: { code: "failed", message } });
     expect((await worktrees()).map((worktree) => worktree.branch)).toEqual(before);
 
     const branch = "WEB2-7-pick-a-map-provider";
@@ -203,6 +202,19 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
     const { projects } = (await response.json()) as { projects: { prefix: string }[] };
     expect(projects.map((project) => project.prefix).sort()).toEqual(["repo", "website"]);
   });
+
+  it("passes the complete Jira seed and long instructions to the terminal agent", async () => {
+    const branch = "jira-long-seed";
+    const instructions = "Details: café, 'quotes', and $(literal shell syntax)\n".repeat(400) + "End.";
+    expect(Buffer.byteLength(instructions)).toBeGreaterThan(16_000);
+    expect(await createWorktree({ branch, fromJira: { issueKey: "ENG-123" }, prompt: instructions })).toMatchObject({
+      status: 201,
+      body: { worktrees: [{ branch, agentMode: "terminal" }] },
+    });
+    const prompt = await launchedPrompt(branch);
+    expect(prompt).toStartWith(`This worktree is for Jira ticket **ENG-123** — ${browseUrl("ENG-123")}`);
+    expect(prompt).toEndWith(`\n\n---\n\n${instructions}`);
+  }, 60_000);
 
   it("only makes the calls the fake acli knows", async () => {
     const calls = await acli.calls();

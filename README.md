@@ -112,7 +112,7 @@ webmux add my-login-work --from-jira ENG-123 --prompt "Start with a failing test
 
 4. Restart webmux: `webmux service restart`.
 
-If `acli` is missing or its login expires, the Jira section says what to run.
+If `acli` is missing or asks you to sign in, the Jira section says what to run. If a ticket lookup fails, check the key and that the server's Jira account can open the ticket, then try again. `acli` doesn't provide a status code that distinguishes a missing or inaccessible ticket from other lookup failures.
 
 ## Quick Start
 
