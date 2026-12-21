@@ -233,7 +233,7 @@
 
 {#snippet commentButton(extraClass: string)}
   <Btn small variant="accent-outline" class={extraClass} onpointerdown={keepSelection} onclick={startComment}
-    >{reattachingId ? "Reattach here" : "+ Comment"}</Btn
+    >{reattachingId ? "Reattach here" : "Add comment"}</Btn
   >
 {/snippet}
 
