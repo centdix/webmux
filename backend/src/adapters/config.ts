@@ -9,6 +9,7 @@ import type {
   AutoPullConfig,
   GitHubIntegrationConfig,
   IdeKind,
+  JiraIntegrationConfig,
   LifecycleHooksConfig,
   LinearIntegrationConfig,
   LinkedRepoConfig,
@@ -32,6 +33,7 @@ interface LocalProjectConfigOverlay {
   profiles: Record<string, ProfileConfig>;
   lifecycleHooks: LifecycleHooksConfig;
   linear: Partial<LinearIntegrationConfig> | null;
+  jira: Partial<JiraIntegrationConfig> | null;
   github: Partial<GitHubIntegrationConfig> | null;
   autoPull: Partial<AutoPullConfig> | null;
   ide: IdeKind | null;
@@ -63,6 +65,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   integrations: {
     github: { linkedRepos: [], autoRemoveOnMerge: false },
     linear: { enabled: true, autoCreateWorktrees: false },
+    jira: { enabled: false },
   },
   lifecycleHooks: {},
   autoName: null,
@@ -352,6 +355,7 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
             : DEFAULT_CONFIG.integrations.github.autoRemoveOnMerge,
       },
       linear: parseLinearIntegration(parsed),
+      jira: { ...DEFAULT_CONFIG.integrations.jira, ...parseJiraIntegration(parsed) },
     },
     lifecycleHooks: parseLifecycleHooks(parsed.lifecycleHooks),
     autoName: parseAutoName(parsed.auto_name),
@@ -397,6 +401,13 @@ function parseLocalLinearOverlay(parsed: Record<string, unknown>): Partial<Linea
   return Object.keys(overlay).length > 0 ? overlay : null;
 }
 
+/** The Jira settings a config file sets; null when it sets none. */
+function parseJiraIntegration(parsed: Record<string, unknown>): Partial<JiraIntegrationConfig> | null {
+  if (!isRecord(parsed.integrations)) return null;
+  const jira = parsed.integrations.jira;
+  return isRecord(jira) && typeof jira.enabled === "boolean" ? { enabled: jira.enabled } : null;
+}
+
 function parseLocalGitHubOverlay(parsed: Record<string, unknown>): Partial<GitHubIntegrationConfig> | null {
   if (!isRecord(parsed.integrations)) return null;
   const github = parsed.integrations.github;
@@ -433,6 +444,7 @@ function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay 
     profiles: parseProfiles(parsed.profiles, false),
     lifecycleHooks: parseLifecycleHooks(parsed.lifecycleHooks),
     linear: parseLocalLinearOverlay(parsed),
+    jira: parseJiraIntegration(parsed),
     github: parseLocalGitHubOverlay(parsed),
     autoPull: parseLocalAutoPullOverlay(parsed),
     ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
@@ -502,11 +514,12 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
         }
       : projectConfig.workspace;
 
-  const hasIntegrationOverlay = localOverlay.linear || localOverlay.github;
+  const hasIntegrationOverlay = localOverlay.linear || localOverlay.jira || localOverlay.github;
   const integrations = hasIntegrationOverlay
     ? {
         ...projectConfig.integrations,
         ...(localOverlay.linear ? { linear: { ...projectConfig.integrations.linear, ...localOverlay.linear } } : {}),
+        ...(localOverlay.jira ? { jira: { ...projectConfig.integrations.jira, ...localOverlay.jira } } : {}),
         ...(localOverlay.github ? { github: { ...projectConfig.integrations.github, ...localOverlay.github } } : {}),
       }
     : projectConfig.integrations;

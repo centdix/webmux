@@ -247,6 +247,11 @@ integrations:
     # the authenticated Linear user is in multiple teams or when running webmux
     # in several projects on the same machine that share a Linear account.
     # watchTeams: [ENG, OPS]
+  jira:
+    # Show the Jira Cloud tickets assigned to you and start worktrees from them.
+    # Needs Atlassian's acli on the server, signed in as the user that runs
+    # webmux with \`acli jira auth login --web\`.
+    enabled: false
 
 # startupEnvs become runtime env vars for panes, agents, and hooks.
 startupEnvs:

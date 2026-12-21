@@ -80,6 +80,7 @@ import {
   WorktreePaneParamsSchema,
   NotificationIdParamsSchema,
   LinearIssuesResponseSchema,
+  JiraIssuesResponseSchema,
   ProjectsResponseSchema,
   AllProjectWorktreesQuerySchema,
   AllProjectWorktreesResponseSchema,
@@ -163,6 +164,7 @@ export const projectApiPaths = {
   fetchWorktreeDiff: "/worktrees/:id/diff",
   fetchLinearIssues: "/linear/issues",
   setLinearAutoCreate: "/linear/auto-create",
+  fetchJiraIssues: "/jira/issues",
   setAutoRemoveOnMerge: "/github/auto-remove-on-merge",
   pullMain: "/pull-main",
   fetchCiLogs: "/ci-logs/:runId",
@@ -630,6 +632,15 @@ export const projectContract = c.router(
       responses: {
         200: EnabledResponseSchema,
         ...commonErrorResponses,
+      },
+    },
+    fetchJiraIssues: {
+      method: "GET",
+      path: projectApiPaths.fetchJiraIssues,
+      responses: {
+        200: JiraIssuesResponseSchema,
+        500: ErrorResponseSchema,
+        502: ErrorResponseSchema,
       },
     },
     setAutoRemoveOnMerge: {

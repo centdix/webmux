@@ -1,4 +1,7 @@
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { quoteShell } from "../agents/shared";
 import type { PaneTemplate, PaneKind } from "../domain/config";
 import type { TmuxGateway } from "../adapters/tmux";
 import { createKeyedSerializer } from "../lib/async";
@@ -39,10 +42,6 @@ export interface SessionLayoutPlan {
   shellCommand: string;
   panes: PlannedPane[];
   focusPaneIndex: number;
-}
-
-function quoteShell(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 function resolvePaneCwd(template: PaneTemplate, ctx: SessionLayoutContext): string {
@@ -123,10 +122,35 @@ export async function isWorktreeOpen(tmux: TmuxGateway, projectRoot: string, bra
  *  would both see it missing and create it twice. */
 const serializeLayout = createKeyedSerializer();
 
-export async function ensureSessionLayout(tmux: TmuxGateway, plan: SessionLayoutPlan): Promise<void> {
-  await serializeLayout(buildExactWindowTarget(plan.sessionName, plan.windowName), () =>
-    buildSessionLayout(tmux, plan),
-  );
+export async function ensureSessionLayout(
+  tmux: TmuxGateway,
+  plan: SessionLayoutPlan,
+  webmuxDir?: string,
+): Promise<void> {
+  await serializeLayout(buildExactWindowTarget(plan.sessionName, plan.windowName), async () => {
+    const launchFiles: string[] = [];
+    const panes: PlannedPane[] = [];
+    try {
+      for (const pane of plan.panes) {
+        const command = pane.startupCommand;
+        // Leave room for the other arguments in tmux's ~16 KiB command message.
+        if (!webmuxDir || pane.kind !== "agent" || !command || Buffer.byteLength(command) < 8_192) {
+          panes.push(pane);
+          continue;
+        }
+        const path = join(webmuxDir, `agent-launch-${randomUUID()}.sh`);
+        const quotedPath = quoteShell(path);
+        launchFiles.push(path);
+        // The shell has opened the file by the time it unlinks it; the agent still gets its normal prompt argument.
+        await writeFile(path, `rm -f -- ${quotedPath}\n${command}\n`, { flag: "wx", mode: 0o600 });
+        panes.push({ ...pane, startupCommand: `. ${quotedPath}` });
+      }
+      await buildSessionLayout(tmux, { ...plan, panes });
+    } catch (error) {
+      await Promise.allSettled(launchFiles.map((path) => rm(path, { force: true })));
+      throw error;
+    }
+  });
 }
 
 async function buildSessionLayout(tmux: TmuxGateway, plan: SessionLayoutPlan): Promise<void> {

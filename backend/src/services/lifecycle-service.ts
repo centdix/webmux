@@ -51,6 +51,7 @@ import { findRootAgentPane } from "../domain/worktree-panes";
 import {
   conversationSessionId,
   ROOT_TAB_ID,
+  type JiraIssueLink,
   type WorktreeConversationMeta,
   type WorktreeMeta,
   type WorktreeTab,
@@ -267,6 +268,8 @@ export interface CreateLifecycleWorktreeInput {
   envOverrides?: Record<string, string>;
   /** How the agent runs; see `resolveCreateAgentMode` for the default. */
   agentMode?: AgentMode;
+  /** The Jira ticket the worktree is created from, saved in its metadata. */
+  jiraIssue?: JiraIssueLink;
 }
 
 interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
@@ -1571,6 +1574,7 @@ export class LifecycleService {
           containerName,
           templates: input.profile.panes,
         }),
+        input.initialized.paths.webmuxDir,
       );
       return systemPromptPath;
     }
@@ -1594,6 +1598,7 @@ export class LifecycleService {
         resumeConversationId: input.resumeConversationId,
         systemPromptPath,
       }),
+      input.initialized.paths.webmuxDir,
     );
     return systemPromptPath;
   }
@@ -1933,6 +1938,7 @@ export class LifecycleService {
           deleteBranchOnRollback,
           worktreeId: input.worktreeId,
           agentMode,
+          ...(input.jiraIssue ? { jiraIssue: input.jiraIssue } : {}),
         },
         {
           git: this.deps.git,

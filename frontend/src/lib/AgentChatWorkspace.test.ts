@@ -85,6 +85,7 @@ function worktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     paneCount: 0,
     prs: [],
     linearIssue: null,
+    jiraIssue: null,
     creating: false,
     creationPhase: null,
     tabs: [],

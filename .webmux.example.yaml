@@ -138,6 +138,11 @@ integrations:
     # Enables or disables Linear issue fetching in the dashboard.
     enabled: true
 
+  jira:
+    # Enables or disables Jira Cloud tickets. Needs Atlassian's acli on the server,
+    # signed in with `acli jira auth login --web`.
+    enabled: false
+
 lifecycleHooks:
   # Shell command run after a managed worktree is created and its session exists.
   # Runs with the worktree as cwd and receives startupEnvs and WEBMUX_*

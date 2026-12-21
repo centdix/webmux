@@ -137,6 +137,7 @@ const manager = new ProjectManager({
       portRegistrationService: state.portRegistrationService,
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,
+      jira: state.jira,
       sessionSnapshots: state.sessionSnapshots,
       acpAdapters,
       agentConfigChoices,

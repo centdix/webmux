@@ -1,7 +1,13 @@
 import type { AgentStatusChangedEvent, RuntimeEvent, RuntimeErrorEvent } from "../domain/events";
 import type { AgentMode } from "@webmux/api-contract";
 import type { AgentId, RuntimeKind } from "../domain/config";
-import type { ManagedWorktreeRuntimeState, PrEntry, ServiceRuntimeState, WorktreeTab } from "../domain/model";
+import type {
+  JiraIssueLink,
+  ManagedWorktreeRuntimeState,
+  PrEntry,
+  ServiceRuntimeState,
+  WorktreeTab,
+} from "../domain/model";
 import { buildWorktreeWindowName } from "../adapters/tmux";
 
 function isoNow(now?: () => Date): string {
@@ -22,6 +28,7 @@ function makeDefaultState(input: {
   tabs?: WorktreeTab[];
   activeTabId?: string | null;
   agentMode?: AgentMode;
+  jiraIssue?: JiraIssueLink | null;
 }): ManagedWorktreeRuntimeState {
   return {
     worktreeId: input.worktreeId,
@@ -36,6 +43,7 @@ function makeDefaultState(input: {
     activeTabId: input.activeTabId ?? null,
     agentTerminalStale: input.agentTerminalStale === true,
     agentMode: input.agentMode ?? "terminal",
+    jiraIssue: input.jiraIssue ?? null,
     git: {
       exists: true,
       branch: input.branch,
@@ -87,6 +95,7 @@ export class ProjectRuntime {
     tabs?: WorktreeTab[];
     activeTabId?: string | null;
     agentMode?: AgentMode;
+    jiraIssue?: JiraIssueLink | null;
   }): ManagedWorktreeRuntimeState {
     const existing = this.worktrees.get(input.worktreeId);
     if (existing) {
@@ -103,6 +112,7 @@ export class ProjectRuntime {
       if (input.tabs !== undefined) existing.tabs = input.tabs;
       if (input.activeTabId !== undefined) existing.activeTabId = input.activeTabId;
       if (input.agentMode !== undefined) existing.agentMode = input.agentMode;
+      if (input.jiraIssue !== undefined) existing.jiraIssue = input.jiraIssue;
       existing.git.exists = true;
       existing.git.branch = input.branch;
       existing.session.windowName = buildWorktreeWindowName(input.branch);

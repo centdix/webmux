@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { TmuxTarget } from "@webmux/api-contract";
-import type { AgentChatAgent, AgentMode } from "@webmux/api-contract";
+import type { AgentChatAgent, AgentMode, JiraIssue } from "@webmux/api-contract";
 import { type AcpAdapterRegistry, checkAcpAdapterReady, createAcpAdapterLauncher } from "./adapters/acp-process";
 import { getAgentAdapter } from "./agents";
 import type { TerminalAttachTarget } from "./adapters/terminal";
@@ -20,6 +20,7 @@ import { getAgentDefinition } from "./services/agent-registry";
 import { buildArchivedWorktreePathSet, normalizeArchivePath } from "./services/archive-service";
 import type { DashboardActivityTracker } from "./services/dashboard-activity";
 import { LifecycleError } from "./services/lifecycle-service";
+import { findLinkedJiraIssue, type JiraService } from "./services/jira-service";
 import { branchMatchesIssue, readAssignedIssues } from "./services/linear-service";
 import type { PortRegistrationService } from "./services/port-registration-service";
 import { createPrSyncState, type PrSyncState } from "./services/pr-service";
@@ -33,7 +34,7 @@ import { publishRuntimeEvent, type RuntimeEventPublisherDeps } from "./services/
 
 /** Process-wide services every served project shares: the requested server
  *  port, the port registry, the dashboard activity tracker, the Linear
- *  issue claims and the open-sessions saver. */
+ *  issue claims, the Jira tickets and the open-sessions saver. */
 export interface ProjectAppDeps {
   /** The port the server was asked for, which can differ from the bound
    *  `WebmuxRuntime.port` (e.g. 0 lets the OS pick). */
@@ -41,6 +42,7 @@ export interface ProjectAppDeps {
   portRegistrationService: PortRegistrationService;
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
+  jira: JiraService;
   sessionSnapshots: Pick<SessionSnapshotLoop, "register">;
   /** The server's ACP adapters. */
   acpAdapters: AcpAdapterRegistry;
@@ -317,6 +319,7 @@ export async function readProjectSnapshot(
   const linearResult = await linearIssuesPromise;
   const archivedPaths = buildArchivedWorktreePathSet(archiveState);
   const linearIssues = linearResult.ok ? linearResult.data.issues : [];
+  const jiraIssues = config.integrations.jira.enabled ? ctx.jira.peekAssignedIssues() : new Map<string, JiraIssue>();
   return buildProjectSnapshot({
     projectName: config.name,
     mainBranch: config.workspace.mainBranch,
@@ -335,6 +338,7 @@ export async function readProjectSnapshot(
           }
         : null;
     },
+    findJiraIssue: (branch, saved) => findLinkedJiraIssue(branch, saved, jiraIssues),
     findAgentLabel: (agentId) => {
       if (!agentId) return null;
       return getAgentDefinition(customAgents.list(), agentId)?.label ?? agentId;

@@ -74,3 +74,14 @@ export function createKeyedSerializer(): <T>(key: string, task: () => Promise<T>
     return run;
   };
 }
+
+/** Wraps `task` so that concurrent callers share one run of it. A call made after a run settles starts another. */
+export function shareInFlight<T>(task: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | null = null;
+  return (): Promise<T> => {
+    inFlight ??= task().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+}

@@ -3,6 +3,8 @@ import type {
   AgentMode,
   AppNotification,
   IdeKind,
+  LinearIssueLabel,
+  LinkedJiraIssue,
   LinkedLinearIssue,
   PendingWorktreeCreation,
   PrEntry,
@@ -57,14 +59,20 @@ export type {
   CreateWorktreeRequest,
   CreateWorktreeResponse,
   TmuxTarget,
+  JiraIssue,
+  JiraIssueAvailability,
+  JiraIssueStatus,
+  JiraIssuesResponse,
   LinearIssue,
   LinearIssueAvailability,
   LinearIssueLabel,
   LinearIssueState,
   LinearIssuesResponse,
+  LinkedJiraIssue,
   LinkedLinearIssue,
   LinkedRepoInfo,
   NotificationDismissal,
+  FromJiraInput,
   FromLinearInput,
   IdeKind,
   PrComment,
@@ -186,6 +194,25 @@ export interface ArtifactViewerProps {
   onclose: () => void;
 }
 
+/** A Linear issue or Jira ticket as the panels and dialogs show it. Both trackers can have an `ENG-123`: only
+ *  `provider` tells them apart. */
+export interface TrackerIssue {
+  provider: "linear" | "jira";
+  key: string;
+  url: string;
+  title: string;
+  /** Markdown for Jira. */
+  description: string | null;
+  /** Suggested branch for a new worktree. */
+  branchName: string;
+  status: { name: string; /** A CSS color. */ color: string };
+  priority: string | null;
+  /** The Linear team, then its project if any. */
+  scope: string[];
+  labels: LinearIssueLabel[];
+  dueDate: string | null;
+}
+
 /** Identity of a worktree across projects: its runtime id, which stays the
  *  same when its branch is renamed or checked out. */
 export interface WorktreeRef {
@@ -219,6 +246,7 @@ export interface WorktreeInfo extends WorktreeRef {
   paneCount: number;
   prs: PrEntry[];
   linearIssue: LinkedLinearIssue | null;
+  jiraIssue: LinkedJiraIssue | null;
   creating: boolean;
   creationPhase: WorktreeCreationPhase | null;
   tabs: WorktreeTab[];

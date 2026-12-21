@@ -14,6 +14,7 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
     managed: true,
     agentTerminalStale: false,
     agentMode: "terminal",
+    jiraIssue: null,
     git: {
       exists: true,
       branch: "feature/search",

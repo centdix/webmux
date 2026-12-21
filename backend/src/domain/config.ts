@@ -85,9 +85,14 @@ export interface LinearIntegrationConfig {
   watchTeams?: string[];
 }
 
+export interface JiraIntegrationConfig {
+  enabled: boolean;
+}
+
 export interface IntegrationConfig {
   github: GitHubIntegrationConfig;
   linear: LinearIntegrationConfig;
+  jira: JiraIntegrationConfig;
 }
 
 export interface LifecycleHooksConfig {

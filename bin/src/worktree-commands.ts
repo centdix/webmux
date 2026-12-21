@@ -3,6 +3,7 @@ import {
   createHubApi,
   createProjectApi,
   formatWorktreeLink,
+  JiraIssueKeySchema,
   type AgentChatSendMode,
   type AgentMode,
   type CreateWorktreeRequest,
@@ -157,6 +158,16 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
       throw new CommandUsageError(`--from-linear expects an issue id like ENG-123 (got "${fromLinear}")`);
     }
     input.fromLinear = { issueId: fromLinear };
+  }
+
+  const fromJira = parsed.string("from-jira")?.trim();
+  if (fromJira !== undefined) {
+    if (fromLinear !== undefined) throw new CommandUsageError("--from-jira and --from-linear cannot be used together");
+    const issueKey = fromJira.toUpperCase();
+    if (!JiraIssueKeySchema.safeParse(issueKey).success) {
+      throw new CommandUsageError(`--from-jira expects a ticket key like ENG-123 (got "${fromJira}")`);
+    }
+    input.fromJira = { issueKey };
   }
 
   return { input, focus: parseFocus(parsed, false) };
@@ -522,6 +533,7 @@ function matchesListSearch(worktree: ProjectWorktreeSnapshot, query: string): bo
     worktree.baseBranch ?? "",
     worktree.profile ?? "",
     worktree.agentName ?? "",
+    worktree.jiraIssue?.key ?? "",
   ].join(" ");
   return query.length === 0 || searchText.toLowerCase().includes(query.toLowerCase());
 }
@@ -706,7 +718,10 @@ export async function runWorktreeCommand(
       if (parsed.input.prompt !== undefined) {
         parsed.input.prompt = (await resolveStdinValues({ prompt: parsed.input.prompt }, readStdin)).prompt;
       }
+      // With --from-jira progress is on stderr even without --json, so stdout only names the worktrees.
+      const progress = parsed.input.fromJira ? stderr : info;
       if (parsed.input.fromLinear) info(`Resolving Linear issue ${parsed.input.fromLinear.issueId}...`);
+      if (parsed.input.fromJira) progress(`Resolving Jira ticket ${parsed.input.fromJira.issueKey}...`);
       const created = await withProjectApi(
         async (api): Promise<{ ids: string[]; branches: string[]; tmux: TmuxTarget | null }> => {
           const worktreeId = crypto.randomUUID();
@@ -715,7 +730,7 @@ export async function runWorktreeCommand(
               api,
               worktreeId,
               api.createWorktree({ body: { ...parsed.input, worktreeId } }),
-              (phase) => info(PHASE_LABELS[phase]),
+              (phase) => progress(PHASE_LABELS[phase]),
               deps.creationPollIntervalMs,
             );
             return {
@@ -727,7 +742,7 @@ export async function runWorktreeCommand(
             // A creation outlasting the server's idle timeout drops the request while the server keeps creating:
             // follow it through the project snapshot instead of reporting a failure.
             if (!(error instanceof Error && isConnectionError(error))) throw error;
-            info("Lost the connection to the server; waiting for the worktree to finish creating...");
+            progress("Lost the connection to the server; waiting for the worktree to finish creating...");
             const worktree = await waitForWorktree(
               api,
               worktreeId,

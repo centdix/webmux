@@ -32,6 +32,12 @@ export const FromLinearInputSchema = z.object({
   issueId: LinearIssueIdSchema,
 });
 
+export const JiraIssueKeySchema = z.string().regex(/^[A-Z][A-Z0-9]+-\d+$/, "Expected Jira issue key (e.g. ENG-123)");
+
+export const FromJiraInputSchema = z.object({
+  issueKey: JiraIssueKeySchema,
+});
+
 export const AgentCapabilitiesSchema = z.object({
   terminal: z.literal(true),
   inAppChat: z.boolean(),
@@ -105,21 +111,27 @@ export const BranchListResponseSchema = z.object({
   branches: z.array(AvailableBranchSchema),
 });
 
-export const CreateWorktreeRequestSchema = z.object({
-  mode: WorktreeCreateModeSchema.optional(),
-  branch: z.string().optional(),
-  baseBranch: z.string().optional(),
-  profile: z.string().optional(),
-  agent: AgentIdSchema.optional(),
-  agents: z.array(AgentIdSchema).min(1).optional(),
-  prompt: z.string().optional(),
-  envOverrides: z.record(z.string()).optional(),
-  fromLinear: FromLinearInputSchema.optional(),
-  /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
-  worktreeId: z.string().uuid().optional(),
-  /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the global setting (terminal unless set). */
-  agentMode: AgentModeSchema.optional(),
-});
+export const CreateWorktreeRequestSchema = z
+  .object({
+    mode: WorktreeCreateModeSchema.optional(),
+    branch: z.string().optional(),
+    baseBranch: z.string().optional(),
+    profile: z.string().optional(),
+    agent: AgentIdSchema.optional(),
+    agents: z.array(AgentIdSchema).min(1).optional(),
+    prompt: z.string().optional(),
+    envOverrides: z.record(z.string()).optional(),
+    fromLinear: FromLinearInputSchema.optional(),
+    fromJira: FromJiraInputSchema.optional(),
+    /** Id for the primary worktree, chosen by the caller so it can follow the worktree while it is created. */
+    worktreeId: z.string().uuid().optional(),
+    /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the global setting (terminal unless set). */
+    agentMode: AgentModeSchema.optional(),
+  })
+  .refine((request) => !(request.fromJira && request.fromLinear), {
+    path: ["fromJira"],
+    message: "Cannot be combined with fromLinear",
+  });
 
 export const OpenWorktreeRequestSchema = z.object({
   prompt: z.string().optional(),
@@ -327,6 +339,38 @@ export const LinearIssuesResponseSchema = z.object({
   issues: z.array(LinearIssueSchema),
 });
 
+export const JiraIssueStatusSchema = z.object({
+  name: z.string(),
+  /** The group a status belongs to. Each site names its own statuses, these are the same everywhere. Jira has a fourth
+   *  key, `undefined`, for a status without a category: the server reports it as `new`. */
+  category: z.enum(["new", "indeterminate", "done"]),
+});
+
+export const LinkedJiraIssueSchema = z.object({
+  key: z.string(),
+  url: z.string(),
+  /** null when unknown: only the open tickets assigned to the server's account have a known status. */
+  status: JiraIssueStatusSchema.nullable(),
+});
+
+export const JiraIssueSchema = LinkedJiraIssueSchema.extend({
+  status: JiraIssueStatusSchema,
+  title: z.string(),
+  projectKey: z.string(),
+  priority: z.string().nullable(),
+  /** Markdown to render: what was typed in Jira is escaped. */
+  description: z.string().nullable(),
+  /** Suggested branch for a new worktree. */
+  branchName: z.string(),
+});
+
+export const JiraIssueAvailabilitySchema = z.enum(["disabled", "missing_cli", "unauthenticated", "ready"]);
+
+export const JiraIssuesResponseSchema = z.object({
+  availability: JiraIssueAvailabilitySchema,
+  issues: z.array(JiraIssueSchema),
+});
+
 export const WorktreeCreationStateSchema = z.object({
   phase: WorktreeCreationPhaseSchema,
 });
@@ -384,6 +428,9 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   services: z.array(ServiceStatusSchema),
   prs: z.array(PrEntrySchema),
   linearIssue: LinkedLinearIssueSchema.nullable(),
+  /** The Jira ticket the worktree was created from, else the assigned one whose key is in the branch name. Older
+   *  servers omit it. */
+  jiraIssue: LinkedJiraIssueSchema.nullable().optional(),
   creation: WorktreeCreationStateSchema.nullable(),
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */
   tabs: z.array(WorktreeTabSchema).default([]),
@@ -664,6 +711,7 @@ export type ValidateCustomAgentResponse = z.infer<typeof ValidateCustomAgentResp
 export type WorktreeCreateMode = z.infer<typeof WorktreeCreateModeSchema>;
 export type LinearIssueId = z.infer<typeof LinearIssueIdSchema>;
 export type FromLinearInput = z.infer<typeof FromLinearInputSchema>;
+export type FromJiraInput = z.infer<typeof FromJiraInputSchema>;
 export type WorktreeCreationPhase = z.infer<typeof WorktreeCreationPhaseSchema>;
 export type AvailableBranch = z.infer<typeof AvailableBranchSchema>;
 // Keep this manual so frontend callers pass booleans instead of raw `"true"`/`"false"` query literals.
@@ -701,6 +749,11 @@ export type LinkedLinearIssue = z.infer<typeof LinkedLinearIssueSchema>;
 export type LinearIssue = z.infer<typeof LinearIssueSchema>;
 export type LinearIssueAvailability = z.infer<typeof LinearIssueAvailabilitySchema>;
 export type LinearIssuesResponse = z.infer<typeof LinearIssuesResponseSchema>;
+export type JiraIssueStatus = z.infer<typeof JiraIssueStatusSchema>;
+export type LinkedJiraIssue = z.infer<typeof LinkedJiraIssueSchema>;
+export type JiraIssue = z.infer<typeof JiraIssueSchema>;
+export type JiraIssueAvailability = z.infer<typeof JiraIssueAvailabilitySchema>;
+export type JiraIssuesResponse = z.infer<typeof JiraIssuesResponseSchema>;
 export type WorktreeCreationState = z.infer<typeof WorktreeCreationStateSchema>;
 export type AppNotification = z.infer<typeof AppNotificationSchema>;
 export type NotificationDismissal = z.infer<typeof NotificationDismissalSchema>;

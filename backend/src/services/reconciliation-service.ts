@@ -14,7 +14,7 @@ import {
 } from "../adapters/tmux";
 import { readWorktreeMeta, readWorktreePrs } from "../adapters/fs";
 import type { AgentId } from "../domain/config";
-import type { PrEntry, ServiceRuntimeState, WorktreeTab } from "../domain/model";
+import type { JiraIssueLink, PrEntry, ServiceRuntimeState, WorktreeTab } from "../domain/model";
 import { mapWithConcurrency } from "../lib/async";
 import type { RegisteredPort } from "./port-registration-service";
 import { ProjectRuntime } from "./project-runtime";
@@ -72,6 +72,7 @@ interface ReconciledWorktreeState {
   tabs: WorktreeTab[];
   activeTabId: string | null;
   agentMode: AgentMode;
+  jiraIssue: JiraIssueLink | null;
   git: {
     dirty: boolean;
     aheadCount: number;
@@ -163,6 +164,7 @@ export class ReconciliationService {
         tabs: meta?.tabs ?? [],
         activeTabId: meta?.activeTabId ?? null,
         agentMode: meta?.agentMode ?? "terminal",
+        jiraIssue: meta?.jiraIssue ?? null,
         git: {
           dirty: gitStatus.dirty,
           aheadCount: gitStatus.aheadCount,
@@ -201,6 +203,7 @@ export class ReconciliationService {
         tabs: state.tabs,
         activeTabId: state.activeTabId,
         agentMode: state.agentMode,
+        jiraIssue: state.jiraIssue,
       });
 
       this.deps.runtime.setGitState(state.worktreeId, {

@@ -3,11 +3,12 @@
   import type { PrEntry, WorktreeArtifact, WorktreeInfo } from "./types";
   import ArtifactsMenu from "./ArtifactsMenu.svelte";
   import IdeButton from "./IdeButton.svelte";
+  import JiraButton from "./JiraButton.svelte";
   import PrButton from "./PrButton.svelte";
   import ServicesMenu from "./ServicesMenu.svelte";
   import TopBarButton from "./TopBarButton.svelte";
 
-  /** The worktree's one-click actions: changes and PRs scroll sideways, services and the editor (artifacts on mobile) stay pinned. */
+  /** The worktree's one-click actions: changes, PRs and the Jira ticket scroll sideways, services and the editor (artifacts on mobile) stay pinned. */
   let {
     worktree,
     mobile = false,
@@ -90,6 +91,9 @@
       {#each prs as pr (`${pr.repo}#${pr.number}`)}
         <PrButton {pr} {mobile} {onCiClick} {onReviewsClick} />
       {/each}
+      {#if worktree.jiraIssue}
+        <JiraButton issue={worktree.jiraIssue} {mobile} />
+      {/if}
     </div>
   </div>
   {#if hasServices}

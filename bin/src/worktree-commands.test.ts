@@ -190,6 +190,15 @@ describe("selectWorktrees / listNotices", () => {
     });
   });
 
+  it("finds a worktree by the key of its Jira ticket, in any case", () => {
+    const jiraIssue = { key: "ENG-123", url: "https://example.atlassian.net/browse/ENG-123", status: null };
+    const worktrees = [typedSnapshot("my-login-work", { jiraIssue }), worktree("other", false)];
+    expect(list(worktrees, { search: "eng-123", allProjects: false })).toEqual({
+      branches: ["my-login-work"],
+      notices: [],
+    });
+  });
+
   it("reports an empty search result", () => {
     expect(list([worktree("live", false)], { search: " zzz ", allProjects: false })).toEqual({
       branches: [],
@@ -401,6 +410,33 @@ describe("parseAddCommandArgs", () => {
   it("rejects malformed --from-linear values", () => {
     expect(() => parseAddCommandArgs(["--from-linear", "eng-1"])).toThrow(
       "--from-linear expects an issue id like ENG-123",
+    );
+  });
+
+  it("parses --from-jira in any case, with a branch and instructions", () => {
+    expect(parseAddCommandArgs(["--from-jira", "eng-123"])).toEqual({
+      input: { fromJira: { issueKey: "ENG-123" } },
+      focus: false,
+    });
+    expect(parseAddCommandArgs(["--from-jira=Web2-45", "my-upload-work", "--prompt", "Add tests"])?.input).toEqual({
+      fromJira: { issueKey: "WEB2-45" },
+      branch: "my-upload-work",
+      prompt: "Add tests",
+    });
+  });
+
+  it.each(["ENG", "ENG-", "123", "2ENG-1", "ENG-12x", "https://example.atlassian.net/browse/ENG-123", ""])(
+    "rejects --from-jira %p",
+    (value) => {
+      expect(() => parseAddCommandArgs(["--from-jira", value])).toThrow(
+        `--from-jira expects a ticket key like ENG-123 (got "${value}")`,
+      );
+    },
+  );
+
+  it("rejects --from-jira together with --from-linear", () => {
+    expect(() => parseAddCommandArgs(["--from-jira", "ENG-123", "--from-linear", "ENG-123"])).toThrow(
+      "--from-jira and --from-linear cannot be used together",
     );
   });
 
@@ -759,6 +795,59 @@ describe("runWorktreeCommand", () => {
       { fromLinear: { issueId: "ENG-12" }, branch: "feat/override", worktreeId: expect.stringMatching(UUID_PATTERN) },
     ]);
     expect(stdout).toEqual(["Resolving Linear issue ENG-12...", "Created worktree feat/override"]);
+  });
+
+  it("lets the server resolve add --from-jira, with progress on stderr", async () => {
+    const calls = stubCreateApi(["creating_worktree"], () =>
+      Response.json(createdResponse(["my-login-work"]), { status: 201 }),
+    );
+
+    const { exitCode, stdout, stderr } = await runAdd([
+      "--from-jira",
+      "eng-123",
+      "my-login-work",
+      "--prompt",
+      "Add tests",
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([
+      {
+        call: "POST /worktrees",
+        body: {
+          fromJira: { issueKey: "ENG-123" },
+          branch: "my-login-work",
+          prompt: "Add tests",
+          worktreeId: expect.stringMatching(UUID_PATTERN),
+        },
+      },
+    ]);
+    expect(stdout).toEqual(["Created worktree my-login-work"]);
+    expect(stderr).toEqual(["Resolving Jira ticket ENG-123...", "Creating worktree"]);
+  });
+
+  it("prints the server's message as is when a Jira lookup fails, and creates on a retry", async () => {
+    const message = "The webmux server is not signed in to Jira. Run `acli jira auth login --web`, then try again.";
+    stubCreateApi([], () => Response.json({ error: message }, { status: 503 }));
+    const failed = await runAdd(["--from-jira", "ENG-123"]);
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stdout).toEqual([]);
+    expect(failed.stderr).toEqual(["Resolving Jira ticket ENG-123...", `error: ${message}`]);
+
+    stubCreateApi([], () => Response.json(createdResponse(["ENG-123-fix-login"]), { status: 201 }));
+    const retried = await runAdd(["--from-jira", "ENG-123"]);
+    expect(retried.exitCode).toBe(0);
+    expect(retried.stdout).toEqual(["Created worktree ENG-123-fix-login"]);
+  });
+
+  it("rejects add --from-jira --from-linear before calling the API", async () => {
+    const calls = stubCreateApi([]);
+
+    const { exitCode, stderr } = await runAdd(["--from-jira", "ENG-123", "--from-linear", "ENG-123"]);
+
+    expect(exitCode).toBe(2);
+    expect(calls).toEqual([]);
+    expect(stderr[0]).toBe("error: --from-jira and --from-linear cannot be used together");
   });
 
   it("prints the server error when add fails", async () => {

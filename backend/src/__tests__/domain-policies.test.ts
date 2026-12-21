@@ -3,23 +3,34 @@ import { hubApiPaths, PROJECT_API_ROOT } from "@webmux/api-contract";
 import {
   compareWorktreeOrder,
   deriveProjectPrefix,
+  isValidBranchName,
   RESERVED_PROJECT_PREFIXES,
-  sanitizeProjectPrefix,
+  slugify,
   type WorktreeOrderFields,
 } from "../domain/policies";
 
-describe("sanitizeProjectPrefix", () => {
+describe("isValidBranchName", () => {
+  it.each(["feature/search", "ENG-123-fix-login", "fix_1.2"])("accepts %s", (branch) => {
+    expect(isValidBranchName(branch)).toBe(true);
+  });
+
+  it.each(["", "bad..name", "with space", "-leading", "trailing/", "a:b", "name.lock"])("rejects %j", (branch) => {
+    expect(isValidBranchName(branch)).toBe(false);
+  });
+});
+
+describe("slugify", () => {
   it("lowercases and replaces non-alphanumerics with hyphens", () => {
-    expect(sanitizeProjectPrefix("My Project")).toBe("my-project");
-    expect(sanitizeProjectPrefix("Some_Repo.v2")).toBe("some-repo-v2");
+    expect(slugify("My Project")).toBe("my-project");
+    expect(slugify("Some_Repo.v2")).toBe("some-repo-v2");
   });
 
   it("collapses runs of hyphens and trims edges", () => {
-    expect(sanitizeProjectPrefix("--__foo bar__--")).toBe("foo-bar");
+    expect(slugify("--__foo bar__--")).toBe("foo-bar");
   });
 
   it("returns an empty string when nothing usable remains", () => {
-    expect(sanitizeProjectPrefix("***")).toBe("");
+    expect(slugify("***")).toBe("");
   });
 });
 

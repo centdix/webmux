@@ -316,7 +316,7 @@
     </div>
   </div>
 
-  {#if isMobile && worktree && (worktree.dirty || worktree.unpushed || worktree.prs.length > 0 || worktree.services.some((svc) => svc.port) || onartifactselect)}
+  {#if isMobile && worktree && (worktree.dirty || worktree.unpushed || worktree.prs.length > 0 || worktree.jiraIssue || worktree.services.some((svc) => svc.port) || onartifactselect)}
     <div class="flex h-12 items-center px-1.5"><div class="min-w-0 flex-1">{@render actions(true)}</div></div>
   {/if}
 </header>

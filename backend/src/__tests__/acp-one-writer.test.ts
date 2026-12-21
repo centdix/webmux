@@ -11,6 +11,7 @@ mock.module("../adapters/control-token", () => ({
   hasValidControlToken: async (req: Request) => req.headers.get("Authorization") === "Bearer test-token",
 }));
 
+const { AcliJiraClient } = await import("../adapters/acli");
 const { AcpAdapterRegistry } = await import("../adapters/acp-process");
 const { writeWorktreeMeta } = await import("../adapters/fs");
 const { BunGitGateway } = await import("../adapters/git");
@@ -22,6 +23,7 @@ const { createAgentConfigChoices } = await import("../services/acp-worktree-targ
 const { CustomAgentsStore } = await import("../services/custom-agents-store");
 const { GlobalSettingsStore } = await import("../services/global-settings-store");
 const { DashboardActivityTracker } = await import("../services/dashboard-activity");
+const { JiraService } = await import("../services/jira-service");
 const { PortRegistrationService } = await import("../services/port-registration-service");
 
 /** One writer per session (D10): a worktree in chat mode takes its status only from its ACP session and is
@@ -66,6 +68,7 @@ describe("a worktree in chat mode has one writer", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      jira: new JiraService(new AcliJiraClient()),
       sessionSnapshots: { register: () => () => {} },
       acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
       agentConfigChoices: createAgentConfigChoices(join(projectDir, "acp")),

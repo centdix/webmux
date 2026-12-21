@@ -73,6 +73,17 @@ describe("project-scoped network calls", () => {
     );
   });
 
+  it("fetchJiraIssues asks the given project", async () => {
+    const response = { availability: "unauthenticated", issues: [] };
+    const fetchMock = vi.fn(async (_input: string | URL | Request) => jsonResponse(response));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = await loadApi();
+
+    expect(await api.fetchJiraIssues("myproject")).toEqual(response);
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual(["/api/projects/myproject/jira/issues"]);
+  });
+
   it("addresses tab calls by worktree id", async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) =>
       urlOf(input).endsWith("/tabs")
@@ -358,6 +369,35 @@ describe("notifications", () => {
       ["chat", true],
       [null, false],
     ]);
+  });
+
+  it("fetchAllProjectWorktrees keeps the linked Jira ticket, null from a server that does not send it", async () => {
+    const jiraIssue = {
+      key: "WEB2-45",
+      url: "https://webmux-test.atlassian.net/browse/WEB2-45",
+      status: { name: "To Do", category: "new" as const },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          projects: [
+            {
+              prefix: "alpha",
+              name: "Alpha",
+              worktrees: [{ ...snapshot("web2-45-upload"), jiraIssue }, snapshot("older")],
+              pendingCreations: [],
+              error: null,
+            },
+          ],
+        }),
+      ),
+    );
+    const api = await loadApi();
+
+    const projects = await api.fetchAllProjectWorktrees();
+
+    expect(projects[0]?.worktrees.map((w) => w.jiraIssue)).toEqual([jiraIssue, null]);
   });
 
   it("fetchAllProjectWorktrees tags each creation still naming its branch with its project", async () => {

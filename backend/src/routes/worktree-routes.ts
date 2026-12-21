@@ -15,7 +15,7 @@ import { sendPrompt as sendTerminalPrompt } from "../adapters/terminal";
 import { buildWorktreeTmuxTarget } from "../adapters/tmux";
 import { paramsRoute, route, worktreeRoute, type ProjectRoutes } from "../api-route";
 import { parseJsonBody, parseOptionalJsonBody } from "../api-validation";
-import type { WorktreeSnapshot } from "../domain/model";
+import type { JiraIssueLink, WorktreeSnapshot } from "../domain/model";
 import { isValidBranchName } from "../domain/policies";
 import { errorResponse, jsonResponse, resultResponse } from "../lib/http";
 import { log } from "../lib/log";
@@ -30,8 +30,10 @@ import {
 } from "../project-context";
 import { resolveAgentTerminalSubmitDelayMs } from "../services/agent-chat-service";
 import { getAgentDefinition } from "../services/agent-registry";
+import { applyIssueSeed } from "../services/issue-seed";
+import { buildSeedFromJira } from "../services/jira-seed-service";
 import { buildCreateWorktreeTargets } from "../services/lifecycle-service";
-import { applyFromLinearSeed, buildSeedFromLinear, defaultSeedFromLinearDeps } from "../services/linear-seed-service";
+import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../services/linear-seed-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "../services/native-terminal-service";
 
 function trimmedOrUndefined(value: string | undefined): string | undefined {
@@ -135,7 +137,17 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       if (!seedResult.ok) {
         return errorResponse(`Linear seed lookup failed: ${seedResult.error}`, seedResult.status);
       }
-      target = applyFromLinearSeed(target, seedResult.data);
+      target = applyIssueSeed(target, seedResult.data);
+    }
+    let jiraIssue: JiraIssueLink | undefined;
+    if (body.fromJira) {
+      const seedResult = await buildSeedFromJira(
+        { integrationEnabled: ctx.config.integrations.jira.enabled, issueKey: body.fromJira.issueKey },
+        ctx.jira,
+      );
+      if (!seedResult.ok) return errorResponse(seedResult.error, seedResult.status);
+      target = applyIssueSeed(target, seedResult.data);
+      jiraIssue = seedResult.data.issue;
     }
 
     const selectedAgents = lifecycleService.selectAgentIds({ agent, agents });
@@ -167,6 +179,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       envOverrides,
       ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
       ...(body.agentMode ? { agentMode: body.agentMode } : {}),
+      ...(jiraIssue ? { jiraIssue } : {}),
     });
     log.info(
       `[worktree:add] done branches=${result.worktrees.map((worktree) => worktree.branch).join(",")} ms=${Date.now() - startedAt}`,

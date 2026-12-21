@@ -12,6 +12,7 @@
   import Btn from "./Btn.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import IconBtn from "./IconBtn.svelte";
+  import LoadError from "./LoadError.svelte";
   import MenuItem from "./MenuItem.svelte";
   import PrMark from "./PrMark.svelte";
   import WorktreeStatusGlyph from "./WorktreeStatusGlyph.svelte";
@@ -292,14 +293,7 @@
 <div class="relative flex min-h-0 flex-1 flex-col">
   <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
     {#if error !== null}
-      <div
-        class="m-1 mb-2 flex flex-col items-start gap-2 rounded-md border border-danger/30 bg-danger/5 p-2.5 text-[11px]"
-        data-project-error
-      >
-        <span class="font-medium text-danger">Couldn't load worktrees</span>
-        <span class="font-mono break-all text-muted">{error}</span>
-        <Btn small type="button" onclick={onretry}>Retry</Btn>
-      </div>
+      <LoadError title="Couldn't load worktrees" {error} {onretry} class="m-1 mb-2" data-project-error />
     {/if}
     {#if rows.active.length === 0 && error === null}
       <div class="flex flex-col items-center gap-2 px-3 py-4 text-center text-xs text-muted">

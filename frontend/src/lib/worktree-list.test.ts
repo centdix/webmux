@@ -37,6 +37,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     paneCount: 1,
     prs: [],
     linearIssue: null,
+    jiraIssue: null,
     creating: false,
     creationPhase: null,
     tabs: [],
@@ -80,6 +81,13 @@ describe("buildWorktreeListRows", () => {
     ).toBe(true);
     expect(matchesWorktreeSearch(createWorktree("feature/active", { profile: "sandbox" }), "sand")).toBe(true);
     expect(matchesWorktreeSearch(createWorktree("feature/other"), "ranking")).toBe(false);
+  });
+
+  it("matches the key of a worktree's Jira ticket, in any case", () => {
+    const jiraIssue = { key: "ENG-123", url: "https://example.atlassian.net/browse/ENG-123", status: null };
+
+    expect(matchesWorktreeSearch(createWorktree("my-login-work", { jiraIssue }), "eng-123")).toBe(true);
+    expect(matchesWorktreeSearch(createWorktree("my-login-work"), "eng-123")).toBe(false);
   });
 });
 

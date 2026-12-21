@@ -4,8 +4,8 @@
     AgentSummary,
     AvailableBranch,
     CreateWorktreeRequest,
-    LinearIssue,
     ProfileConfig,
+    TrackerIssue,
     WorktreeCreateMode,
   } from "./types";
   import BaseDialog from "./BaseDialog.svelte";
@@ -20,7 +20,8 @@
     defaultProfileName = "",
     defaultAgentId,
     autoNameEnabled = false,
-    linearIssue = null,
+    issue = null,
+    projectName = "",
     availableBranches = [],
     availableBranchesLoading = false,
     availableBranchesError = null,
@@ -39,7 +40,9 @@
     defaultAgentId: AgentId;
     autoNameEnabled?: boolean;
     /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
-    linearIssue?: LinearIssue | null;
+    issue?: TrackerIssue | null;
+    /** The project the work starts in, whichever one the dashboard shows. */
+    projectName?: string;
     availableBranches?: AvailableBranch[];
     availableBranchesLoading?: boolean;
     availableBranchesError?: string | null;
@@ -141,8 +144,8 @@
 
   function openExistingBranchSelector(): void {
     mode = "existing";
-    if (!selectedExistingBranch && linearIssue?.branchName) {
-      selectedExistingBranch = linearIssue.branchName;
+    if (!selectedExistingBranch && issue?.branchName) {
+      selectedExistingBranch = issue.branchName;
     }
   }
 
@@ -173,9 +176,9 @@
       }
       const trimmedPrompt = prompt.trim();
       const branchName = mode === "existing" ? selectedExistingBranch : newBranchName.trim();
-      // Untouched Linear defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
+      // Untouched issue defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
       const serverResolvesTarget =
-        linearIssue !== null && mode === "new" && !branchName && !selectedBaseBranch && !creatingMultipleAgents;
+        issue !== null && mode === "new" && !branchName && !selectedBaseBranch && !creatingMultipleAgents;
       const projectDefaultAgent = setAgentAsDefault && selectedAgentIds.length === 1 ? selectedAgentIds[0] : undefined;
       const request: CreateWorktreeRequest = {
         ...(serverResolvesTarget ? {} : { mode }),
@@ -192,6 +195,15 @@
     }}
   >
     <h2 class="text-base mb-4">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
+    {#if issue?.provider === "jira"}
+      <div class="mb-4 text-xs text-muted">
+        <p class="truncate">
+          Jira <span class="font-mono text-accent">{issue.key}</span>
+          <span class="text-primary">{issue.title}</span>
+        </p>
+        <p class="mt-1 truncate">Starts in <span class="font-semibold text-primary">{projectName}</span></p>
+      </div>
+    {/if}
     <div class="mb-4">
       <label class="block text-xs text-muted mb-1.5" for="wt-prompt"
         >Prompt <span class="opacity-60">(optional)</span></label
@@ -201,7 +213,7 @@
         rows="4"
         use:focus
         class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y"
-        placeholder={linearIssue
+        placeholder={issue
           ? "Extra instructions; the issue title and description are included automatically"
           : "Describe the task for the agent..."}
         bind:value={prompt}
@@ -221,13 +233,15 @@
           id="wt-name"
           type="text"
           class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-          placeholder={linearIssue?.branchName ||
+          placeholder={issue?.branchName ||
             (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
           bind:value={newBranchName}
         />
-        {#if linearIssue && !creatingMultipleAgents}
+        {#if issue && !creatingMultipleAgents}
           <p class="mt-2 text-[11px] text-muted">
-            Leave empty to use the issue's linked PR branch, else the one shown.
+            {issue.provider === "linear"
+              ? "Leave empty to use the issue's linked PR branch, else the one shown."
+              : "Leave empty to use the branch shown."}
           </p>
         {/if}
         {#if creatingMultipleAgents}

@@ -22,6 +22,7 @@ export function matchesWorktreeSearch(worktree: WorktreeInfo, query: string): bo
     worktree.agentLabel ?? "",
     worktree.agentName ?? "",
     worktree.linearIssue?.identifier ?? "",
+    worktree.jiraIssue?.key ?? "",
   ].some((value) => searchMatch(trimmedQuery, value));
 }
 

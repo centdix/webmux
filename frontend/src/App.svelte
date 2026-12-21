@@ -11,8 +11,9 @@
   import CommentReviewDialog from "./lib/CommentReviewDialog.svelte";
   import PaneBar from "./lib/PaneBar.svelte";
   import ToastStack from "./lib/ToastStack.svelte";
+  import IssueDetailDialog from "./lib/IssueDetailDialog.svelte";
+  import JiraPanel from "./lib/JiraPanel.svelte";
   import LinearPanel from "./lib/LinearPanel.svelte";
-  import LinearDetailDialog from "./lib/LinearDetailDialog.svelte";
   import AgentChatWorkspace from "./lib/AgentChatWorkspace.svelte";
   import ResizeHandle from "./lib/ResizeHandle.svelte";
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
@@ -34,10 +35,11 @@
     DiffDialogProps,
     WorktreeArtifact,
     PrEntry,
-    LinearIssue,
+    JiraIssuesResponse,
     LinearIssuesResponse,
     ProjectSummary,
     ToastInput,
+    TrackerIssue,
     WorktreeInfo,
     WorktreeRef,
   } from "./lib/types";
@@ -80,7 +82,8 @@
   import type { ThemeKey } from "./lib/themes";
   import { setToastController } from "./lib/toast-context";
   import { setArtifactLinkHandler } from "./lib/artifact-link-context";
-  import { fetchWorktreeArtifacts, projectApi, subscribeNotifications } from "./lib/api";
+  import { fetchJiraIssues, fetchWorktreeArtifacts, projectApi, subscribeNotifications } from "./lib/api";
+  import { issueSource } from "./lib/issues";
   import { saveProjectDefaultAgent } from "./lib/project-default-agent";
   import TabBar from "./lib/TabBar.svelte";
   import { notificationWorktree, parseWorktreeKey, refOf, sameWorktree, worktreeKey } from "./lib/worktree-ref";
@@ -124,6 +127,8 @@
     ide: "cursor",
   };
   const LINEAR_THROTTLE_MS = 300_000;
+  /** As long as the server keeps the tickets. */
+  const JIRA_MAX_AGE_MS = 60_000;
   const CONFIG_MAX_AGE_MS = 60_000;
 
   const configs = new ProjectCache<AppConfig>((p) => projectApi(p).fetchConfig(), {
@@ -139,10 +144,15 @@
     maxAgeMs: LINEAR_THROTTLE_MS,
     onError: (_project, err) => console.warn("[linear]", err),
   });
+  const jira = new ProjectCache<JiraIssuesResponse>(fetchJiraIssues, {
+    maxAgeMs: JIRA_MAX_AGE_MS,
+    onError: (_project, err) => console.warn("[jira]", err),
+  });
   // Polls also pick up config edits and retry a failed config load.
   const store = new WorktreesStore(
     () => {
       linear.ensure(activeProject);
+      jira.ensure(activeProject);
       configs.ensure(activeProject);
     },
     () => activeProject,
@@ -160,12 +170,13 @@
 
   /** The project chosen on the rail, which always holds the selected
    *  worktree: the sidebar lists it, and the main panel, its dialogs, the
-   *  config they read, the Linear panel, Cmd+K and the poll focus target it. */
+   *  config they read, the Linear and Jira panels, Cmd+K and the poll focus target it. */
   let activeProject = $derived(selection.project);
   let config = $derived(configs.get(activeProject) ?? DEFAULT_CONFIG);
   let linearData = $derived(linear.get(activeProject));
   let linearIssues = $derived(linearData?.issues ?? []);
   let linearAvailability = $derived(linearData?.availability ?? "disabled");
+  let jiraResponse = $derived(jira.get(activeProject));
   let hasLoadedWorktrees = $derived(store.hasLoaded(activeProject));
   let favoriteKeys = $state(loadFavoriteWorktreeKeys());
 
@@ -238,9 +249,9 @@
   let baseBranchCache: Record<string, AvailableBranch[]> = {};
   let baseBranchRequests: Record<string, Promise<AvailableBranch[]>> = {};
 
-  let assignIssue = $state<LinearIssue | null>(null);
+  let assignIssue = $state<TrackerIssue | null>(null);
   /** The project is kept from when the details opened, so they create there even if the selection moves. */
-  let detailIssue = $state<{ issue: LinearIssue; project: string } | null>(null);
+  let detailIssue = $state<{ issue: TrackerIssue; project: string } | null>(null);
 
   function getAvailableBranchCacheKey(targetProject: string, includeRemote: boolean): string {
     return `${targetProject}:${includeRemote ? "remote" : "local"}`;
@@ -459,6 +470,7 @@
   );
   let showLinearPanel = $derived(linearAvailability !== "disabled");
   let linearCollapsed = $state(true);
+  let jiraCollapsed = $state(true);
 
   $effect(() => {
     if (hasLoadedWorktrees && selection.pending) {
@@ -516,6 +528,7 @@
 
   $effect(() => {
     linear.ensure(activeProject);
+    jira.ensure(activeProject);
   });
 
   $effect(() => {
@@ -591,7 +604,7 @@
   });
   let showPaneBar = $derived(isMobile && mainView === "terminal" && paneBarPanes.length > 0);
 
-  function openCreateDialog(targetProject: string, issue: LinearIssue | null = null): void {
+  function openCreateDialog(targetProject: string, issue: TrackerIssue | null = null): void {
     // The dialog waits on the config: retry a failed load now, not after the throttle.
     if (!configs.get(targetProject)) configs.invalidate(targetProject);
     createProject = targetProject;
@@ -612,12 +625,16 @@
     lockedBaseBranch = null;
   }
 
-  /** The issue comes from the Linear panel, so it is created in its project. */
-  function handleAssignIssue(issue: LinearIssue): void {
+  /** The issue comes from a panel, which shows the active project, so it is created there. */
+  function handleAssignIssue(issue: TrackerIssue): void {
     openCreateDialog(activeProject, issue);
   }
 
-  function handleAssignDetailIssue(issue: LinearIssue): void {
+  function handleSelectIssue(issue: TrackerIssue): void {
+    detailIssue = { issue, project: activeProject };
+  }
+
+  function handleAssignDetailIssue(issue: TrackerIssue): void {
     if (!detailIssue) return;
     const targetProject = detailIssue.project;
     detailIssue = null;
@@ -626,6 +643,7 @@
 
   async function handleCreate(request: CreateWorktreeRequest, projectDefaultAgent?: AgentId): Promise<void> {
     const targetProject = createProject;
+    const issue = assignIssue;
     const shouldAutoSelectCreatedWorktree = selectedWorktree == null;
     const expectedCreatedCount = request.agents?.length || 1;
     pendingCreateCount += expectedCreatedCount;
@@ -633,12 +651,11 @@
     if (shouldAutoSelectCreatedWorktree) {
       pendingCreate = created;
     }
-    // When the dialog was opened from a LinearPanel click, route the create
-    // through the `fromLinear` seed so the backend injects the issue header
-    // as context.
+    // When the dialog was opened from an issue, name it in the request so the
+    // backend injects its header as context.
     const finalRequest: CreateWorktreeRequest = {
       ...request,
-      ...(assignIssue ? { fromLinear: { issueId: assignIssue.identifier } } : {}),
+      ...(issue ? issueSource(issue) : {}),
       worktreeId: created.id,
     };
     showCreateDialog = false;
@@ -664,6 +681,8 @@
       }
     } catch (err) {
       showToast({ tone: "error", message: `Failed to create: ${errorMessage(err)}` });
+      // The toast goes away; the panel keeps showing what to do about an expired login.
+      if (issue?.provider === "jira") jira.reload(targetProject);
     } finally {
       pendingCreateCount = Math.max(0, pendingCreateCount - expectedCreatedCount);
       if (sameWorktree(pendingCreate, created)) pendingCreate = null;
@@ -741,6 +760,7 @@
     store.drop(prefix);
     configs.delete(prefix);
     linear.delete(prefix);
+    jira.delete(prefix);
     void store.refresh();
   }
 
@@ -994,16 +1014,31 @@
           oncreatesubworktree={openSubworktreeDialog}
           ontogglefavorite={toggleFavoriteWorktree}
         />
-        {#if showLinearPanel}
-          <LinearPanel
-            projectName={activeProjectName}
-            issues={linearIssues}
-            availability={linearAvailability}
-            onassign={handleAssignIssue}
-            onselect={(issue) => (detailIssue = { issue, project: activeProject })}
-            bind:collapsed={linearCollapsed}
-          />
-        {/if}
+        <!-- Scrolls when both panels are unfolded on a small screen. -->
+        <div class="min-h-0 overflow-y-auto">
+          {#if showLinearPanel}
+            <LinearPanel
+              projectName={activeProjectName}
+              issues={linearIssues}
+              availability={linearAvailability}
+              onassign={handleAssignIssue}
+              onselect={handleSelectIssue}
+              bind:collapsed={linearCollapsed}
+            />
+          {/if}
+          {#if jiraResponse?.availability !== "disabled"}
+            <JiraPanel
+              projectName={activeProjectName}
+              response={jiraResponse}
+              error={jira.errorOf(activeProject)}
+              loading={jira.isLoading(activeProject)}
+              onretry={() => jira.reload(activeProject)}
+              onassign={handleAssignIssue}
+              onselect={handleSelectIssue}
+              bind:collapsed={jiraCollapsed}
+            />
+          {/if}
+        </div>
       </div>
     </aside>
     {#if !isMobile}
@@ -1203,7 +1238,8 @@
     defaultProfileName={createConfig.defaultProfileName}
     defaultAgentId={createConfig.defaultAgentId}
     autoNameEnabled={createConfig.autoName}
-    linearIssue={assignIssue}
+    issue={assignIssue}
+    projectName={store.nameOf(createProject) ?? createProject}
     bind:includeRemoteBranches
     {availableBranches}
     {availableBranchesLoading}
@@ -1359,7 +1395,7 @@
 {/if}
 
 {#if detailIssue}
-  <LinearDetailDialog
+  <IssueDetailDialog
     issue={detailIssue.issue}
     onassign={handleAssignDetailIssue}
     onclose={() => (detailIssue = null)}

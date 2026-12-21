@@ -1,3 +1,27 @@
+/** Outcome of a command run by `runWithTimeout`. */
+export type ProcessResult = { timedOut: true } | { timedOut: false; exitCode: number; stdout: string; stderr: string };
+
+/** Run a command and capture its output. It is killed after `timeoutMs`, so a hung process never stalls the caller. */
+export async function runWithTimeout(
+  argv: string[],
+  { timeoutMs, ...options }: { timeoutMs: number; cwd?: string; env?: Record<string, string | undefined> },
+): Promise<ProcessResult> {
+  const proc = Bun.spawn(argv, { ...options, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const { promise: timedOut, resolve } = Promise.withResolvers<ProcessResult>();
+  const timer = setTimeout(() => {
+    proc.kill();
+    resolve({ timedOut: true });
+  }, timeoutMs);
+  const completed = Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).then(
+    ([exitCode, stdout, stderr]): ProcessResult => ({ timedOut: false, exitCode, stdout, stderr }),
+  );
+  try {
+    return await Promise.race([completed, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A live PID is one we can signal. `ESRCH` means "no such process" — that's
  *  the only signal we treat as "dead". Other errors (notably `EPERM` for a PID
  *  we don't own, e.g. a `sudo`-started peer) mean the process exists but we

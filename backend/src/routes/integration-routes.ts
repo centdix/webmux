@@ -15,6 +15,7 @@ import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
 import { resolveWorktreeAcpAgent, runtimeEventPublisher, type ProjectContext } from "../project-context";
 import { forcePullMainBranch, pullMainBranch } from "../services/auto-pull-service";
+import { readAssignedJiraIssues } from "../services/jira-service";
 import { readAssignedIssues } from "../services/linear-service";
 import type { ProjectBackgroundService } from "../services/project-background-service";
 import { publishRuntimeEvent } from "../services/runtime-event-service";
@@ -103,6 +104,12 @@ export function createIntegrationRoutes(
     return jsonResponse(result.data);
   }
 
+  async function apiGetJiraIssues(): Promise<Response> {
+    const result = await readAssignedJiraIssues(config.integrations.jira.enabled, ctx.jira);
+    if (!result.ok) return errorResponse(result.error, 502);
+    return jsonResponse(result.data);
+  }
+
   async function apiCiLogs({ runId }: { runId: number }): Promise<Response> {
     const proc = Bun.spawn(["gh", "run", "view", String(runId), "--log-failed"], {
       stdout: "pipe",
@@ -129,6 +136,10 @@ export function createIntegrationRoutes(
 
     [projectApiPaths.fetchLinearIssues]: {
       GET: route("GET", projectApiPaths.fetchLinearIssues, apiGetLinearIssues),
+    },
+
+    [projectApiPaths.fetchJiraIssues]: {
+      GET: route("GET", projectApiPaths.fetchJiraIssues, apiGetJiraIssues),
     },
 
     [projectApiPaths.setLinearAutoCreate]: {

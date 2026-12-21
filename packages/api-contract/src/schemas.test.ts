@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import {
   AllProjectWorktreesResponseSchema,
+  CreateWorktreeRequestSchema,
   CreateWorktreeResponseSchema,
+  JiraIssueSchema,
   OpenWorktreeResponseSchema,
   ProjectSnapshotSchema,
   ProjectWorktreeSnapshotSchema,
@@ -51,6 +53,21 @@ describe("ProjectWorktreeSnapshotSchema", () => {
   it("requires the id", () => {
     const { id: _id, ...withoutId } = worktree;
     expect(ProjectWorktreeSnapshotSchema.safeParse(withoutId).success).toBe(false);
+  });
+
+  it("accepts a linked Jira ticket, none, and an older snapshot without the field", () => {
+    const jiraIssue = {
+      key: "WEB2-45",
+      url: "https://webmux-test.atlassian.net/browse/WEB2-45",
+      status: { name: "To Do", category: "new" },
+    };
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue }).jiraIssue).toEqual(jiraIssue);
+    const unknownStatus = { ...jiraIssue, status: null };
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue: unknownStatus }).jiraIssue).toEqual(
+      unknownStatus,
+    );
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue: null }).jiraIssue).toBeNull();
+    expect(ProjectWorktreeSnapshotSchema.parse(worktree)).not.toHaveProperty("jiraIssue");
   });
 
   it("requires managed status and preserves it independently of the id", () => {
@@ -104,6 +121,53 @@ describe("pending creations", () => {
         notifications: [],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("JiraIssueSchema", () => {
+  it("requires the status a linked ticket may lack", () => {
+    const issue = {
+      key: "WEB2-45",
+      url: "https://webmux-test.atlassian.net/browse/WEB2-45",
+      status: { name: "To Do", category: "new" },
+      title: "Fix upload",
+      projectKey: "WEB2",
+      priority: null,
+      description: null,
+      branchName: "WEB2-45-fix-upload",
+    };
+    expect(JiraIssueSchema.parse(issue)).toMatchObject(issue);
+    expect(JiraIssueSchema.safeParse({ ...issue, status: null }).success).toBe(false);
+  });
+});
+
+describe("CreateWorktreeRequestSchema", () => {
+  it.each(["ENG-123", "WEB2-45", "A1B2-7"])("accepts the Jira key %s", (issueKey) => {
+    const request = { fromJira: { issueKey }, branch: "my-branch", prompt: "Start with the tests" };
+    expect(CreateWorktreeRequestSchema.parse(request)).toEqual(request);
+  });
+
+  it.each([
+    "",
+    "ENG",
+    "ENG-",
+    "-123",
+    "123",
+    "2WEB-45",
+    "E-1",
+    "eng-123",
+    "ENG_1-2",
+    " ENG-123",
+    "ENG-123\n",
+    "ENG-12a",
+  ])("rejects the malformed Jira key %j", (issueKey) => {
+    expect(CreateWorktreeRequestSchema.safeParse({ fromJira: { issueKey } }).success).toBe(false);
+  });
+
+  it("accepts ordinary and Linear requests unchanged", () => {
+    for (const request of [{}, { branch: "plain", agent: "claude" }, { fromLinear: { issueId: "ENG-123" } }]) {
+      expect(CreateWorktreeRequestSchema.parse(request)).toEqual(request);
+    }
   });
 });
 
