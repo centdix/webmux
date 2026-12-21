@@ -1,5 +1,5 @@
 import { projectApiBasePath } from "@webmux/api-contract";
-import { loadConfig, projectRoot, type ProjectConfig } from "./adapters/config";
+import { loadConfig, loadProjectDefaultAgents, projectRoot, type ProjectConfig } from "./adapters/config";
 import { loadControlToken } from "./adapters/control-token";
 import { BunDockerGateway } from "./adapters/docker";
 import { BunGitGateway } from "./adapters/git";
@@ -92,6 +92,7 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     controlBaseUrl: buildControlBaseUrl(port, options.prefix),
     getControlToken: loadControlToken,
     config,
+    readDefaultAgents: () => loadProjectDefaultAgents(projectDir),
     customAgents: options.customAgents,
     globalSettings: options.globalSettings,
     archiveState: archiveStateService,

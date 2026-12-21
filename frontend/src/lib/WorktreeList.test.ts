@@ -10,6 +10,7 @@ function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
     id: `wt-${branch}`,
     branch,
     label: null,
+    managed: true,
     archived: false,
     agent: "claude",
     mux: "✓",
@@ -473,7 +474,7 @@ describe("WorktreeList", () => {
       rows: rowsOf(
         [createWorktree("feature/active")],
         [{ ...createWorktree("feature/old"), archived: true }],
-        [{ ...createWorktree("external"), id: "u-0123456789abcdef" }],
+        [{ ...createWorktree("external"), id: "u-0123456789abcdef", managed: false }],
       ),
       ontoggleunmanaged,
     });
@@ -492,7 +493,7 @@ describe("WorktreeList", () => {
   });
 
   it("still offers a new worktree when the project only has worktrees created outside webmux", () => {
-    renderList({ rows: rowsOf([], [], [{ ...createWorktree("main"), id: "u-0123456789abcdef" }]) });
+    renderList({ rows: rowsOf([], [], [{ ...createWorktree("main"), id: "u-0123456789abcdef", managed: false }]) });
 
     expect(screen.getByText("No webmux worktrees yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New worktree" })).toBeInTheDocument();

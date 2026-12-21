@@ -8,6 +8,7 @@ function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
     id: "wt-feat",
     branch: "feat",
     label: null,
+    managed: true,
     archived: false,
     agent: "idle",
     mux: "✓",

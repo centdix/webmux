@@ -10,7 +10,7 @@ describe("parseProjectArgs", () => {
   });
 
   it("requires a subcommand", () => {
-    expect(() => parseProjectArgs([])).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm"));
+    expect(() => parseProjectArgs([])).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm|default-agent"));
   });
 
   it("parses ls", () => {
@@ -36,6 +36,23 @@ describe("parseProjectArgs", () => {
 
   it("requires a prefix for rm", () => {
     expect(() => parseProjectArgs(["rm"])).toThrow(new CommandUsageError("Missing required argument: <prefix>"));
+  });
+
+  it("parses show, set, and reset for the default agent", () => {
+    expect(parseProjectArgs(["default-agent", "web"])).toEqual({ subcommand: "default-agent", prefix: "web" });
+    expect(parseProjectArgs(["default-agent", "web", "codex"])).toEqual({
+      subcommand: "default-agent",
+      prefix: "web",
+      agent: "codex",
+    });
+    expect(parseProjectArgs(["default-agent", "web", "--reset"])).toEqual({
+      subcommand: "default-agent",
+      prefix: "web",
+      agent: null,
+    });
+    expect(() => parseProjectArgs(["default-agent", "web", "codex", "--reset"])).toThrow(
+      "Cannot pass both <agent> and --reset",
+    );
   });
 
   it("rejects unknown subcommands, the dropped list/remove aliases and unknown options", () => {
@@ -65,10 +82,10 @@ describe("runProjectCommand", () => {
     globalThis.fetch = originalFetch;
   });
 
-  const run = async (args: string[], respond: (call: string) => Response, json = true) => {
+  const run = async (args: string[], respond: (call: string, body: RequestInit["body"]) => Response, json = true) => {
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) =>
-        respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`),
+        respond(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`, init?.body),
       { preconnect: globalThis.fetch.preconnect },
     );
     const stdout: string[] = [];
@@ -130,6 +147,17 @@ describe("runProjectCommand", () => {
     );
     expect(code).toBe(0);
     expect(stdout).toEqual(["Added myrepo (myrepo) — /path/to/myrepo"]);
+  });
+
+  it("writes the CLI default override through the project config API", async () => {
+    const response = { defaultAgentId: "codex", localDefaultAgentId: "codex" };
+    const { code, stdout } = await run(["default-agent", "web", "codex"], (call, body) => {
+      expect(call).toBe("PUT /api/projects/web/config/default-agent");
+      expect(body).toBe(JSON.stringify({ agent: "codex" }));
+      return Response.json(response);
+    });
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout[0])).toEqual(response);
   });
 
   it("prints the removed prefix", async () => {

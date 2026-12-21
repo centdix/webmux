@@ -115,6 +115,7 @@ const projectSubcommands: readonly CompletionChoice[] = [
   { name: "ls", help: "List projects the dashboard is serving" },
   { name: "add", help: "Add a project (defaults to the current repo)" },
   { name: "rm", help: "Remove a project by its prefix" },
+  { name: "default-agent", help: "Show, set, or reset a project's default agent" },
 ];
 
 export const COMMANDS = [
@@ -475,8 +476,12 @@ export const COMMANDS = [
   },
   {
     name: "project",
-    summary: "List, add, or remove projects served by the dashboard",
-    usage: ["webmux project ls | add [<path>] | rm <prefix>"],
+    summary: "Manage projects served by the dashboard",
+    usage: [
+      "webmux project ls | add [<path>] | rm <prefix>",
+      "webmux project default-agent <prefix> [<agent> | --reset]",
+    ],
+    flags: [{ name: "reset", help: "Remove the local default agent override for the project" }],
     description: [
       "All projects are served together on one dashboard and one port. `add` persists",
       "the project so it is reloaded on the next start. On a repo without a .webmux.yaml,",
@@ -488,7 +493,12 @@ export const COMMANDS = [
       "columns prefix, name, path, active.",
     ],
     subcommands: projectSubcommands,
-    json: ["ls: { projects }", "add: the project plus createdConfig and configPath", "rm: { removed: <prefix> }"],
+    json: [
+      "ls: { projects }",
+      "add: the project plus createdConfig and configPath",
+      "rm: { removed: <prefix> }",
+      "default-agent: { defaultAgentId, localDefaultAgentId }",
+    ],
     completion: { kind: "choices", label: "project subcommand", choices: projectSubcommands },
   },
   {

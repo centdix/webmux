@@ -1,11 +1,16 @@
 import { resolve } from "node:path";
-import { AvailableBranchesQuerySchema, projectApiPaths, type AppConfig } from "@webmux/api-contract";
-import { getDefaultProfileName } from "../adapters/config";
+import {
+  AvailableBranchesQuerySchema,
+  projectApiPaths,
+  UpdateDefaultAgentRequestSchema,
+  type AppConfig,
+} from "@webmux/api-contract";
+import { getDefaultProfileName, persistLocalDefaultAgent } from "../adapters/config";
 import { route, type ProjectRoutes } from "../api-route";
-import { parseQuery } from "../api-validation";
-import { jsonResponse } from "../lib/http";
+import { parseJsonBody, parseQuery } from "../api-validation";
+import { errorResponse, jsonResponse } from "../lib/http";
 import { readProjectSnapshot, type ProjectContext } from "../project-context";
-import { listAgentSummaries } from "../services/agent-registry";
+import { getAgentDefinition, listAgentSummaries } from "../services/agent-registry";
 import type { ProjectBackgroundService } from "../services/project-background-service";
 
 export function createProjectRoutes(
@@ -30,7 +35,7 @@ export function createProjectRoutes(
       })),
       agents: listAgentSummaries(customAgents.list()),
       defaultProfileName,
-      defaultAgentId: config.workspace.defaultAgent,
+      ...lifecycleService.getDefaultAgentSettings(),
       autoName: config.autoName !== null,
       startupEnvs: config.startupEnvs,
       linkedRepos: config.integrations.github.linkedRepos.map((lr) => ({
@@ -43,6 +48,17 @@ export function createProjectRoutes(
       mainBranch: config.workspace.mainBranch,
       ide: config.workspace.ide,
     };
+  }
+
+  async function apiUpdateDefaultAgent(req: Request): Promise<Response> {
+    const parsed = await parseJsonBody(req, UpdateDefaultAgentRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const { agent } = parsed.data;
+    if (agent !== null && !getAgentDefinition(customAgents.list(), agent)) {
+      return errorResponse(`Unknown agent: ${agent}`, 400);
+    }
+    await persistLocalDefaultAgent(projectDir, agent);
+    return jsonResponse(getFrontendConfig());
   }
 
   async function apiGetProject(): Promise<Response> {
@@ -72,6 +88,10 @@ export function createProjectRoutes(
   return {
     [projectApiPaths.fetchConfig]: {
       GET: () => jsonResponse(getFrontendConfig()),
+    },
+
+    [projectApiPaths.updateDefaultAgent]: {
+      PUT: route("PUT", projectApiPaths.updateDefaultAgent, apiUpdateDefaultAgent),
     },
 
     [projectApiPaths.fetchAvailableBranches]: {

@@ -60,6 +60,7 @@ export interface ReconcileOptions {
 
 interface ReconciledWorktreeState {
   worktreeId: string;
+  managed: boolean;
   branch: string;
   label: string | null;
   baseBranch: string | null;
@@ -150,6 +151,7 @@ export class ReconciliationService {
 
       return {
         worktreeId,
+        managed: meta !== null,
         branch,
         label: meta?.label ?? null,
         baseBranch: meta?.baseBranch ?? null,
@@ -187,6 +189,7 @@ export class ReconciliationService {
 
       this.deps.runtime.upsertWorktree({
         worktreeId: state.worktreeId,
+        managed: state.managed,
         branch: state.branch,
         label: state.label,
         baseBranch: state.baseBranch,

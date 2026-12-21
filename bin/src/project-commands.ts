@@ -1,5 +1,10 @@
 import { resolve } from "node:path";
-import { createHubApi, DEFAULT_CONFIG_CREATED_NOTICE, type ProjectSummary } from "@webmux/api-contract";
+import {
+  createHubApi,
+  createProjectApi,
+  DEFAULT_CONFIG_CREATED_NOTICE,
+  type ProjectSummary,
+} from "@webmux/api-contract";
 import { parseCommandArgs, requireSubcommand } from "./commands";
 import { reportError } from "./errors";
 import { formatCommandHelp } from "./help";
@@ -7,14 +12,25 @@ import { formatJson, formatTable } from "./output";
 import { CommandUsageError, serverOrigin, withServerConnection } from "./shared";
 
 export type ParsedProjectCommand =
-  { subcommand: "ls" } | { subcommand: "add"; path: string } | { subcommand: "rm"; prefix: string };
+  | { subcommand: "ls" }
+  | { subcommand: "add"; path: string }
+  | { subcommand: "rm"; prefix: string }
+  | { subcommand: "default-agent"; prefix: string; agent?: string | null };
 
 export function parseProjectArgs(args: string[]): ParsedProjectCommand | null {
   const parsed = parseCommandArgs("project", args);
   if (!parsed) return null;
   const subcommand = requireSubcommand("project", parsed);
-  const [, arg, extra] = parsed.positionals;
+  const [, arg, extra, unexpected] = parsed.positionals;
+  const reset = parsed.flag("reset");
 
+  if (subcommand === "default-agent") {
+    if (!arg) throw new CommandUsageError("Missing required argument: <prefix>");
+    if (unexpected) throw new CommandUsageError(`Unexpected argument: ${unexpected}`);
+    if (reset && extra) throw new CommandUsageError("Cannot pass both <agent> and --reset");
+    return { subcommand, prefix: arg, ...(reset || extra ? { agent: reset ? null : extra } : {}) };
+  }
+  if (reset) throw new CommandUsageError("--reset is only valid with project default-agent");
   if (subcommand === "ls") {
     if (arg) throw new CommandUsageError(`Unexpected argument: ${arg}`);
     return { subcommand: "ls" };
@@ -68,6 +84,16 @@ async function runParsedProjectCommand(
     }
     stdout(`Added ${project.name} (${project.prefix}) — ${project.path}`);
     if (createdConfig) for (const line of DEFAULT_CONFIG_CREATED_NOTICE) stdout(line);
+    return 0;
+  }
+
+  if (parsed.subcommand === "default-agent") {
+    const project = createProjectApi(parsed.prefix, { origin: serverOrigin(port) });
+    const { agent } = parsed;
+    const { defaultAgentId, localDefaultAgentId } = await withServerConnection(port, () =>
+      agent === undefined ? project.fetchConfig() : project.updateDefaultAgent({ body: { agent } }),
+    );
+    stdout(json ? formatJson({ defaultAgentId, localDefaultAgentId }) : defaultAgentId);
     return 0;
   }
 

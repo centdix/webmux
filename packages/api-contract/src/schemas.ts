@@ -363,6 +363,8 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   /** Runtime worktree id: a UUID for worktrees created by webmux, `u-<hash of path>` for
    *  worktrees created outside webmux (kept when webmux adopts them). */
   id: z.string(),
+  /** Whether the worktree has webmux metadata, regardless of its id. */
+  managed: z.boolean(),
   branch: z.string(),
   label: z.string().nullable(),
   baseBranch: z.string().optional(),
@@ -440,12 +442,16 @@ export const LinkedRepoInfoSchema = z.object({
   dir: z.string().optional(),
 });
 
+export const UpdateDefaultAgentRequestSchema = z.object({ agent: AgentIdSchema.nullable() });
+export type UpdateDefaultAgentRequest = z.infer<typeof UpdateDefaultAgentRequestSchema>;
+
 export const AppConfigSchema = z.object({
   name: z.string(),
   profiles: z.array(ProfileConfigSchema),
   agents: z.array(AgentSummarySchema),
   defaultProfileName: z.string(),
-  defaultAgentId: BuiltInAgentIdSchema,
+  defaultAgentId: AgentIdSchema,
+  localDefaultAgentId: AgentIdSchema.nullable(),
   autoName: z.boolean(),
   startupEnvs: z.record(z.union([z.string(), z.boolean()])),
   linkedRepos: z.array(LinkedRepoInfoSchema),
