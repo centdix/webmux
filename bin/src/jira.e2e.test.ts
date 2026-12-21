@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { installFakeAcli, type FakeAcli } from "../../backend/src/__tests__/fake-acli";
+import { projectApiBasePath, type ProjectWorktreeSnapshot } from "@webmux/api-contract";
+import { FAKE_JIRA_SITE, installFakeAcli, UNEXPECTED_CALL, type FakeAcli } from "../../backend/src/__tests__/fake-acli";
 import { REAL_TMUX, startE2eServer, waitFor, writeExecutable, type E2eServer } from "./e2e-server.ts";
 
 /** End to end: starting work from Jira tickets. `acli` is the fake one, and a fake `claude` records the prompt it was
@@ -10,6 +11,25 @@ let e2e: E2eServer;
 let acli: FakeAcli;
 let promptsDir = "";
 
+async function startServer(name: string, extraConfig?: string): Promise<void> {
+  const installTools = async ({ binDir, dataDir }: { binDir: string; dataDir: string }): Promise<void> => {
+    promptsDir = join(dataDir, "prompts");
+    acli = await installFakeAcli(binDir, join(dataDir, "acli"));
+    // The prompt is the last argument. It is moved into place so a reader never sees half of it.
+    await writeExecutable(
+      join(binDir, "claude"),
+      `#!/usr/bin/env bash
+[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }
+mkdir -p "${promptsDir}"
+printf '%s' "\${@: -1}" > "${promptsDir}/.$$"
+mv "${promptsDir}/.$$" "${promptsDir}/$(git branch --show-current)"
+exec sleep 600
+`,
+    );
+  };
+  e2e = await startE2eServer(name, installTools, extraConfig);
+}
+
 /** The prompt the agent of the worktree on `branch` was launched with. */
 async function launchedPrompt(branch: string): Promise<string> {
   const file = Bun.file(join(promptsDir, branch));
@@ -17,33 +37,134 @@ async function launchedPrompt(branch: string): Promise<string> {
   return await file.text();
 }
 
-describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server and CLI, isolated tmux, fake acli)", () => {
-  beforeAll(async () => {
-    e2e = await startE2eServer("jira", async ({ binDir, dataDir }) => {
-      promptsDir = join(dataDir, "prompts");
-      acli = await installFakeAcli(binDir, join(dataDir, "acli"));
-      // The prompt is the last argument. It is moved into place so a reader never sees half of it.
-      await writeExecutable(
-        join(binDir, "claude"),
-        `#!/usr/bin/env bash
-[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }
-mkdir -p "${promptsDir}"
-printf '%s' "\${@: -1}" > "${promptsDir}/.$$"
-mv "${promptsDir}/.$$" "${promptsDir}/$(git branch --show-current)"
-exec sleep 600
-`,
-      );
+function projectFetch(path: string, init?: RequestInit): Promise<Response> {
+  // The project's prefix is the name of the repository's directory.
+  return fetch(`http://localhost:${e2e.port}${projectApiBasePath("repo")}${path}`, init);
+}
+
+async function createWorktree(body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+  const response = await projectFetch("/worktrees", { method: "POST", body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json() };
+}
+
+async function worktrees(): Promise<ProjectWorktreeSnapshot[]> {
+  const response = await projectFetch("/worktrees");
+  return ((await response.json()) as { worktrees: ProjectWorktreeSnapshot[] }).worktrees;
+}
+
+async function jiraIssueOf(branch: string): Promise<ProjectWorktreeSnapshot["jiraIssue"]> {
+  return (await worktrees()).find((worktree) => worktree.branch === branch)?.jiraIssue;
+}
+
+function browseUrl(key: string): string {
+  return `https://${FAKE_JIRA_SITE}/browse/${key}`;
+}
+
+describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux, fake acli)", () => {
+  beforeAll(() => startServer("jira", "integrations:\n  jira:\n    enabled: true\n"), 60_000);
+  afterAll(() => e2e?.stop(), 30_000);
+
+  it("starts a ticket of each Jira project on its own branch, with its text and the user's instructions", async () => {
+    const instructions = "Start with a failing test.";
+    expect(await createWorktree({ fromJira: { issueKey: "ENG-123" }, prompt: instructions })).toMatchObject({
+      status: 201,
+      body: { worktrees: [{ branch: "ENG-123-fix-login" }] },
+    });
+    const uploadBranch = "WEB2-45-resume-upload-500-on-files-10-mb";
+    expect(await createWorktree({ fromJira: { issueKey: "WEB2-45" } })).toMatchObject({
+      status: 201,
+      body: { worktrees: [{ branch: uploadBranch }] },
+    });
+
+    expect(await launchedPrompt("ENG-123-fix-login")).toBe(
+      [
+        `This worktree is for Jira ticket **ENG-123** — ${browseUrl("ENG-123")}`,
+        "",
+        "## Ticket: Fix login",
+        "",
+        "Signing in with an expired session redirects forever. See the [incident report](https://example.com/incidents/42).",
+        "",
+        "- Clear the stale cookie",
+        "- Redirect to `/login` once",
+        "",
+        "```ts",
+        "if (session.expired) {",
+        '  return redirect("/login");',
+        "}",
+        "```",
+        "",
+        "---",
+        "",
+        instructions,
+      ].join("\n"),
+    );
+    expect(await launchedPrompt(uploadBranch)).toBe(
+      `This worktree is for Jira ticket **WEB2-45** — ${browseUrl("WEB2-45")}\n\n## Ticket: Résumé upload: 500 on files > 10 MB?`,
+    );
+
+    await waitFor(async () => Boolean((await jiraIssueOf(uploadBranch))?.status), "the assigned tickets");
+    expect(await jiraIssueOf(uploadBranch)).toEqual({
+      key: "WEB2-45",
+      url: browseUrl("WEB2-45"),
+      status: { name: "To Do", category: "new" },
+    });
+    expect(await jiraIssueOf("ENG-123-fix-login")).toEqual({
+      key: "ENG-123",
+      url: browseUrl("ENG-123"),
+      status: { name: "In Progress", category: "indeterminate" },
     });
   }, 60_000);
 
+  it("leaves nothing behind when the lookup fails, and creates the worktree on a retry", async () => {
+    const request = { fromJira: { issueKey: "ENG-1234" }, branch: "my-logout-work" };
+    const before = { branches: (await worktrees()).map((worktree) => worktree.branch), panes: e2e.tmuxPanes() };
+
+    await acli.setState("failing");
+    expect(await createWorktree(request)).toEqual({
+      status: 502,
+      body: { error: "Jira ticket lookup failed: failed to fetch work item details" },
+    });
+    await acli.setState("signed-out");
+    expect(await createWorktree(request)).toMatchObject({ status: 503 });
+    expect((await worktrees()).map((worktree) => worktree.branch)).toEqual(before.branches);
+    expect(e2e.tmuxPanes()).toEqual(before.panes);
+    expect(await Bun.file(join(promptsDir, request.branch)).exists()).toBe(false);
+
+    await acli.setState("ready");
+    expect(await createWorktree(request)).toMatchObject({
+      status: 201,
+      body: { worktrees: [{ branch: request.branch }] },
+    });
+    expect(await launchedPrompt(request.branch)).toContain("## Ticket: Fix logout");
+    // Nobody is assigned to the ticket, so its status is not known.
+    expect(await jiraIssueOf(request.branch)).toEqual({ key: "ENG-1234", url: browseUrl("ENG-1234"), status: null });
+  }, 60_000);
+
+  it("only makes the calls the fake acli knows", async () => {
+    const calls = await acli.calls();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter((call) => call.exitCode === UNEXPECTED_CALL)).toEqual([]);
+  });
+});
+
+describe.skipIf(!REAL_TMUX)("Jira disabled end to end (real server and CLI, isolated tmux, fake acli)", () => {
+  beforeAll(() => startServer("jira-off"), 60_000);
   afterAll(() => e2e?.stop(), 30_000);
 
-  it("creates an ordinary worktree with its prompt and without asking Jira", async () => {
+  it("creates an ordinary worktree with its prompt, refuses a ticket, and never calls acli", async () => {
     const prompt = 'Fix the login page.\n\n- keep `code`, "quotes" and it\'s $HOME as they are';
     const added = await e2e.cliJson(["add", "plain-work", "--prompt", prompt, "--no-focus"]);
     expect(added).toMatchObject({ worktrees: [{ branch: "plain-work" }] });
-
     expect(await launchedPrompt("plain-work")).toBe(prompt);
+
+    expect(await createWorktree({ fromJira: { issueKey: "ENG-123" } })).toEqual({
+      status: 503,
+      body: { error: expect.stringContaining("integrations.jira.enabled") },
+    });
+    expect(await (await projectFetch("/jira/issues")).json()).toEqual({ availability: "disabled", issues: [] });
+    expect((await worktrees()).map((worktree) => [worktree.branch, worktree.jiraIssue])).toEqual([
+      ["plain-work", null],
+    ]);
     expect(await acli.calls()).toEqual([]);
   }, 60_000);
 });

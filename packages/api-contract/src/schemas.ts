@@ -349,10 +349,12 @@ export const JiraIssueStatusSchema = z.object({
 export const LinkedJiraIssueSchema = z.object({
   key: z.string(),
   url: z.string(),
-  status: JiraIssueStatusSchema,
+  /** null when unknown: only the open tickets assigned to the server's account have a known status. */
+  status: JiraIssueStatusSchema.nullable(),
 });
 
 export const JiraIssueSchema = LinkedJiraIssueSchema.extend({
+  status: JiraIssueStatusSchema,
   title: z.string(),
   projectKey: z.string(),
   priority: z.string().nullable(),
@@ -424,7 +426,8 @@ export const ProjectWorktreeSnapshotSchema = z.object({
   services: z.array(ServiceStatusSchema),
   prs: z.array(PrEntrySchema),
   linearIssue: LinkedLinearIssueSchema.nullable(),
-  /** The Jira ticket whose key is in the branch name. Older servers omit it. */
+  /** The Jira ticket the worktree was created from, else the assigned one whose key is in the branch name. Older
+   *  servers omit it. */
   jiraIssue: LinkedJiraIssueSchema.nullable().optional(),
   creation: WorktreeCreationStateSchema.nullable(),
   /** Agent-pane tabs (`tabs[0]` is the root). Default keeps older servers valid. */

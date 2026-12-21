@@ -309,6 +309,7 @@ const TEST_CONFIG: ProjectConfig = {
   integrations: {
     github: { linkedRepos: [], autoRemoveOnMerge: false },
     linear: { enabled: true, autoCreateWorktrees: false },
+    jira: { enabled: false },
   },
   lifecycleHooks: {
     postCreate: "scripts/post-create.sh",
@@ -612,6 +613,35 @@ describe("LifecycleService", () => {
     expect(runtime.getWorktreeByBranch("claude-feature/chosen")?.worktreeId).toBe(chosenId);
     expect(created.worktrees[1].worktreeId).not.toBe(chosenId);
     expect(runtime.getWorktreeByBranch("codex-feature/chosen")?.worktreeId).toBe(created.worktrees[1].worktreeId);
+  });
+
+  it("saves the Jira ticket each worktree was created from, and finds it again under another branch", async () => {
+    const repoRoot = await initRepo();
+    const tmux = new FakeTmuxGateway();
+    const git = new BunGitGateway();
+    const lifecycle = makeLifecycleService(repoRoot, tmux, new ProjectRuntime());
+    const jiraIssue = { key: "ENG-123", url: "https://webmux-test.atlassian.net/browse/ENG-123" };
+
+    await lifecycle.createWorktrees({ branch: "ENG-123-fix-login", agents: ["claude", "codex"], jiraIssue });
+    await lifecycle.createWorktrees({ branch: "plain" });
+    const plainGitDir = await git.resolveWorktreeGitDir(join(repoRoot, "__worktrees", "plain"));
+    expect(await readWorktreeMeta(plainGitDir)).not.toHaveProperty("jiraIssue");
+    run(["git", "branch", "-m", "codex-ENG-123-fix-login", "renamed"], repoRoot);
+
+    // A server that starts over only has the metadata.
+    const runtime = new ProjectRuntime();
+    await new ReconciliationService({
+      git,
+      tmux,
+      portProbe: new FakePortProbe(),
+      runtime,
+      portRegistrations: { list: () => [] },
+    }).reconcile(repoRoot);
+    expect(runtime.listWorktrees().map((worktree) => [worktree.branch, worktree.jiraIssue])).toEqual([
+      ["claude-ENG-123-fix-login", jiraIssue],
+      ["plain", null],
+      ["renamed", jiraIssue],
+    ]);
   });
 
   it("rolls back the first paired worktree when the second branch cannot be created", async () => {

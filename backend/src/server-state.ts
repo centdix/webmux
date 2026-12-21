@@ -1,7 +1,9 @@
 import type { ServerWebSocket } from "bun";
+import { AcliJiraClient } from "./adapters/acli";
 import type { ProjectApp } from "./project-app";
 import { createPortRegistrationService } from "./runtime";
 import { DashboardActivityTracker } from "./services/dashboard-activity";
+import { JiraService } from "./services/jira-service";
 import { NotificationHub } from "./services/notification-hub-service";
 import { loadCustomAgentsStore, type CustomAgentsStore } from "./services/custom-agents-store";
 import { loadGlobalSettingsStore, type GlobalSettingsStore } from "./services/global-settings-store";
@@ -34,6 +36,8 @@ export interface ServerState {
    *  auto-create claimed it, so an issue matching several projects gets one
    *  worktree. */
   linearClaimedIssues: Map<string, string>;
+  /** Process-wide: the tickets of the server's Jira account, looked up once for every served project. */
+  jira: JiraService;
 }
 
 export function createServerState(): ServerState {
@@ -48,6 +52,7 @@ export function createServerState(): ServerState {
     customAgentsStore: loadCustomAgentsStore(),
     globalSettingsStore: loadGlobalSettingsStore(),
     linearClaimedIssues: new Map(),
+    jira: new JiraService(new AcliJiraClient()),
   };
 }
 

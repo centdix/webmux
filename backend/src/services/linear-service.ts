@@ -1,3 +1,4 @@
+import { shareInFlight } from "../lib/async";
 import { log } from "../lib/log";
 
 export type { LinkedLinearIssue } from "../domain/model";
@@ -216,11 +217,11 @@ export function branchMatchesIssue(worktreeBranch: string, issueBranchName: stri
 
 const CACHE_TTL_MS = 300_000;
 let issueCache: { data: FetchIssuesResult; fetchedAt: number } | null = null;
-let issueFetchInFlight: Promise<FetchIssuesResult> | null = null;
+let shareIssueRequest = shareInFlight(requestAssignedIssues);
 
 export function resetLinearCaches(): void {
   issueCache = null;
-  issueFetchInFlight = null;
+  shareIssueRequest = shareInFlight(requestAssignedIssues);
 }
 
 async function postLinearGraphql<T>(
@@ -265,13 +266,7 @@ export async function fetchAssignedIssues(options?: { maxAgeMs?: number }): Prom
   if (issueCache && Date.now() - issueCache.fetchedAt < maxAgeMs) {
     return issueCache.data;
   }
-  if (issueFetchInFlight) return issueFetchInFlight;
-
-  const request = requestAssignedIssues().finally(() => {
-    if (issueFetchInFlight === request) issueFetchInFlight = null;
-  });
-  issueFetchInFlight = request;
-  return request;
+  return shareIssueRequest();
 }
 
 async function requestAssignedIssues(): Promise<FetchIssuesResult> {

@@ -1,5 +1,6 @@
 import type {
   CreatingWorktreeState,
+  JiraIssueLink,
   PendingCreationSnapshot,
   PendingWorktreeCreationState,
   PrEntry,
@@ -40,6 +41,9 @@ function clonePrEntry(pr: PrEntry): PrEntry {
 /** How a worktree's agent runs, and whether its chat waits for an approval or an answer. */
 type FindAgentMode = (worktreeId: string) => Pick<WorktreeSnapshot, "agentMode" | "agentWaiting">;
 
+/** The Jira ticket of a worktree, given its branch and the ticket it was created from. */
+type FindJiraIssue = (branch: string, saved: JiraIssueLink | null) => WorktreeSnapshot["jiraIssue"];
+
 function mapCreationSnapshot(creating: CreatingWorktreeState | null): WorktreeSnapshot["creation"] {
   return creating
     ? {
@@ -54,6 +58,7 @@ function mapWorktreeSnapshot(
   creating: CreatingWorktreeState | null,
   isArchived: (path: string) => boolean,
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"],
+  findJiraIssue?: FindJiraIssue,
   findAgentLabel?: (agentId: string | null) => string | null,
   findAgentMode?: FindAgentMode,
 ): WorktreeSnapshot {
@@ -79,6 +84,7 @@ function mapWorktreeSnapshot(
     services: state.services.map((service) => ({ ...service })),
     prs: state.prs.map((pr) => clonePrEntry(pr)),
     linearIssue: findLinearIssue ? findLinearIssue(state.branch) : null,
+    jiraIssue: findJiraIssue ? findJiraIssue(state.branch, state.jiraIssue) : null,
     creation: mapCreationSnapshot(creating),
     tabs: state.tabs.map((tab) => ({ ...tab })),
     activeTabId: state.activeTabId,
@@ -90,6 +96,7 @@ function mapCreatingWorktreeSnapshot(
   creating: CreatingWorktreeState,
   isArchived: (path: string) => boolean,
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"],
+  findJiraIssue?: FindJiraIssue,
   findAgentLabel?: (agentId: string | null) => string | null,
 ): WorktreeSnapshot {
   return {
@@ -113,6 +120,7 @@ function mapCreatingWorktreeSnapshot(
     services: [],
     prs: [],
     linearIssue: findLinearIssue ? findLinearIssue(creating.branch) : null,
+    jiraIssue: findJiraIssue ? findJiraIssue(creating.branch, null) : null,
     creation: mapCreationSnapshot(creating),
     tabs: [],
     activeTabId: null,
@@ -136,6 +144,7 @@ interface BuildWorktreeSnapshotsInput {
   creatingWorktrees?: CreatingWorktreeState[];
   isArchived?: (path: string) => boolean;
   findLinearIssue?: (branch: string) => WorktreeSnapshot["linearIssue"];
+  findJiraIssue?: FindJiraIssue;
   findAgentLabel?: (agentId: string | null) => string | null;
   findAgentMode?: FindAgentMode;
   now?: () => Date;
@@ -166,6 +175,7 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
       creating,
       isArchived,
       input.findLinearIssue,
+      input.findJiraIssue,
       input.findAgentLabel,
       input.findAgentMode,
     );
@@ -173,7 +183,15 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
 
   for (const creating of creatingWorktrees) {
     if (!mergedCreatingIds.has(creating.worktreeId)) {
-      worktrees.push(mapCreatingWorktreeSnapshot(creating, isArchived, input.findLinearIssue, input.findAgentLabel));
+      worktrees.push(
+        mapCreatingWorktreeSnapshot(
+          creating,
+          isArchived,
+          input.findLinearIssue,
+          input.findJiraIssue,
+          input.findAgentLabel,
+        ),
+      );
     }
   }
 

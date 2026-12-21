@@ -6,7 +6,6 @@ const VALID_WORKTREE_NAME_RE = /^[a-z0-9][a-z0-9\-_./]*$/i;
 
 export function sanitizeBranchName(raw: string): string {
   return raw
-    .toLowerCase()
     .replace(/\s+/g, "-")
     .replace(INVALID_BRANCH_CHARS_RE, "")
     .replace(/@\{/g, "")
@@ -35,9 +34,9 @@ export function isValidEnvKey(key: string): boolean {
  *  project's routes are mounted. */
 export const RESERVED_PROJECT_PREFIXES: ReadonlySet<string> = new Set(["api", "ws", "assets", "worktrees"]);
 
-/** Sanitize a string into a URL-path-friendly prefix: lowercase, hyphenated,
+/** Sanitize a string into a URL-path-friendly slug: lowercase, hyphenated,
  *  alphanumeric only. Returns empty if nothing usable remains. */
-export function sanitizeProjectPrefix(raw: string): string {
+export function slugify(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -50,7 +49,7 @@ export function sanitizeProjectPrefix(raw: string): string {
  *  and with reserved path segments owned by the server's route map. */
 export function deriveProjectPrefix(projectDir: string, takenPrefixes: Iterable<string>): string {
   const basename = projectDir.replace(/\/+$/, "").split("/").pop() ?? "webmux";
-  const base = sanitizeProjectPrefix(basename) || "webmux";
+  const base = slugify(basename) || "webmux";
 
   const taken = new Set<string>([...takenPrefixes, ...RESERVED_PROJECT_PREFIXES]);
   if (!taken.has(base)) return base;

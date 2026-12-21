@@ -70,6 +70,8 @@ export interface WorktreeMeta {
   forkCounter?: number;
   /** How the root agent runs. Absent on worktrees created before modes existed, which run their TUI: terminal. */
   agentMode?: AgentMode;
+  /** The Jira ticket the worktree was created from, if any. */
+  jiraIssue?: JiraIssueLink;
 }
 
 export const ROOT_TAB_ID = "root";
@@ -218,6 +220,9 @@ export interface LinkedLinearIssue {
   state: LinearIssueState;
 }
 
+/** What is saved of a Jira ticket. Its status is not: it would go stale. */
+export type JiraIssueLink = Pick<LinkedJiraIssue, "key" | "url">;
+
 export type WorktreeCreationPhase =
   | "naming_branch"
   | "creating_worktree"
@@ -272,6 +277,8 @@ export interface ManagedWorktreeRuntimeState {
   activeTabId: string | null;
   /** The mode stored in the worktree's meta; the effective one also needs the agent to chat (`effectiveAgentMode`). */
   agentMode: AgentMode;
+  /** The Jira ticket the worktree was created from. */
+  jiraIssue: JiraIssueLink | null;
   git: GitWorktreeRuntimeState;
   session: SessionRuntimeState;
   agent: AgentRuntimeState;
@@ -309,7 +316,7 @@ export interface WorktreeSnapshot {
   services: ServiceRuntimeState[];
   prs: PrEntry[];
   linearIssue: LinkedLinearIssue | null;
-  jiraIssue?: LinkedJiraIssue | null;
+  jiraIssue: LinkedJiraIssue | null;
   creation: WorktreeCreationSnapshot | null;
   tabs: WorktreeTab[];
   activeTabId: string | null;

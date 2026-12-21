@@ -134,6 +134,7 @@ const manager = new ProjectManager({
       portRegistrationService: state.portRegistrationService,
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,
+      jira: state.jira,
       acpAdapters,
     });
     state.apps.set(project.prefix, app);

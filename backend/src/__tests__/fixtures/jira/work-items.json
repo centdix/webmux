@@ -38,6 +38,44 @@
     }
   },
   {
+    "id": "10104",
+    "key": "WEB2-7",
+    "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10104",
+    "fields": {
+      "summary": "Pick a map provider",
+      "status": {
+        "id": "10004",
+        "name": "Triage",
+        "statusCategory": {
+          "id": 1,
+          "key": "undefined",
+          "name": "No Category",
+          "colorName": "medium-gray"
+        }
+      },
+      "priority": null,
+      "description": null,
+      "assignee": {
+        "accountId": "712020:me",
+        "accountType": "atlassian",
+        "active": true,
+        "displayName": "Dana Example",
+        "emailAddress": "dana@example.com"
+      },
+      "issuetype": {
+        "id": "10003",
+        "name": "Task",
+        "subtask": false
+      },
+      "project": {
+        "id": "10011",
+        "key": "WEB2",
+        "name": "Website 2"
+      },
+      "updated": "2026-12-01T10:00:00.000+0100"
+    }
+  },
+  {
     "id": "10100",
     "key": "ENG-123",
     "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10100",

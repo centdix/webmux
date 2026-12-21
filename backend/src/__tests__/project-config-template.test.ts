@@ -249,6 +249,7 @@ describe("buildStarterTemplate", () => {
     ]);
     expect(config.integrations.github.linkedRepos).toEqual([]);
     expect(config.integrations.linear.enabled).toBe(true);
+    expect(config.integrations.jira.enabled).toBe(false);
     expect(config.autoName).toEqual({ provider: "claude" });
   });
 });

@@ -13,6 +13,7 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
     agentName: "codex",
     agentTerminalStale: false,
     agentMode: "terminal",
+    jiraIssue: null,
     git: {
       exists: true,
       branch: "feature/search",

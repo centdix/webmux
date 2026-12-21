@@ -3,6 +3,7 @@ import type { LinkedRepoConfig } from "../domain/config";
 import type { CiCheck, PrComment, PrEntry } from "../domain/model";
 import { mapWithConcurrency, startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
+import { runWithTimeout, type ProcessResult } from "../lib/process";
 import {
   buildPrStack,
   findStackForBranch,
@@ -77,7 +78,7 @@ type FetchPrsResult = { ok: true; data: Map<string, PrEntry> } | { ok: false; er
 type PrStatus = Pick<PrEntry, "state" | "isDraft">;
 
 /** Outcome of one `gh` invocation. */
-export type GhRunResult = { timedOut: true } | { timedOut: false; exitCode: number; stdout: string; stderr: string };
+export type GhRunResult = ProcessResult;
 
 /** Runs `gh` with the given args (without the leading "gh"). */
 export type GhRunner = (args: string[], cwd: string | undefined) => Promise<GhRunResult>;
@@ -354,25 +355,8 @@ export function parsePrStatusBatch(json: string): Map<number, PrStatus> | null {
 
 // ── I/O functions ─────────────────────────────────────────────────────────────
 
-/** Spawn `gh` with a hard timeout so a hung process never stalls the caller. */
 async function spawnGh(args: string[], cwd: string | undefined): Promise<GhRunResult> {
-  const proc = Bun.spawn(["gh", ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-    ...(cwd ? { cwd } : {}),
-  });
-
-  const timeout = Bun.sleep(GH_TIMEOUT_MS).then(() => {
-    proc.kill();
-    return "timeout" as const;
-  });
-
-  const completed = Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-
-  const raceResult = await Promise.race([completed, timeout]);
-  if (raceResult === "timeout") return { timedOut: true };
-  const [exitCode, stdout, stderr] = raceResult;
-  return { timedOut: false, exitCode, stdout, stderr };
+  return await runWithTimeout(["gh", ...args], { timeoutMs: GH_TIMEOUT_MS, ...(cwd ? { cwd } : {}) });
 }
 
 type GhOutcome = "ok" | "rate_limited" | "failed";

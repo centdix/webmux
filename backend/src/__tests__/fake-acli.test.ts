@@ -28,7 +28,7 @@ describe("fake acli requests", () => {
     const result = answerAcli(searchArgs(), "ready");
     expect(result.exitCode).toBe(0);
     const issues = JSON.parse(result.stdout) as { key: string; fields: Record<string, unknown> }[];
-    expect(issues.map((issue) => issue.key)).toEqual(["ENG-123", "WEB2-45"]);
+    expect(issues.map((issue) => issue.key)).toEqual(["ENG-123", "WEB2-45", "WEB2-7"]);
     expect(Object.keys(issues[0]?.fields ?? {}).sort()).toEqual(["description", "priority", "status", "summary"]);
     expect(issues[1]?.fields).toMatchObject({ description: null, priority: null });
   });

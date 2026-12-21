@@ -3,6 +3,7 @@ import {
   AllProjectWorktreesResponseSchema,
   CreateWorktreeRequestSchema,
   CreateWorktreeResponseSchema,
+  JiraIssueSchema,
   OpenWorktreeResponseSchema,
   ProjectSnapshotSchema,
   ProjectWorktreeSnapshotSchema,
@@ -60,6 +61,10 @@ describe("ProjectWorktreeSnapshotSchema", () => {
       status: { name: "To Do", category: "new" },
     };
     expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue }).jiraIssue).toEqual(jiraIssue);
+    const unknownStatus = { ...jiraIssue, status: null };
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue: unknownStatus }).jiraIssue).toEqual(
+      unknownStatus,
+    );
     expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue: null }).jiraIssue).toBeNull();
     expect(ProjectWorktreeSnapshotSchema.parse(worktree)).not.toHaveProperty("jiraIssue");
   });
@@ -108,6 +113,23 @@ describe("pending creations", () => {
         notifications: [],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("JiraIssueSchema", () => {
+  it("requires the status a linked ticket may lack", () => {
+    const issue = {
+      key: "WEB2-45",
+      url: "https://webmux-test.atlassian.net/browse/WEB2-45",
+      status: { name: "To Do", category: "new" },
+      title: "Fix upload",
+      projectKey: "WEB2",
+      priority: null,
+      description: null,
+      branchName: "WEB2-45-fix-upload",
+    };
+    expect(JiraIssueSchema.parse(issue)).toMatchObject(issue);
+    expect(JiraIssueSchema.safeParse({ ...issue, status: null }).success).toBe(false);
   });
 });
 

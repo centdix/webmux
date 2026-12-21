@@ -1,6 +1,7 @@
 import { appendFile, chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import type { AcliRunner } from "../adapters/acli";
 import { quoteShell } from "../agents/shared";
 import workItems from "./fixtures/jira/work-items.json";
 
@@ -165,6 +166,25 @@ export function answerAcli(args: string[], state: FakeAcliState): FakeAcliResult
     return refuse(error instanceof Error ? error.message : String(error));
   }
   return refuse(`unexpected command: ${args.join(" ")}`);
+}
+
+/** The fake without a process, for `AcliJiraClient`. Set `state` to change the answers that follow. */
+export interface FakeAcliRunner {
+  run: AcliRunner;
+  state: FakeAcliState;
+  calls: string[][];
+}
+
+export function createFakeAcliRunner(): FakeAcliRunner {
+  const fake: FakeAcliRunner = {
+    state: "ready",
+    calls: [],
+    run: async (args) => {
+      fake.calls.push(args);
+      return { timedOut: false, ...answerAcli(args, fake.state) };
+    },
+  };
+  return fake;
 }
 
 /** Installs the fake as `acli` in `binDir`. Its state and its calls live in `dataDir`. */

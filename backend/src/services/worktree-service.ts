@@ -14,6 +14,7 @@ import type { AgentId, RuntimeKind } from "../domain/config";
 import {
   WORKTREE_META_SCHEMA_VERSION,
   type ControlEnvMap,
+  type JiraIssueLink,
   type WorktreeMeta,
   type WorktreeStoragePaths,
 } from "../domain/model";
@@ -36,6 +37,7 @@ export interface InitializeManagedWorktreeOptions {
   now?: () => Date;
   worktreeId?: string;
   agentMode?: AgentMode;
+  jiraIssue?: JiraIssueLink;
 }
 
 export interface InitializeManagedWorktreeResult {
@@ -63,6 +65,7 @@ export interface CreateManagedWorktreeOptions {
   worktreeId?: string;
   deleteBranchOnRollback?: boolean;
   agentMode?: AgentMode;
+  jiraIssue?: JiraIssueLink;
   sessionLayoutPlan?: SessionLayoutPlan;
   sessionLayoutPlanBuilder?: (initialized: InitializeManagedWorktreeResult) => SessionLayoutPlan;
 }
@@ -153,6 +156,7 @@ export async function initializeManagedWorktree(
     runtime: opts.runtime,
     startupEnvValues: { ...(opts.startupEnvValues ?? {}) },
     ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
+    ...(opts.jiraIssue ? { jiraIssue: opts.jiraIssue } : {}),
   };
 
   const paths = await ensureWorktreeStorageDirs(opts.gitDir);
@@ -228,6 +232,7 @@ export async function createManagedWorktree(
       now: opts.now,
       worktreeId: opts.worktreeId,
       ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
+      ...(opts.jiraIssue ? { jiraIssue: opts.jiraIssue } : {}),
     });
 
     if (deps.tmux) {

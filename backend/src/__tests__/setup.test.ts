@@ -212,6 +212,24 @@ describe("loadConfig", () => {
     expect(config.integrations.linear.watchTeams).toBeUndefined();
   });
 
+  it("keeps Jira off until the project or a local override enables it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
+    tempDirs.push(dir);
+    const jira = (enabled: unknown): string => `integrations:\n  jira:\n    enabled: ${enabled}\n`;
+    const isEnabled = (): boolean => loadConfig(dir, { resolvedRoot: true }).integrations.jira.enabled;
+
+    expect(isEnabled()).toBe(false);
+    await Bun.write(join(dir, ".webmux.yaml"), jira("maybe"));
+    expect(isEnabled()).toBe(false);
+    await Bun.write(join(dir, ".webmux.yaml"), jira(true));
+    expect(isEnabled()).toBe(true);
+    await Bun.write(join(dir, ".webmux.local.yaml"), jira(false));
+    expect(isEnabled()).toBe(false);
+    await Bun.write(join(dir, ".webmux.yaml"), jira(false));
+    await Bun.write(join(dir, ".webmux.local.yaml"), jira(true));
+    expect(isEnabled()).toBe(true);
+  });
+
   it("adds local profiles and appends local lifecycle hooks after project hooks", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
     tempDirs.push(dir);

@@ -160,6 +160,7 @@ describe("buildProjectSnapshot", () => {
             type: "started",
           },
         },
+        jiraIssue: null,
         creation: {
           phase: "starting_session",
         },
@@ -261,6 +262,7 @@ describe("buildProjectSnapshot", () => {
             type: "unstarted",
           },
         },
+        jiraIssue: null,
         creation: {
           phase: "creating_worktree",
         },

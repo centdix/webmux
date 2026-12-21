@@ -68,7 +68,7 @@ async function freePort(): Promise<number> {
   return free;
 }
 
-async function createRepo(repo: string): Promise<void> {
+async function createRepo(repo: string, config: string): Promise<void> {
   const git = (args: string[]): void => {
     const result = Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "pipe", stderr: "pipe" });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
@@ -77,16 +77,18 @@ async function createRepo(repo: string): Promise<void> {
   git(["init", "-q", "-b", "main"]);
   git(["config", "user.name", "e2e"]);
   git(["config", "user.email", "e2e@example.com"]);
-  await Bun.write(join(repo, ".webmux.yaml"), CONFIG);
+  await Bun.write(join(repo, ".webmux.yaml"), config);
   git(["add", "."]);
   git(["commit", "-q", "-m", "init"]);
 }
 
 /** Starts the server with the repository registered as its only project. `installTools` fills `binDir`, which comes
- *  first on the server's PATH, with the fake agents and tools; both directories are deleted by `stop`. */
+ *  first on the server's PATH, with the fake agents and tools; both directories are deleted by `stop`. `extraConfig`
+ *  is YAML added to the project's `.webmux.yaml`. */
 export async function startE2eServer(
   name: string,
   installTools: (dirs: { binDir: string; dataDir: string }) => Promise<void>,
+  extraConfig = "",
 ): Promise<E2eServer> {
   if (!REAL_TMUX) throw new Error("tmux not found");
   const tmux = REAL_TMUX;
@@ -108,7 +110,12 @@ export async function startE2eServer(
   };
 
   try {
-    await Promise.all([createRepo(repo), mkdir(join(root, "home")), mkdir(binDir), mkdir(dataDir)]);
+    await Promise.all([
+      createRepo(repo, CONFIG + extraConfig),
+      mkdir(join(root, "home")),
+      mkdir(binDir),
+      mkdir(dataDir),
+    ]);
     await installTools({ binDir, dataDir });
     await writeExecutable(
       join(root, "shim", "tmux"),
