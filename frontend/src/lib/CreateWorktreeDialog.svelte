@@ -49,7 +49,7 @@
     lockedBaseBranch?: string | null;
     includeRemoteBranches: boolean;
     startupEnvs?: Record<string, string | boolean>;
-    oncreate: (request: CreateWorktreeRequest) => void;
+    oncreate: (request: CreateWorktreeRequest, projectDefaultAgent?: AgentId) => void;
     oncancel: () => void;
   } = $props();
 
@@ -86,7 +86,8 @@
   let validChosenAgentIds = $derived(chosenAgentIds.filter((id) => agents.some((agent) => agent.id === id)));
   let selectedAgentIds = $derived(validChosenAgentIds.length > 0 ? validChosenAgentIds : [defaultAgentId]);
   let profile = $state(savedProfile ?? "");
-  let saveDefault = $state(savedProfile != null || savedEnvs != null);
+  let rememberProfileAndEnv = $state(savedProfile != null || savedEnvs != null);
+  let setAgentAsDefault = $state(false);
   // svelte-ignore state_referenced_locally
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
 
@@ -155,7 +156,7 @@
     onsubmit={(e) => {
       e.preventDefault();
       if (!canSubmit) return;
-      if (saveDefault) {
+      if (rememberProfileAndEnv) {
         localStorage.setItem(STORAGE_KEY, profile);
         localStorage.setItem(ENV_STORAGE_KEY, JSON.stringify(envValues));
       } else {
@@ -175,15 +176,19 @@
       // Untouched Linear defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
       const serverResolvesTarget =
         linearIssue !== null && mode === "new" && !branchName && !selectedBaseBranch && !creatingMultipleAgents;
-      oncreate({
+      const projectDefaultAgent = setAgentAsDefault && selectedAgentIds.length === 1 ? selectedAgentIds[0] : undefined;
+      const request: CreateWorktreeRequest = {
         ...(serverResolvesTarget ? {} : { mode }),
         ...(branchName ? { branch: branchName } : {}),
         ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
         profile,
-        ...(validChosenAgentIds.length > 0 ? { agents: [...validChosenAgentIds] } : {}),
+        ...(validChosenAgentIds.length > 0 || projectDefaultAgent !== undefined
+          ? { agents: [...selectedAgentIds] }
+          : {}),
         ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
         ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
-      });
+      };
+      oncreate(request, projectDefaultAgent);
     }}
   >
     <h2 class="text-base mb-4">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
@@ -334,6 +339,12 @@
             </label>
           {/each}
         </div>
+        {#if selectedAgentIds.length === 1}
+          <label class="flex items-center gap-2 mt-2 text-[13px] text-muted cursor-pointer">
+            <input type="checkbox" bind:checked={setAgentAsDefault} class="accent-[var(--accent)]" />
+            Set as project default
+          </label>
+        {/if}
       {/if}
     </div>
     {#if profiles.length > 1}
@@ -357,7 +368,7 @@
       </div>
     {/if}
     <label class="flex items-center gap-2 mb-4 text-[13px] text-muted cursor-pointer">
-      <input type="checkbox" bind:checked={saveDefault} class="accent-[var(--accent)]" />
+      <input type="checkbox" bind:checked={rememberProfileAndEnv} class="accent-[var(--accent)]" />
       Remember profile and environment
     </label>
     <div class="flex justify-end gap-2">
