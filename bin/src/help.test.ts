@@ -38,7 +38,9 @@ describe("buildHelpJson", () => {
     ]);
     expect(add?.flags).toContainEqual({ name: "json", help: "Print one JSON object on stdout, errors included" });
     expect(add?.json?.[0]).toContain("{ worktrees: Snapshot[] }");
-    expect(help.commands.find((command) => command.name === "project")?.json).toHaveLength(3);
+    expect(help.commands.find((command) => command.name === "project")?.json).toContain(
+      "default-agent: { defaultAgentId, localDefaultAgentId }",
+    );
     expect(help.commands.find((command) => command.name === "serve")?.json).toBeNull();
     expect(help.globalFlags.map((flag) => flag.name)).toContain("json");
     expect(service?.flags).toContainEqual({
@@ -56,7 +58,10 @@ describe("runHelpCommand", () => {
     expect(JSON.parse(run(["--json"]).output)).toEqual(JSON.parse(JSON.stringify(buildHelpJson())));
     expect(JSON.parse(run(["project", "--json"]).output)).toMatchObject({
       name: "project",
-      usage: ["webmux project ls | add [<path>] | rm <prefix>"],
+      usage: [
+        "webmux project ls | add [<path>] | rm <prefix>",
+        "webmux project default-agent <prefix> [<agent> | --reset]",
+      ],
     });
   });
 
