@@ -12,7 +12,8 @@
     default: "border-edge bg-surface text-primary hover:bg-hover",
     cta: "border-accent bg-accent text-white hover:opacity-90",
     danger: "border-danger bg-danger text-white hover:opacity-90",
-    "accent-outline": "border-accent text-accent bg-surface hover:bg-accent/10",
+    "accent-outline":
+      "border-accent text-accent bg-surface hover:bg-[color-mix(in_oklab,var(--color-accent)_10%,var(--color-surface))]",
     "danger-outline": "border-danger text-danger bg-surface hover:bg-danger/10",
   };
 

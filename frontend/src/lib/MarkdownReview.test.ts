@@ -52,7 +52,7 @@ function select(quote: string): void {
 
 async function addComment(quote: string, text: string): Promise<void> {
   select(quote);
-  await fireEvent.click(await screen.findByRole("button", { name: "+ Comment" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Add comment" }));
   const box = screen.getByRole("textbox", { name: "Comment" });
   await fireEvent.input(box, { target: { value: text } });
   await fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
