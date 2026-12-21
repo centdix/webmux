@@ -8,7 +8,7 @@ import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
-import { AcpSessionService } from "./services/acp-session-service";
+import { type AcpConfigChoiceStore, AcpSessionService } from "./services/acp-session-service";
 import {
   resolveAcpChatAgent,
   resolveAcpWorktreeTarget,
@@ -44,6 +44,8 @@ export interface ProjectAppDeps {
   sessionSnapshots: Pick<SessionSnapshotLoop, "register">;
   /** The server's ACP adapters. */
   acpAdapters: AcpAdapterRegistry;
+  /** The chat settings last chosen for each agent, which new worktrees start on. */
+  agentConfigChoices: AcpConfigChoiceStore<AgentChatAgent>;
 }
 
 /** The dependencies of one project, built once by `createProjectContext` and
@@ -81,6 +83,7 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     saveSessionId: (target, sessionId) => saveAcpSessionId(target, sessionId, new Date()),
     turnMarkers: fileTurnMarkers,
     configChoices: fileConfigChoices,
+    agentConfigChoices: deps.agentConfigChoices,
     emitRuntimeEvent: (event) => {
       void publishRuntimeEvent(runtimeEventPublisher(ctx), event).catch((error: unknown) => {
         log.error(

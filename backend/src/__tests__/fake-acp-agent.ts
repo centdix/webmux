@@ -9,6 +9,7 @@ import {
   agent,
 } from "@agentclientprotocol/sdk";
 import type { AcpAdapterConnection, AcpAdapterLauncher } from "../adapters/acp-process";
+import type { AcpConfigChoice } from "../domain/model";
 import { isRecord } from "../lib/type-guards";
 
 export interface FakePromptContext {
@@ -24,17 +25,24 @@ export interface FakePromptContext {
 interface FakeSessionConfig {
   mode: string;
   model: string;
+  effort: string;
 }
 
 function systemPromptText(systemPrompt: SystemPrompt | null | undefined): string | null {
   return systemPrompt?.content.map((block) => (block.type === "text" ? block.text : "")).join("") ?? null;
 }
 
-function selectOption(id: string, name: string, currentValue: string, values: string[]): SessionConfigOption {
+function selectOption(
+  id: string,
+  name: string,
+  currentValue: string,
+  values: string[],
+  category = id,
+): SessionConfigOption {
   return {
     id,
     name,
-    category: id,
+    category,
     type: "select",
     currentValue,
     options: values.map((value) => ({ value, name: value })),
@@ -52,6 +60,8 @@ export class FakeAcpAgent {
   readonly prompts: { sessionId: string; text: string; mode: string | null; model: string | null }[] = [];
   readonly configCalls: { configId: string; value: string | boolean }[] = [];
   readonly launches: string[] = [];
+  /** The config choices each launch got, in order. */
+  readonly launchChoices: AcpConfigChoice[][] = [];
   stops = 0;
   /** While set, `stop` waits for it after closing the connection, like a process group slow to exit. */
   stopDelay: Promise<void> | null = null;
@@ -62,6 +72,8 @@ export class FakeAcpAgent {
   defaultModel = "sonnet";
   modes = ["default", "plan", "bypassPermissions"];
   models = ["sonnet", "haiku"];
+  /** Advertised as the `effort` option while set. */
+  efforts: string[] = [];
   /** Advertise the `_session/steering` extension at `initialize`. */
   steering = false;
   /** The texts steered into a running prompt, in order. */
@@ -94,6 +106,7 @@ export class FakeAcpAgent {
 
   readonly launcher: AcpAdapterLauncher = async (input, app) => {
     this.launches.push(input.worktreeId);
+    this.launchChoices.push(input.configChoices);
     return { ok: true, data: this.connect(app) };
   };
 
@@ -116,13 +129,16 @@ export class FakeAcpAgent {
     return [
       selectOption("mode", "Mode", config.mode, this.modes),
       selectOption("model", "Model", config.model, this.models),
+      ...(this.efforts.length > 0
+        ? [selectOption("effort", "Effort", config.effort, this.efforts, "thought_level")]
+        : []),
     ];
   }
 
   private build(): ReturnType<typeof agent> {
     const configs = new Map<string, FakeSessionConfig>();
     const openConfig = (sessionId: string): FakeSessionConfig => {
-      const config = { mode: this.defaultMode, model: this.defaultModel };
+      const config = { mode: this.defaultMode, model: this.defaultModel, effort: this.efforts[0] ?? "" };
       configs.set(sessionId, config);
       return config;
     };
@@ -180,12 +196,13 @@ export class FakeAcpAgent {
         this.configCalls.push({ configId: params.configId, value: params.value });
         const config = configs.get(params.sessionId);
         if (!config) throw new Error(`unknown session ${params.sessionId}`);
-        const values = params.configId === "mode" ? this.modes : params.configId === "model" ? this.models : [];
-        if (typeof params.value !== "string" || !values.includes(params.value)) {
+        const values: Record<string, string[]> = { mode: this.modes, model: this.models, effort: this.efforts };
+        if (typeof params.value !== "string" || !values[params.configId]?.includes(params.value)) {
           throw new Error(`invalid value for ${params.configId}`);
         }
         if (params.configId === "mode") config.mode = params.value;
-        else config.model = params.value;
+        else if (params.configId === "model") config.model = params.value;
+        else config.effort = params.value;
         return { configOptions: this.configOptions(config) };
       })
       .onRequest("session/prompt", async ({ params, client }) => {

@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { RequestError } from "@agentclientprotocol/sdk";
 import type { AgentChatEvent, AgentChatItem, AgentChatSubagent } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
+import type { AcpConfigChoice } from "../domain/model";
 import {
-  type AcpConfigChoice,
   type AcpConfigChoiceStore,
   type AcpTurnMarker,
   type AcpTurnMarkerStore,
@@ -53,11 +53,11 @@ class MemoryTurnMarkers implements AcpTurnMarkerStore {
 
 class MemoryConfigChoices implements AcpConfigChoiceStore {
   readonly choices = new Map<string, AcpConfigChoice[]>();
-  async read(gitDir: string): Promise<AcpConfigChoice[]> {
-    return this.choices.get(gitDir) ?? [];
+  async read(key: string): Promise<AcpConfigChoice[]> {
+    return this.choices.get(key) ?? [];
   }
-  async write(gitDir: string, choices: AcpConfigChoice[]): Promise<void> {
-    this.choices.set(gitDir, choices);
+  async write(key: string, choices: AcpConfigChoice[]): Promise<void> {
+    this.choices.set(key, choices);
   }
 }
 
@@ -68,6 +68,7 @@ function setup(
     agent?: FakeAcpAgent;
     markers?: MemoryTurnMarkers;
     choices?: MemoryConfigChoices;
+    agentChoices?: MemoryConfigChoices;
   } = {},
 ): {
   service: AcpSessionService;
@@ -81,6 +82,7 @@ function setup(
   const agent = options.agent ?? new FakeAcpAgent();
   const markers = options.markers ?? new MemoryTurnMarkers();
   const choices = options.choices ?? new MemoryConfigChoices();
+  const agentChoices = options.agentChoices ?? new MemoryConfigChoices();
   const runtimeEvents: RuntimeEvent[] = [];
   const savedSessionIds: string[] = [];
   const events: AgentChatEvent[] = [];
@@ -92,6 +94,7 @@ function setup(
     },
     turnMarkers: markers,
     configChoices: choices,
+    agentConfigChoices: agentChoices,
     emitRuntimeEvent: (event) => runtimeEvents.push(event),
     ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
   });
@@ -616,6 +619,68 @@ describe("AcpSessionService", () => {
     expect(choices.choices.get(makeTarget().gitDir)).toEqual([{ configId: "mode", value: "plan" }]);
   });
 
+  it("launches the adapter with the user's choices when it loads a session, not when it creates one", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 30 });
+    await service.attach(WORKTREE);
+    await service.setConfigOption(WORKTREE, "model", "haiku");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    agent.history.set("session-1", []);
+    await service.attach(WORKTREE);
+    await service.newSession(WORKTREE);
+    expect(agent.launchChoices).toEqual([[], [{ configId: "model", value: "haiku" }], []]);
+  });
+
+  it("starts a new worktree on the model and effort last chosen for its agent, not on the mode", async () => {
+    const agentWithEfforts = (): FakeAcpAgent => Object.assign(new FakeAcpAgent(), { efforts: ["low", "high"] });
+    const agentChoices = new MemoryConfigChoices();
+    const { service: first } = setup({
+      agent: agentWithEfforts(),
+      agentChoices,
+      target: { gitDir: "/repo/.git/worktrees/first" },
+    });
+    await first.attach(WORKTREE);
+    await first.setConfigOption(WORKTREE, "mode", "bypassPermissions");
+    expect(agentChoices.choices.size).toBe(0);
+    await first.setConfigOption(WORKTREE, "effort", "high");
+    await first.setConfigOption(WORKTREE, "model", "haiku");
+
+    const { service: second, choices } = setup({ agent: agentWithEfforts(), agentChoices });
+    const attached = await second.attach(WORKTREE);
+    expect(
+      attached.ok && attached.data.session.configOptions.map((option) => [option.id, option.currentValue]),
+    ).toEqual([
+      ["mode", "default"],
+      ["model", "haiku"],
+      ["effort", "high"],
+    ]);
+    // They are the worktree's own from then on: a later choice elsewhere leaves them alone.
+    expect(choices.choices.get(makeTarget().gitDir)).toEqual([
+      { configId: "effort", value: "high" },
+      { configId: "model", value: "haiku" },
+    ]);
+
+    const { service: other } = setup({ agentChoices, target: { agent: "codex" } });
+    const otherAttached = await other.attach(WORKTREE);
+    expect(otherAttached.ok && otherAttached.data.session.configOptions[1]?.currentValue).toBe("sonnet");
+  });
+
+  it("keeps a worktree's own choices, and a loaded session without any, over the agent's last ones", async () => {
+    const agentChoices = new MemoryConfigChoices();
+    await agentChoices.write("claude", [{ configId: "model", value: "haiku" }]);
+    const choices = new MemoryConfigChoices();
+    await choices.write(makeTarget().gitDir, [{ configId: "model", value: "sonnet" }]);
+    const { service: chosen } = setup({ agentChoices, choices });
+    const chosenAttached = await chosen.attach(WORKTREE);
+    expect(chosenAttached.ok && chosenAttached.data.session.configOptions[1]?.currentValue).toBe("sonnet");
+
+    const agent = new FakeAcpAgent();
+    agent.history.set("s", []);
+    const loaded = setup({ agent, agentChoices, target: { sessionId: "s" } });
+    const loadedAttached = await loaded.service.attach(WORKTREE);
+    expect(loadedAttached.ok && loadedAttached.data.session.configOptions[1]?.currentValue).toBe("sonnet");
+    expect(loaded.choices.choices.size).toBe(0);
+  });
+
   it("follows a chosen option the agent changes on its own, so a reload does not restore a stale value", async () => {
     const { service, agent, choices } = setup({ idleTimeoutMs: 30 });
     await service.attach(WORKTREE);
@@ -725,6 +790,7 @@ describe("AcpSessionService", () => {
       saveSessionId: async () => {},
       turnMarkers: new MemoryTurnMarkers(),
       configChoices: new MemoryConfigChoices(),
+      agentConfigChoices: new MemoryConfigChoices(),
       emitRuntimeEvent: () => {},
       idleTimeoutMs: 20,
     });
@@ -912,6 +978,7 @@ describe("AcpSessionService", () => {
       saveSessionId: async () => {},
       turnMarkers: new MemoryTurnMarkers(),
       configChoices: new MemoryConfigChoices(),
+      agentConfigChoices: new MemoryConfigChoices(),
       emitRuntimeEvent: () => {},
     });
     const attached = await service.attach(WORKTREE);
