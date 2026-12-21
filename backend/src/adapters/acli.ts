@@ -8,7 +8,12 @@ import { runWithTimeout, type ProcessResult } from "../lib/process";
  *  backend only sees `JiraClient`, so that the CLI can be replaced. */
 
 const ACLI_TIMEOUT_MS = 20_000;
-const ASSIGNED_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+function assignedJql(statuses?: readonly string[]): string {
+  const filter = statuses?.length
+    ? ` AND status IN (${statuses.map((status) => JSON.stringify(status)).join(", ")})`
+    : "";
+  return `assignee = currentUser() AND statusCategory != Done${filter} ORDER BY updated DESC`;
+}
 /** `search` refuses `project` and `updated`. */
 const FIELDS = "key,summary,status,priority,description";
 
@@ -34,7 +39,7 @@ export interface JiraClient {
   readAccount(): Promise<JiraLookup<JiraAccount>>;
   /** The account's open tickets in every Jira project, most recently updated first. Their descriptions are escaped for
    *  a Markdown renderer. */
-  searchAssigned(): Promise<JiraLookup<JiraWorkItem[]>>;
+  searchAssigned(statuses?: readonly string[]): Promise<JiraLookup<JiraWorkItem[]>>;
   /** One ticket, with its description as an agent reads it. */
   fetchWorkItem(key: string): Promise<JiraLookup<JiraWorkItem>>;
 }
@@ -132,9 +137,9 @@ export class AcliJiraClient implements JiraClient {
     return { ok: true, data: { site, email: /^\s*Email:\s*(\S+)/m.exec(status.data)?.[1] ?? null } };
   }
 
-  async searchAssigned(): Promise<JiraLookup<JiraWorkItem[]>> {
+  async searchAssigned(statuses?: readonly string[]): Promise<JiraLookup<JiraWorkItem[]>> {
     const found = await this.call(
-      ["workitem", "search", "--jql", ASSIGNED_JQL, "--fields", FIELDS, "--paginate", "--json"],
+      ["workitem", "search", "--jql", assignedJql(statuses), "--fields", FIELDS, "--paginate", "--json"],
       (message) => failed(`Jira search failed: ${message}`),
     );
     return found.ok ? parseOutput(found.data, z.array(workItemSchema("renderer"))) : found;

@@ -405,7 +405,17 @@ function parseLocalLinearOverlay(parsed: Record<string, unknown>): Partial<Linea
 function parseJiraIntegration(parsed: Record<string, unknown>): Partial<JiraIntegrationConfig> | null {
   if (!isRecord(parsed.integrations)) return null;
   const jira = parsed.integrations.jira;
-  return isRecord(jira) && typeof jira.enabled === "boolean" ? { enabled: jira.enabled } : null;
+  if (!isRecord(jira)) return null;
+
+  const overlay: Partial<JiraIntegrationConfig> = {};
+  if (typeof jira.enabled === "boolean") overlay.enabled = jira.enabled;
+  if (Array.isArray(jira.statuses)) {
+    overlay.statuses = jira.statuses
+      .filter((status): status is string => typeof status === "string")
+      .map((status) => status.trim())
+      .filter(Boolean);
+  }
+  return Object.keys(overlay).length > 0 ? overlay : null;
 }
 
 function parseLocalGitHubOverlay(parsed: Record<string, unknown>): Partial<GitHubIntegrationConfig> | null {

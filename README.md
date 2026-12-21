@@ -108,7 +108,10 @@ webmux add my-login-work --from-jira ENG-123 --prompt "Start with a failing test
    integrations:
      jira:
        enabled: true
+       statuses: [Backlog, To Do, In Progress] # Optional ticket picker filter
    ```
+
+   Use Jira status names, not board column names. Omit `statuses` or set it to `[]` to show all non-Done assignments. The filter does not affect worktree links or `webmux add --from-jira`.
 
 4. Restart webmux: `webmux service restart`.
 
@@ -296,6 +299,7 @@ For fresh agents using a host profile, webmux automatically includes capture com
 | `integrations.github.linkedRepos[].repo`  | string            | yes                 | GitHub repo slug (e.g. `org/repo`)                                                                                                                                |
 | `integrations.github.linkedRepos[].alias` | string            | no                  | Short label for the UI                                                                                                                                            |
 | `integrations.jira.enabled`               | boolean           | no                  | Show your Jira Cloud tickets and create worktrees from them; needs `acli` (default: `false`)                                                                      |
+| `integrations.jira.statuses`              | list of strings   | no                  | Jira status names to show in the picker; omit or use `[]` for all non-Done assignments                                                                            |
 | `startupEnvs.<KEY>`                       | string or boolean | no                  | Extra env vars materialized into worktree runtime env                                                                                                             |
 | `auto_name.provider`                      | string            | yes                 | CLI used to name branches when the branch field is left empty: `claude` or `codex`. Without it, auto-naming is off                                                |
 | `auto_name.model`                         | string            | no                  | Model passed to the provider CLI (default: `claude-haiku-4-5-20251001` for `claude`, the CLI's default for `codex`)                                               |

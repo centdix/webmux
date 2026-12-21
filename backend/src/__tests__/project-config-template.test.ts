@@ -222,6 +222,22 @@ describe("buildStarterTemplate", () => {
     expect(loadConfig(dir, { resolvedRoot: true }).workspace.defaultAgent).toBe("opencode");
   });
 
+  it("loads Jira statuses and lets a local override replace or clear them without changing enabled", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-jira-statuses-"));
+    tempDirs.push(dir);
+    const jira = (): ReturnType<typeof loadConfig>["integrations"]["jira"] =>
+      loadConfig(dir, { resolvedRoot: true }).integrations.jira;
+    await Bun.write(join(dir, ".webmux.yaml"), "integrations:\n  jira:\n    enabled: true\n    statuses: [Backlog]\n");
+    expect(jira()).toEqual({ enabled: true, statuses: ["Backlog"] });
+
+    const localPath = join(dir, ".webmux.local.yaml");
+    await Bun.write(localPath, "integrations:\n  jira:\n    statuses: [To Do, In Progress]\n");
+    expect(jira()).toEqual({ enabled: true, statuses: ["To Do", "In Progress"] });
+
+    await Bun.write(localPath, "integrations:\n  jira:\n    statuses: []\n");
+    expect(jira()).toEqual({ enabled: true, statuses: [] });
+  });
+
   it("loads as written", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-starter-template-"));
     tempDirs.push(dir);

@@ -49,6 +49,19 @@ describe("AcliJiraClient", () => {
     });
   });
 
+  it("adds quoted status names to the assignment search", async () => {
+    const client = new AcliJiraClient(async (args) => {
+      expect(args[args.indexOf("--jql") + 1]).toBe(
+        'assignee = currentUser() AND statusCategory != Done AND status IN ("Backlog", "To Do", "In Progress", "Needs \\"QA\\"") ORDER BY updated DESC',
+      );
+      return exited({ stdout: "[]" });
+    });
+    expect(await client.searchAssigned(["Backlog", "To Do", "In Progress", 'Needs "QA"'])).toEqual({
+      ok: true,
+      data: [],
+    });
+  });
+
   it("takes every ticket of a result longer than a page", async () => {
     const keys = Array.from({ length: 75 }, (_, index) => `ENG-${index + 1}`);
     const found = await answering(

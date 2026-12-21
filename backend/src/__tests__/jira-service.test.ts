@@ -93,8 +93,8 @@ describe("JiraService", () => {
         calls.push("account");
         return account;
       },
-      searchAssigned: async () => {
-        calls.push("search");
+      searchAssigned: async (statuses) => {
+        calls.push(statuses?.length ? `search ${statuses.join(", ")}` : "search");
         return assigned;
       },
       fetchWorkItem: async (key) => {
@@ -133,6 +133,19 @@ describe("JiraService", () => {
     now += 1_000;
     await service.fetchAssignedIssues();
     expect(calls).toEqual(["account", "search", "account", "account", "search"]);
+  });
+
+  it("shares identical filters without reusing results across different filters or in snapshots", async () => {
+    await service.fetchAssignedIssues();
+    assigned = { ok: true, data: [workItem("WEB2-45")] };
+    const [first, second] = await Promise.all([
+      readAssignedJiraIssues(true, service, ["To Do", "Backlog"]),
+      readAssignedJiraIssues(true, service, ["Backlog", "To Do"]),
+    ]);
+    expect(first).toMatchObject({ data: { issues: [{ key: "WEB2-45" }] } });
+    expect(second).toEqual(first);
+    expect(keys()).toEqual(["ENG-123"]);
+    expect(calls).toEqual(["account", "search", "account", "search Backlog, To Do"]);
   });
 
   it.each([
