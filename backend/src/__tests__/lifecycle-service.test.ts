@@ -777,7 +777,7 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
 
     expect(agentCommand).toContain(path);
-    expect(text).toBe(buildWebmuxCliSystemPrompt());
+    expect(text).toBe(buildWebmuxCliSystemPrompt("claude"));
   });
 
   it("launches custom agents through interpolated command templates", async () => {
@@ -1988,7 +1988,7 @@ describe("LifecycleService", () => {
     const { path, text } = await systemPromptOf(repoRoot, "feature-sandbox-pane-context");
 
     expect(agentCommand).toContain(path);
-    expect(text).toBe(buildWebmuxCliSystemPrompt());
+    expect(text).toBe(buildWebmuxCliSystemPrompt("claude"));
   });
 
   it("refreshes docker control env with the loopback callback when reopening", async () => {

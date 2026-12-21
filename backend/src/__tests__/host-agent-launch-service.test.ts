@@ -45,6 +45,7 @@ describe("buildHostAgentLaunchContext", () => {
     await Bun.write(join(worktreePath, ".env.local"), "DOTENV_ONLY=local-value\n");
 
     const context = await buildHostAgentLaunchContext({
+      agentId: "claude",
       meta: makeMeta(),
       profile: makeProfile({
         yolo: true,
@@ -65,7 +66,7 @@ describe("buildHostAgentLaunchContext", () => {
         WEBMUX_RUNTIME: "host",
       },
       yolo: true,
-      systemPrompt: `Ship carefully\n\n${buildWebmuxCliSystemPrompt()}`,
+      systemPrompt: `Ship carefully\n\n${buildWebmuxCliSystemPrompt("claude")}`,
     });
   });
 
@@ -74,16 +75,18 @@ describe("buildHostAgentLaunchContext", () => {
     tempDirs.push(worktreePath);
 
     const context = await buildHostAgentLaunchContext({
+      agentId: "claude",
       meta: makeMeta(),
       profile: makeProfile(),
       worktreePath,
     });
 
-    expect(context?.systemPrompt).toBe(buildWebmuxCliSystemPrompt());
+    expect(context?.systemPrompt).toBe(buildWebmuxCliSystemPrompt("claude"));
   });
 
   it("does not build a launch context for non-host runtimes", async () => {
     const context = await buildHostAgentLaunchContext({
+      agentId: "claude",
       meta: makeMeta({ runtime: "docker" }),
       profile: makeProfile({ runtime: "docker", image: "node:22" }),
       worktreePath: "/repo/__worktrees/feature/claude-stream",

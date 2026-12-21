@@ -648,7 +648,11 @@ export class LifecycleService {
         branch: ctx.branch,
         profileName: ctx.profileName,
         yolo: ctx.profile.yolo === true,
-        systemPromptPath: await this.writeLaunchSystemPrompt({ profile: ctx.profile, initialized: ctx.initialized }),
+        systemPromptPath: await this.writeLaunchSystemPrompt({
+          profile: ctx.profile,
+          initialized: ctx.initialized,
+          agent: ctx.agent,
+        }),
         launchMode: "fork",
         forkFromSessionId: rootSessionId,
         pinSessionId,
@@ -1141,7 +1145,7 @@ export class LifecycleService {
     // The window holds the profile's other panes and `webmux pane` panes: put the agent pane back at its
     // left edge rather than rebuilding the window, which would kill them.
     this.deps.resetAgentLifecycle(worktreeId);
-    const systemPromptPath = await this.writeLaunchSystemPrompt({ profile, initialized });
+    const systemPromptPath = await this.writeLaunchSystemPrompt({ profile, initialized, agent });
     const agentCommand = buildAgentPaneCommand({
       agent,
       runtimeEnvPath: initialized.paths.runtimeEnvPath,
@@ -1608,11 +1612,12 @@ export class LifecycleService {
   private async writeLaunchSystemPrompt(input: {
     profile: ProfileConfig;
     initialized: InitializeManagedWorktreeResult;
+    agent: AgentDefinition;
   }): Promise<string> {
     const baseSystemPrompt = input.profile.systemPrompt
       ? expandTemplate(input.profile.systemPrompt, input.initialized.runtimeEnv)
       : undefined;
-    const systemPromptParts = [baseSystemPrompt, buildWebmuxCliSystemPrompt()].filter(
+    const systemPromptParts = [baseSystemPrompt, buildWebmuxCliSystemPrompt(input.agent.id)].filter(
       (part): part is string => part !== undefined && part.length > 0,
     );
     return writeSystemPrompt(input.initialized.paths.gitDir, systemPromptParts.join("\n\n"));
