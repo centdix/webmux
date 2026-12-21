@@ -2,7 +2,7 @@ import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
 import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
-import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
+import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildCodexInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";
@@ -190,6 +190,20 @@ async function writeCodexRuntimeArtifacts(ctx: RuntimeArtifactsContext): Promise
   await mergeCodexHooksFile(hooksPath, buildCodexHookSettings(ctx).hooks, ctx.agentCtlPath);
 }
 
+/** Codex resumes a thread on its configured model, and warns when the thread was recorded with another one. The
+ *  model chosen in the chat is only set once the thread is open, so it has to be the configured one by then. */
+async function codexAcpLaunchEnv({ configChoices, env }: AcpLaunchEnvInput): Promise<Record<string, string>> {
+  const model = configChoices.find((choice) => choice.configId === "model")?.value;
+  if (typeof model !== "string") return {};
+  try {
+    const configured: unknown = JSON.parse(env.CODEX_CONFIG || "{}");
+    return isRecord(configured) ? { CODEX_CONFIG: JSON.stringify({ ...configured, model }) } : {};
+  } catch {
+    // Left as it is: the adapter fails on it, which the chat reports.
+    return {};
+  }
+}
+
 export const codexAdapter: AgentAdapter = {
   id: "codex",
   label: "Codex",
@@ -218,6 +232,7 @@ export const codexAdapter: AgentAdapter = {
     yoloMode: "agent-full-access",
     env: {},
     systemPrompt: "session",
+    launchEnv: codexAcpLaunchEnv,
   },
   supportsPinnedSessionId: false,
   buildCommand: buildCodexInvocation,

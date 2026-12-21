@@ -9,6 +9,7 @@ import { createPortRegistry } from "../adapters/port-registry";
 import { createProjectApp } from "../project-app";
 import { resolveWorktreeAgentMode } from "../project-context";
 import { createWebmuxRuntime } from "../runtime";
+import { createAgentConfigChoices } from "../services/acp-worktree-target";
 import { CustomAgentsStore } from "../services/custom-agents-store";
 import { GlobalSettingsStore } from "../services/global-settings-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
@@ -57,6 +58,7 @@ describe("createProjectApp", () => {
       linearClaimedIssues: new Map(),
       sessionSnapshots: { register: () => () => {} },
       acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
+      agentConfigChoices: createAgentConfigChoices(join(projectDir, "acp")),
     });
     return { runtime, routes };
   }

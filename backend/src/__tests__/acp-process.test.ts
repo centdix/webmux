@@ -150,6 +150,7 @@ describe("buildAcpLaunchEnv", () => {
       env: { WEBMUX_WORKTREE_ID: "wt" },
       systemPrompt: "webmux rules",
       yolo: true,
+      configChoices: [],
     };
   }
 
@@ -177,8 +178,60 @@ describe("buildAcpLaunchEnv", () => {
     const webmuxDir = join(dir, "webmux");
     const systemPromptPath = join(webmuxDir, "acp-system-prompt.md");
     expect(env).toEqual({ WEBMUX_WORKTREE_ID: "wt", AGENT_PROMPT: systemPromptPath });
-    expect(calls).toEqual([{ systemPromptPath, yolo: true, cliPath: "/usr/bin/opencode", webmuxDir }]);
+    expect(calls).toMatchObject([
+      { systemPromptPath, yolo: true, cliPath: "/usr/bin/opencode", webmuxDir, configChoices: [] },
+    ]);
     expect(await Bun.file(systemPromptPath).text()).toBe("webmux rules");
+  });
+});
+
+describe("codex ACP spec", () => {
+  const spec = AGENT_ADAPTERS.codex.acp;
+  if (!spec) throw new Error("codex has no ACP spec");
+  const codexConfig = async (
+    configChoices: AcpAdapterLaunchInput["configChoices"],
+    env: Record<string, string> = {},
+  ): Promise<unknown> => {
+    const launchEnv = await buildAcpLaunchEnv(
+      {
+        worktreeId: "wt",
+        agentBinary: "codex",
+        spec,
+        cwd: "/repo/wt",
+        gitDir: "/repo/.git/worktrees/wt",
+        env,
+        systemPrompt: "",
+        yolo: false,
+        configChoices,
+      },
+      "/bin/codex",
+    );
+    return launchEnv.CODEX_CONFIG === undefined ? null : JSON.parse(launchEnv.CODEX_CONFIG);
+  };
+
+  it("starts Codex on the model chosen in the chat, so it does not resume the thread on the default one", async () => {
+    expect(
+      await codexConfig([
+        { configId: "reasoning_effort", value: "high" },
+        { configId: "model", value: "gpt-6.3-astra" },
+      ]),
+    ).toEqual({ model: "gpt-6.3-astra" });
+  });
+
+  it("keeps the CODEX_CONFIG the worktree already has", async () => {
+    const env = { CODEX_CONFIG: JSON.stringify({ model: "gpt-6.2-sol", model_verbosity: "low" }) };
+    expect(await codexConfig([{ configId: "model", value: "gpt-6.3-astra" }], env)).toEqual({
+      model: "gpt-6.3-astra",
+      model_verbosity: "low",
+    });
+    expect(await codexConfig([{ configId: "mode", value: "agent" }], env)).toEqual({
+      model: "gpt-6.2-sol",
+      model_verbosity: "low",
+    });
+  });
+
+  it("leaves Codex's config alone when no model was chosen", async () => {
+    expect(await codexConfig([])).toBeNull();
   });
 });
 
@@ -187,7 +240,14 @@ describe("opencode ACP spec", () => {
   if (!spec?.launchEnv) throw new Error("opencode has no ACP launchEnv");
   const { launchEnv } = spec;
   const env = (systemPromptPath: string | null, yolo: boolean): Promise<Record<string, string>> =>
-    launchEnv({ systemPromptPath, yolo, cliPath: "/bin/opencode", webmuxDir: "/repo/.git/webmux" });
+    launchEnv({
+      systemPromptPath,
+      yolo,
+      cliPath: "/bin/opencode",
+      webmuxDir: "/repo/.git/webmux",
+      configChoices: [],
+      env: {},
+    });
 
   it("runs `opencode acp` itself and takes the system prompt through the launch env", () => {
     expect(spec.launch).toEqual({ kind: "cli", args: ["acp"] });

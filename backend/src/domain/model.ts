@@ -99,6 +99,12 @@ export interface OpenSessionsState {
   branches: string[];
 }
 
+/** A chat setting the user chose (model, mode, …), as the adapter's config option and its value. */
+export interface AcpConfigChoice {
+  configId: string;
+  value: string | boolean;
+}
+
 export interface WorktreeStoragePaths {
   gitDir: string;
   webmuxDir: string;

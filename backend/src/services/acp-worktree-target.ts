@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { AgentChatAgent } from "@webmux/api-contract";
 import {
   ensureWorktreeStorageDirs,
@@ -8,15 +9,10 @@ import {
 } from "../adapters/fs";
 import { getAgentAdapter } from "../agents";
 import type { ProfileConfig, RuntimeKind } from "../domain/config";
-import { conversationSessionId, type WorktreeConversationMeta } from "../domain/model";
+import { type AcpConfigChoice, conversationSessionId, type WorktreeConversationMeta } from "../domain/model";
+import { writeFileAtomic } from "../lib/file-atomic";
 import { isRecord } from "../lib/type-guards";
-import type {
-  AcpConfigChoice,
-  AcpConfigChoiceStore,
-  AcpTurnMarker,
-  AcpTurnMarkerStore,
-  AcpWorktreeTarget,
-} from "./acp-session-service";
+import type { AcpConfigChoiceStore, AcpTurnMarker, AcpTurnMarkerStore, AcpWorktreeTarget } from "./acp-session-service";
 import type { AgentDefinition } from "./agent-registry";
 import { buildHostAgentLaunchContext } from "./host-agent-launch-service";
 import { err, ok, type WorktreeConversationResult } from "./worktree-conversation-result";
@@ -142,15 +138,26 @@ function parseConfigChoices(raw: unknown): AcpConfigChoice[] {
   });
 }
 
+async function readConfigChoicesFile(path: string): Promise<AcpConfigChoice[]> {
+  const file = Bun.file(path);
+  return (await file.exists()) ? parseConfigChoices(await file.json().catch(() => null)) : [];
+}
+
 /** Chat settings in the worktree's webmux storage (`<gitDir>/webmux/acp-config.json`): they survive a restart
  *  and a switch to the terminal, and go with the worktree's git dir when it is removed. */
 export const fileConfigChoices: AcpConfigChoiceStore = {
-  async read(gitDir) {
-    const file = Bun.file(getWorktreeStoragePaths(gitDir).acpConfigPath);
-    return (await file.exists()) ? parseConfigChoices(await file.json().catch(() => null)) : [];
-  },
+  read: (gitDir) => readConfigChoicesFile(getWorktreeStoragePaths(gitDir).acpConfigPath),
   async write(gitDir, choices) {
     const { acpConfigPath } = await ensureWorktreeStorageDirs(gitDir);
     await Bun.write(acpConfigPath, JSON.stringify(choices) + "\n");
   },
 };
+
+/** The chat settings last chosen for each agent, shared by every project (`<dir>/last-config-<agent>.json`). */
+export function createAgentConfigChoices(dir: string): AcpConfigChoiceStore<AgentChatAgent> {
+  const pathOf = (agent: AgentChatAgent): string => join(dir, `last-config-${agent}.json`);
+  return {
+    read: (agent) => readConfigChoicesFile(pathOf(agent)),
+    write: (agent, choices) => writeFileAtomic(pathOf(agent), JSON.stringify(choices) + "\n"),
+  };
+}

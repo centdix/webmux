@@ -18,6 +18,7 @@ import { createWebmuxRuntime } from "./runtime";
 import { createServerState, trackSocket, untrackSocket, type ServerState } from "./server-state";
 import { buildNoProjectsMessage } from "./services/no-projects-message";
 import { ProjectManager, type ProjectLoopController } from "./services/project-manager";
+import { createAgentConfigChoices } from "./services/acp-worktree-target";
 import { startSessionSnapshotLoop } from "./services/session-restore-service";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import type { WsData } from "./sockets/protocol";
@@ -116,6 +117,7 @@ const fetchHandler = createFetchHandler(state);
 const server = bindServer(fetchHandler);
 const BOUND_PORT = server.port ?? PORT;
 const acpAdapters = new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT));
+const agentConfigChoices = createAgentConfigChoices(join(webmuxRuntimeStateDir(), "acp"));
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -137,6 +139,7 @@ const manager = new ProjectManager({
       linearClaimedIssues: state.linearClaimedIssues,
       sessionSnapshots: state.sessionSnapshots,
       acpAdapters,
+      agentConfigChoices,
     });
     state.apps.set(project.prefix, app);
     state.notificationHub.addSource(project.runtime.runtimeNotifications);

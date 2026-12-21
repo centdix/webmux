@@ -14,6 +14,7 @@ import {
   ndJsonStream,
 } from "@agentclientprotocol/sdk";
 import type { AcpPackageLaunch, AgentAcpSpec } from "../agents/types";
+import type { AcpConfigChoice } from "../domain/model";
 import { log } from "../lib/log";
 import { isProcessAlive, terminateProcessGroup } from "../lib/process";
 import { isRecord } from "../lib/type-guards";
@@ -48,6 +49,8 @@ export interface AcpAdapterLaunchInput {
   env: Record<string, string>;
   systemPrompt: string;
   yolo: boolean;
+  /** See `AcpLaunchEnvInput.configChoices`. */
+  configChoices: AcpConfigChoice[];
 }
 
 /** Starts an adapter and connects `app` to it. The service passes a fake in tests. */
@@ -177,6 +180,8 @@ export async function buildAcpLaunchEnv(
     yolo: input.yolo,
     cliPath,
     webmuxDir: getWorktreeStoragePaths(input.gitDir).webmuxDir,
+    configChoices: input.configChoices,
+    env: { ...Bun.env, ...input.env },
   });
   return { ...input.env, ...cliPathEnv, ...agentEnv };
 }

@@ -1,4 +1,5 @@
 import type { AgentKind } from "../domain/config";
+import type { AcpConfigChoice } from "../domain/model";
 
 export interface AgentCapabilities {
   terminal: true;
@@ -72,6 +73,11 @@ export interface AcpLaunchEnvInput {
   cliPath: string;
   /** The worktree's webmux storage dir (`<gitDir>/webmux`), which holds the agent's runtime files. */
   webmuxDir: string;
+  /** The chat settings of the session about to be loaded, for an agent that must start on them; none when a
+   *  session is created. They are set over ACP once the session is open either way. */
+  configChoices: readonly AcpConfigChoice[];
+  /** What the adapter's env holds without `launchEnv`: the server's env and the worktree's. */
+  env: Readonly<Record<string, string | undefined>>;
 }
 
 /** How a chat session runs over ACP, with the agent CLI on the PATH, so chat and TUI share one binary.
