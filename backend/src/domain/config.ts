@@ -87,6 +87,7 @@ export interface LinearIntegrationConfig {
 
 export interface JiraIntegrationConfig {
   enabled: boolean;
+  statuses?: string[];
 }
 
 export interface IntegrationConfig {

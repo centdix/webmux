@@ -59,8 +59,8 @@ export function findLinkedJiraIssue(
   return null;
 }
 
-/** The tickets of the server's Jira account, shared by every project that enables Jira. */
-export class JiraService {
+/** A cached assignment search, shared by projects that use the same status filter. */
+class AssignedJiraIssues {
   private assigned: { account: string; issues: Map<string, JiraIssue>; fetchedAt: number } | null = null;
   /** When a snapshot may start the next refresh. */
   private refreshAt = 0;
@@ -70,7 +70,8 @@ export class JiraService {
 
   constructor(
     private readonly client: JiraClient,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number,
+    private readonly statuses: readonly string[],
   ) {}
 
   /** The assigned tickets by key as cached now, for a snapshot, which cannot wait for Jira. Starts a refresh in the
@@ -81,15 +82,6 @@ export class JiraService {
     return this.assigned && now < this.assigned.fetchedAt + REFRESH_AFTER_MS + REFRESH_GRACE_MS
       ? this.assigned.issues
       : new Map();
-  }
-
-  /** One ticket for an agent's prompt: unlike in the list, its description is not escaped. */
-  async fetchIssue(key: string): Promise<JiraLookup<JiraIssue>> {
-    // The account comes first: it names the site, and a lookup that fails signed out does not say why.
-    const account = await this.client.readAccount();
-    if (!account.ok) return account;
-    const item = await this.client.fetchWorkItem(key);
-    return item.ok ? { ok: true, data: toJiraIssue(item.data, account.data.site) } : item;
   }
 
   private async loadAssignedIssues(): Promise<JiraLookup<JiraIssue[]>> {
@@ -104,7 +96,7 @@ export class JiraService {
       return { ok: true, data: [...this.assigned.issues.values()] };
     }
 
-    const found = await this.client.searchAssigned();
+    const found = await this.client.searchAssigned(this.statuses);
     if (!found.ok) return this.refreshFailed(found);
     const issues = found.data.map((item) => toJiraIssue(item, site));
     this.assigned = { account, issues: new Map(issues.map((issue) => [issue.key, issue])), fetchedAt: startedAt };
@@ -122,14 +114,53 @@ export class JiraService {
   }
 }
 
+export class JiraService {
+  private readonly searches = new Map<string, AssignedJiraIssues>();
+
+  constructor(
+    private readonly client: JiraClient,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  fetchAssignedIssues(statuses?: readonly string[]): Promise<JiraLookup<JiraIssue[]>> {
+    return this.searchFor(statuses).fetchAssignedIssues();
+  }
+
+  /** Worktree linking uses all open assignments, independent of the ticket picker. */
+  peekAssignedIssues(): ReadonlyMap<string, JiraIssue> {
+    return this.searchFor().peekAssignedIssues();
+  }
+
+  /** One ticket for an agent's prompt: unlike in the list, its description is not escaped. */
+  async fetchIssue(key: string): Promise<JiraLookup<JiraIssue>> {
+    // The account comes first: it names the site, and a lookup that fails signed out does not say why.
+    const account = await this.client.readAccount();
+    if (!account.ok) return account;
+    const item = await this.client.fetchWorkItem(key);
+    return item.ok ? { ok: true, data: toJiraIssue(item.data, account.data.site) } : item;
+  }
+
+  private searchFor(statuses: readonly string[] = []): AssignedJiraIssues {
+    const normalized = [...new Set(statuses)].sort();
+    const key = JSON.stringify(normalized);
+    let search = this.searches.get(key);
+    if (!search) {
+      search = new AssignedJiraIssues(this.client, this.now, normalized);
+      this.searches.set(key, search);
+    }
+    return search;
+  }
+}
+
 /** The assigned tickets, or why there are none: the integration is disabled (then Jira is not asked), or the server
  *  needs setup. */
 export async function readAssignedJiraIssues(
   integrationEnabled: boolean,
   jira: Pick<JiraService, "fetchAssignedIssues">,
+  statuses?: readonly string[],
 ): Promise<{ ok: true; data: JiraIssuesResponse } | JiraLookupFailure> {
   if (!integrationEnabled) return { ok: true, data: { availability: "disabled", issues: [] } };
-  const result = await jira.fetchAssignedIssues();
+  const result = await jira.fetchAssignedIssues(statuses);
   if (result.ok) return { ok: true, data: { availability: "ready", issues: result.data } };
   return needsSetup(result) ? { ok: true, data: { availability: result.reason, issues: [] } } : result;
 }

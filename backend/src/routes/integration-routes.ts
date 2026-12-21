@@ -105,7 +105,8 @@ export function createIntegrationRoutes(
   }
 
   async function apiGetJiraIssues(): Promise<Response> {
-    const result = await readAssignedJiraIssues(config.integrations.jira.enabled, ctx.jira);
+    const { enabled, statuses } = config.integrations.jira;
+    const result = await readAssignedJiraIssues(enabled, ctx.jira, statuses);
     if (!result.ok) return errorResponse(result.error, 502);
     return jsonResponse(result.data);
   }

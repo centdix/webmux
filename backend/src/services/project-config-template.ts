@@ -252,6 +252,8 @@ integrations:
     # Needs Atlassian's acli on the server, signed in as the user that runs
     # webmux with \`acli jira auth login --web\`.
     enabled: false
+    # Optional: list only these Jira statuses. Omit or use [] to show all non-Done assignments.
+    # statuses: [Backlog, To Do, In Progress]
 
 # startupEnvs become runtime env vars for panes, agents, and hooks.
 startupEnvs:
