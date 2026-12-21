@@ -70,7 +70,7 @@
           bind:value={query}
         />
       </div>
-      <ul class="list-none overflow-y-auto max-h-64 px-2 pb-2">
+      <ul class="list-none overflow-y-auto max-h-[var(--issue-list-max-height,16rem)] px-2 pb-2">
         {#each filtered as issue (`${issue.provider}:${issue.key}`)}
           {@const preview = issuePreview(issue)}
           <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->

@@ -1,76 +1,102 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { clampWidth } from "./utils";
 
   const KEYBOARD_STEP = 10;
 
-  /** A vertical bar resizing the column beside it, by pointer or arrow keys.
-   *  `direction` 1 widens the column when dragged right (column on the left),
-   *  -1 when dragged left (column on the right). */
+  /** `direction` is 1 to grow when moving right or down, -1 to grow in the opposite direction. */
   let {
-    width = $bindable(),
+    size = $bindable(),
+    axis = "x",
     min,
     max,
     direction,
     label,
     oncommit,
   }: {
-    width: number;
+    size: number;
+    axis?: "x" | "y";
     min: number;
     max: number;
     direction: 1 | -1;
     label: string;
-    oncommit: (width: number) => void;
+    oncommit?: (size: number) => void;
   } = $props();
 
   let dragging = $state(false);
+  let cleanupDrag: (() => void) | undefined;
+  let verticalResize = $derived(axis === "y");
+  let cursor = $derived(verticalResize ? "cursor-row-resize" : "cursor-col-resize");
+
+  onDestroy(() => cleanupDrag?.());
 
   function handlePointerDown(e: PointerEvent): void {
+    if (e.button !== 0 || dragging) return;
     e.preventDefault();
     dragging = true;
     document.body.classList.add("select-none");
-    const startX = e.clientX;
-    const startWidth = width;
+    const position = (ev: PointerEvent) => (verticalResize ? ev.clientY : ev.clientX);
+    const startPosition = position(e);
+    const startSize = size;
 
     function onPointerMove(ev: PointerEvent): void {
-      width = clampWidth(startWidth + direction * (ev.clientX - startX), min, max);
+      const delta = position(ev) - startPosition;
+      if (ev.pointerId === e.pointerId && (delta !== 0 || size !== startSize)) {
+        size = clampWidth(startSize + direction * delta, min, max);
+      }
     }
 
-    function onPointerUp(): void {
+    function onPointerEnd(ev: PointerEvent): void {
+      if (ev.pointerId !== e.pointerId) return;
+      cleanupDrag?.();
+      oncommit?.(size);
+    }
+
+    cleanupDrag = () => {
       dragging = false;
       document.body.classList.remove("select-none");
-      oncommit(width);
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    }
-
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      cleanupDrag = undefined;
+    };
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
   }
 
   function handleKeydown(e: KeyboardEvent): void {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const decrease = verticalResize ? "ArrowUp" : "ArrowLeft";
+    const increase = verticalResize ? "ArrowDown" : "ArrowRight";
+    if (e.key !== decrease && e.key !== increase) return;
     e.preventDefault();
-    const sign = e.key === "ArrowRight" ? 1 : -1;
-    width = clampWidth(width + sign * direction * KEYBOARD_STEP, min, max);
-    oncommit(width);
+    const sign = e.key === increase ? 1 : -1;
+    size = clampWidth(size + sign * direction * KEYBOARD_STEP, min, max);
+    oncommit?.(size);
   }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (focusable ARIA separator used for keyboard resizing) -->
 <div
-  class="w-1 shrink-0 cursor-col-resize hover:bg-accent/50 transition-colors"
+  class="{cursor} {verticalResize
+    ? 'flex h-2 items-center justify-center pointer-coarse:h-4'
+    : 'w-1'} shrink-0 touch-none hover:bg-accent/50 transition-colors"
   class:bg-accent={dragging}
   onpointerdown={handlePointerDown}
   onkeydown={handleKeydown}
   role="separator"
   aria-label={label}
-  aria-orientation="vertical"
-  aria-valuenow={width}
+  aria-orientation={verticalResize ? "horizontal" : "vertical"}
+  aria-valuenow={size}
   aria-valuemin={min}
   aria-valuemax={max}
   tabindex="0"
-></div>
+>
+  {#if verticalResize}
+    <span class="h-0.5 w-8 rounded-full bg-muted/50" aria-hidden="true"></span>
+  {/if}
+</div>
 {#if dragging}
   <!-- Keeps iframes and the terminal from swallowing the drag's pointer events. -->
-  <div class="fixed inset-0 z-50 cursor-col-resize select-none" data-testid="resize-overlay"></div>
+  <div class="fixed inset-0 z-50 {cursor} select-none" data-testid="resize-overlay"></div>
 {/if}

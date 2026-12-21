@@ -130,6 +130,8 @@
   /** As long as the server keeps the tickets. */
   const JIRA_MAX_AGE_MS = 60_000;
   const CONFIG_MAX_AGE_MS = 60_000;
+  const MIN_ISSUE_SECTION_HEIGHT = 120;
+  const WORKTREE_LIST_HEIGHT_RESERVE = 96;
 
   const configs = new ProjectCache<AppConfig>((p) => projectApi(p).fetchConfig(), {
     maxAgeMs: CONFIG_MAX_AGE_MS,
@@ -471,6 +473,22 @@
   let showLinearPanel = $derived(linearAvailability !== "disabled");
   let linearCollapsed = $state(true);
   let jiraCollapsed = $state(true);
+  let sidebarHeight = $state(0);
+  let sidebarHeaderHeight = $state(0);
+  let issueSectionHeight = $state(0);
+  let resizedIssueSectionHeight = $state<number>();
+  let maxIssueSectionHeight = $derived(Math.max(0, sidebarHeight - sidebarHeaderHeight - WORKTREE_LIST_HEIGHT_RESERVE));
+  let minIssueSectionHeight = $derived(Math.min(MIN_ISSUE_SECTION_HEIGHT, maxIssueSectionHeight));
+  let shownIssueSectionHeight = $derived(
+    resizedIssueSectionHeight === undefined
+      ? issueSectionHeight
+      : clampWidth(resizedIssueSectionHeight, minIssueSectionHeight, maxIssueSectionHeight),
+  );
+  let canResizeIssueSection = $derived(
+    maxIssueSectionHeight > minIssueSectionHeight &&
+      ((!linearCollapsed && linearAvailability === "ready" && linearIssues.length > 0) ||
+        (!jiraCollapsed && jiraResponse?.availability === "ready" && jiraResponse.issues.length > 0)),
+  );
 
   $effect(() => {
     if (hasLoadedWorktrees && selection.pending) {
@@ -938,8 +956,8 @@
         onaddproject={() => (showAddProjectDialog = true)}
         onsettings={() => (showSettingsDialog = true)}
       />
-      <div class="flex min-w-0 flex-1 flex-col">
-        <div class="flex flex-col gap-2 px-2.5 pt-3 pb-2">
+      <div class="flex min-w-0 flex-1 flex-col" bind:clientHeight={sidebarHeight}>
+        <div class="flex flex-col gap-2 px-2.5 pt-3 pb-2" bind:offsetHeight={sidebarHeaderHeight}>
           <div class="flex items-center gap-1">
             <h1 class="min-w-0 flex-1 truncate text-sm font-semibold" title={activeProjectName}>{activeProjectName}</h1>
             <ProjectActionsMenu
@@ -1014,8 +1032,26 @@
           oncreatesubworktree={openSubworktreeDialog}
           ontogglefavorite={toggleFavoriteWorktree}
         />
-        <!-- Scrolls when both panels are unfolded on a small screen. -->
-        <div class="min-h-0 overflow-y-auto">
+        {#if canResizeIssueSection}
+          <ResizeHandle
+            bind:size={() => shownIssueSectionHeight, (size) => (resizedIssueSectionHeight = size)}
+            axis="y"
+            min={minIssueSectionHeight}
+            max={maxIssueSectionHeight}
+            direction={-1}
+            label="Resize Linear and Jira section"
+          />
+        {/if}
+        <div
+          class="min-h-0 overflow-y-auto"
+          bind:offsetHeight={issueSectionHeight}
+          style:height={canResizeIssueSection && resizedIssueSectionHeight !== undefined
+            ? `${shownIssueSectionHeight}px`
+            : undefined}
+          style:--issue-list-max-height={canResizeIssueSection && resizedIssueSectionHeight !== undefined
+            ? "none"
+            : undefined}
+        >
           {#if showLinearPanel}
             <LinearPanel
               projectName={activeProjectName}
@@ -1043,7 +1079,7 @@
     </aside>
     {#if !isMobile}
       <ResizeHandle
-        bind:width={sidebarWidth}
+        bind:size={sidebarWidth}
         min={MIN_SIDEBAR_WIDTH}
         max={MAX_SIDEBAR_WIDTH}
         direction={1}
@@ -1199,7 +1235,7 @@
       </div>
       {#if !isMobile && shownArtifact && ArtifactViewerComponent}
         <ResizeHandle
-          bind:width={artifactPanelWidth}
+          bind:size={artifactPanelWidth}
           min={MIN_ARTIFACT_PANEL_WIDTH}
           max={maxArtifactPanelWidth}
           direction={-1}
