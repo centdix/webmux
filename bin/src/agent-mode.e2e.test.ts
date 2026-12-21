@@ -149,10 +149,18 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     git(["add", "."]);
     git(["commit", "-q", "-m", "init"]);
 
-    // The TUI the server launches in terminal mode: it only has to keep running.
+    // Capture the positional user prompt, then keep the fake TUI running.
     await writeExecutable(
       join(root, "fakebin", "claude"),
-      '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }\nexec -a fake-claude-marker sleep 600\n',
+      [
+        "#!/usr/bin/env bash",
+        '[ "$1" = "--version" ] && { echo "2.1.346 (Claude Code)"; exit 0; }',
+        'while [ "$#" -gt 0 ]; do',
+        '  if [ "$1" = "--" ]; then printf "%s" "$2" > "$HOME/terminal-prompt"; break; fi',
+        "  shift",
+        "done",
+        "exec -a fake-claude-marker sleep 600",
+      ].join("\n"),
     );
     await writeExecutable(
       join(root, "fakebin", "opencode"),
@@ -171,6 +179,7 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     baseEnv = {
       ...env,
       HOME: join(root, "home"),
+      SHELL: "/bin/bash",
       WEBMUX_DEV_ISOLATED: "1",
       WEBMUX_DEV_STATE_SCOPE: repo,
     };
@@ -279,6 +288,22 @@ describe.skipIf(!REAL_TMUX)("agent modes end to end (real server and CLI, isolat
     await waitFor(() => fakeTuiRunning("opencode"), "the opencode TUI to start");
     expect(await cliJson(["mode", branch, "chat"])).toMatchObject({ mode: "chat", changed: true });
     expect(fakeTuiRunning("opencode")).toBe(false);
+  }, 60_000);
+
+  it("passes a long initial prompt as the terminal agent's user prompt", async () => {
+    const branch = "e2e-long-prompt";
+    const prompt =
+      "Jira ticket ENG-123\n\n" + "Details: café, 'quotes', and $(literal shell syntax)\n".repeat(400) + "End.";
+    expect(Buffer.byteLength(prompt)).toBeGreaterThan(16_000);
+    const added = await cli(["add", branch, "--mode", "terminal", "--prompt", prompt, "--no-focus", "--json"]);
+    expect(added.code, added.stdout + added.stderr).toBe(0);
+    expect(JSON.parse(added.stdout)).toMatchObject({ worktrees: [{ branch, agentMode: "terminal", mux: true }] });
+    const captured = Bun.file(join(root, "home", "terminal-prompt"));
+    await waitFor(() => captured.exists(), "the terminal agent to receive its initial user prompt");
+    expect(await captured.text()).toBe(prompt);
+    const launchFiles = new Bun.Glob(".git/worktrees/*/webmux/agent-launch-*.sh");
+    expect([...launchFiles.scanSync({ cwd: repo, dot: true })]).toEqual([]);
+    expect((await cli(["close", branch])).code).toBe(0);
   }, 60_000);
 
   it("starts a worktree added without --mode in terminal, and in chat once chat is the global default", async () => {

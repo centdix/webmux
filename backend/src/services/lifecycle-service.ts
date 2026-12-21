@@ -1552,6 +1552,7 @@ export class LifecycleService {
           containerName,
           templates: input.profile.panes,
         }),
+        input.initialized.paths.webmuxDir,
       );
       return systemPromptPath;
     }
@@ -1575,6 +1576,7 @@ export class LifecycleService {
         resumeConversationId: input.resumeConversationId,
         systemPromptPath,
       }),
+      input.initialized.paths.webmuxDir,
     );
     return systemPromptPath;
   }
