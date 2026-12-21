@@ -8,6 +8,7 @@ import { writeWorktreeMeta } from "../adapters/fs";
 import { WORKTREE_META_SCHEMA_VERSION, type WorktreeMeta } from "../domain/model";
 import {
   buildAgentConversationMeta,
+  createAgentConfigChoices,
   fileConfigChoices,
   resolveAcpChatAgent,
   resolveAcpWorktreeTarget,
@@ -149,6 +150,22 @@ describe("fileConfigChoices", () => {
       expect(await fileConfigChoices.read(gitDir)).toEqual(choices);
     } finally {
       await rm(gitDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("createAgentConfigChoices", () => {
+  it("keeps the last chat settings of each agent apart, in a directory it creates", async () => {
+    const root = await mkdtemp(join(tmpdir(), "webmux-acp-agent-config-"));
+    try {
+      const store = createAgentConfigChoices(join(root, "acp"));
+      expect(await store.read("codex")).toEqual([]);
+      await store.write("codex", [{ configId: "model", value: "gpt-6.3-astra" }]);
+      await store.write("claude", [{ configId: "model", value: "haiku" }]);
+      expect(await store.read("codex")).toEqual([{ configId: "model", value: "gpt-6.3-astra" }]);
+      expect(await store.read("claude")).toEqual([{ configId: "model", value: "haiku" }]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

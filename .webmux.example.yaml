@@ -11,8 +11,9 @@ workspace:
   # Relative or absolute path where managed worktrees are created.
   worktreeRoot: __worktrees
 
-  # Default agent if the UI caller does not choose one.
-  # Allowed values: claude, codex
+  # Default for new worktrees and when opening unmanaged worktrees.
+  # Built-in agent (claude, codex, opencode, pi) or a registered custom agent ID.
+  # Override in .webmux.local.yaml via the dashboard's project settings.
   defaultAgent: claude
 
   # Editor used by the "Open in <IDE>" button in the UI.

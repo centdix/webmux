@@ -15,6 +15,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     id: `wt-${branch}`,
     branch,
     label: null,
+    managed: true,
     archived: false,
     agent: "claude",
     mux: "✓",

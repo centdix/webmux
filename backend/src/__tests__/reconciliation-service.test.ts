@@ -280,6 +280,7 @@ describe("ReconciliationService", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_stale",
+      managed: true,
       branch: "feature/stale",
       path: "/repo/project/__worktrees/feature-stale",
       runtime: "host",
@@ -689,6 +690,7 @@ describe("ReconciliationService", () => {
 
     const state = runtime.getWorktreeByBranch("feature/unmanaged");
     expect(state).not.toBeNull();
+    expect(state?.managed).toBe(false);
     expect(state?.worktreeId).toMatch(/^u-[0-9a-f]{16}$/);
     expect(state?.worktreeId).toBe(makeUnmanagedWorktreeId(`${unmanagedPath}/`));
     expect(state?.worktreeId).not.toBe(makeUnmanagedWorktreeId("/repo/project/__worktrees/other"));

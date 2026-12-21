@@ -40,6 +40,7 @@ describe("pi ACP spec", () => {
         env: { WEBMUX_WORKTREE_ID: "wt" },
         systemPrompt: "webmux rules",
         yolo: true,
+        configChoices: [],
       },
       "/usr/bin/pi",
     );

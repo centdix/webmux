@@ -48,6 +48,7 @@ import {
   PullMainRequestSchema,
   PullMainResponseSchema,
   RunIdParamsSchema,
+  UpdateDefaultAgentRequestSchema,
   UpsertCustomAgentRequestSchema,
   ValidateCustomAgentResponseSchema,
   SendWorktreePromptRequestSchema,
@@ -118,6 +119,7 @@ export function projectApiBasePath(project: string): string {
 /** Project routes: paths relative to `projectApiBasePath(project)`. */
 export const projectApiPaths = {
   fetchConfig: "/config",
+  updateDefaultAgent: "/config/default-agent",
   fetchAvailableBranches: "/branches",
   fetchBaseBranches: "/base-branches",
   fetchProject: "/project",
@@ -188,6 +190,16 @@ export const projectContract = c.router(
       path: projectApiPaths.fetchConfig,
       responses: {
         200: AppConfigSchema,
+      },
+    },
+    updateDefaultAgent: {
+      method: "PUT",
+      path: projectApiPaths.updateDefaultAgent,
+      body: UpdateDefaultAgentRequestSchema,
+      responses: {
+        200: AppConfigSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
       },
     },
     fetchAvailableBranches: {

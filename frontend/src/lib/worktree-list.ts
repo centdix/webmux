@@ -1,4 +1,3 @@
-import { isUnmanagedWorktreeId } from "@webmux/api-contract";
 import type { ActiveListRow, PendingCreationInfo, ProjectListRows, WorktreeInfo, WorktreeListRow } from "./types";
 import { searchMatch } from "./utils";
 import { worktreeKey } from "./worktree-ref";
@@ -90,8 +89,12 @@ export function sortFavoritesFirst(worktrees: WorktreeInfo[], favorites: Readonl
   ];
 }
 
+export function belongsInUnmanagedGroup(worktree: WorktreeInfo): boolean {
+  return !worktree.managed && !worktree.creating;
+}
+
 /** The current project's rows: those matching the search, favorites first,
- *  split into active, unmanaged (created outside webmux) and archived (each
+ *  split into active, unmanaged (not adopted by webmux) and archived (each
  *  nesting its own sub-worktrees).
  *  Creations still naming their branch always show, right after the favorites,
  *  near where a top-level creating row sorts (search and nesting can still
@@ -106,7 +109,7 @@ export function buildProjectListRows(
     options.favorites,
   );
   const unarchived = matching.filter((worktree) => !worktree.archived);
-  const active = buildWorktreeListRows(unarchived.filter((worktree) => !isUnmanagedWorktreeId(worktree.id)));
+  const active = buildWorktreeListRows(unarchived.filter((worktree) => !belongsInUnmanagedGroup(worktree)));
   const firstNonFavorite = active.findIndex(
     (row) => row.depth === 0 && !options.favorites.has(worktreeKey(row.worktree)),
   );
@@ -117,7 +120,7 @@ export function buildProjectListRows(
       ...pendingCreations.map((pending): ActiveListRow => ({ kind: "pending", pending, depth: 0 })),
       ...active.slice(pendingAt),
     ],
-    unmanaged: buildWorktreeListRows(unarchived.filter((worktree) => isUnmanagedWorktreeId(worktree.id))),
+    unmanaged: buildWorktreeListRows(unarchived.filter(belongsInUnmanagedGroup)),
     archived: buildWorktreeListRows(matching.filter((worktree) => worktree.archived)),
   };
 }

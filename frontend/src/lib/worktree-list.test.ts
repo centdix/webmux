@@ -17,6 +17,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
     id: `wt-${branch}`,
     branch,
     label: null,
+    managed: true,
     archived: false,
     agent: "waiting",
     mux: "",
@@ -240,18 +241,24 @@ describe("buildProjectListRows", () => {
     ]);
   });
 
-  it("puts worktrees created outside webmux in their own group, unless archived", () => {
+  it("groups worktrees by management status, not id, while keeping creations active", () => {
     const rows = buildProjectListRows(
       [
         createWorktree("feat/a"),
-        createWorktree("external", { id: "u-0123456789abcdef" }),
-        createWorktree("external-old", { id: "u-fedcba9876543210", archived: true }),
+        createWorktree("external", { managed: false }),
+        createWorktree("adopted", { id: "u-0123456789abcdef" }),
+        createWorktree("external-old", { id: "u-fedcba9876543210", managed: false, archived: true }),
+        createWorktree("new", { managed: false, creating: true }),
       ],
       [],
       { query: "", favorites: new Set() },
     );
 
-    expect(branchesOf(rows.active)).toEqual([["feat/a", 0]]);
+    expect(branchesOf(rows.active)).toEqual([
+      ["feat/a", 0],
+      ["adopted", 0],
+      ["new", 0],
+    ]);
     expect(branchesOf(rows.unmanaged)).toEqual([["external", 0]]);
     expect(branchesOf(rows.archived)).toEqual([["external-old", 0]]);
   });

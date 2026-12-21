@@ -157,6 +157,7 @@ describe("projectRepos", () => {
     agents: [],
     defaultProfileName: "",
     defaultAgentId: "claude",
+    localDefaultAgentId: null,
     autoName: false,
     startupEnvs: {},
     linkedRepos: [{ alias: "shared", dir: "/repos/shared" }, { alias: "remote-only" }],

@@ -2,9 +2,10 @@
   import { untrack } from "svelte";
   import { errorMessage } from "./utils";
   import SettingToggle from "./SettingToggle.svelte";
+  import Btn from "./Btn.svelte";
   import { projectApi } from "./api";
   import type { ProjectCache } from "./project-cache.svelte";
-  import type { AppConfig } from "./types";
+  import type { AgentId, AppConfig } from "./types";
 
   let {
     project,
@@ -22,6 +23,8 @@
   const bodyId = $props.id();
   let expanded = $state(untrack(() => defaultExpanded));
   let config = $derived(configs.get(project));
+  let savingAgent = $state(false);
+  let agentError = $state<string | null>(null);
 
   type ToggleKey = "autoCreate" | "autoRemove";
   /** Toggles being saved, at the value they are being saved to. */
@@ -53,6 +56,25 @@
         const { [key]: _saved, ...rest } = pending;
         pending = rest;
       });
+  }
+
+  async function handleDefaultAgentChange(event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
+    const select = event.currentTarget;
+    await saveDefaultAgent(select.value);
+    select.value = configs.get(project)?.defaultAgentId ?? "";
+  }
+
+  async function saveDefaultAgent(agent: AgentId | null): Promise<void> {
+    savingAgent = true;
+    agentError = null;
+    try {
+      const { defaultAgentId, localDefaultAgentId } = await projectApi(project).updateDefaultAgent({ body: { agent } });
+      configs.update(project, (current) => ({ ...current, defaultAgentId, localDefaultAgentId }));
+    } catch (err: unknown) {
+      agentError = errorMessage(err);
+    } finally {
+      savingAgent = false;
+    }
   }
 
   function handleAutoCreateToggle(enabled: boolean): void {
@@ -90,6 +112,36 @@
 
   {#if expanded}
     <div id={bodyId} class="px-3 pb-3 space-y-4">
+      <div>
+        <label class="block text-xs text-muted mb-2" for={`${bodyId}-agent`}>Default agent</label>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            id={`${bodyId}-agent`}
+            class="rounded-md border border-edge bg-surface text-primary text-[13px] px-2 py-1"
+            disabled={!config || savingAgent}
+            value={config?.defaultAgentId}
+            onchange={handleDefaultAgentChange}
+          >
+            {#each config?.agents ?? [] as agent (agent.id)}
+              <option value={agent.id}>{agent.label}</option>
+            {/each}
+          </select>
+          {#if config?.localDefaultAgentId}
+            <Btn type="button" disabled={savingAgent} onclick={() => saveDefaultAgent(null)}
+              >Reset to project default</Btn
+            >
+          {/if}
+        </div>
+        <p class="text-[11px] text-muted mt-1.5">
+          Used for new worktrees and when opening unmanaged worktrees. Changes are saved in <code
+            >.webmux.local.yaml</code
+          >.
+        </p>
+        {#if agentError}
+          <p class="text-[12px] text-danger" role="alert">{agentError}</p>
+        {/if}
+      </div>
+
       <div>
         <span class="block text-xs text-muted mb-2">Linear</span>
         <SettingToggle

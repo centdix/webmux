@@ -81,6 +81,7 @@ function mapWorktree(snapshot: ProjectWorktreeSnapshot, project: string): Worktr
   return {
     project,
     id: snapshot.id,
+    managed: snapshot.managed,
     branch: snapshot.branch,
     label: snapshot.label,
     ...(snapshot.baseBranch ? { baseBranch: snapshot.baseBranch } : {}),

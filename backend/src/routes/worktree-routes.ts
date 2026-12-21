@@ -32,7 +32,7 @@ import { resolveAgentTerminalSubmitDelayMs } from "../services/agent-chat-servic
 import { getAgentDefinition } from "../services/agent-registry";
 import { applyIssueSeed } from "../services/issue-seed";
 import { buildSeedFromJira } from "../services/jira-seed-service";
-import { buildCreateWorktreeTargets, resolveSelectedAgentIds } from "../services/lifecycle-service";
+import { buildCreateWorktreeTargets } from "../services/lifecycle-service";
 import { buildSeedFromLinear, defaultSeedFromLinearDeps } from "../services/linear-seed-service";
 import { buildNativeTerminalLaunch, buildNativeTerminalTmuxCommand } from "../services/native-terminal-service";
 
@@ -43,7 +43,6 @@ function trimmedOrUndefined(value: string | undefined): string | undefined {
 export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
   const {
     projectDir,
-    config,
     customAgents,
     projectRuntime,
     worktreeCreationTracker,
@@ -110,7 +109,6 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     const envOverrides = body.envOverrides && Object.keys(body.envOverrides).length > 0 ? body.envOverrides : undefined;
     const baseBranch = trimmedOrUndefined(body.baseBranch);
     const prompt = trimmedOrUndefined(body.prompt);
-    const selectedAgents = resolveSelectedAgentIds({ agent, agents }, config.workspace.defaultAgent);
 
     if (baseBranch && !isValidBranchName(baseBranch)) {
       return errorResponse("Invalid base branch name", 400);
@@ -152,6 +150,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       jiraIssue = seedResult.data.issue;
     }
 
+    const selectedAgents = lifecycleService.selectAgentIds({ agent, agents });
     if (target.branch) {
       const targetBranches = buildCreateWorktreeTargets(
         target.branch,
@@ -176,7 +175,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       baseBranch,
       prompt: target.prompt,
       profile,
-      ...(agents && agents.length > 0 ? { agents } : { agent }),
+      agents: selectedAgents,
       envOverrides,
       ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
       ...(body.agentMode ? { agentMode: body.agentMode } : {}),

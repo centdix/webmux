@@ -23,6 +23,7 @@ import {
 
 const worktree = {
   id: "u-0123456789abcdef",
+  managed: false,
   branch: "feature/search",
   label: null,
   path: "/repo/__worktrees/feature-search",
@@ -67,6 +68,13 @@ describe("ProjectWorktreeSnapshotSchema", () => {
     );
     expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, jiraIssue: null }).jiraIssue).toBeNull();
     expect(ProjectWorktreeSnapshotSchema.parse(worktree)).not.toHaveProperty("jiraIssue");
+  });
+
+  it("requires managed status and preserves it independently of the id", () => {
+    const { managed: _managed, ...withoutManaged } = worktree;
+    expect(ProjectWorktreeSnapshotSchema.safeParse(withoutManaged).success).toBe(false);
+    expect(ProjectWorktreeSnapshotSchema.parse(worktree).managed).toBe(false);
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, managed: true }).managed).toBe(true);
   });
 });
 

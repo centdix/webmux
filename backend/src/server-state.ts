@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { AcliJiraClient } from "./adapters/acli";
+import { BunTmuxGateway } from "./adapters/tmux";
 import type { ProjectApp } from "./project-app";
 import { createPortRegistrationService } from "./runtime";
 import { DashboardActivityTracker } from "./services/dashboard-activity";
@@ -9,6 +10,7 @@ import { loadCustomAgentsStore, type CustomAgentsStore } from "./services/custom
 import { loadGlobalSettingsStore, type GlobalSettingsStore } from "./services/global-settings-store";
 import type { PortRegistrationService } from "./services/port-registration-service";
 import type { ProjectManager } from "./services/project-manager";
+import { createSessionSnapshotLoop, type SessionSnapshotLoop } from "./services/session-restore-service";
 import type { WsData } from "./sockets/protocol";
 
 // ── Global multi-project server ─────────────────────────────────────────────
@@ -38,6 +40,8 @@ export interface ServerState {
   linearClaimedIssues: Map<string, string>;
   /** Process-wide: the tickets of the server's Jira account, looked up once for every served project. */
   jira: JiraService;
+  /** Process-wide: one tmux listing per tick saves the open sessions of every project. */
+  sessionSnapshots: SessionSnapshotLoop;
 }
 
 export function createServerState(): ServerState {
@@ -53,6 +57,7 @@ export function createServerState(): ServerState {
     globalSettingsStore: loadGlobalSettingsStore(),
     linearClaimedIssues: new Map(),
     jira: new JiraService(new AcliJiraClient()),
+    sessionSnapshots: createSessionSnapshotLoop({ tmux: new BunTmuxGateway() }),
   };
 }
 

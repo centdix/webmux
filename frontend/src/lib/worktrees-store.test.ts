@@ -12,6 +12,7 @@ function worktree(project: string, branch: string, overrides: Partial<WorktreeIn
     id: `wt-${branch}`,
     branch,
     label: null,
+    managed: true,
     archived: false,
     agent: "idle",
     mux: "",

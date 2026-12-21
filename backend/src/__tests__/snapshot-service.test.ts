@@ -9,6 +9,7 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_search",
+      managed: true,
       branch: "feature/search",
       label: "Search ranking",
       baseBranch: "main",
@@ -104,6 +105,7 @@ describe("buildProjectSnapshot", () => {
     expect(snapshot.worktrees).toEqual([
       {
         id: "wt_search",
+        managed: true,
         branch: "feature/search",
         label: "Search ranking",
         baseBranch: "main",
@@ -176,6 +178,7 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_idle",
+      managed: true,
       branch: "feature/idle",
       path: "/repo/__worktrees/feature-idle",
       runtime: "host",
@@ -233,6 +236,7 @@ describe("buildProjectSnapshot", () => {
     expect(snapshot.worktrees).toEqual([
       {
         id: "wt_creating_new_flow",
+        managed: false,
         branch: "feature/new-flow",
         label: null,
         baseBranch: "main",
@@ -291,10 +295,11 @@ describe("buildProjectSnapshot", () => {
         creatingWorktrees: [creating],
       }).worktrees;
 
-    expect(build().map((worktree) => worktree.id)).toEqual(["wt_pending"]);
+    expect(build()).toMatchObject([{ id: "wt_pending", managed: false }]);
 
     runtime.upsertWorktree({
       worktreeId: "wt_pending",
+      managed: true,
       branch: "feature/pending",
       path: creating.path,
       runtime: "host",
@@ -302,6 +307,7 @@ describe("buildProjectSnapshot", () => {
     const merged = build();
 
     expect(merged.map((worktree) => worktree.id)).toEqual(["wt_pending"]);
+    expect(merged[0]?.managed).toBe(true);
     expect(merged[0]?.creation).toEqual({ phase: "starting_session" });
   });
 
@@ -348,12 +354,14 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_pending",
+      managed: true,
       branch: "feature/renamed",
       path: "/repo/__worktrees/a",
       runtime: "host",
     });
     runtime.upsertWorktree({
       worktreeId: "wt_other",
+      managed: true,
       branch: "feature/pending",
       path: "/repo/__worktrees/b",
       runtime: "host",
@@ -386,6 +394,7 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "u-0123456789abcdef",
+      managed: false,
       branch: "feature/pending",
       path: "/repo/__worktrees/feature-pending",
       runtime: "host",
@@ -415,6 +424,7 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "u-fedcba9876543210",
+      managed: false,
       branch: "feature/pending",
       path: "/repo/__worktrees/feature-pending-a",
       runtime: "host",
@@ -449,12 +459,14 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_zebra",
+      managed: true,
       branch: "feature/zebra",
       path: "/repo/__worktrees/feature-zebra",
       runtime: "host",
     });
     runtime.upsertWorktree({
       worktreeId: "wt_middle",
+      managed: true,
       branch: "feature/middle",
       path: "/repo/__worktrees/feature-middle",
       runtime: "host",
@@ -489,6 +501,7 @@ describe("buildProjectSnapshot", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "wt_alpha",
+      managed: true,
       branch: "feature/alpha",
       path: "/repo/__worktrees/feature-alpha",
       runtime: "host",
@@ -521,6 +534,7 @@ describe("buildProjectSnapshot", () => {
     const addWorktree = (worktreeId: string, branch: string): void => {
       runtime.upsertWorktree({
         worktreeId,
+        managed: true,
         branch,
         path: `/repo/__worktrees/${worktreeId}`,
         runtime: "host",
@@ -581,7 +595,13 @@ describe("buildProjectSnapshot", () => {
       ["wt_chat", "feature/zulu-chat"],
       ["wt_closed", "feature/alpha-closed"],
     ]) {
-      runtime.upsertWorktree({ worktreeId, branch, path: `/repo/__worktrees/${worktreeId}`, runtime: "host" });
+      runtime.upsertWorktree({
+        worktreeId,
+        managed: true,
+        branch,
+        path: `/repo/__worktrees/${worktreeId}`,
+        runtime: "host",
+      });
     }
 
     const snapshot = buildProjectSnapshot({

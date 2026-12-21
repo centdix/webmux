@@ -33,6 +33,7 @@ import type {
 import { type AcpAdapterConnection, type AcpAdapterLauncher, createAcpClientApp } from "../adapters/acp-process";
 import type { AgentAcpSpec } from "../agents/types";
 import type { RuntimeEvent } from "../domain/events";
+import type { AcpConfigChoice } from "../domain/model";
 import { createKeyedSerializer } from "../lib/async";
 import { log } from "../lib/log";
 import {
@@ -84,17 +85,11 @@ export interface AcpTurnMarkerStore {
   clear(gitDir: string): Promise<void>;
 }
 
-/** A config option the user set in the chat (not an adapter default): restored after every start, because
- *  a fresh adapter starts the loaded session from its own defaults. */
-export interface AcpConfigChoice {
-  configId: string;
-  value: string | boolean;
-}
-
-/** The worktree's choices in the order they were made, which is the order they are restored in. */
-export interface AcpConfigChoiceStore {
-  read(gitDir: string): Promise<AcpConfigChoice[]>;
-  write(gitDir: string, choices: AcpConfigChoice[]): Promise<void>;
+/** Config options the user set in the chat (not adapter defaults), in the order they were made, which is the
+ *  order they are restored in. */
+export interface AcpConfigChoiceStore<Key extends string = string> {
+  read(key: Key): Promise<AcpConfigChoice[]>;
+  write(key: Key, choices: AcpConfigChoice[]): Promise<void>;
 }
 
 export interface AcpSessionServiceDependencies {
@@ -102,7 +97,11 @@ export interface AcpSessionServiceDependencies {
   resolveTarget(worktreeId: string): Promise<WorktreeConversationResult<AcpWorktreeTarget>>;
   saveSessionId(target: AcpWorktreeTarget, sessionId: string): Promise<void>;
   turnMarkers: AcpTurnMarkerStore;
+  /** A worktree's choices, by git dir: restored after every start, because a fresh adapter starts the loaded
+   *  session from its own defaults. */
   configChoices: AcpConfigChoiceStore;
+  /** The model and effort last chosen for an agent, in any worktree: what a new worktree's chat starts on. */
+  agentConfigChoices: AcpConfigChoiceStore<AgentChatAgent>;
   /** Status, waiting and PR-opened of a worktree in an ACP session come from here, not from hooks (D10). */
   emitRuntimeEvent(event: RuntimeEvent): void;
   idleTimeoutMs?: number;
@@ -189,6 +188,21 @@ function canListSessions(initialized: InitializeResponse): boolean {
 
 function offersValue(option: AgentChatConfigOption, value: string | boolean): boolean {
   return option.type === "boolean" ? typeof value === "boolean" : option.options.some((entry) => entry.value === value);
+}
+
+/** The option categories a new worktree takes over from the last choice. Not the permission mode: full access
+ *  granted to one worktree must not reach the next. */
+const AGENT_WIDE_CATEGORIES: ReadonlySet<string | null> = new Set(["model", "thought_level"]);
+
+function agentWideChoices(choices: AcpConfigChoice[], options: AgentChatConfigOption[]): AcpConfigChoice[] {
+  const ids = new Set(options.filter((option) => AGENT_WIDE_CATEGORIES.has(option.category)).map(({ id }) => id));
+  return choices.filter((choice) => ids.has(choice.configId));
+}
+
+/** The session a start loads, or null when it creates one. */
+function sessionToLoad(session: AcpWorktreeSession, intent: AcpOpenIntent): string | null {
+  if (intent.kind === "new") return null;
+  return intent.kind === "load" ? intent.sessionId : (session.sessionId ?? session.target.sessionId);
 }
 
 /** The chosen options the adapter moved on its own (a plan approved, a mode a model cannot run) take
@@ -505,6 +519,7 @@ export class AcpSessionService {
       session.projection.configOptions,
     );
     await this.saveConfigChoices(session);
+    if (AGENT_WIDE_CATEGORIES.has(option.category)) await this.saveAgentConfigChoices(session);
     return ok(this.buildSessionState(session));
   }
 
@@ -697,6 +712,8 @@ export class AcpSessionService {
     session.target = refreshed.data;
     const { target } = session;
     const generation = session.generation;
+    const loads = sessionToLoad(session, intent) !== null;
+    await this.readConfigChoices(session, loads);
 
     const app = createAcpClientApp({
       onSessionUpdate: (notification) => this.handleUpdate(session, generation, notification),
@@ -713,6 +730,7 @@ export class AcpSessionService {
         env: target.env,
         systemPrompt: target.systemPrompt,
         yolo: target.yolo,
+        configChoices: loads ? session.configChoices : [],
       },
       app,
     );
@@ -746,7 +764,6 @@ export class AcpSessionService {
       await this.deps.saveSessionId(target, sessionId);
       const marker = await this.deps.turnMarkers.read(target.gitDir);
       if (marker?.sessionId === sessionId) session.projection.markInterrupted();
-      session.configChoices = await this.deps.configChoices.read(target.gitDir);
       // Precedence: the user's choice, then the profile's yolo, then the adapter's default.
       if (target.yolo) await this.applyYoloMode(session, adapter, sessionId);
       await this.restoreConfigChoices(session, adapter, sessionId);
@@ -783,12 +800,7 @@ export class AcpSessionService {
         ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
         : undefined;
     if (intent.kind === "load" && !canLoad) throw new Error("The agent cannot load past sessions");
-    const knownSessionId =
-      intent.kind === "load"
-        ? intent.sessionId
-        : intent.kind === "known"
-          ? (session.sessionId ?? target.sessionId)
-          : null;
+    const knownSessionId = sessionToLoad(session, intent);
     if (knownSessionId && canLoad) {
       session.projection = new AcpChatProjection();
       session.projection.startReplay();
@@ -866,6 +878,24 @@ export class AcpSessionService {
     if (unrestored.length > 0) {
       session.projection.addNotice("warning", `Some chat settings were not restored: ${unrestored.join("; ")}`);
     }
+  }
+
+  /** Read the worktree's choices. Without any, a session about to be created starts from the last ones made for
+   *  its agent, saved as the worktree's own so that a later choice elsewhere does not change them. */
+  private async readConfigChoices(session: AcpWorktreeSession, loads: boolean): Promise<void> {
+    const { gitDir, agent } = session.target;
+    session.configChoices = await this.deps.configChoices.read(gitDir);
+    if (loads || session.configChoices.length > 0) return;
+    session.configChoices = await this.deps.agentConfigChoices.read(agent);
+    if (session.configChoices.length > 0) await this.saveConfigChoices(session);
+  }
+
+  private async saveAgentConfigChoices(session: AcpWorktreeSession): Promise<void> {
+    const { agent } = session.target;
+    const choices = agentWideChoices(session.configChoices, session.projection.configOptions);
+    await this.deps.agentConfigChoices.write(agent, choices).catch((error: unknown) => {
+      log.warn(`[acp] agent=${agent} saving the last chat settings failed: ${errorMessage(error)}`);
+    });
   }
 
   private async saveConfigChoices(session: AcpWorktreeSession): Promise<void> {

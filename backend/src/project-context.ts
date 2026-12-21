@@ -8,7 +8,7 @@ import { buildWorktreeTmuxTarget } from "./adapters/tmux";
 import type { ManagedWorktreeRuntimeState, ProjectSnapshot, WorktreeSnapshot } from "./domain/model";
 import { log } from "./lib/log";
 import type { WebmuxRuntime } from "./runtime";
-import { AcpSessionService } from "./services/acp-session-service";
+import { type AcpConfigChoiceStore, AcpSessionService } from "./services/acp-session-service";
 import {
   resolveAcpChatAgent,
   resolveAcpWorktreeTarget,
@@ -26,6 +26,7 @@ import type { PortRegistrationService } from "./services/port-registration-servi
 import { createPrSyncState, type PrSyncState } from "./services/pr-service";
 import type { ReconcileOptions } from "./services/reconciliation-service";
 import { buildProjectSnapshot } from "./services/snapshot-service";
+import type { SessionSnapshotLoop } from "./services/session-restore-service";
 import { WorktreeBusyGuards } from "./services/worktree-busy-guards";
 import { err, ok, type WorktreeConversationResult } from "./services/worktree-conversation-result";
 import { resolveRouteWorktree as resolveRouteWorktreeWith } from "./services/worktree-route-resolver";
@@ -33,7 +34,7 @@ import { publishRuntimeEvent, type RuntimeEventPublisherDeps } from "./services/
 
 /** Process-wide services every served project shares: the requested server
  *  port, the port registry, the dashboard activity tracker, the Linear
- *  issue claims and the Jira tickets. */
+ *  issue claims, the Jira tickets and the open-sessions saver. */
 export interface ProjectAppDeps {
   /** The port the server was asked for, which can differ from the bound
    *  `WebmuxRuntime.port` (e.g. 0 lets the OS pick). */
@@ -42,8 +43,11 @@ export interface ProjectAppDeps {
   dashboardActivity: DashboardActivityTracker;
   linearClaimedIssues: Map<string, string>;
   jira: JiraService;
+  sessionSnapshots: Pick<SessionSnapshotLoop, "register">;
   /** The server's ACP adapters. */
   acpAdapters: AcpAdapterRegistry;
+  /** The chat settings last chosen for each agent, which new worktrees start on. */
+  agentConfigChoices: AcpConfigChoiceStore<AgentChatAgent>;
 }
 
 /** The dependencies of one project, built once by `createProjectContext` and
@@ -81,6 +85,7 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     saveSessionId: (target, sessionId) => saveAcpSessionId(target, sessionId, new Date()),
     turnMarkers: fileTurnMarkers,
     configChoices: fileConfigChoices,
+    agentConfigChoices: deps.agentConfigChoices,
     emitRuntimeEvent: (event) => {
       void publishRuntimeEvent(runtimeEventPublisher(ctx), event).catch((error: unknown) => {
         log.error(

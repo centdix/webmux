@@ -31,7 +31,15 @@ import {
   type TmuxWindowSummary,
 } from "../adapters/tmux";
 import { captureNewSessionId, type SessionDiscoveryGateway } from "../adapters/session-discovery";
-import type { AgentId, AgentKind, PaneTemplate, ProfileConfig, ProjectConfig, RuntimeKind } from "../domain/config";
+import type {
+  AgentId,
+  AgentKind,
+  PaneTemplate,
+  ProfileConfig,
+  ProjectConfig,
+  ProjectDefaultAgents,
+  RuntimeKind,
+} from "../domain/config";
 import {
   agentSlotSizePct,
   effectiveAgentMode,
@@ -198,6 +206,7 @@ export interface LifecycleServiceDependencies {
   controlBaseUrl: string;
   getControlToken: () => Promise<string>;
   config: ProjectConfig;
+  readDefaultAgents(): ProjectDefaultAgents;
   /** The machine-wide custom agents, read live so edits apply to the next launch. */
   customAgents: Pick<CustomAgentsStore, "list">;
   /** The machine-wide settings, read live so a change applies to the next worktree. */
@@ -344,6 +353,14 @@ export class LifecycleService {
 
   bindAgentChat(agentChat: LifecycleAgentChat): void {
     this.agentChat = agentChat;
+  }
+
+  getDefaultAgentSettings(): { defaultAgentId: AgentId; localDefaultAgentId: AgentId | null } {
+    const { sharedDefaultAgentId, localDefaultAgentId } = this.deps.readDefaultAgents();
+    const agents = this.deps.customAgents.list();
+    const localAgent = localDefaultAgentId === null ? null : getAgentDefinition(agents, localDefaultAgentId);
+    const defaultAgentId = localAgent?.id ?? getAgentDefinition(agents, sharedDefaultAgentId)?.id ?? "claude";
+    return { defaultAgentId, localDefaultAgentId };
   }
 
   private runsInChat(resolved: ResolvedLifecycleWorktree): boolean {
@@ -1312,7 +1329,7 @@ export class LifecycleService {
   }
 
   private resolveAgentDefinition(agentId: AgentId | undefined): AgentDefinition {
-    const resolvedAgentId = agentId ?? this.deps.config.workspace.defaultAgent;
+    const resolvedAgentId = agentId ?? this.getDefaultAgentSettings().defaultAgentId;
     const agent = getAgentDefinition(this.deps.customAgents.list(), resolvedAgentId);
     if (!agent) {
       throw new LifecycleError(`Unknown agent: ${resolvedAgentId}`, 400);
@@ -1321,9 +1338,11 @@ export class LifecycleService {
   }
 
   private resolveSelectedAgents(input: CreateLifecycleWorktreesInput): AgentId[] {
-    return resolveSelectedAgentIds(input, this.deps.config.workspace.defaultAgent).map(
-      (agentId) => this.resolveAgentDefinition(agentId).id,
-    );
+    return this.selectAgentIds(input).map((agentId) => this.resolveAgentDefinition(agentId).id);
+  }
+
+  selectAgentIds(input: Pick<CreateLifecycleWorktreesInput, "agent" | "agents">): AgentId[] {
+    return resolveSelectedAgentIds(input, this.getDefaultAgentSettings().defaultAgentId);
   }
 
   private async buildStartupEnvValues(
@@ -1407,7 +1426,7 @@ export class LifecycleService {
       worktreeId: makeUnmanagedWorktreeId(resolved.entry.path),
       branch: resolved.branch,
       profile: profileName,
-      agent: this.deps.config.workspace.defaultAgent,
+      agent: this.getDefaultAgentSettings().defaultAgentId,
       runtime: profile.runtime,
       startupEnvValues: await this.buildStartupEnvValues(undefined),
       runtimeEnvExtras: { WEBMUX_WORKTREE_PATH: resolved.entry.path },

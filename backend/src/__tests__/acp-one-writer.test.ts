@@ -19,6 +19,7 @@ const { BunPortProbe, canBind } = await import("../adapters/port-probe");
 const { createPortRegistry } = await import("../adapters/port-registry");
 const { createProjectApp } = await import("../project-app");
 const { createWebmuxRuntime } = await import("../runtime");
+const { createAgentConfigChoices } = await import("../services/acp-worktree-target");
 const { CustomAgentsStore } = await import("../services/custom-agents-store");
 const { GlobalSettingsStore } = await import("../services/global-settings-store");
 const { DashboardActivityTracker } = await import("../services/dashboard-activity");
@@ -68,7 +69,9 @@ describe("a worktree in chat mode has one writer", () => {
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
       jira: new JiraService(new AcliJiraClient()),
+      sessionSnapshots: { register: () => () => {} },
       acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
+      agentConfigChoices: createAgentConfigChoices(join(projectDir, "acp")),
     });
     // Real worktrees with their meta: the routes reconcile the runtime with git first.
     for (const agentMode of ["chat", "terminal"] as const) {

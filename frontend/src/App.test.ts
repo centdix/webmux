@@ -277,6 +277,7 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     ],
     defaultProfileName: "default",
     defaultAgentId: "claude",
+    localDefaultAgentId: null,
     autoName: false,
     linkedRepos: [],
     linearAutoCreateWorktrees: false,
@@ -301,6 +302,7 @@ function createWorktree(branch: string, overrides: Partial<WorktreeInfo> = {}): 
   return {
     project: PROJECT,
     id: `wt-${branch}`,
+    managed: true,
     branch,
     label: null,
     archived: false,
@@ -438,9 +440,14 @@ async function openCreateDialogAndSubmit(branch: string): Promise<void> {
   await fireEvent.click(screen.getByRole("button", { name: "Create" }));
 }
 
-async function openCreateDialogWithBaseAndSubmit(branch: string, baseBranch: string): Promise<void> {
+async function openCreateDialogWithBaseAndSubmit(
+  branch: string,
+  baseBranch: string,
+  defaultAgent?: string,
+): Promise<void> {
   await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
   await screen.findByText("New Worktree");
+  if (defaultAgent) expect(screen.getByRole("radio", { name: defaultAgent })).toBeChecked();
   await fireEvent.input(screen.getByLabelText(/Branch name/i), {
     target: { value: branch },
   });
@@ -1740,6 +1747,20 @@ describe("App create selection", () => {
     expect(await screen.findByRole("button", { name: /^feature\/archived\b/i })).toBeInTheDocument();
   });
 
+  it("keeps adopted worktrees active without unfolding unmanaged rows on selection", async () => {
+    vi.mocked(fetchWorktrees).mockResolvedValue([
+      createWorktree("main"),
+      createWorktree("feature/adopted", { id: "u-0123456789abcdef" }),
+      createWorktree("feature/external", { id: "u-fedcba9876543210", managed: false }),
+    ]);
+
+    renderApp();
+
+    await fireEvent.click(await screen.findByRole("button", { name: /^feature\/adopted\b/i }));
+    expect(screen.getByRole("button", { name: "Unmanaged (1)" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /^feature\/external\b/i })).not.toBeInTheDocument();
+  });
+
   it("labels a row from its context menu", async () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/other")]);
     vi.mocked(setWorktreeLabel).mockResolvedValue("Other work");
@@ -2289,14 +2310,16 @@ describe("App create selection", () => {
     });
   });
 
-  it("submits an explicit base branch when provided", async () => {
+  it("shows the server default, leaves agent resolution to the server, and submits an explicit base branch", async () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([]);
+    vi.mocked(api.fetchConfig).mockResolvedValue(createConfig({ defaultAgentId: "codex" }));
+    localStorage.setItem("wt-default-agents", '["claude"]');
     vi.mocked(api.fetchBaseBranches).mockResolvedValue({ branches: [{ name: "release/base" }] });
     vi.mocked(api.createWorktree).mockResolvedValue(createdResult("feature/from-release"));
 
     renderApp();
 
-    await openCreateDialogWithBaseAndSubmit("feature/from-release", "release/base");
+    await openCreateDialogWithBaseAndSubmit("feature/from-release", "release/base", "Codex");
 
     await waitFor(() => {
       expect(api.createWorktree).toHaveBeenCalledWith({
@@ -2305,7 +2328,6 @@ describe("App create selection", () => {
           branch: "feature/from-release",
           baseBranch: "release/base",
           profile: "default",
-          agents: ["claude"],
           worktreeId: expect.any(String),
         },
       });

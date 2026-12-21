@@ -18,6 +18,8 @@ import { createWebmuxRuntime } from "./runtime";
 import { createServerState, trackSocket, untrackSocket, type ServerState } from "./server-state";
 import { buildNoProjectsMessage } from "./services/no-projects-message";
 import { ProjectManager, type ProjectLoopController } from "./services/project-manager";
+import { createAgentConfigChoices } from "./services/acp-worktree-target";
+import { startSessionSnapshotLoop } from "./services/session-restore-service";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import type { WsData } from "./sockets/protocol";
 
@@ -115,6 +117,7 @@ const fetchHandler = createFetchHandler(state);
 const server = bindServer(fetchHandler);
 const BOUND_PORT = server.port ?? PORT;
 const acpAdapters = new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT));
+const agentConfigChoices = createAgentConfigChoices(join(webmuxRuntimeStateDir(), "acp"));
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -135,7 +138,9 @@ const manager = new ProjectManager({
       dashboardActivity: state.dashboardActivity,
       linearClaimedIssues: state.linearClaimedIssues,
       jira: state.jira,
+      sessionSnapshots: state.sessionSnapshots,
       acpAdapters,
+      agentConfigChoices,
     });
     state.apps.set(project.prefix, app);
     state.notificationHub.addSource(project.runtime.runtimeNotifications);
@@ -182,6 +187,8 @@ startSerializedInterval(
     }),
   15_000,
 );
+// Projects join once their startup restore settles; never in isolated dev (see project-background-service).
+startSessionSnapshotLoop(state.sessionSnapshots);
 
 // Self-register so the CLI (host and sandbox containers) can discover this
 // server's port.
