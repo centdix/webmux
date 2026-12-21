@@ -1,0 +1,245 @@
+[
+  {
+    "id": "10101",
+    "key": "WEB2-45",
+    "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10101",
+    "fields": {
+      "summary": "Résumé upload: 500 on files > 10 MB?",
+      "status": {
+        "id": "10000",
+        "name": "To Do",
+        "statusCategory": {
+          "id": 2,
+          "key": "new",
+          "name": "To Do",
+          "colorName": "blue-gray"
+        }
+      },
+      "priority": null,
+      "description": null,
+      "assignee": {
+        "accountId": "712020:me",
+        "accountType": "atlassian",
+        "active": true,
+        "displayName": "Dana Example",
+        "emailAddress": "dana@example.com"
+      },
+      "issuetype": {
+        "id": "10003",
+        "name": "Task",
+        "subtask": false
+      },
+      "project": {
+        "id": "10011",
+        "key": "WEB2",
+        "name": "Website 2"
+      },
+      "updated": "2026-12-14T09:30:00.000+0100"
+    }
+  },
+  {
+    "id": "10100",
+    "key": "ENG-123",
+    "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10100",
+    "fields": {
+      "summary": "Fix login",
+      "status": {
+        "id": "10001",
+        "name": "In Progress",
+        "statusCategory": {
+          "id": 4,
+          "key": "indeterminate",
+          "name": "In Progress",
+          "colorName": "yellow"
+        }
+      },
+      "priority": {
+        "id": "2",
+        "name": "High"
+      },
+      "description": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Signing in with an expired session redirects forever. See the "
+              },
+              {
+                "type": "text",
+                "text": "incident report",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "https://example.com/incidents/42"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "bulletList",
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Clear the stale cookie"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Redirect to "
+                      },
+                      {
+                        "type": "text",
+                        "text": "/login",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": " once"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "language": "ts"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "if (session.expired) {\n  return redirect(\"/login\");\n}"
+              }
+            ]
+          }
+        ]
+      },
+      "assignee": {
+        "accountId": "712020:me",
+        "accountType": "atlassian",
+        "active": true,
+        "displayName": "Dana Example",
+        "emailAddress": "dana@example.com"
+      },
+      "issuetype": {
+        "id": "10003",
+        "name": "Task",
+        "subtask": false
+      },
+      "project": {
+        "id": "10010",
+        "key": "ENG",
+        "name": "Engineering"
+      },
+      "updated": "2026-12-18T16:05:00.000+0100"
+    }
+  },
+  {
+    "id": "10102",
+    "key": "ENG-120",
+    "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10102",
+    "fields": {
+      "summary": "Rotate the session secret",
+      "status": {
+        "id": "10002",
+        "name": "Done",
+        "statusCategory": {
+          "id": 3,
+          "key": "done",
+          "name": "Done",
+          "colorName": "green"
+        }
+      },
+      "priority": {
+        "id": "3",
+        "name": "Medium"
+      },
+      "description": null,
+      "assignee": {
+        "accountId": "712020:me",
+        "accountType": "atlassian",
+        "active": true,
+        "displayName": "Dana Example",
+        "emailAddress": "dana@example.com"
+      },
+      "issuetype": {
+        "id": "10003",
+        "name": "Task",
+        "subtask": false
+      },
+      "project": {
+        "id": "10010",
+        "key": "ENG",
+        "name": "Engineering"
+      },
+      "updated": "2026-12-19T11:00:00.000+0100"
+    }
+  },
+  {
+    "id": "10103",
+    "key": "ENG-1234",
+    "self": "https://jira-prod-eu-1-1.prod.atl-paas.net/rest/api/3/issue/10103",
+    "fields": {
+      "summary": "Fix logout",
+      "status": {
+        "id": "10000",
+        "name": "To Do",
+        "statusCategory": {
+          "id": 2,
+          "key": "new",
+          "name": "To Do",
+          "colorName": "blue-gray"
+        }
+      },
+      "priority": {
+        "id": "3",
+        "name": "Medium"
+      },
+      "description": null,
+      "assignee": null,
+      "issuetype": {
+        "id": "10003",
+        "name": "Task",
+        "subtask": false
+      },
+      "project": {
+        "id": "10010",
+        "key": "ENG",
+        "name": "Engineering"
+      },
+      "updated": "2026-12-20T08:15:00.000+0100"
+    }
+  }
+]
