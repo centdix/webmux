@@ -14,7 +14,8 @@
 
   // svelte-ignore state_referenced_locally
   let current = $state<WorktreeArtifact>(artifact);
-  let content = $state<string | null>(null);
+  let content = $state<string | Blob | null>(null);
+  let imageUrl = $state<string | null>(null);
   let loadedMtime = $state<number | null>(null);
   let loading = $state(true);
   let error = $state("");
@@ -50,6 +51,16 @@
     return () => clearInterval(timer);
   });
 
+  $effect(() => {
+    if (content === null || typeof content === "string") {
+      imageUrl = null;
+      return;
+    }
+    const url = URL.createObjectURL(content);
+    imageUrl = url;
+    return () => URL.revokeObjectURL(url);
+  });
+
   let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
 </script>
 
@@ -68,13 +79,17 @@
     <Btn small class="min-w-24" onclick={() => feedback.copy("path", current.path)} title="Copy path"
       >{feedback.isCopied("path") ? "Copied" : "Copy path"}</Btn
     >
-    <Btn
-      small
-      class="min-w-28"
-      disabled={content === null}
-      onclick={() => feedback.copy("content", content ?? "")}
-      title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn
-    >
+    {#if current.kind !== "image"}
+      <Btn
+        small
+        class="min-w-28"
+        disabled={typeof content !== "string"}
+        onclick={() => {
+          if (typeof content === "string") feedback.copy("content", content);
+        }}
+        title="Copy content">{feedback.isCopied("content") ? "Copied" : "Copy content"}</Btn
+      >
+    {/if}
   </div>
 
   <div class="flex-1 min-h-0 overflow-hidden rounded-md border border-edge">
@@ -82,7 +97,14 @@
       <div class="text-sm text-muted py-8 text-center">Loading…</div>
     {:else if error}
       <div class="text-sm text-danger py-8 px-4 text-center">{error}</div>
-    {:else if content !== null}
+    {:else if imageUrl}
+      <img
+        src={imageUrl}
+        alt={current.title}
+        class="block w-full h-full object-contain"
+        onerror={() => (error = "Could not display this image.")}
+      />
+    {:else if typeof content === "string"}
       {#if current.kind === "markdown"}
         <MarkdownReview {project} {worktreeId} artifact={current} source={content} />
       {:else if current.kind === "html"}

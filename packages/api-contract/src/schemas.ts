@@ -591,7 +591,7 @@ export const RemoveWorktreePaneResponseSchema = z.object({
   processesLeft: z.boolean(),
 });
 
-export const ArtifactKindSchema = z.enum(["markdown", "html", "text"]);
+export const ArtifactKindSchema = z.enum(["markdown", "html", "text", "image"]);
 
 export const WorktreeArtifactParamsSchema = z.object({
   id: z.string().min(1),

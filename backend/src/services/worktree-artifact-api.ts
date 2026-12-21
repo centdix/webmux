@@ -6,7 +6,12 @@ import {
   type WorktreeArtifact,
   type WorktreeArtifactRecord,
 } from "@webmux/api-contract";
-import { MAX_ARTIFACT_CONTENT_BYTES, removeArtifact, upsertArtifact } from "../domain/artifacts";
+import {
+  artifactImageTypeFromPath,
+  MAX_ARTIFACT_CONTENT_BYTES,
+  removeArtifact,
+  upsertArtifact,
+} from "../domain/artifacts";
 import { readWorktreeArtifacts, writeWorktreeArtifacts } from "../adapters/fs";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
@@ -133,8 +138,8 @@ export async function deleteWorktreeArtifact(
   return jsonResponse({ ok: true });
 }
 
-/** The file's bytes as `text/plain`, whatever its kind: the dashboard renders HTML in a
- *  sandboxed iframe, so the server never serves it as a same-origin page. */
+/** Only allowlisted raster images get a binary media type. HTML and everything else
+ *  are served as `text/plain`, never as a same-origin page. */
 export async function fetchWorktreeArtifactContent(
   deps: WorktreeArtifactApiDeps,
   worktree: ArtifactWorktree,
@@ -154,7 +159,7 @@ export async function fetchWorktreeArtifactContent(
   }
   return new Response(bytes, {
     headers: {
-      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Type": artifactImageTypeFromPath(artifact.path) ?? "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "sandbox",
       "Cache-Control": "no-store",

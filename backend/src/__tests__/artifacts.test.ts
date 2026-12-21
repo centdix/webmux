@@ -30,6 +30,10 @@ describe("artifactKindFromPath", () => {
     expect(artifactKindFromPath("/a/x.MD")).toBe("markdown");
     expect(artifactKindFromPath("/a/x.html")).toBe("html");
     expect(artifactKindFromPath("/a/x.htm")).toBe("html");
+    for (const extension of ["PNG", "jpg", "jpeg", "webp", "gif"]) {
+      expect(artifactKindFromPath(`/a/x.${extension}`)).toBe("image");
+    }
+    expect(artifactKindFromPath("/a/x.svg")).toBe("text");
     expect(artifactKindFromPath("/a/x.log")).toBe("text");
     expect(artifactKindFromPath("/a/Makefile")).toBe("text");
   });
@@ -98,6 +102,11 @@ describe("parseArtifacts", () => {
     expect(parseArtifacts([valid, { id: "x" }, null, "str", { ...valid, kind: "pdf" }, { ...valid, id: 3 }])).toEqual([
       valid,
     ]);
+  });
+
+  it("recognizes previously registered images without changing their IDs", () => {
+    const legacy = artifact({ id: "screenshot-2", path: "/w/screenshot.png", kind: "text" });
+    expect(parseArtifacts([legacy])).toEqual([{ ...legacy, kind: "image" }]);
   });
 
   it("returns an empty list for non-arrays", () => {

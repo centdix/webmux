@@ -2393,6 +2393,18 @@ describe("runWorktreeCommand artifact", () => {
     ]);
   });
 
+  it("registers a screenshot and prints its preview link with the existing add command", async () => {
+    const url = "http://localhost:5111/?artifact=screenshot#myproject/feature/search";
+    const calls = stubProjectApi(() =>
+      Response.json(artifact({ id: "screenshot", kind: "image", path: "/work/screenshot.png", url })),
+    );
+
+    const { exitCode, stdout } = await runArtifact(["add", "screenshot.png"]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toEqual(["screenshot", url]);
+    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/screenshot.png" } }]);
+  });
+
   it("lists artifacts, flagging missing files", async () => {
     stubProjectApi(() =>
       Response.json({

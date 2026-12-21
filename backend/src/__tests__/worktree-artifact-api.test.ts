@@ -171,6 +171,26 @@ describe("worktree artifact API", () => {
     expect(htmlResponse.headers.get("X-Artifact-Mtime")).not.toBeNull();
   });
 
+  it("serves raster image bytes with their media type and keeps SVG as text", async () => {
+    const bytes = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+    const png = join(dir, "screenshot.PNG");
+    await Bun.write(png, bytes);
+    expect(await view(await registerWorktreeArtifact(deps, worktree, { path: png }))).toMatchObject({ kind: "image" });
+
+    const response = await fetchWorktreeArtifactContent(deps, worktree, "screenshot");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("image/png");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toBe("sandbox");
+    expect(Number(response.headers.get("X-Artifact-Mtime"))).toBe((await stat(png)).mtimeMs);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+
+    const svg = await writeFile("drawing.svg", "<svg/>");
+    await registerWorktreeArtifact(deps, worktree, { path: svg });
+    const svgResponse = await fetchWorktreeArtifactContent(deps, worktree, "drawing");
+    expect(svgResponse.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+  });
+
   it("returns 404 for content of an unknown id or a missing file", async () => {
     expect((await fetchWorktreeArtifactContent(deps, worktree, "nope")).status).toBe(404);
     const path = await writeFile("plan.md", "x");

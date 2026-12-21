@@ -63,6 +63,7 @@ describe("ArtifactViewer", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     HTMLDialogElement.prototype.showModal = originalShowModal;
     HTMLDialogElement.prototype.close = originalClose;
   });
@@ -140,6 +141,32 @@ describe("ArtifactViewer", () => {
       expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1);
       expect(fetchWorktreeArtifactContent).toHaveBeenCalledTimes(2);
       expect(document.querySelector("pre")?.textContent).toBe("v2");
+    });
+
+    it("previews images and releases their object URLs on refresh and close", async () => {
+      vi.useFakeTimers();
+      const createObjectURL = vi.fn().mockReturnValueOnce("blob:old").mockReturnValueOnce("blob:new");
+      const revokeObjectURL = vi.fn();
+      vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+      const image = artifact({ kind: "image", title: "Screenshot", path: "/tmp/wt/screenshot.png" });
+      const first = new Blob(["first"], { type: "image/png" });
+      const second = new Blob(["second"], { type: "image/png" });
+      vi.mocked(fetchWorktreeArtifactContent)
+        .mockResolvedValueOnce({ content: first, mtimeMs: 100 })
+        .mockResolvedValueOnce({ content: second, mtimeMs: 200 });
+      vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([{ ...image, mtimeMs: 200 }]);
+      const viewer = renderViewer(image);
+      await flush(0);
+      expect(screen.getByRole("img", { name: "Screenshot" })).toHaveAttribute("src", "blob:old");
+      expect(screen.queryByTitle("Copy content")).toBeNull();
+      expect(createObjectURL).toHaveBeenCalledWith(first);
+
+      await flush(2000);
+      expect(screen.getByRole("img", { name: "Screenshot" })).toHaveAttribute("src", "blob:new");
+      expect(createObjectURL).toHaveBeenCalledWith(second);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:old");
+      viewer.unmount();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:new");
     });
 
     it("does not refetch when the mtime is unchanged", async () => {

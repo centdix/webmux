@@ -131,7 +131,7 @@ export interface DiffDialogProps {
 }
 
 export interface ArtifactContent {
-  content: string;
+  content: string | Blob;
   mtimeMs: number;
 }
 

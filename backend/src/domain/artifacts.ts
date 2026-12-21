@@ -10,7 +10,20 @@ const ARTIFACT_KINDS: Record<string, ArtifactKind> = {
   ".htm": "html",
 };
 
+const ARTIFACT_IMAGE_TYPES: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+export function artifactImageTypeFromPath(path: string): string | undefined {
+  return ARTIFACT_IMAGE_TYPES[extname(path).toLowerCase()];
+}
+
 export function artifactKindFromPath(path: string): ArtifactKind {
+  if (artifactImageTypeFromPath(path)) return "image";
   return ARTIFACT_KINDS[extname(path).toLowerCase()] ?? "text";
 }
 
@@ -67,8 +80,14 @@ export function removeArtifact(
 /** Valid entries of a persisted `artifacts.json`; anything else is dropped. */
 export function parseArtifacts(raw: unknown): WorktreeArtifactRecord[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry) => {
+  return raw.flatMap<WorktreeArtifactRecord>((entry) => {
     const parsed = WorktreeArtifactRecordSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
+    if (!parsed.success) return [];
+    const artifact = parsed.data;
+    // Older versions registered raster images as text.
+    if (artifact.kind === "text" && artifactImageTypeFromPath(artifact.path)) {
+      return [{ ...artifact, kind: "image" }];
+    }
+    return [artifact];
   });
 }

@@ -157,7 +157,8 @@ export async function fetchWorktreeArtifactContent(
     const data: { error?: string } = await res.json().catch(() => ({}));
     throw new Error(data.error || `HTTP ${res.status}`);
   }
-  return { content: await res.text(), mtimeMs: Number(res.headers.get("X-Artifact-Mtime")) };
+  const content = res.headers.get("Content-Type")?.startsWith("image/") ? await res.blob() : await res.text();
+  return { content, mtimeMs: Number(res.headers.get("X-Artifact-Mtime")) };
 }
 
 /** Every project's worktrees in one hub call, in registry order — the
