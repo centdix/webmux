@@ -4,6 +4,7 @@
   import SettingToggle from "./SettingToggle.svelte";
   import Btn from "./Btn.svelte";
   import { projectApi } from "./api";
+  import { saveProjectDefaultAgent } from "./project-default-agent";
   import type { ProjectCache } from "./project-cache.svelte";
   import type { AgentId, AppConfig } from "./types";
 
@@ -68,8 +69,7 @@
     savingAgent = true;
     agentError = null;
     try {
-      const { defaultAgentId, localDefaultAgentId } = await projectApi(project).updateDefaultAgent({ body: { agent } });
-      configs.update(project, (current) => ({ ...current, defaultAgentId, localDefaultAgentId }));
+      await saveProjectDefaultAgent(configs, project, agent);
     } catch (err: unknown) {
       agentError = errorMessage(err);
     } finally {

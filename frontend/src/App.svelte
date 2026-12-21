@@ -26,6 +26,7 @@
   import { lazyDefault } from "./lib/lazy";
   import type {
     AddProjectResponse,
+    AgentId,
     AvailableBranch,
     AppConfig,
     AppNotification,
@@ -83,6 +84,7 @@
   import { setArtifactLinkHandler } from "./lib/artifact-link-context";
   import { fetchJiraIssues, fetchWorktreeArtifacts, projectApi, subscribeNotifications } from "./lib/api";
   import { issueSource } from "./lib/issues";
+  import { saveProjectDefaultAgent } from "./lib/project-default-agent";
   import TabBar from "./lib/TabBar.svelte";
   import { notificationWorktree, parseWorktreeKey, refOf, sameWorktree, worktreeKey } from "./lib/worktree-ref";
   import {
@@ -639,7 +641,7 @@
     openCreateDialog(targetProject, issue);
   }
 
-  async function handleCreate(request: CreateWorktreeRequest) {
+  async function handleCreate(request: CreateWorktreeRequest, projectDefaultAgent?: AgentId): Promise<void> {
     const targetProject = createProject;
     const issue = assignIssue;
     const shouldAutoSelectCreatedWorktree = selectedWorktree == null;
@@ -664,6 +666,14 @@
       const createPromise = projectApi(targetProject).createWorktree({ body: finalRequest });
       void store.refresh();
       await createPromise;
+      if (projectDefaultAgent !== undefined) {
+        await saveProjectDefaultAgent(configs, targetProject, projectDefaultAgent).catch((err: unknown) => {
+          showToast({
+            tone: "error",
+            message: `Worktree created, but could not save the project default agent: ${errorMessage(err)}`,
+          });
+        });
+      }
       invalidateBranchCaches();
       await store.refresh();
       if (sameWorktree(pendingCreate, created) && store.find(created)) {
