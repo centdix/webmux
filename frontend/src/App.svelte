@@ -66,8 +66,12 @@
     projectRepos,
     DEFAULT_CONFIG_CREATED_TOAST,
   } from "./lib/utils";
-  import { isUnmanagedWorktreeId } from "@webmux/api-contract";
-  import { buildProjectListRows, matchesWorktreeSearch, worktreeRowsOf } from "./lib/worktree-list";
+  import {
+    belongsInUnmanagedGroup,
+    buildProjectListRows,
+    matchesWorktreeSearch,
+    worktreeRowsOf,
+  } from "./lib/worktree-list";
   import { buildProjectRail } from "./lib/project-rail";
   import { supportsWorktreeChat, supportsWorktreeTabs } from "./lib/agent-capabilities";
   import { paneTabs, resolveWorktreeMainView } from "./lib/agent-chat-layout";
@@ -107,6 +111,7 @@
     agents: [],
     defaultProfileName: "",
     defaultAgentId: "claude",
+    localDefaultAgentId: null,
     autoName: false,
     startupEnvs: {},
     linkedRepos: [],
@@ -620,13 +625,7 @@
   async function handleCreate(request: CreateWorktreeRequest) {
     const targetProject = createProject;
     const shouldAutoSelectCreatedWorktree = selectedWorktree == null;
-    const requestedAgentIds =
-      request.agents && request.agents.length > 0
-        ? request.agents
-        : request.agent
-          ? [request.agent]
-          : [createConfig.defaultAgentId];
-    const expectedCreatedCount = requestedAgentIds.length;
+    const expectedCreatedCount = request.agents?.length || 1;
     pendingCreateCount += expectedCreatedCount;
     const created: WorktreeRef = { project: targetProject, id: randomUuid() };
     if (shouldAutoSelectCreatedWorktree) {
@@ -677,7 +676,7 @@
     if (!worktree) return;
     if (worktree.archived) {
       showArchivedWorktrees = true;
-    } else if (isUnmanagedWorktreeId(worktree.id)) {
+    } else if (belongsInUnmanagedGroup(worktree)) {
       showUnmanagedWorktrees = true;
     }
     if (trimmedWorktreeSearch && !matchesWorktreeSearch(worktree, trimmedWorktreeSearch)) {

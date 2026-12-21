@@ -13,6 +13,7 @@ describe("ProjectRuntime", () => {
     const runtime = new ProjectRuntime();
     const state = runtime.upsertWorktree({
       worktreeId: "wt_search",
+      managed: true,
       branch: "feature/search",
       baseBranch: "main",
       path: "/repo/__worktrees/feature-search",
@@ -35,7 +36,7 @@ describe("ProjectRuntime", () => {
 
   it("resets the agent lifecycle left by a previous agent, ignoring unknown worktrees", () => {
     const runtime = new ProjectRuntime();
-    runtime.upsertWorktree({ worktreeId: "wt_search", branch: "feature/search", path: "/repo/search" });
+    runtime.upsertWorktree({ worktreeId: "wt_search", managed: true, branch: "feature/search", path: "/repo/search" });
     runtime.applyEvent({ worktreeId: "wt_search", type: "runtime_error", message: "boom" });
 
     runtime.resetAgentLifecycle("wt_search");
@@ -52,6 +53,7 @@ describe("ProjectRuntime", () => {
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
+      managed: true,
     });
 
     runtime.applyEvent(
@@ -80,6 +82,7 @@ describe("ProjectRuntime", () => {
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
+      managed: true,
     });
     runtime.setGitState("wt_search", { branch: "feature/search-layer-2" });
 
@@ -107,6 +110,7 @@ describe("ProjectRuntime", () => {
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "docker",
+      managed: true,
     });
 
     runtime.setSessionState("wt_search", {
@@ -150,6 +154,7 @@ describe("ProjectRuntime", () => {
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
+      managed: true,
     });
 
     runtime.setGitState("wt_search", { branch: "feature/search-v2" });
@@ -162,12 +167,14 @@ describe("ProjectRuntime", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({
       worktreeId: "u-0123456789abcdef",
+      managed: false,
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
     });
     runtime.upsertWorktree({
       worktreeId: "wt_search",
+      managed: true,
       branch: "feature/search",
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
@@ -184,6 +191,7 @@ describe("ProjectRuntime", () => {
       worktreeId: "wt_search",
       branch: "feature/search",
       label: "Search UI",
+      managed: true,
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
     });
@@ -192,6 +200,7 @@ describe("ProjectRuntime", () => {
       worktreeId: "wt_search",
       branch: "feature/search",
       label: "Search ranking",
+      managed: true,
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
     });
@@ -208,6 +217,7 @@ describe("ProjectRuntime", () => {
       path: "/repo/__worktrees/feature-search",
       runtime: "host",
       agentTerminalStale: true,
+      managed: true,
     });
 
     expect(runtime.getWorktree("wt_search")?.agentTerminalStale).toBe(true);

@@ -60,6 +60,7 @@ function mapWorktreeSnapshot(
   const agentMode = findAgentMode?.(state.worktreeId) ?? { agentMode: null, agentWaiting: false };
   return {
     id: creating?.worktreeId ?? state.worktreeId,
+    managed: state.managed,
     branch: state.branch,
     label: state.label,
     ...(state.baseBranch ? { baseBranch: state.baseBranch } : {}),
@@ -94,6 +95,7 @@ function mapCreatingWorktreeSnapshot(
 ): WorktreeSnapshot {
   return {
     id: creating.worktreeId,
+    managed: false,
     branch: creating.branch,
     label: null,
     ...(creating.baseBranch ? { baseBranch: creating.baseBranch } : {}),

@@ -24,10 +24,15 @@ export interface AutoPullConfig {
   intervalSeconds: number;
 }
 
+export interface ProjectDefaultAgents {
+  sharedDefaultAgentId: AgentId;
+  localDefaultAgentId: AgentId | null;
+}
+
 export interface WorkspaceConfig {
   mainBranch: string;
   worktreeRoot: string;
-  defaultAgent: AgentKind;
+  defaultAgent: AgentId;
   autoPull: AutoPullConfig;
   ide: IdeKind;
 }

@@ -54,6 +54,7 @@ function createConfig(agents: AgentSummary[]): AppConfig {
     agents,
     defaultProfileName: "default",
     defaultAgentId: "claude",
+    localDefaultAgentId: null,
     autoName: false,
     startupEnvs: {},
     linkedRepos: [],

@@ -161,6 +161,8 @@ webmux uses a project config file in the project root, plus an optional local ov
 - **`.webmux.yaml`** — Worktree root, pane layout, profiles, linked repos, and Docker sandbox settings. `webmux project add` writes the default one, with every option documented inline and `yolo: true` in the `default` profile.
 - **`.webmux.local.yaml`** — Optional local-only overlay for additional `profiles` and `lifecycleHooks`, and the recommended place to override per-developer settings like `workspace.ide`. Profiles are additive, conflicting profile names are replaced by the local definition, and local lifecycle hook commands run after the project-level command for the same hook.
 
+The dashboard's project settings and `webmux project default-agent <prefix> <agent>` write `workspace.defaultAgent` to `.webmux.local.yaml` for that checkout. Use **Reset to project default** or `webmux project default-agent <prefix> --reset` to remove the override. The effective default applies to both the dashboard and CLI; it does not change the agent on existing managed worktrees.
+
 <details>
 <summary><strong>.webmux.yaml example</strong></summary>
 
@@ -239,7 +241,7 @@ For fresh agents using a host profile, webmux automatically includes capture com
 | `name`                                    | string            | no                  | Project name shown in sidebar and browser tab                                                                                                                     |
 | `workspace.mainBranch`                    | string            | no                  | Base branch used for new worktrees                                                                                                                                |
 | `workspace.worktreeRoot`                  | string            | no                  | Relative or absolute directory for managed worktrees                                                                                                              |
-| `workspace.defaultAgent`                  | string            | no                  | Default agent for new worktrees: `claude`, `codex`, `opencode`, or `pi`                                                                                           |
+| `workspace.defaultAgent`                  | string            | no                  | Default agent for new worktrees and first open of unmanaged worktrees; accepts built-in or registered custom agent IDs                                            |
 | `workspace.ide`                           | string            | no                  | Editor used by the "Open in..." button: `cursor` or `vscode` (default: `cursor`)                                                                                  |
 | `workspace.autoPull.enabled`              | boolean           | no                  | Periodically fetch and fast-forward merge the main branch (default: `false`)                                                                                      |
 | `workspace.autoPull.intervalSeconds`      | number            | no                  | Seconds between auto-pull attempts (default: `300`, minimum: `30`)                                                                                                |

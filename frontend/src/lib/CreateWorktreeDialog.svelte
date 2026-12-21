@@ -3,7 +3,6 @@
     AgentId,
     AgentSummary,
     AvailableBranch,
-    BuiltInAgentId,
     CreateWorktreeRequest,
     LinearIssue,
     ProfileConfig,
@@ -19,7 +18,7 @@
     profiles = [],
     agents = [],
     defaultProfileName = "",
-    defaultAgentId = "claude",
+    defaultAgentId,
     autoNameEnabled = false,
     linearIssue = null,
     availableBranches = [],
@@ -37,7 +36,7 @@
     profiles: ProfileConfig[];
     agents?: AgentSummary[];
     defaultProfileName?: string;
-    defaultAgentId?: BuiltInAgentId;
+    defaultAgentId: AgentId;
     autoNameEnabled?: boolean;
     /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
     linearIssue?: LinearIssue | null;
@@ -55,35 +54,9 @@
   } = $props();
 
   const STORAGE_KEY = "wt-default-profile";
-  const AGENT_STORAGE_KEY = "wt-default-agents";
-  const MULTI_AGENT_STORAGE_KEY = "wt-default-multi-agents";
   const ENV_STORAGE_KEY = "wt-default-envs";
   const savedProfile = localStorage.getItem(STORAGE_KEY);
   const savedEnvs = localStorage.getItem(ENV_STORAGE_KEY);
-
-  function sameAgentIds(left: AgentId[], right: AgentId[]): boolean {
-    return left.length === right.length && left.every((id, index) => id === right[index]);
-  }
-
-  function loadSavedMultiAgentMode(): boolean {
-    return localStorage.getItem(MULTI_AGENT_STORAGE_KEY) === "true";
-  }
-
-  function loadSavedAgentIds(): AgentId[] {
-    const saved = localStorage.getItem(AGENT_STORAGE_KEY);
-    if (!saved) return [];
-
-    try {
-      const parsed = JSON.parse(saved) as unknown;
-      if (Array.isArray(parsed)) {
-        return parsed.filter((entry): entry is AgentId => typeof entry === "string" && entry.trim().length > 0);
-      }
-    } catch {
-      if (saved.trim().length > 0) return [saved.trim()];
-    }
-
-    return saved.trim().length > 0 ? [saved.trim()] : [];
-  }
 
   function loadSavedEnvs(): Record<string, string | boolean> {
     if (!savedEnvs) return { ...startupEnvs };
@@ -100,30 +73,20 @@
     node.focus();
   }
 
-  const savedAgentIds = loadSavedAgentIds();
-  const savedMultiAgentMode = loadSavedMultiAgentMode();
   let availableAgentOptions = $derived(agents);
   let fallbackProfile = $derived(defaultProfileName || profiles[0]?.name || "default");
-  let fallbackAgentId = $derived(
-    availableAgentOptions.some((agent) => agent.id === defaultAgentId)
-      ? defaultAgentId
-      : (availableAgentOptions[0]?.id ?? ""),
-  );
   let mode = $state<WorktreeCreateMode>("new");
   let newBranchName = $state("");
   let prompt = $state("");
   let selectedExistingBranch = $state("");
   // svelte-ignore state_referenced_locally
   let selectedBaseBranch = $state(lockedBaseBranch ?? "");
-  let multiAgentMode = $state(savedMultiAgentMode);
-  let selectedAgentIds = $state<AgentId[]>(savedAgentIds);
+  let multiAgentMode = $state(false);
+  let chosenAgentIds = $state<AgentId[]>([]);
+  let validChosenAgentIds = $derived(chosenAgentIds.filter((id) => agents.some((agent) => agent.id === id)));
+  let selectedAgentIds = $derived(validChosenAgentIds.length > 0 ? validChosenAgentIds : [defaultAgentId]);
   let profile = $state(savedProfile ?? "");
-  const hasSavedDefaults =
-    savedProfile != null ||
-    localStorage.getItem(AGENT_STORAGE_KEY) != null ||
-    localStorage.getItem(MULTI_AGENT_STORAGE_KEY) != null ||
-    savedEnvs != null;
-  let saveDefault = $state(hasSavedDefaults);
+  let saveDefault = $state(savedProfile != null || savedEnvs != null);
   // svelte-ignore state_referenced_locally
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
 
@@ -134,29 +97,11 @@
       ? selectedAgentIds.map((agentId) => `${agentId}-${newBranchName.trim()}`)
       : [],
   );
-  let canSubmit = $derived(selectedAgentIds.length > 0 && (mode === "new" || selectedExistingBranch.length > 0));
+  let canSubmit = $derived(agents.length > 0 && (mode === "new" || selectedExistingBranch.length > 0));
 
   $effect(() => {
     if (!profiles.some((p) => p.name === profile)) {
       profile = fallbackProfile;
-    }
-  });
-
-  $effect(() => {
-    const validAgentIds = new Set(availableAgentOptions.map((agent) => agent.id));
-    const filteredIds = selectedAgentIds.filter((agentId) => validAgentIds.has(agentId));
-    const nextSelectedAgentIds =
-      filteredIds.length > 0
-        ? filteredIds
-        : validAgentIds.has(fallbackAgentId)
-          ? [fallbackAgentId]
-          : availableAgentOptions[0]
-            ? [availableAgentOptions[0].id]
-            : [];
-    const normalizedAgentIds = multiAgentMode ? nextSelectedAgentIds : nextSelectedAgentIds.slice(0, 1);
-
-    if (!sameAgentIds(selectedAgentIds, normalizedAgentIds)) {
-      selectedAgentIds = normalizedAgentIds;
     }
   });
 
@@ -170,23 +115,23 @@
   function setMultiAgentMode(enabled: boolean): void {
     multiAgentMode = enabled;
     if (!enabled) {
-      selectedAgentIds = selectedAgentIds.slice(0, 1);
+      chosenAgentIds = validChosenAgentIds.slice(0, 1);
     }
   }
 
   function toggleAgent(agentId: AgentId): void {
     if (!multiAgentMode) {
-      selectedAgentIds = [agentId];
+      chosenAgentIds = [agentId];
       return;
     }
 
     if (selectedAgentIds.includes(agentId)) {
       if (selectedAgentIds.length === 1) return;
-      selectedAgentIds = selectedAgentIds.filter((id) => id !== agentId);
+      chosenAgentIds = selectedAgentIds.filter((id) => id !== agentId);
       return;
     }
 
-    selectedAgentIds = [...selectedAgentIds, agentId];
+    chosenAgentIds = [...selectedAgentIds, agentId];
   }
 
   function selectExistingBranch(name: string): void {
@@ -212,13 +157,9 @@
       if (!canSubmit) return;
       if (saveDefault) {
         localStorage.setItem(STORAGE_KEY, profile);
-        localStorage.setItem(AGENT_STORAGE_KEY, JSON.stringify(selectedAgentIds));
-        localStorage.setItem(MULTI_AGENT_STORAGE_KEY, String(multiAgentMode));
         localStorage.setItem(ENV_STORAGE_KEY, JSON.stringify(envValues));
       } else {
         localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem(AGENT_STORAGE_KEY);
-        localStorage.removeItem(MULTI_AGENT_STORAGE_KEY);
         localStorage.removeItem(ENV_STORAGE_KEY);
       }
       const filteredEnvs: Record<string, string> = {};
@@ -239,7 +180,7 @@
         ...(branchName ? { branch: branchName } : {}),
         ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
         profile,
-        agents: [...selectedAgentIds],
+        ...(validChosenAgentIds.length > 0 ? { agents: [...validChosenAgentIds] } : {}),
         ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
         ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
       });
@@ -417,7 +358,7 @@
     {/if}
     <label class="flex items-center gap-2 mb-4 text-[13px] text-muted cursor-pointer">
       <input type="checkbox" bind:checked={saveDefault} class="accent-[var(--accent)]" />
-      Save as default
+      Remember profile and environment
     </label>
     <div class="flex justify-end gap-2">
       <Btn type="button" onclick={oncancel}>Cancel</Btn>

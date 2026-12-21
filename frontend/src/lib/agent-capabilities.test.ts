@@ -31,6 +31,7 @@ function worktree(agentName: string | null): WorktreeInfo {
     id: "wt-feature",
     branch: "feature",
     label: null,
+    managed: true,
     archived: false,
     agent: "waiting",
     mux: "✓",

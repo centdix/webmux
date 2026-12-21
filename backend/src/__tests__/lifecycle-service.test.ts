@@ -25,6 +25,7 @@ import { ProjectRuntime } from "../services/project-runtime";
 import { ArchiveStateService } from "../services/archive-state-service";
 import type { AutoNameGenerator } from "../services/auto-name-service";
 import { ReconciliationService } from "../services/reconciliation-service";
+import { buildWorktreeSnapshots } from "../services/snapshot-service";
 import { makeUnmanagedWorktreeId, readWorktreeIdAt } from "../services/worktree-identity";
 import {
   buildCreateWorktreeTargets,
@@ -402,6 +403,7 @@ function makeLifecycleService(
     controlBaseUrl,
     getControlToken: async () => "secret-token",
     config,
+    readDefaultAgents: () => ({ sharedDefaultAgentId: config.workspace.defaultAgent, localDefaultAgentId: null }),
     customAgents: { list: () => customAgents },
     globalSettings: { get: () => ({ defaultAgentMode: "terminal" }) },
     archiveState: new ArchiveStateService(git.resolveWorktreeGitDir(repoRoot)),
@@ -1149,7 +1151,39 @@ describe("LifecycleService", () => {
     expect(runtime.getWorktreeByBranch("feature-open")?.worktreeId).toBe(opened.worktreeId);
   });
 
-  it("keeps the unmanaged worktree id when opening adopts the worktree", async () => {
+  it("uses the current default when creating and first opening worktrees, then keeps their saved agent", async () => {
+    const repoRoot = await initRepo();
+    const git = new BunGitGateway();
+    const runtime = new ProjectRuntime();
+    const tmux = new FakeTmuxGateway();
+    const config = { ...TEST_CONFIG, workspace: { ...TEST_CONFIG.workspace } };
+    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, undefined, undefined, config, git);
+    const unmanagedPath = join(repoRoot, "__worktrees", "feature-adopt-default");
+    await git.createWorktree({
+      repoRoot,
+      worktreePath: unmanagedPath,
+      branch: "feature-adopt-default",
+      mode: "new",
+      baseBranch: "main",
+    });
+
+    config.workspace.defaultAgent = "codex";
+    await lifecycle.createWorktrees({ branch: "feature-create-default" });
+    const createdPath = join(repoRoot, "__worktrees", "feature-create-default");
+    expect((await readWorktreeMeta(await git.resolveWorktreeGitDir(createdPath)))?.agent).toBe("codex");
+
+    config.workspace.defaultAgent = "opencode";
+    const unmanagedId = await worktreeIdOf(repoRoot, "feature-adopt-default");
+    await lifecycle.openWorktree(unmanagedId);
+    const adoptedGitDir = await git.resolveWorktreeGitDir(unmanagedPath);
+    expect((await readWorktreeMeta(adoptedGitDir))?.agent).toBe("opencode");
+
+    config.workspace.defaultAgent = "claude";
+    await lifecycle.openWorktree(unmanagedId);
+    expect((await readWorktreeMeta(adoptedGitDir))?.agent).toBe("opencode");
+  });
+
+  it("reports adoption after open without changing the worktree id, path, or files", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
     const tmux = new FakeTmuxGateway();
@@ -1164,22 +1198,36 @@ describe("LifecycleService", () => {
       mode: "new",
       baseBranch: "main",
     });
-    await new ReconciliationService({
-      git,
-      tmux,
-      portProbe: new FakePortProbe(),
-      runtime,
-      portRegistrations: { list: () => [] },
-    }).reconcile(repoRoot);
+    const reconcile = (runtime: ProjectRuntime): Promise<void> =>
+      new ReconciliationService({
+        git,
+        tmux,
+        portProbe: new FakePortProbe(),
+        runtime,
+        portRegistrations: { list: () => [] },
+      }).reconcile(repoRoot);
+    await reconcile(runtime);
     const unmanagedId = makeUnmanagedWorktreeId(worktreePath);
-    expect(runtime.getWorktreeByBranch("feature-adopt")?.worktreeId).toBe(unmanagedId);
+    expect(buildWorktreeSnapshots({ runtime })).toMatchObject([
+      { id: unmanagedId, path: worktreePath, managed: false },
+    ]);
+    const localFile = Bun.file(join(worktreePath, "local.txt"));
+    await Bun.write(localFile, "local changes\n");
 
-    const opened = await lifecycle.openWorktree(await worktreeIdOf(repoRoot, "feature-adopt"));
-    const meta = await readWorktreeMeta(await git.resolveWorktreeGitDir(worktreePath));
+    const opened = await lifecycle.openWorktree(unmanagedId);
+    const gitDir = await git.resolveWorktreeGitDir(worktreePath);
+    const meta = await readWorktreeMeta(gitDir);
 
     expect(opened.worktreeId).toBe(unmanagedId);
     expect(meta?.worktreeId).toBe(unmanagedId);
-    expect(runtime.getWorktreeByBranch("feature-adopt")?.worktreeId).toBe(unmanagedId);
+    expect(await Bun.file(getWorktreeStoragePaths(gitDir).runtimeEnvPath).exists()).toBe(true);
+    expect(await localFile.text()).toBe("local changes\n");
+    const adopted = { id: unmanagedId, path: worktreePath, managed: true };
+    expect(buildWorktreeSnapshots({ runtime })).toMatchObject([adopted]);
+
+    const restartedRuntime = new ProjectRuntime();
+    await reconcile(restartedRuntime);
+    expect(buildWorktreeSnapshots({ runtime: restartedRuntime })).toMatchObject([adopted]);
   });
 
   it("creates a managed worktree from an explicit base branch", async () => {

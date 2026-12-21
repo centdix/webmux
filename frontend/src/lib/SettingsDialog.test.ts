@@ -12,6 +12,7 @@ vi.mock("./api", () => {
       if (!client) {
         client = {
           fetchConfig: vi.fn(),
+          updateDefaultAgent: vi.fn(),
           setAutoRemoveOnMerge: vi.fn(),
           setLinearAutoCreate: vi.fn(),
         };
@@ -67,6 +68,7 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     agents: [],
     defaultProfileName: "default",
     defaultAgentId: "claude",
+    localDefaultAgentId: null,
     autoName: false,
     startupEnvs: {},
     linkedRepos: [],
@@ -197,6 +199,31 @@ describe("SettingsDialog", () => {
     expect(fetchAgents).toHaveBeenCalledTimes(1);
     expect(within(section("Image Generator")).queryByText("Gemini CLI")).not.toBeInTheDocument();
     expect(within(section("Image Generator")).queryByRole("button", { name: "Add agent" })).not.toBeInTheDocument();
+  });
+
+  it("sets and resets the project's default agent", async () => {
+    const config = createConfig({
+      agents: [BUILTIN_CLAUDE, createAgentDetails()],
+    });
+    vi.mocked(webmuxApi.fetchConfig).mockResolvedValue(config);
+    vi.mocked(webmuxApi.updateDefaultAgent)
+      .mockResolvedValueOnce({ ...config, defaultAgentId: "gemini", localDefaultAgentId: "gemini" })
+      .mockResolvedValueOnce(config);
+    const configs = renderDialog();
+    const project = within(section("webmux"));
+    const select = project.getByRole("combobox", { name: "Default agent" });
+    await waitFor(() => expect(select).toHaveValue("claude"));
+    expect(webmuxApi.updateDefaultAgent).not.toHaveBeenCalled();
+
+    await fireEvent.change(select, { target: { value: "gemini" } });
+    expect(webmuxApi.updateDefaultAgent).toHaveBeenLastCalledWith({ body: { agent: "gemini" } });
+    const reset = await project.findByRole("button", { name: "Reset to project default" });
+    expect(configs.get("webmux")?.defaultAgentId).toBe("gemini");
+
+    await fireEvent.click(reset);
+    expect(webmuxApi.updateDefaultAgent).toHaveBeenLastCalledWith({ body: { agent: null } });
+    await waitFor(() => expect(select).toHaveValue("claude"));
+    expect(reset).not.toBeInTheDocument();
   });
 
   it("shows each project's own toggle values", async () => {

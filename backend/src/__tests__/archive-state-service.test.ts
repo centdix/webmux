@@ -39,6 +39,7 @@ describe("archive-state-service", () => {
 
     runtime.upsertWorktree({
       worktreeId: "wt-alpha",
+      managed: true,
       branch: "feature-alpha",
       path: "/repo/__worktrees/feature-alpha",
     });

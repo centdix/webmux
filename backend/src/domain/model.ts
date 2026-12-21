@@ -267,6 +267,7 @@ export interface WorktreeCreationSnapshot {
 
 export interface ManagedWorktreeRuntimeState {
   worktreeId: string;
+  managed: boolean;
   branch: string;
   label: string | null;
   baseBranch: string | null;
@@ -296,6 +297,7 @@ export interface NotificationView {
 
 export interface WorktreeSnapshot {
   id: string;
+  managed: boolean;
   branch: string;
   label: string | null;
   baseBranch?: string;

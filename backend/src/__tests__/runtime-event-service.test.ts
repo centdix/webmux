@@ -5,7 +5,7 @@ import { ProjectRuntime } from "../services/project-runtime";
 describe("applyRuntimeEvent", () => {
   it("applies the event to a known worktree without reconciling", async () => {
     const projectRuntime = new ProjectRuntime();
-    projectRuntime.upsertWorktree({ worktreeId: "wt-1", branch: "feat", path: "/tmp/wt" });
+    projectRuntime.upsertWorktree({ worktreeId: "wt-1", managed: true, branch: "feat", path: "/tmp/wt" });
     let reconciles = 0;
 
     const result = await applyRuntimeEvent(
@@ -26,7 +26,7 @@ describe("applyRuntimeEvent", () => {
         projectRuntime,
         reconcile: async () => {
           reconciles++;
-          projectRuntime.upsertWorktree({ worktreeId: "wt-new", branch: "feat", path: "/tmp/wt" });
+          projectRuntime.upsertWorktree({ worktreeId: "wt-new", managed: true, branch: "feat", path: "/tmp/wt" });
         },
       },
       { type: "agent_stopped", worktreeId: "wt-new" },

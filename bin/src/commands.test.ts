@@ -131,7 +131,7 @@ describe("requireSubcommand", () => {
   it("returns a declared subcommand and rejects a missing or unknown one", () => {
     expect(requireSubcommand("project", parse(["rm", "x"]))).toBe("rm");
     expect(() => requireSubcommand("project", parse([]))).toThrow(
-      new CommandUsageError("Missing subcommand: ls|add|rm"),
+      new CommandUsageError("Missing subcommand: ls|add|rm|default-agent"),
     );
     expect(() => requireSubcommand("project", parse(["remove"]))).toThrow(
       new CommandUsageError("Unknown project subcommand: remove"),

@@ -11,6 +11,7 @@ function makeState(overrides: Partial<ManagedWorktreeRuntimeState> = {}): Manage
     path: "/repo/__worktrees/feature-search",
     profile: "default",
     agentName: "codex",
+    managed: true,
     agentTerminalStale: false,
     agentMode: "terminal",
     git: {

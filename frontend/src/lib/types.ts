@@ -194,6 +194,7 @@ export interface WorktreeRef {
 }
 
 export interface WorktreeInfo extends WorktreeRef {
+  managed: boolean;
   branch: string;
   label: string | null;
   baseBranch?: string;

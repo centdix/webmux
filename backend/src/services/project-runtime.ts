@@ -10,6 +10,7 @@ function isoNow(now?: () => Date): string {
 
 function makeDefaultState(input: {
   worktreeId: string;
+  managed: boolean;
   branch: string;
   label?: string | null;
   baseBranch?: string | null;
@@ -24,6 +25,7 @@ function makeDefaultState(input: {
 }): ManagedWorktreeRuntimeState {
   return {
     worktreeId: input.worktreeId,
+    managed: input.managed,
     branch: input.branch,
     label: input.label ?? null,
     baseBranch: input.baseBranch ?? null,
@@ -73,6 +75,7 @@ export class ProjectRuntime {
 
   upsertWorktree(input: {
     worktreeId: string;
+    managed: boolean;
     branch: string;
     label?: string | null;
     baseBranch?: string | null;
@@ -90,6 +93,7 @@ export class ProjectRuntime {
       this.reindexBranch(existing.branch, input.branch, input.worktreeId);
       existing.path = input.path;
       existing.branch = input.branch;
+      existing.managed = input.managed;
       if (input.label !== undefined) existing.label = input.label;
       if (input.baseBranch !== undefined) existing.baseBranch = input.baseBranch;
       existing.profile = input.profile ?? existing.profile;

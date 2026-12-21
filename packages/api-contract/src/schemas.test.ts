@@ -21,6 +21,7 @@ import {
 
 const worktree = {
   id: "u-0123456789abcdef",
+  managed: false,
   branch: "feature/search",
   label: null,
   path: "/repo/__worktrees/feature-search",
@@ -50,6 +51,13 @@ describe("ProjectWorktreeSnapshotSchema", () => {
   it("requires the id", () => {
     const { id: _id, ...withoutId } = worktree;
     expect(ProjectWorktreeSnapshotSchema.safeParse(withoutId).success).toBe(false);
+  });
+
+  it("requires managed status and preserves it independently of the id", () => {
+    const { managed: _managed, ...withoutManaged } = worktree;
+    expect(ProjectWorktreeSnapshotSchema.safeParse(withoutManaged).success).toBe(false);
+    expect(ProjectWorktreeSnapshotSchema.parse(worktree).managed).toBe(false);
+    expect(ProjectWorktreeSnapshotSchema.parse({ ...worktree, managed: true }).managed).toBe(true);
   });
 });
 

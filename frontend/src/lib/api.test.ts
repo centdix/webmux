@@ -102,6 +102,7 @@ function snapshot(branch: string): ProjectWorktreeSnapshot {
     label: null,
     path: `/repo/${branch}`,
     dir: `/repo/${branch}`,
+    managed: true,
     archived: false,
     profile: null,
     agentName: null,
@@ -291,13 +292,22 @@ describe("notifications", () => {
     expect(dismissed).toEqual([{ project: "other", id: 4 }]);
   });
 
-  it("fetchAllProjectWorktrees tags each worktree with its project and keeps its id", async () => {
+  it("fetchAllProjectWorktrees preserves each worktree's project, id, and management status", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         jsonResponse({
           projects: [
-            { prefix: "alpha", name: "Alpha", worktrees: [snapshot("main")], pendingCreations: [], error: null },
+            {
+              prefix: "alpha",
+              name: "Alpha",
+              worktrees: [
+                { ...snapshot("adopted"), id: "u-0123456789abcdef" },
+                { ...snapshot("external"), id: "u-fedcba9876543210", managed: false },
+              ],
+              pendingCreations: [],
+              error: null,
+            },
             { prefix: "beta", name: "Beta", worktrees: [], pendingCreations: [], error: "boom" },
           ],
         }),
@@ -307,10 +317,15 @@ describe("notifications", () => {
 
     const projects = await api.fetchAllProjectWorktrees();
 
-    expect(
-      projects.map((p) => [p.prefix, p.error, p.worktrees.map((w) => `${w.project}/${w.branch}#${w.id}`)]),
-    ).toEqual([
-      ["alpha", null, ["alpha/main#wt-main"]],
+    expect(projects.map((p) => [p.prefix, p.error, p.worktrees.map((w) => [w.project, w.id, w.managed])])).toEqual([
+      [
+        "alpha",
+        null,
+        [
+          ["alpha", "u-0123456789abcdef", true],
+          ["alpha", "u-fedcba9876543210", false],
+        ],
+      ],
       ["beta", "boom", []],
     ]);
   });

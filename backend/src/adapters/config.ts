@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { isAgentKind } from "../agents";
+import { writeFileAtomic } from "../lib/file-atomic";
 import { log } from "../lib/log";
 import { stringifyYaml } from "../lib/yaml";
 import type {
-  AgentKind,
+  AgentId,
   AutoNameConfig,
   AutoPullConfig,
   GitHubIntegrationConfig,
@@ -16,6 +16,7 @@ import type {
   PaneTemplate,
   ProfileConfig,
   ProjectConfig,
+  ProjectDefaultAgents,
 } from "../domain/config";
 
 export type { LinkedRepoConfig, MountSpec, PaneTemplate, ProfileConfig, ProjectConfig };
@@ -27,6 +28,7 @@ interface LoadConfigOptions {
 
 interface LocalProjectConfigOverlay {
   worktreeRoot: string | null;
+  defaultAgent: AgentId | null;
   profiles: Record<string, ProfileConfig>;
   lifecycleHooks: LifecycleHooksConfig;
   linear: Partial<LinearIntegrationConfig> | null;
@@ -99,8 +101,11 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
-function parseAgentKind(value: unknown): AgentKind {
-  return isAgentKind(value) ? value : "claude";
+function parseWorkspaceDefaultAgent(document: Record<string, unknown>): AgentId | null {
+  const workspace = document.workspace;
+  return isRecord(workspace) && typeof workspace.defaultAgent === "string"
+    ? workspace.defaultAgent.trim() || null
+    : null;
 }
 
 function parseIdeKind(value: unknown): IdeKind {
@@ -276,10 +281,6 @@ export function getDefaultProfileName(config: ProjectConfig): string {
   return Object.keys(config.profiles)[0] ?? "default";
 }
 
-export function getDefaultAgent(config: ProjectConfig): AgentKind {
-  return parseAgentKind(config.workspace.defaultAgent);
-}
-
 function readConfigFile(root: string): string {
   return readFileSync(join(root, ".webmux.yaml"), "utf8");
 }
@@ -291,6 +292,24 @@ function readLocalConfigFile(root: string): string {
 function parseConfigDocument(text: string): Record<string, unknown> {
   const parsed = Bun.YAML.parse(text);
   return isRecord(parsed) ? parsed : {};
+}
+
+function readConfigDocument(read: () => string): Record<string, unknown> {
+  try {
+    return parseConfigDocument(read());
+  } catch {
+    return {};
+  }
+}
+
+/** Read the two configured values fresh, without reloading unrelated project settings. */
+export function loadProjectDefaultAgents(root: string): ProjectDefaultAgents {
+  return {
+    sharedDefaultAgentId:
+      parseWorkspaceDefaultAgent(readConfigDocument(() => readConfigFile(root))) ??
+      DEFAULT_CONFIG.workspace.defaultAgent,
+    localDefaultAgentId: parseWorkspaceDefaultAgent(readConfigDocument(() => readLocalConfigFile(root))),
+  };
 }
 
 export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConfig {
@@ -309,9 +328,7 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
         isRecord(parsed.workspace) && typeof parsed.workspace.worktreeRoot === "string"
           ? parsed.workspace.worktreeRoot
           : DEFAULT_CONFIG.workspace.worktreeRoot,
-      defaultAgent: isRecord(parsed.workspace)
-        ? parseAgentKind(parsed.workspace.defaultAgent)
-        : DEFAULT_CONFIG.workspace.defaultAgent,
+      defaultAgent: parseWorkspaceDefaultAgent(parsed) ?? DEFAULT_CONFIG.workspace.defaultAgent,
       autoPull: isRecord(parsed.workspace)
         ? parseAutoPull(parsed.workspace.autoPull)
         : DEFAULT_CONFIG.workspace.autoPull,
@@ -339,10 +356,6 @@ export function parseProjectConfig(parsed: Record<string, unknown>): ProjectConf
     lifecycleHooks: parseLifecycleHooks(parsed.lifecycleHooks),
     autoName: parseAutoName(parsed.auto_name),
   };
-}
-
-function defaultConfig(): ProjectConfig {
-  return parseProjectConfig({});
 }
 
 function parseTeamKeyList(raw: unknown): string[] | undefined {
@@ -412,45 +425,19 @@ function parseLocalAutoPullOverlay(parsed: Record<string, unknown>): Partial<Aut
 }
 
 function loadLocalProjectConfigOverlay(root: string): LocalProjectConfigOverlay {
-  try {
-    const text = readLocalConfigFile(root).trim();
-    if (!text) {
-      return {
-        worktreeRoot: null,
-        profiles: {},
-        lifecycleHooks: {},
-        linear: null,
-        github: null,
-        autoPull: null,
-        ide: null,
-        autoName: null,
-      };
-    }
-
-    const parsed = parseConfigDocument(text);
-    const ws = isRecord(parsed.workspace) ? parsed.workspace : null;
-    return {
-      worktreeRoot: ws && typeof ws.worktreeRoot === "string" ? ws.worktreeRoot : null,
-      profiles: parseProfiles(parsed.profiles, false),
-      lifecycleHooks: parseLifecycleHooks(parsed.lifecycleHooks),
-      linear: parseLocalLinearOverlay(parsed),
-      github: parseLocalGitHubOverlay(parsed),
-      autoPull: parseLocalAutoPullOverlay(parsed),
-      ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
-      autoName: parseAutoName(parsed.auto_name),
-    };
-  } catch {
-    return {
-      worktreeRoot: null,
-      profiles: {},
-      lifecycleHooks: {},
-      linear: null,
-      github: null,
-      autoPull: null,
-      ide: null,
-      autoName: null,
-    };
-  }
+  const parsed = readConfigDocument(() => readLocalConfigFile(root));
+  const ws = isRecord(parsed.workspace) ? parsed.workspace : null;
+  return {
+    worktreeRoot: ws && typeof ws.worktreeRoot === "string" ? ws.worktreeRoot : null,
+    defaultAgent: parseWorkspaceDefaultAgent(parsed),
+    profiles: parseProfiles(parsed.profiles, false),
+    lifecycleHooks: parseLifecycleHooks(parsed.lifecycleHooks),
+    linear: parseLocalLinearOverlay(parsed),
+    github: parseLocalGitHubOverlay(parsed),
+    autoPull: parseLocalAutoPullOverlay(parsed),
+    ide: ws && (ws.ide === "cursor" || ws.ide === "vscode") ? ws.ide : null,
+    autoName: parseAutoName(parsed.auto_name),
+  };
 }
 
 function mergeHookCommand(projectCommand: string | undefined, localCommand: string | undefined): string | undefined {
@@ -495,21 +482,19 @@ export function projectRoot(dir: string): string {
 export function loadConfig(dir: string, options: LoadConfigOptions = {}): ProjectConfig {
   const root = options.resolvedRoot ? dir : projectRoot(dir);
 
-  let projectConfig: ProjectConfig;
-  try {
-    const text = readConfigFile(root).trim();
-    projectConfig = text ? parseProjectConfig(parseConfigDocument(text)) : defaultConfig();
-  } catch {
-    projectConfig = defaultConfig();
-  }
+  const projectConfig = parseProjectConfig(readConfigDocument(() => readConfigFile(root)));
 
   const localOverlay = loadLocalProjectConfigOverlay(root);
 
   const workspace =
-    localOverlay.worktreeRoot !== null || localOverlay.autoPull || localOverlay.ide !== null
+    localOverlay.worktreeRoot !== null ||
+    localOverlay.defaultAgent !== null ||
+    localOverlay.autoPull ||
+    localOverlay.ide !== null
       ? {
           ...projectConfig.workspace,
           ...(localOverlay.worktreeRoot !== null ? { worktreeRoot: localOverlay.worktreeRoot } : {}),
+          ...(localOverlay.defaultAgent !== null ? { defaultAgent: localOverlay.defaultAgent } : {}),
           ...(localOverlay.autoPull
             ? { autoPull: { ...projectConfig.workspace.autoPull, ...localOverlay.autoPull } }
             : {}),
@@ -539,47 +524,66 @@ export function loadConfig(dir: string, options: LoadConfigOptions = {}): Projec
   };
 }
 
-function readLocalConfigDocument(root: string): { localPath: string; existing: Record<string, unknown> } {
-  const localPath = join(root, ".webmux.local.yaml");
+const localConfigWrites = new Map<string, Promise<void>>();
 
-  let existing: Record<string, unknown> = {};
+async function updateLocalConfig(root: string, update: (document: Record<string, unknown>) => boolean): Promise<void> {
+  const path = join(root, ".webmux.local.yaml");
+  const previous = localConfigWrites.get(path);
+  const write = (previous?.catch(() => {}) ?? Promise.resolve()).then(async () => {
+    let document: Record<string, unknown>;
+    try {
+      const parsed: unknown = Bun.YAML.parse(readLocalConfigFile(root));
+      if (parsed != null && !isRecord(parsed)) throw new Error(`Local config is not a YAML mapping: ${path}`);
+      document = parsed ?? {};
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      document = {};
+    }
+    if (update(document)) await writeFileAtomic(path, stringifyYaml(document));
+  });
+  localConfigWrites.set(path, write);
   try {
-    const text = readFileSync(localPath, "utf8").trim();
-    if (text) existing = parseConfigDocument(text);
-  } catch {
-    /* file doesn't exist yet */
+    await write;
+  } finally {
+    if (localConfigWrites.get(path) === write) localConfigWrites.delete(path);
   }
-
-  return { localPath, existing };
 }
 
-/** Persist a partial Linear integration config override into `.webmux.local.yaml`.
- *  Reads the existing file, merges the changes under `integrations.linear`, and writes back. */
-export async function persistLocalLinearConfig(dir: string, changes: Partial<LinearIntegrationConfig>): Promise<void> {
-  const root = projectRoot(dir);
-  const { localPath, existing } = readLocalConfigDocument(root);
-
-  const integrations = isRecord(existing.integrations) ? { ...existing.integrations } : {};
-  const linear = isRecord(integrations.linear) ? { ...integrations.linear } : {};
-  Object.assign(linear, changes);
-  integrations.linear = linear;
-  existing.integrations = integrations;
-
-  await Bun.write(localPath, stringifyYaml(existing));
+export function persistLocalDefaultAgent(root: string, agent: AgentId | null): Promise<void> {
+  return updateLocalConfig(root, (document) => {
+    const workspace = isRecord(document.workspace) ? document.workspace : {};
+    if (agent === null) {
+      if (!Object.hasOwn(workspace, "defaultAgent")) return false;
+      delete workspace.defaultAgent;
+      if (Object.keys(workspace).length === 0) delete document.workspace;
+    } else {
+      workspace.defaultAgent = agent;
+      document.workspace = workspace;
+    }
+    return true;
+  });
 }
 
-/** Persist a partial GitHub integration config override into `.webmux.local.yaml`. */
-export async function persistLocalGitHubConfig(dir: string, changes: Partial<GitHubIntegrationConfig>): Promise<void> {
-  const root = projectRoot(dir);
-  const { localPath, existing } = readLocalConfigDocument(root);
+function persistLocalIntegration(
+  dir: string,
+  key: "linear" | "github",
+  changes: Partial<LinearIntegrationConfig> | Partial<GitHubIntegrationConfig>,
+): Promise<void> {
+  return updateLocalConfig(projectRoot(dir), (document) => {
+    const integrations = isRecord(document.integrations) ? document.integrations : {};
+    const existing = integrations[key];
+    integrations[key] = { ...(isRecord(existing) ? existing : {}), ...changes };
+    document.integrations = integrations;
+    return true;
+  });
+}
 
-  const integrations = isRecord(existing.integrations) ? { ...existing.integrations } : {};
-  const github = isRecord(integrations.github) ? { ...integrations.github } : {};
-  Object.assign(github, changes);
-  integrations.github = github;
-  existing.integrations = integrations;
+export function persistLocalLinearConfig(dir: string, changes: Partial<LinearIntegrationConfig>): Promise<void> {
+  return persistLocalIntegration(dir, "linear", changes);
+}
 
-  await Bun.write(localPath, stringifyYaml(existing));
+export function persistLocalGitHubConfig(dir: string, changes: Partial<GitHubIntegrationConfig>): Promise<void> {
+  return persistLocalIntegration(dir, "github", changes);
 }
 
 /** Expand ${VAR} placeholders in a template string using an env map. */
