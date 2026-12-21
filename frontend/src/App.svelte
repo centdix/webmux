@@ -643,11 +643,6 @@
     lockedBaseBranch = null;
   }
 
-  /** The issue comes from a panel, which shows the active project, so it is created there. */
-  function handleAssignIssue(issue: TrackerIssue): void {
-    openCreateDialog(activeProject, issue);
-  }
-
   function handleSelectIssue(issue: TrackerIssue): void {
     detailIssue = { issue, project: activeProject };
   }
@@ -1057,7 +1052,6 @@
               projectName={activeProjectName}
               issues={linearIssues}
               availability={linearAvailability}
-              onassign={handleAssignIssue}
               onselect={handleSelectIssue}
               bind:collapsed={linearCollapsed}
             />
@@ -1069,7 +1063,6 @@
               error={jira.errorOf(activeProject)}
               loading={jira.isLoading(activeProject)}
               onretry={() => jira.reload(activeProject)}
-              onassign={handleAssignIssue}
               onselect={handleSelectIssue}
               bind:collapsed={jiraCollapsed}
             />

@@ -58,7 +58,6 @@ function preview(description: unknown): string | null | undefined {
       loading: false,
       collapsed: false,
       onretry: vi.fn(),
-      onassign: vi.fn(),
       onselect: vi.fn(),
     },
   });

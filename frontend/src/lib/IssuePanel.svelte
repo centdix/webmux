@@ -2,7 +2,6 @@
   import type { Snippet } from "svelte";
   import type { TrackerIssue } from "./types";
   import { issuePreview, matchesIssueSearch } from "./issues";
-  import Btn from "./Btn.svelte";
 
   /** The assigned issues of one tracker, folded under a header at the bottom of the sidebar. */
   let {
@@ -12,7 +11,6 @@
     emptyMessage,
     note,
     notice,
-    onassign,
     onselect,
     collapsed = $bindable(true),
   }: {
@@ -26,7 +24,6 @@
     /** Shown in the header instead of the count, so that a folded panel tells its state. */
     note?: string;
     notice?: Snippet;
-    onassign: (issue: TrackerIssue) => void;
     onselect: (issue: TrackerIssue) => void;
     /** Kept by the parent so it survives the panel remounting across projects. */
     collapsed?: boolean;
@@ -87,41 +84,25 @@
             tabindex="0"
           >
             <div class="flex items-center gap-1.5 mb-0.5">
-              <span
-                class="shrink-0 w-2 h-2 rounded-full"
-                style="background: {issue.status.color};"
-                title={issue.status.name}
+              <span class="shrink-0 w-2 h-2 rounded-full" style:background={issue.status.color} aria-hidden="true"
               ></span>
               <a
                 href={issue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="font-mono text-[11px] text-accent no-underline hover:underline"
+                class="shrink-0 font-mono text-[11px] text-accent no-underline hover:underline"
                 onclick={(e: MouseEvent) => e.stopPropagation()}
                 onkeydown={(e: KeyboardEvent) => e.stopPropagation()}>{issue.key}</a
               >
-              {#if issue.priority}
-                <span class="text-[10px] text-muted">{issue.priority}</span>
-              {/if}
+              <span class="truncate text-[10px] text-muted" title={issue.status.name}>{issue.status.name}</span>
             </div>
             <p class="truncate text-primary mb-1 m-0">{issue.title}</p>
             {#if preview}
-              <p class="text-[10px] text-muted truncate m-0 mb-1">{preview}</p>
+              <p class="m-0 mb-1 line-clamp-3 break-words text-[11px] text-muted">{preview}</p>
             {/if}
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] text-muted truncate">
-                {issue.scope.length > 0 ? issue.scope.join("· ") : issue.status.name}
-              </span>
-              <span
-                onclick={(e: MouseEvent) => e.stopPropagation()}
-                onkeydown={(e: KeyboardEvent) => {
-                  if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-                }}
-                role="none"
-              >
-                <Btn small variant="accent-outline" onclick={() => onassign(issue)}>Implement</Btn>
-              </span>
-            </div>
+            {#if issue.scope.length > 0}
+              <p class="m-0 truncate text-[10px] text-muted">{issue.scope.join("· ")}</p>
+            {/if}
           </li>
         {/each}
       </ul>

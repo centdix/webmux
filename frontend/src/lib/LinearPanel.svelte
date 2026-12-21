@@ -7,7 +7,6 @@
     projectName,
     issues,
     availability,
-    onassign,
     onselect,
     collapsed = $bindable(true),
   }: {
@@ -15,7 +14,6 @@
     projectName: string;
     issues: LinearIssue[];
     availability: LinearIssueAvailability;
-    onassign: (issue: TrackerIssue) => void;
     onselect: (issue: TrackerIssue) => void;
     /** Kept by the parent so it survives the panel remounting across projects. */
     collapsed?: boolean;
@@ -27,7 +25,6 @@
   {projectName}
   issues={availability === "ready" ? issues.map(fromLinearIssue) : null}
   emptyMessage="No assigned Linear issues right now."
-  {onassign}
   {onselect}
   bind:collapsed
 >
