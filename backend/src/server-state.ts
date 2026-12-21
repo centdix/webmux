@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from "bun";
+import { BunTmuxGateway } from "./adapters/tmux";
 import type { ProjectApp } from "./project-app";
 import { createPortRegistrationService } from "./runtime";
 import { DashboardActivityTracker } from "./services/dashboard-activity";
@@ -7,6 +8,7 @@ import { loadCustomAgentsStore, type CustomAgentsStore } from "./services/custom
 import { loadGlobalSettingsStore, type GlobalSettingsStore } from "./services/global-settings-store";
 import type { PortRegistrationService } from "./services/port-registration-service";
 import type { ProjectManager } from "./services/project-manager";
+import { createSessionSnapshotLoop, type SessionSnapshotLoop } from "./services/session-restore-service";
 import type { WsData } from "./sockets/protocol";
 
 // ── Global multi-project server ─────────────────────────────────────────────
@@ -34,6 +36,8 @@ export interface ServerState {
    *  auto-create claimed it, so an issue matching several projects gets one
    *  worktree. */
   linearClaimedIssues: Map<string, string>;
+  /** Process-wide: one tmux listing per tick saves the open sessions of every project. */
+  sessionSnapshots: SessionSnapshotLoop;
 }
 
 export function createServerState(): ServerState {
@@ -48,6 +52,7 @@ export function createServerState(): ServerState {
     customAgentsStore: loadCustomAgentsStore(),
     globalSettingsStore: loadGlobalSettingsStore(),
     linearClaimedIssues: new Map(),
+    sessionSnapshots: createSessionSnapshotLoop({ tmux: new BunTmuxGateway() }),
   };
 }
 

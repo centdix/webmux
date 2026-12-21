@@ -55,6 +55,7 @@ describe("createProjectApp", () => {
       portRegistrationService,
       dashboardActivity: new DashboardActivityTracker(),
       linearClaimedIssues: new Map(),
+      sessionSnapshots: { register: () => () => {} },
       acpAdapters: new AcpAdapterRegistry(join(projectDir, "acp-adapters.json")),
     });
     return { runtime, routes };
