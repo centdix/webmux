@@ -1,5 +1,5 @@
 import { buildRuntimeEnvMap, loadDotenvLocal } from "../adapters/fs";
-import type { ProfileConfig } from "../domain/config";
+import type { AgentId, ProfileConfig } from "../domain/config";
 import type { WorktreeMeta } from "../domain/model";
 import { buildWebmuxCliSystemPrompt } from "./port-prompt";
 
@@ -13,6 +13,7 @@ export interface HostAgentLaunchContext {
 
 /** Null for a Docker worktree: the server cannot run its agent. */
 export async function buildHostAgentLaunchContext(input: {
+  agentId: AgentId;
   meta: WorktreeMeta;
   profile: ProfileConfig;
   worktreePath: string;
@@ -31,7 +32,7 @@ export async function buildHostAgentLaunchContext(input: {
       dotenvValues,
     ),
     yolo: input.profile.yolo === true,
-    systemPrompt: [input.profile.systemPrompt, buildWebmuxCliSystemPrompt()]
+    systemPrompt: [input.profile.systemPrompt, buildWebmuxCliSystemPrompt(input.agentId)]
       .filter((part): part is string => part !== undefined && part.length > 0)
       .join("\n\n"),
   };

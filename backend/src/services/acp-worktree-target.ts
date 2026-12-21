@@ -72,7 +72,12 @@ export async function resolveAcpWorktreeTarget(input: {
   if (meta.agentMode !== "chat") return err(409, "This worktree is not in chat mode");
   const profile = input.profiles[meta.profile];
   if (!profile) return err(409, `Profile is missing: ${meta.profile}`);
-  const launch = await buildHostAgentLaunchContext({ meta, profile, worktreePath: input.worktreePath });
+  const launch = await buildHostAgentLaunchContext({
+    agentId: input.agent,
+    meta,
+    profile,
+    worktreePath: input.worktreePath,
+  });
   if (!launch) return err(409, "Chat over ACP is only available for host-runtime worktrees");
 
   const adapter = getAgentAdapter(input.agent);

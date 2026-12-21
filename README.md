@@ -266,7 +266,7 @@ lifecycleHooks:
 
 </details>
 
-For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every agent launch — fresh, resumed on reopen, or forked into a tab; host or Docker; plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port get <label>` and to register documents it writes with `webmux artifact add <path>`, linking them in its reply. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
+For fresh agents using a host profile, webmux automatically includes capture commands for configured command and shell panes in the agent system prompt. Every agent launch — fresh, resumed on reopen, or forked into a tab; host or Docker; plus chat-mode Claude in the dashboard — is also told to get server ports from `webmux port get <label>` and to register documents it writes with `webmux artifact add <path>`, linking them in its reply. Claude agents are also told to use this instead of publishing to claude.ai, unless the user asks for that. Custom agents receive this combined system prompt through `${SYSTEM_PROMPT}` in their start command, so reference that placeholder to pass it on. Profile `systemPrompt` values only need to contain project-specific guidance.
 
 <details>
 <summary><strong>.webmux.yaml full schema</strong></summary>
