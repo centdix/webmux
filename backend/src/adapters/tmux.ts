@@ -74,7 +74,7 @@ export interface TmuxPaneGateway {
   /** The window's panes; null when the window does not exist. */
   listPanes(windowTarget: string): Promise<WindowPane[] | null>;
   /** Create a worktree's main window (and its session if needed) with one pane that idles until
-   *  {@link runPaneCommand} starts it; returns its pane id. For a chat-mode worktree's first pane (D7). */
+   *  {@link runPaneCommand} starts it; returns its pane id. For a chat-mode worktree's first pane. */
   createIdleWindow(opts: { sessionName: string; windowName: string; worktreeId: string; cwd: string }): Promise<string>;
   /** Split `target` with a detached pane that idles until {@link runPaneCommand} starts it; returns its pane id. */
   splitIdlePane(opts: { target: string; split: PaneSplit; sizePct?: number; cwd: string }): Promise<string>;

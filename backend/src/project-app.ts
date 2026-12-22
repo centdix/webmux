@@ -37,7 +37,7 @@ export interface ProjectApp {
   stopLight(): void;
   /** The project stops being served: stop its ACP sessions. */
   dispose(): void;
-  /** The worktrees with a chat turn in flight, which a server restart would cut (D4). */
+  /** The worktrees with a chat turn in flight, which a server restart would cut. */
   activeChatTurns(): Array<{ worktreeId: string; branch: string; waiting: boolean }>;
 }
 

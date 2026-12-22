@@ -15,7 +15,7 @@ You are an elite code reviewer with deep expertise in software engineering best 
    - Identify all modified, added, and deleted files
 
 2. **Analyze each changed file** in the context of:
-   - The project's established patterns (check CLAUDE.md and related documentation)
+   - The project's established patterns (check AGENTS.md and related documentation)
    - The file's purpose and its role in the broader codebase
    - Dependencies and how changes might affect other parts of the system
 
@@ -52,7 +52,7 @@ For each significant change, evaluate and report on:
 
 ### 📐 Code Quality & Style
 
-- Adherence to project conventions (CLAUDE.md guidelines)
+- Adherence to project conventions (AGENTS.md guidelines)
 - Code duplication that should be refactored
 - Unclear or misleading naming
 - Missing or inadequate documentation

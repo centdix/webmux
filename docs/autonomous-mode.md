@@ -8,7 +8,7 @@ Even in autonomous mode, **enter plan mode before starting non-trivial work**:
 
 - Clarify ambiguous requirements before writing code
 - Identify which files and modules are affected
-- Read the relevant CLAUDE.md files (`backend/CLAUDE.md`, `frontend/CLAUDE.md`)
+- Read the relevant AGENTS.md files (`backend/AGENTS.md`, `frontend/AGENTS.md`)
 - Break large features into stages — commit each stage separately
 
 ## Manual Testing

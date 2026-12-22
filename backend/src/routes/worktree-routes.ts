@@ -321,7 +321,7 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
     if (!parsed.ok) return parsed.response;
     const { text, preamble, mode } = parsed.data;
     log.info(`[worktree:send] branch=${branch} text="${text.slice(0, 80)}"`);
-    // Chat mode has no agent pane to type into: the prompt is a turn of the ACP session (D8).
+    // Chat mode has no agent pane to type into: the prompt is a turn of the ACP session.
     if (resolveWorktreeAcpAgent(ctx, worktreeId)) {
       const sent = await ctx.acpSessions.send(worktreeId, preamble ? `${preamble}\n\n${text}` : text, mode);
       return resultResponse(sent, (data) => ({ ok: true, delivery: data.delivery }));

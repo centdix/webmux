@@ -4,7 +4,7 @@ import type { AgentLifecycle } from "./model";
 
 export type AgentModeResult = { ok: true; mode: AgentMode } | { ok: false; error: string };
 
-/** The mode a new worktree starts in (D5): the request's, else the profile's `defaultAgentMode`, else
+/** The mode a new worktree starts in: the request's, else the profile's `defaultAgentMode`, else
  *  the global one when the profile has an agent pane (without one, terminal runs no agent).
  *  An agent that cannot chat always runs in terminal. */
 export function resolveCreateAgentMode(input: {
@@ -64,7 +64,7 @@ export function agentStatusOf(lifecycle: AgentLifecycle, agentMode: AgentMode | 
   return agentMode === "chat" && lifecycle === "closed" ? "idle" : lifecycle;
 }
 
-/** The profile's panes a worktree's window holds in `mode`: chat mode has no agent pane (D7). */
+/** The profile's panes a worktree's window holds in `mode`: chat mode has no agent pane. */
 export function windowPaneTemplates(templates: PaneTemplate[], mode: AgentMode): PaneTemplate[] {
   return mode === "chat" ? templates.filter((template) => template.kind !== "agent") : templates;
 }

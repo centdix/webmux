@@ -40,7 +40,7 @@ export function createIntegrationRoutes(
     const event = parseRuntimeEvent(raw);
     if (!event) return errorResponse("Invalid runtime event body", 400);
 
-    // A worktree chatting over ACP takes its status from the ACP stream; its hooks still fire (D10).
+    // A worktree chatting over ACP takes its status from the ACP stream; its hooks still fire.
     if (resolveWorktreeAcpAgent(ctx, event.worktreeId)) return jsonResponse({ ok: true, ignored: true });
 
     const published = await publishRuntimeEvent(runtimeEventPublisher(ctx), event);

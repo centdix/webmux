@@ -4,10 +4,10 @@ Follow these steps in order. Do not skip ahead.
 
 ### 1. Understand the scope
 
-Read the relevant CLAUDE.md before writing any code:
+Read the relevant AGENTS.md before writing any code:
 
-- **Backend work** → [`backend/CLAUDE.md`](backend/CLAUDE.md) — Bun APIs, REST/WebSocket conventions, module structure.
-- **Frontend work** → [`frontend/CLAUDE.md`](frontend/CLAUDE.md) — Svelte 5 runes, component patterns, styling rules.
+- **Backend work** → [`backend/AGENTS.md`](backend/AGENTS.md) — Bun APIs, REST/WebSocket conventions, module structure.
+- **Frontend work** → [`frontend/AGENTS.md`](frontend/AGENTS.md) — Svelte 5 runes, component patterns, styling rules.
 - **Full-stack feature** → Read both. Start with the backend.
 
 ### 2. Types first, code second
@@ -15,7 +15,7 @@ Read the relevant CLAUDE.md before writing any code:
 1. Define the data types/interfaces that the feature needs.
    - Backend types go in the relevant module file.
    - Frontend shared types go in `frontend/src/lib/types.ts` (types and interfaces only — no runtime logic).
-2. Define the API contract — endpoint path, request body, response shape — before implementing either side.
+2. Define the API contract — endpoint path, request body, response shape — in `packages/api-contract` before implementing either side.
 3. On the frontend, add the typed fetch call to `frontend/src/lib/api.ts` before building UI.
 
 ### 3. Parity across all surfaces

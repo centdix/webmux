@@ -72,7 +72,7 @@ export interface AcpWorktreeTarget {
   sessionId: string | null;
 }
 
-/** "A turn is in flight", persisted by webmux itself (D4): the replay cannot tell, Codex drops the cut call. */
+/** "A turn is in flight", persisted by webmux itself: the replay cannot tell, Codex drops the cut call. */
 export interface AcpTurnMarker {
   sessionId: string;
   turnId: string;
@@ -102,7 +102,7 @@ export interface AcpSessionServiceDependencies {
   configChoices: AcpConfigChoiceStore;
   /** The model and effort last chosen for an agent, in any worktree: what a new worktree's chat starts on. */
   agentConfigChoices: AcpConfigChoiceStore<AgentChatAgent>;
-  /** Status, waiting and PR-opened of a worktree in an ACP session come from here, not from hooks (D10). */
+  /** Status, waiting and PR-opened of a worktree in an ACP session come from here, not from hooks. */
   emitRuntimeEvent(event: RuntimeEvent): void;
   idleTimeoutMs?: number;
 }
@@ -123,7 +123,7 @@ interface AcpWorktreeSession {
   adapter: AcpAdapterConnection | null;
   /** Bumped whenever an adapter is replaced, so callbacks from an older one are ignored. */
   generation: number;
-  /** The kills of replaced adapters: nothing may load the session before their processes are gone (D3). */
+  /** The kills of replaced adapters: nothing may load the session before their processes are gone. */
   stopping: Promise<void>;
   state: AgentChatAdapterState;
   error: string | null;
@@ -173,7 +173,7 @@ function errorMessage(error: unknown): string {
 /** ACP's "Authentication required" error code. */
 const AUTH_REQUIRED_CODE = -32000;
 
-/** Why a session could not start. The adapters use the agent's existing login (D11), so an agent that is
+/** Why a session could not start. The adapters use the agent's existing login, so an agent that is
  *  not logged in gets pointed at its own CLI, where the login happens. */
 function startErrorMessage(error: unknown, agentBinary: string): string {
   const message = errorMessage(error);
@@ -565,7 +565,6 @@ export class AcpSessionService {
     return session ? { running: session.turnId !== null, waiting: session.pending.size > 0 } : null;
   }
 
-  /** The worktrees with a chat turn in flight, which a server restart would cut (D4). */
   activeTurns(): Array<{ worktreeId: string; waiting: boolean }> {
     return [...this.sessions.values()]
       .filter((session) => session.turnId !== null)
@@ -592,7 +591,7 @@ export class AcpSessionService {
   }
 
   /** Server shutdown: cancel the turns in flight, kill every adapter. Turn markers are kept,
-   *  so after the restart the chat shows the turn as interrupted (D4). */
+   *  so after the restart the chat shows the turn as interrupted. */
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     await Promise.allSettled(
@@ -699,7 +698,7 @@ export class AcpSessionService {
     const { worktreeId } = session.target;
     // A session `stop` forgot (a mode switch, a close) must not get an adapter next to the TUI.
     if (this.shuttingDown || this.sessions.get(worktreeId) !== session) return false;
-    // The previous adapter's process group must be gone before anything loads the session (D3).
+    // The previous adapter's process group must be gone before anything loads the session.
     await this.stopAdapter(session, "starting", null);
     this.publishSession(session);
     const refreshed = await this.deps.resolveTarget(worktreeId);
@@ -830,7 +829,7 @@ export class AcpSessionService {
     return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
   }
 
-  /** A yolo profile starts each session in the adapter's bypass mode (D9), when it is advertised. */
+  /** A yolo profile starts each session in the adapter's bypass mode, when it is advertised. */
   private async applyYoloMode(
     session: AcpWorktreeSession,
     adapter: AcpAdapterConnection,

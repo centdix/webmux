@@ -60,7 +60,7 @@ async function apiUpdateSettings(deps: HubRoutesDeps, req: Request): Promise<Res
   return jsonResponse(await deps.state.globalSettingsStore.update(parsed.data));
 }
 
-/** Chat turns in flight in every served project, for `webmux update` and `webmux service restart` (D4). */
+/** Chat turns in flight in every served project, for `webmux update` and `webmux service restart`. */
 function apiListActiveChatTurns(deps: HubRoutesDeps): Response {
   const turns = deps.manager.list().flatMap((project) =>
     (deps.state.apps.get(project.prefix)?.activeChatTurns() ?? []).map((turn) => ({

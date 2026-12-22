@@ -1,6 +1,6 @@
 # webmux
 
-A web dashboard for managing parallel AI coding agents. webmux owns git worktree lifecycle, tmux layout, agent runtime events, dev server ports, and sandbox containers directly, and now also ships a separate mobile-friendly chat UI for checking in on worktrees away from your desktop.
+A web dashboard for managing parallel AI coding agents. webmux owns git worktree lifecycle, tmux layout, agent runtime events, dev server ports, and sandbox containers directly.
 
 ![webmux demo](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/demo.gif)
 
@@ -22,9 +22,9 @@ Claude, Codex, OpenCode and Pi worktrees on a host profile can run in chat mode:
 
 A server restart interrupts a chat turn in flight: `webmux update` and `webmux service restart` list the running turns and stop, unless you pass `--force`. If the adapter or the `claude`/`codex`/`opencode`/`pi` CLI is not available (Claude needs 2.1.328 or newer, OpenCode 1.16.0, Pi 0.99.0), new worktrees start in terminal mode, a chat worktree reopens in terminal mode, and a switch to chat is refused with the reason.
 
-### Mobile-Friendly Agents Chat
+### Mobile
 
-webmux also serves a second, simplified agents UI on a separate port. It is primarily meant to give you a much better mobile UX: a worktree list, a simple chat screen, and quick access to service and PR badges without trying to squeeze a full terminal dashboard onto a phone.
+The same dashboard works on a phone: the worktree list opens over the page, chat-mode worktrees show their chat, and terminal-mode worktrees show one tmux pane at a time.
 
 ### PR, CI & Comments
 
@@ -157,8 +157,6 @@ With no projects yet, `webmux serve` prints how to add one, and the dashboard op
 
 When the repo has no `.webmux.yaml`, adding it writes webmux's default config. Every option is documented inline in that file, so it is the configuration reference for you and your agent: review it, trim what you don't need, and commit it. The default profile has `yolo: true`, so agents run without permission prompts; set `yolo: false` to keep them. An existing `.webmux.yaml` is never overwritten.
 
-The primary dashboard remains the best desktop experience. On mobile, the same dashboard swaps the embedded terminal for a chat view on open Codex and Claude worktrees.
-
 ### One dashboard, many projects
 
 You don't run a separate webmux per project. A single `webmux serve` serves **every project you've added, on one dashboard and one port** — each addressed by its own prefix (`/#<prefix>` in the dashboard, `/api/projects/<prefix>/...` in the API). The only per-project requirement is a `.webmux.yaml` in the repo, and `webmux project add` (or "Add project" in the dashboard) is how a repo gets one: it writes the default config when the file is missing, then serves the project.
@@ -240,8 +238,6 @@ profiles:
     systemPrompt: >
       You are running inside a sandboxed container.
 
-Sandbox agents don't need to be in the image: webmux installs them into the shared tools volume on first launch. An agent already on the image's `PATH` is used as-is.
-
 integrations:
   github:
     autoRemoveOnMerge: true
@@ -263,6 +259,8 @@ lifecycleHooks:
   postCreate: scripts/post-create.sh
   preRemove: scripts/pre-remove.sh
 ```
+
+Sandbox agents don't need to be in the image: webmux installs them into the shared tools volume on first launch. An agent already on the image's `PATH` is used as-is.
 
 </details>
 
@@ -383,7 +381,7 @@ webmux prune [--dry-run] [--yes]        # remove closed worktrees
 webmux port get|ls|rm                   # see "Dev server ports"
 webmux artifact add|ls|rm               # see "Artifacts"
 webmux pane add <label> -- <cmd>        # run cmd in a pane of the worktree window; then pane ls|read|rm <label>
-webmux project ls|add|rm
+webmux project ls|add|rm|default-agent
 webmux serve | service | update | completion
 ```
 
@@ -410,8 +408,10 @@ Add `--json` to any command to get one JSON object on stdout; errors are `{"erro
 
 ## Keyboard Shortcuts
 
-| Shortcut      | Action                     |
-| ------------- | -------------------------- |
-| `Cmd+Up/Down` | Navigate between worktrees |
-| `Cmd+K`       | Create new worktree        |
-| `Cmd+D`       | Remove selected worktree   |
+| Shortcut            | Action                        |
+| ------------------- | ----------------------------- |
+| `Cmd+Up/Down`       | Navigate between worktrees    |
+| `Cmd+Shift+Up/Down` | Navigate between projects     |
+| `Cmd+K`             | Create new worktree           |
+| `Cmd+D`             | Remove selected worktree      |
+| `Cmd+Enter`         | Open selected closed worktree |

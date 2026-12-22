@@ -746,7 +746,7 @@ export async function runWorktreeCommand(
             const worktree = await waitForWorktree(
               api,
               worktreeId,
-              // A chat-mode worktree has no window until it has a pane (D7).
+              // A chat-mode worktree has no window until it has a pane.
               ({ worktree }) =>
                 worktree && worktree.creation === null && (worktree.mux || worktree.agentMode === "chat")
                   ? worktree
@@ -1090,7 +1090,7 @@ export async function runWorktreeCommand(
           const found = await findWorktree(api, branch);
           const { tmux } = await api.openWorktree({ params: { id: found.id }, body: {} });
           const opened = json || found.agentMode === "chat" ? await findWorktreeById(api, found.id) : null;
-          // Chat mode has no agent pane: with no other pane, there is no window to show (D7).
+          // Chat mode has no agent pane: with no other pane, there is no window to show.
           const windowless = opened?.agentMode === "chat" && !opened.mux;
           return {
             tmux,

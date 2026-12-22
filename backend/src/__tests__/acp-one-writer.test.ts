@@ -26,7 +26,7 @@ const { DashboardActivityTracker } = await import("../services/dashboard-activit
 const { JiraService } = await import("../services/jira-service");
 const { PortRegistrationService } = await import("../services/port-registration-service");
 
-/** One writer per session (D10): a worktree in chat mode takes its status only from its ACP session and is
+/** One writer per session: a worktree in chat mode takes its status only from its ACP session and is
  *  driven only through the /chat routes. */
 describe("a worktree in chat mode has one writer", () => {
   const dirs: string[] = [];

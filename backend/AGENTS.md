@@ -16,7 +16,7 @@
 
 ### Architecture
 
-- One module = one concern. Keep the current flat `src/` structure — no deep nesting.
+- One module = one concern. Keep `src/` one folder deep (`adapters/`, `domain/`, `routes/`, `services/`, ...) — no deeper nesting.
 - Pure functions for logic, side-effectful functions clearly separated.
 - New features should be unit-testable: extract business logic from I/O boundaries.
 - Prefer returning `Result`-style objects (`{ ok: true, data } | { ok: false, error }`) over throwing for expected failures.

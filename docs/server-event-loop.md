@@ -43,16 +43,18 @@ Any new tmux code that checks whether something exists and then creates it must 
 | What                                                       | Where                                                           | Why it matters                                                                                  |
 | ---------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `git rev-parse` in `gitRoot` / `projectRoot` / `isGitRepo` | `backend/src/adapters/config.ts`, `backend/src/adapters/git.ts` | Runs once per project load or add. Rare and fast, so it is worth changing only for consistency. |
+| `ps` in `listProcesses`                                    | `backend/src/adapters/acp-process.ts`                           | Runs each time a chat adapter stops, and once at startup to kill leftovers.                     |
+| `ps` in `foregroundProcessGroup`                           | `backend/src/lib/process.ts`                                    | Runs when a pane's agent TUI is stopped, such as on a switch to chat.                           |
 
 ## Sync on purpose
 
-| What                                                    | Where                                                                         | Why it is fine                                                                                                                        |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `locale -a` (`detectUtf8Locale`), stale-session cleanup | `backend/src/adapters/terminal.ts`, `backend/src/adapters/tmux.ts`            | Run once at startup, before any client connects. `locale -a` runs on the first tmux call and is cached.                               |
-| `tmux list-sessions` / `new-session` in `autoAddCwd`    | `backend/src/server.ts`                                                       | Startup only.                                                                                                                         |
-| `run()` / `which()` in default-config detection         | `backend/src/lib/shell.ts`, `backend/src/services/project-config-template.ts` | Only when `project add` writes the default config for a repo without one. A few fast `git` and `which` calls, once per added project. |
-| `spawnSync` inside generated agent plugins              | `backend/src/agents/opencode.ts`, `backend/src/agents/pi.ts`                  | That code is written to disk and runs in the agent's process, not the server's.                                                       |
-| CLI commands                                            | `bin/src/`                                                                    | Each command is a short-lived process with no event loop shared with terminals.                                                       |
+| What                                                       | Where                                                                         | Why it is fine                                                                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `locale -a` (`detectUtf8Locale`), stale-session cleanup    | `backend/src/adapters/terminal.ts`, `backend/src/adapters/tmux.ts`            | Run once at startup, before any client connects. `locale -a` runs on the first tmux call and is cached.                               |
+| `tmux list-sessions` / `new-session` in `ensureTmuxServer` | `backend/src/server.ts`                                                       | Startup only.                                                                                                                         |
+| `run()` / `which()` in default-config detection            | `backend/src/lib/shell.ts`, `backend/src/services/project-config-template.ts` | Only when `project add` writes the default config for a repo without one. A few fast `git` and `which` calls, once per added project. |
+| `spawnSync` inside generated agent plugins                 | `backend/src/agents/opencode.ts`, `backend/src/agents/pi.ts`                  | That code is written to disk and runs in the agent's process, not the server's.                                                       |
+| CLI commands                                               | `bin/src/`                                                                    | Each command is a short-lived process with no event loop shared with terminals.                                                       |
 
 ## Testing a conversion
 

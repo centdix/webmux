@@ -1,6 +1,6 @@
 # Plan : pousser l'état du dashboard par SSE
 
-_5 décembre 2026, d'après `main` à `3f56f68`. Suite de la priorité 4 de [l'audit](architecture-audit.md), préparée par [le découpage de `server.ts`](server-split-plan.md)._
+_5 décembre 2026, d'après `main` à `3f56f68`. Pas encore implémenté._
 
 ## Le problème
 
@@ -18,15 +18,14 @@ Le SSE doit reprendre ces trois rôles, pas seulement le premier.
 
 Toutes passent par `startSerializedInterval` : si un tour n'est pas fini, le suivant est sauté, donc deux tours ne se chevauchent jamais.
 
-| Boucle                                         | Rythme                                       | Dépend du dashboard ?    | Rôle                                                                                                                                         |
-| ---------------------------------------------- | -------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nettoyage des ports (`server.ts`)              | 15 s, une seule pour le serveur              | Non                      | Libère les ports de `webmux port get` sur lesquels rien n'écoute depuis 5 min (sauf `--keep`).                                               |
-| Synchro des PR pour l'affichage (`pr-service`) | 10 s                                         | **Oui**                  | Appelle `gh` pour l'état des PR et de la CI affiché dans la sidebar. 10 s pour le projet affiché, 60 s pour les autres, rien sans dashboard. |
-| Suppression au merge (`pr-service`)            | 60 s                                         | Non                      | Si l'option est activée, supprime les worktrees dont la PR est mergée. Fait son propre appel `gh`.                                           |
-| Création depuis Linear                         | 60 s (`LINEAR_AUTO_CREATE_POLL_INTERVAL_MS`) | Non                      | Si l'option est activée, crée un worktree et lance un oneshot pour chaque nouveau ticket « Todo ».                                           |
-| Surveillance des oneshots                      | 3 s                                          | Non (voulu, pour la CLI) | Détecte la fin d'un agent oneshot, note le résultat, ferme la session si `autoCloseOnDone`.                                                  |
-| Auto-pull                                      | `autoPull.intervalSeconds`                   | Non                      | Si l'option est activée, met à jour la branche principale depuis `origin`.                                                                   |
-| Sauvegarde des sessions                        | 30 s                                         | Non                      | Enregistre les worktrees qui ont une fenêtre tmux, pour les rouvrir au redémarrage. Désactivée en dev isolé.                                 |
+| Boucle                                         | Rythme                                       | Dépend du dashboard ? | Rôle                                                                                                                                         |
+| ---------------------------------------------- | -------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nettoyage des ports (`server.ts`)              | 15 s, une seule pour le serveur              | Non                   | Libère les ports de `webmux port get` sur lesquels rien n'écoute depuis 5 min (sauf `--keep`).                                               |
+| Synchro des PR pour l'affichage (`pr-service`) | 10 s                                         | **Oui**               | Appelle `gh` pour l'état des PR et de la CI affiché dans la sidebar. 10 s pour le projet affiché, 60 s pour les autres, rien sans dashboard. |
+| Suppression au merge (`pr-service`)            | 60 s                                         | Non                   | Si l'option est activée, supprime les worktrees dont la PR est mergée. Fait son propre appel `gh`.                                           |
+| Création depuis Linear                         | 60 s (`LINEAR_AUTO_CREATE_POLL_INTERVAL_MS`) | Non                   | Si l'option est activée, crée un worktree et lance un agent pour chaque nouveau ticket « Todo ».                                             |
+| Auto-pull                                      | `autoPull.intervalSeconds`                   | Non                   | Si l'option est activée, met à jour la branche principale depuis `origin`.                                                                   |
+| Sauvegarde des sessions                        | 30 s                                         | Non                   | Enregistre les worktrees qui ont une fenêtre tmux, pour les rouvrir au redémarrage. Désactivée en dev isolé.                                 |
 
 Les boucles par projet tournent pour **chaque projet connu**, actif ou non (`project-background-service.ts`).
 
@@ -36,9 +35,8 @@ S'ajoutent quelques minuteries ponctuelles qui ne sont pas des boucles : le `: p
 
 1. **La réconciliation n'est pas une boucle.** Elle ne tourne que quand on en a besoin : le polling du dashboard, une lecture par la CLI, une action (création, suppression… qui la forcent dans `lifecycle-service.ts`), ou un événement envoyé par un agent (`applyRuntimeEvent`). Sans dashboard ni CLI, l'état n'est rafraîchi que par les événements des agents.
 2. **Une seule boucle dépend du dashboard** : la synchro des PR pour l'affichage. C'est la seule à rebrancher.
-3. **La surveillance des oneshots lit l'état en mémoire** (`session.exists`, statut de l'agent), qui n'est rafraîchi que par une réconciliation. Une fenêtre tmux fermée à la main, sans événement d'agent, peut donc rester vue comme ouverte tant que personne ne lit l'état. **À vérifier** ; hors de ce plan, mais la boucle serveur ajoutée ici ne le corrigerait que quand un dashboard est ouvert.
-4. **Deux appels `gh` par dépôt et par minute pour les mêmes PR** : la synchro d'affichage (PR ouvertes) et la suppression au merge (`--state all`). On pourrait les fusionner un jour ; hors de ce plan.
-5. **La synchro d'affichage tourne toutes les 10 s même pour rien** : c'est la barrière qui saute les tours. Le coût est négligeable, on ne change rien.
+3. **Deux appels `gh` par dépôt et par minute pour les mêmes PR** : la synchro d'affichage (PR ouvertes) et la suppression au merge (`--state all`). On pourrait les fusionner un jour ; hors de ce plan.
+4. **La synchro d'affichage tourne toutes les 10 s même pour rien** : c'est la barrière qui saute les tours. Le coût est négligeable, on ne change rien.
 
 ## L'architecture cible
 
@@ -67,7 +65,7 @@ Navigateur                                  Serveur
   - à chaque tour, il appelle `dashboardActivity.touch(focus)` pour chaque onglet connecté. `DashboardActivityTracker` ne change pas, il est juste nourri par les connexions au lieu des appels ;
   - la boucle s'arrête quand le dernier onglet se déconnecte et redémarre au suivant ;
   - `nudge(prefix)` relit un projet tout de suite, hors du rythme de la boucle.
-- **La logique de comparaison et de rythme est pure et testée à part**, la boucle et le flux ne font que l'appeler (`backend/CLAUDE.md`).
+- **La logique de comparaison et de rythme est pure et testée à part**, la boucle et le flux ne font que l'appeler (`backend/AGENTS.md`).
 - **Les relances après action** : `project-app.ts` enveloppe une seule fois toutes les routes qui modifient quelque chose (POST, PUT, PATCH, DELETE) pour appeler `nudge(prefix)` après la réponse. On fait de même après `applyRuntimeEvent` et après une synchro des PR. Inutile d'instrumenter chaque mutation : la boucle rattrape ce qui manque.
 - **Une route de flux unique**, `GET /api/stream?focus=X`, qui porte l'état et les notifications. `NotificationHub` garde sa logique, et le flux mélange ses événements à ceux du diffuseur.
 - **Dans le contrat d'API** : le chemin `/api/stream`, et les schémas zod des événements `project` (le même `ProjectWorktreeList` que la liste actuelle) et `project-removed`.
@@ -156,4 +154,4 @@ Résultat attendu : beaucoup moins de requêtes, à peu près le même nombre de
 
 - **Réconcilier sur événement** : des watchers sur `.git/HEAD` et l'index, puis `tmux -C`, pour ne relire un projet que quand quelque chose a changé. C'est là qu'on gagnera vraiment sur git et tmux. Le diffuseur est conçu pour : un watcher n'aura qu'à appeler `nudge`.
 - Les autres pollings du frontend : le chat mobile (`MobileChatSurface`, 1 s) et la visionneuse d'artifacts (2 s).
-- La fusion des deux appels `gh` (observation 4) et la vérification de l'observation 3 : à noter dans [les follow-ups](follow-ups.md).
+- La fusion des deux appels `gh` (observation 3) : notée dans [les follow-ups](follow-ups.md).
