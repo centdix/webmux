@@ -51,6 +51,15 @@ Do not ship a shell-drivable feature that only works from one surface.
 
 When investigating and fixing a bug, start by reproducing it with a failing test when practical. Write the test against the current broken behavior, confirm it fails, implement the fix, then rerun that test to confirm it passes.
 
+## Testing against tmux
+
+Never run tests or manual checks against the live tmux server: it hosts the user's sessions. When a command touches a real tmux server, run it through `scripts/run-with-isolated-tmux.sh`, which uses a disposable socket and a `/dev/null` config by default:
+
+- `bash scripts/run-with-isolated-tmux.sh bun test backend/src/__tests__/tmux-adapter.test.ts -t BunTmuxGateway`
+- `bash scripts/run-with-isolated-tmux.sh bun bin/webmux.js serve --server 6121`
+
+To test with a specific tmux config, set `WEBMUX_ISOLATED_TMUX_CONFIG` to its path.
+
 ## Debugging
 
 When you are uncertain about the root cause of an issue, **add extensive debug logging before guessing at a fix**. This is mandatory, not optional.
