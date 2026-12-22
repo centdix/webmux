@@ -1,6 +1,6 @@
 # pi ACP adapter: follow-ups
 
-Points left out of a layer on purpose, to pick up later. See `pi-acp-adapter-plan.md`.
+Points left out of a layer on purpose, to pick up later.
 
 ## From layer 1 (`pi-acp-1-core`)
 

@@ -56,7 +56,6 @@ The body MUST be explicit about what changed. Structure:
 
 - [ ] <Work verification 1>
 - [ ] <Work verification 2>
-
 ```
 
 Once the PR is opened, return the PR url to the user.

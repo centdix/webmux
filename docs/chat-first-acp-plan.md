@@ -1,6 +1,8 @@
 # Plan : worktrees « chat d'abord » sur ACP, terminal à la demande
 
-_13 décembre 2026, d'après `main` à `aefe5aa`. Fait suite à [la recherche sur ACP](research/acp-state-2026-12.md) et à [la critique de la première version](research/chat-first-acp-plan-review.md). Le [spike](research/acp-spike.md) est fait : les deux go / no-go passent, et ses résultats sont intégrés ci-dessous._
+_13 décembre 2026, d'après `main` à `aefe5aa`._
+
+> **Statut :** implémenté. Ce document est conservé parce que les commentaires du code citent ses décisions (D1 à D11). Le reste décrit l'état de l'époque : depuis, les nouveaux worktrees démarrent en mode terminal par défaut, OpenCode et Pi ont aussi un mode chat, et `oneshot` a été supprimé.
 
 ## Le but
 
@@ -112,7 +114,7 @@ tmux session du worktree
 
 ## Couche 0 : spike (fait)
 
-Résultats dans [`research/acp-spike.md`](research/acp-spike.md), flux enregistrés dans `research/acp-spike-fixtures/`.
+Flux enregistrés dans `backend/src/__tests__/fixtures/acp/`.
 
 - **Go** sur les deux points décisifs : même id de session en ACP et dans le TUI ; session saine après un adaptateur tué en plein tour avec une permission en attente.
 - `session/load` prend environ 1 s sur de vraies sessions de 7 à 8 Mo. Le replay Claude pèse 4,4 Mio pour 132 tool calls.

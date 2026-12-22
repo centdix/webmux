@@ -10,7 +10,7 @@ import workItems from "./fixtures/jira/work-items.json";
  *
  *  Argument checks and signed-out errors were compared with acli 1.3.43 run without a login. The signed-in output
  *  follows samples other projects captured from acli 1.3.19 to 1.3.39, and is provisional until it is compared with
- *  a real site (docs/jira-cloud-plan.md, step 5). Behaviors that are easy to get wrong:
+ *  a real site. Behaviors that are easy to get wrong:
  *  - `search --fields` takes a short list of fields and refuses the rest, `project` and `updated` included, before
  *    it looks at the login. `view --fields` takes any field.
  *  - `self` points at an internal Atlassian host. Only `auth status` names the site a browser link needs.

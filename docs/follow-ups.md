@@ -1,29 +1,23 @@
 # Follow-ups
 
-_Points relevés pendant le découpage de `server.ts` (#165 à #172) et les correctifs qui ont suivi (#174 à #178), laissés hors périmètre. Chacun mérite sa propre PR._
-
-## Bugs
-
-- ~~**Deux envois Claude simultanés lancent deux runs**~~ : corrigé (#177). Reste un cas limite : si le worktree manque dans l'état du projet, le contrôle « busy » retombe sur la copie du statut lue au début de la requête, et le nouveau run n'est jamais marqué « running » (`services/agent-message-service.ts`).
-- ~~**`parseParams` décode deux fois les paramètres de route**~~ : corrigé (#174).
-- ~~**`catching` n'attrape pas les erreurs synchrones**~~ : corrigé (#176).
-- ~~**Upload : deux fichiers de même nom dans la même milliseconde s'écrasent**~~ : corrigé (#178).
-- ~~**Verrou de fichier repris à un processus mort**~~ : corrigé, le vieux verrou est d'abord renommé, et il n'est supprimé que s'il porte encore le PID mort ; sinon il est remis en place.
-- **La surveillance des oneshots peut lire un état périmé (à vérifier).** Elle lit `session.exists` et le statut de l'agent en mémoire, qui ne sont rafraîchis que par une réconciliation. Une fenêtre tmux fermée à la main, sans événement d'agent, peut rester vue comme ouverte tant que ni le dashboard ni la CLI ne lisent l'état (`services/oneshot-watcher-service.ts`). Voir [le plan SSE](sse-plan.md).
+_Points ouverts, laissés hors périmètre des PR qui les ont relevés. Chacun mérite sa propre PR. Retirer un point une fois traité._
 
 ## Performance
 
+- **Pousser l'état du dashboard par SSE** au lieu du polling : voir [le plan](sse-plan.md).
 - **Deux appels `gh` par dépôt et par minute pour les mêmes PR** : la synchro d'affichage (PR ouvertes) et la suppression au merge (`--state all`) interrogent `gh` chacune de leur côté. Les fusionner diviserait ces appels par deux (`pr-service.ts`).
-- **`findAgentsWorktree` construit un snapshot complet du projet** (réconciliation, purge des archives, appel Linear) pour trouver un seul worktree. Les routes et le socket agents en paient le coût à chaque appel (`project-context.ts`).
-
-## Tests instables
-
-- ~~**`file-lock.test.ts` › « runs holders one at a time and releases the file »**~~ : corrigé (#175), le test vérifie l'absence de chevauchement au lieu de l'ordre.
-- ~~**`git-adapter.test.ts` › « keeps the event loop free for every read and checkout-moving git command »**~~ : corrigé, le test retarde chaque git lancé de 50 ms pour que le timer ait toujours le temps de partir.
 
 ## Petites dettes
 
-- **Fixture de test partagée** : le littéral `WorktreeSnapshot` de 25 champs est recopié dans environ 6 fichiers de test. Un `makeWorktreeSnapshot` commun en retirerait une trentaine de lignes chacun.
+- **Fixture de test partagée** : le littéral `WorktreeSnapshot` est recopié dans de nombreux fichiers de test. Un `makeWorktreeSnapshot` commun retirerait ces copies.
 - **`apiAddProject` valide son corps à la main** au lieu de `parseJsonBody(AddProjectRequestSchema)`. Changer modifie le message d'erreur et accepte un chemin fait d'espaces.
 - **`pullMain` parse son corps à la main** : passer à `parseOptionalJsonBody` ferait d'un JSON invalide une 400 au lieu d'un corps vide.
 - **Uploads jamais nettoyés** : les fichiers de `/tmp/webmux-uploads/<worktree>` s'accumulent, rien ne les supprime (`routes/upload-routes.ts`).
+- **Versions majeures à monter** : zod 4 (touche tout le contrat d'API) et TypeScript 7.
+- **Bun seul pour le frontend** (sans Vite ni Vitest) : spikes sur les branches locales `spike/bun-only-frontend` et `spike/bun-only-frontend-1-5`.
+
+## Jira
+
+- **`acli` sera déprécié**, sans date annoncée par Atlassian. Tous les appels sont dans `backend/src/adapters/acli.ts`, pour pouvoir le remplacer.
+- **Login expiré non vérifié** : l'aide à la connexion ne s'affiche que si l'erreur commence par `unauthorized`, ce que dit `acli` déconnecté. Personne n'a vu le message d'un login expiré.
+- **Une création qui échoue ferme le dialogue** et perd les instructions saisies (toutes les créations, pas seulement depuis Jira).
