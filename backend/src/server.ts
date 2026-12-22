@@ -205,7 +205,7 @@ process.on("exit", () => {
   }
 });
 /** Cancel the chat turns in flight and kill every ACP adapter group before exiting: the service runs
- *  with systemd's `KillMode=process`, so adapters would otherwise survive as orphans (D3). */
+ *  with systemd's `KillMode=process`, so adapters would otherwise survive as orphans. */
 async function shutdown(): Promise<never> {
   await Promise.race([acpAdapters.shutdown(), Bun.sleep(5000)]);
   process.exit(0);

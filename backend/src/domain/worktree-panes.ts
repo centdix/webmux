@@ -73,7 +73,7 @@ export function findRootAgentPane(
 }
 
 /** The pane new `webmux pane add` panes open right of: the agent slot, or in chat mode (`agentLabel` null,
- *  no agent slot, D7) the window's first profile pane, else its first pane. */
+ *  no agent slot) the window's first profile pane, else its first pane. */
 export function findPaneAnchor(panes: WindowPane[], agentLabel: string | null): WindowPane | undefined {
   if (agentLabel !== null) return findAgentSlot(panes, agentLabel);
   const byIndex = [...panes].sort((a, b) => a.index - b.index);

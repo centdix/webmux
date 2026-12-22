@@ -803,7 +803,7 @@ describe("AcpSessionService", () => {
     expect(service.snapshot(WORKTREE)).toBeNull();
   });
 
-  it("waits for the previous adapter's processes to exit before starting the next one (D3)", async () => {
+  it("waits for the previous adapter's processes to exit before starting the next one", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     const exited = deferred();
     agent.stopDelay = exited.promise;

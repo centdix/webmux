@@ -655,7 +655,7 @@ export class AcpChatProjection {
     return [this.replace({ ...item, status: response.action === "decline" ? "declined" : "cancelled" })];
   }
 
-  /** The last turn was cut (D4): webmux's own record says so, the replay cannot (Codex drops the cut call). */
+  /** The last turn was cut: webmux's own record says so, the replay cannot (Codex drops the cut call). */
   markInterrupted(): AgentChatChange {
     const lastTurnId = this.items.findLast((item) => item.turnId !== null)?.turnId ?? null;
     return this.push({ id: `interrupted:${this.items.length}`, turnId: lastTurnId, type: "turn_interrupted" });

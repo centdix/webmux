@@ -13,7 +13,7 @@ export async function fetchActiveChatTurns(port: number): Promise<ActiveChatTurn
   }
 }
 
-/** The refusal of a restart that would cut `turns` (D4), null when none is in flight. */
+/** The refusal of a restart that would cut `turns`, null when none is in flight. */
 export function chatTurnsConflict(turns: ActiveChatTurn[]): ConflictError | null {
   if (turns.length === 0) return null;
   const lines = turns.map(

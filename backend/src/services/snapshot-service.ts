@@ -135,7 +135,7 @@ function orderFieldsOf(worktree: WorktreeSnapshot): WorktreeOrderFields {
   return {
     branch: worktree.branch,
     creating: worktree.creation !== null,
-    // A chat worktree is open without a window (D7).
+    // A chat worktree is open without a window.
     open: worktree.mux || worktree.agentMode === "chat",
     prStates: worktree.prs.map((pr) => pr.state),
   };

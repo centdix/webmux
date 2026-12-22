@@ -108,7 +108,7 @@ async function resolveVoltaShim(path: string, timeoutMs: number): Promise<AcpRes
   return { ok: true, data: resolved };
 }
 
-/** The agent CLI on the PATH, the same binary the TUI runs (D1), checked against the adapter's floor. */
+/** The agent CLI on the PATH, the same binary the TUI runs, checked against the adapter's floor. */
 export async function resolveAgentCli(
   binary: string,
   minVersion: string | null,
@@ -141,7 +141,7 @@ export function resolveAdapterEntry(launch: AcpPackageLaunch): AcpResult<string>
 }
 
 /** Why chat cannot start for this agent right now, or null when it can: the adapter package missing (the npm
- *  bundle ships no node_modules), the agent CLI missing or older than the adapter accepts (D1). */
+ *  bundle ships no node_modules), the agent CLI missing or older than the adapter accepts. */
 export async function checkAcpAdapterReady(binary: string, spec: AgentAcpSpec): Promise<string | null> {
   if (spec.launch.kind === "package") {
     const entry = resolveAdapterEntry(spec.launch);
@@ -232,7 +232,7 @@ export function findDescendantGroups(rows: readonly ProcessRow[], rootPid: numbe
 }
 
 /** Kill an adapter: its process group, plus any group its descendants started, and wait until all are gone
- *  (D3: nothing may still write to the session when the next `session/load` starts). */
+ *  (nothing may still write to the session when the next `session/load` starts). */
 export async function killAdapterProcessTree(pgid: number): Promise<void> {
   const extraGroups = findDescendantGroups(listProcesses(), pgid);
   await Promise.all([pgid, ...extraGroups].map((group) => terminateProcessGroup(group, { graceMs: 2000 })));

@@ -46,7 +46,7 @@ export function conversationProvider(agent: AgentChatAgent): WorktreeConversatio
   return CONVERSATION_PROVIDERS[agent];
 }
 
-/** The worktree's conversation as `agent`'s session `sessionId`, which the TUI resumes and the chat loads (D2). */
+/** The worktree's conversation as `agent`'s session `sessionId`, which the TUI resumes and the chat loads. */
 export function buildAgentConversationMeta(
   agent: AgentChatAgent,
   sessionId: string,
@@ -82,7 +82,7 @@ export async function resolveAcpWorktreeTarget(input: {
 
   const adapter = getAgentAdapter(input.agent);
   if (!adapter.acp) return err(409, `${adapter.label} has no ACP adapter`);
-  // The same session id as the TUI (D2): the one saved for the worktree, which a switch to chat records. Not
+  // The same session id as the TUI: the one saved for the worktree, which a switch to chat records. Not
   // the newest on disk: sessions are kept by path, so a new worktree at an old path would load another's.
   const sessionId =
     meta.conversation?.provider === conversationProvider(input.agent) ? conversationSessionId(meta.conversation) : null;

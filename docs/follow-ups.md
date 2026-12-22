@@ -21,3 +21,9 @@ _Points ouverts, laissés hors périmètre des PR qui les ont relevés. Chacun m
 - **`acli` sera déprécié**, sans date annoncée par Atlassian. Tous les appels sont dans `backend/src/adapters/acli.ts`, pour pouvoir le remplacer.
 - **Login expiré non vérifié** : l'aide à la connexion ne s'affiche que si l'erreur commence par `unauthorized`, ce que dit `acli` déconnecté. Personne n'a vu le message d'un login expiré.
 - **Une création qui échoue ferme le dialogue** et perd les instructions saisies (toutes les créations, pas seulement depuis Jira).
+
+## Chat (ACP)
+
+- **Chat dans les worktrees Docker** : lancer l'adaptateur dans le conteneur, piloté par `docker exec` en stdio.
+- **Chat pour les agents custom**, avec une option `acpCommand`.
+- **Onglets d'agent en chat** : une session ACP par onglet.

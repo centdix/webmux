@@ -47,7 +47,7 @@ export interface PaneWorktree {
   branch: string;
   path: string;
   /** The worktree's tmux window: in terminal mode it exists only while the worktree is open; in chat mode
-   *  only while it holds a pane (D7), so `add` creates it. */
+   *  only while it holds a pane, so `add` creates it. */
   sessionName: string;
   windowName: string;
   windowTarget: string;
@@ -251,7 +251,7 @@ export async function addWorktreePane(
     if (decision.kind === "replace") {
       paneId = decision.pane.paneId;
     } else if (!anchor) {
-      // A chat-mode worktree with no pane yet: its window is created with this one (D7).
+      // A chat-mode worktree with no pane yet: its window is created with this one.
       paneId = await deps.tmux.createIdleWindow({
         sessionName: worktree.sessionName,
         windowName: worktree.windowName,
@@ -329,7 +329,7 @@ export async function removeWorktreePane(
       await deps.tmux.cancelExitCapture(pane.paneId);
       // A dead pane's pid may since have been reused by an unrelated process group.
       stopped = pane.dead ? true : await deps.terminateProcessGroup(pane.pid);
-      // The last pane takes the window with it, as chat mode wants (D7); terminal mode always keeps the agent's.
+      // The last pane takes the window with it, as chat mode wants; terminal mode always keeps the agent's.
       await deps.tmux.killPane(pane.paneId);
     }
     // Also drops the output of a pane that exited after the listing above.
