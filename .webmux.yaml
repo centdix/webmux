@@ -9,6 +9,11 @@ auto_name:
   provider: claude
   model: haiku
 
+profiles:
+  default:
+    runtime: host
+    yolo: true
+
 integrations:
   linear:
     enabled: true
