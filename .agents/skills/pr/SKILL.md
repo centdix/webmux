@@ -12,7 +12,7 @@ Create a draft pull request with a clear title and explicit description of chang
 
 1. **Analyze branch changes**: Understand all commits since diverging from main
 2. **Push to remote**: Ensure all commits are pushed
-3. **Create draft PR**: Always open as draft for review before merging
+3. **Create draft PR**: Always open as draft for review before merging, with `gh pr create --repo centdix/webmux --base main --draft`
 
 ## PR Title Format
 
