@@ -1,6 +1,6 @@
 ---
 name: autonomous
-description: Work end-to-end without human intervention, from implementation to a draft PR. Use when the user explicitly asks to work autonomously or types /autonomous. Do NOT use merely because permissions are bypassed.
+description: Work end-to-end without human intervention, from implementation to a draft PR. Use when the user explicitly asks to work autonomously. Do NOT use merely because permissions are bypassed.
 ---
 
 # Autonomous Skill
