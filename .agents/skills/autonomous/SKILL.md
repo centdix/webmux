@@ -1,6 +1,6 @@
 ---
 name: autonomous
-description: Work end-to-end without human intervention, from implementation to a draft PR. Use when the user explicitly asks to work autonomously ("en autonomie", "de bout en bout", "end-to-end", "jusqu'à la PR") or types /autonomous. Do NOT use merely because permissions are bypassed.
+description: Work end-to-end without human intervention, from implementation to a draft PR. Use when the user explicitly asks to work autonomously or types /autonomous. Do NOT use merely because permissions are bypassed.
 ---
 
 # Autonomous Skill
