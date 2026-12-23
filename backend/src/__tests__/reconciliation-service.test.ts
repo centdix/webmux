@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
+  GitDiff,
+  GitForkPoint,
   GitGateway,
   GitWorktreeEntry,
   GitWorktreeStatus,
@@ -91,8 +93,12 @@ class FakeGitGateway implements GitGateway {
     return "main";
   }
 
-  async readDiff(): Promise<string> {
-    return "";
+  async readDiff(): Promise<GitDiff> {
+    return { diff: "", truncated: false };
+  }
+
+  async findForkPoint(): Promise<GitForkPoint | null> {
+    return null;
   }
 
   async listUnpushedCommits(): Promise<UnpushedCommit[]> {

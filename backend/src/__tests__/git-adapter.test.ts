@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -408,7 +408,10 @@ describe("stale worktree resilience", () => {
     // tryRunGit-backed callers (readDiff, listUnpushedCommits, fetchBranch, ...) must
     // surface this as a normal failure, not propagate the throw.
     const gateway = new BunGitGateway();
-    expect(await gateway.readDiff("/tmp/webmux-missing-xyz-12345-does-not-exist")).toBe("");
+    expect(await gateway.readDiff("/tmp/webmux-missing-xyz-12345-does-not-exist", "HEAD", 1000)).toEqual({
+      diff: "",
+      truncated: false,
+    });
     expect(await gateway.listUnpushedCommits("/tmp/webmux-missing-xyz-12345-does-not-exist")).toEqual([]);
   });
 
@@ -595,7 +598,8 @@ describe("BunGitGateway async contract", () => {
       ["listRemoteBranches", () => gateway.listRemoteBranches(repoRoot)],
       ["readStatus", () => gateway.readStatus(repoRoot)],
       ["currentBranch", () => gateway.currentBranch(repoRoot)],
-      ["readDiff", () => gateway.readDiff(repoRoot)],
+      ["readDiff", () => gateway.readDiff(repoRoot, "HEAD", 1000)],
+      ["findForkPoint", () => gateway.findForkPoint(repoRoot, "main")],
       ["listUnpushedCommits", () => gateway.listUnpushedCommits(repoRoot)],
       ["hardReset", () => gateway.hardReset(repoRoot, "HEAD")],
       ["fastForwardMerge", () => gateway.fastForwardMerge(repoRoot, "ahead")],
@@ -644,5 +648,83 @@ describe("BunGitGateway async contract", () => {
     // Serialized: the reset runs after the fast-forward. Interleaved, HEAD would end on "ahead".
     expect(read(["git", "rev-parse", "HEAD"], repoRoot)).toBe(original);
     expect(read(["git", "rev-parse", "ahead"], repoRoot)).toBe(ahead);
+  });
+});
+
+describe("BunGitGateway branch diff", () => {
+  const gateway = new BunGitGateway();
+  let repoRoot = "";
+
+  async function commit(file: string, content: string): Promise<void> {
+    await Bun.write(join(repoRoot, file), content);
+    run(["git", "add", file], repoRoot);
+    run(["git", "commit", "-m", file], repoRoot);
+  }
+
+  beforeEach(async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-branchdiff-"));
+    run(["git", "init", "-b", "main"], repoRoot);
+    run(["git", "config", "user.name", "Test User"], repoRoot);
+    run(["git", "config", "user.email", "test@example.com"], repoRoot);
+    await commit("base.txt", "base\n");
+    run(["git", "checkout", "-b", "feature"], repoRoot);
+  });
+
+  afterEach(async () => {
+    await rm(repoRoot, { recursive: true, force: true });
+  });
+
+  it("covers committed, unstaged and untracked changes without touching the index", async () => {
+    await commit("committed.txt", "one\n");
+    await Bun.write(join(repoRoot, "base.txt"), "edited\n");
+    await Bun.write(join(repoRoot, "sub/new.txt"), "fresh\n");
+    await Bun.write(join(repoRoot, ".gitignore"), "ignored.txt\n");
+    await Bun.write(join(repoRoot, "ignored.txt"), "secret\n");
+    const status = read(["git", "status", "--short"], repoRoot);
+
+    const { diff, truncated } = await gateway.readDiff(repoRoot, "main", 100_000);
+    expect(truncated).toBe(false);
+    for (const line of ["+one", "-base", "+edited", "+++ b/sub/new.txt", "+fresh"]) expect(diff).toContain(`${line}\n`);
+    expect(diff).not.toContain("secret");
+    expect(read(["git", "status", "--short"], repoRoot)).toBe(status);
+
+    const uncommitted = await gateway.readDiff(repoRoot, "HEAD", 100_000);
+    expect(uncommitted.diff).toContain("+fresh\n");
+    expect(uncommitted.diff).not.toContain("+one\n");
+  });
+
+  it("still diffs when there is an untracked nested repo without commits", async () => {
+    await mkdir(join(repoRoot, "nested"));
+    run(["git", "init"], join(repoRoot, "nested"));
+    await Bun.write(join(repoRoot, "nested/a.txt"), "a\n");
+    await Bun.write(join(repoRoot, "odd [name]*.txt"), "fresh\n");
+    expect((await gateway.readDiff(repoRoot, "HEAD", 100_000)).diff).toContain("+fresh\n");
+  });
+
+  it("stops at the last whole line within the limit", async () => {
+    await Bun.write(join(repoRoot, "big.txt"), "é line\n".repeat(200_000));
+    const { diff, truncated } = await gateway.readDiff(repoRoot, "HEAD", 5_000);
+    expect(truncated).toBe(true);
+    expect(Buffer.byteLength(diff)).toBeLessThanOrEqual(5_000);
+    expect(diff.endsWith("+é line\n")).toBe(true);
+  });
+
+  it("finds where the branch left its base, ignoring a stale local or remote copy", async () => {
+    run(["git", "checkout", "main"], repoRoot);
+    run(["git", "update-ref", "refs/remotes/origin/main", "main"], repoRoot);
+    await commit("later.txt", "later\n");
+    const local = read(["git", "rev-parse", "main"], repoRoot).trim();
+    run(["git", "checkout", "-B", "feature"], repoRoot);
+    await commit("mine.txt", "mine\n");
+    expect(await gateway.findForkPoint(repoRoot, "main")).toEqual({ base: "main", commit: local, commitCount: 1 });
+
+    run(["git", "update-ref", "refs/remotes/origin/main", "main"], repoRoot);
+    run(["git", "branch", "-f", "main", "main~1"], repoRoot);
+    expect(await gateway.findForkPoint(repoRoot, "main")).toEqual({
+      base: "origin/main",
+      commit: local,
+      commitCount: 1,
+    });
+    expect(await gateway.findForkPoint(repoRoot, "gone")).toBeNull();
   });
 });

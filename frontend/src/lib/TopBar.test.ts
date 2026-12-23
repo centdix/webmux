@@ -551,6 +551,30 @@ describe("TopBar", () => {
     expect(fetchWorktreeArtifacts).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the changes of a clean, pushed branch", async () => {
+    const ondirtyclick = vi.fn();
+    render(TopBar, {
+      props: {
+        name: "feature/clean",
+        linkedRepos: [],
+        notificationHistory: [],
+        worktree: createWorktree("feature/clean"),
+        isMobile: false,
+        sshHost: "",
+        ide: "cursor",
+        onclose: vi.fn(),
+        onarchive: vi.fn(),
+        onremove: vi.fn(),
+        onsettings: vi.fn(),
+        onCiClick: vi.fn(),
+        onReviewsClick: vi.fn(),
+        ondirtyclick,
+      },
+    });
+    await fireEvent.click(screen.getByTitle("Review the changes of this branch"));
+    expect(ondirtyclick).toHaveBeenCalledOnce();
+  });
+
   it("gives every top bar control the same height and radius", () => {
     const worktree = createWorktree("feature/aligned", {
       agentMode: "chat",

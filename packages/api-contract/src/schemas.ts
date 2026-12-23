@@ -472,7 +472,16 @@ export const UnpushedCommitSchema = z.object({
   message: z.string(),
 });
 
+export const WorktreeBranchDiffSchema = z.object({
+  /** The branch it is compared with, e.g. `origin/main`. */
+  base: z.string(),
+  diff: z.string(),
+  truncated: z.boolean(),
+});
+
 export const WorktreeDiffResponseSchema = z.object({
+  /** Everything since the branch left its base, committed or not; null when nothing is committed. */
+  branchDiff: WorktreeBranchDiffSchema.nullable(),
   uncommitted: z.string(),
   uncommittedTruncated: z.boolean(),
   gitStatus: z.string(),
@@ -784,6 +793,7 @@ export type PendingWorktreeCreation = z.infer<typeof PendingWorktreeCreationSche
 export type ProjectSnapshot = z.infer<typeof ProjectSnapshotSchema>;
 export type WorktreeListResponse = z.infer<typeof WorktreeListResponseSchema>;
 export type UnpushedCommit = z.infer<typeof UnpushedCommitSchema>;
+export type WorktreeBranchDiff = z.infer<typeof WorktreeBranchDiffSchema>;
 export type WorktreeDiffResponse = z.infer<typeof WorktreeDiffResponseSchema>;
 export type ProfileConfig = z.infer<typeof ProfileConfigSchema>;
 export type LinkedRepoInfo = z.infer<typeof LinkedRepoInfoSchema>;

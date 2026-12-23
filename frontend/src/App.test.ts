@@ -507,6 +507,7 @@ describe("App create selection", () => {
     vi.mocked(api.fetchLinearIssues).mockResolvedValue(createLinearIssuesResponse());
     vi.mocked(fetchJiraIssues).mockResolvedValue({ availability: "disabled", issues: [] });
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted: "",
       uncommittedTruncated: false,
       gitStatus: "",

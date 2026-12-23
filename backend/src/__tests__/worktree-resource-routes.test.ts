@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { BunRequest } from "bun";
 import { projectApiPaths } from "@webmux/api-contract";
+import type { GitForkPoint } from "../adapters/git";
 import type { TmuxPaneGateway } from "../adapters/tmux";
 import type { RouteHandler } from "../api-route";
 import type { WindowPane } from "../domain/worktree-panes";
@@ -103,5 +104,55 @@ describe("worktree pane routes", () => {
     const read = await call(routes, projectApiPaths.fetchWorktreePaneOutput, "GET", { id: "wt-a", label: "agent" });
     expect(read.status).toBe(200);
     expect(await read.json()).toMatchObject({ label: "agent", lines: ["hello"] });
+  });
+});
+
+describe("worktree diff route", () => {
+  function makeDiffRoutes(forkPoints: Record<string, GitForkPoint>): ReturnType<typeof createWorktreeResourceRoutes> {
+    const ctx = {
+      projectDir: "/repo",
+      prefix: "repo",
+      config: { profiles: {}, workspace: { mainBranch: "main" } },
+      git: {
+        readDiff: async (_cwd: string, from: string) => ({ diff: `since ${from}`, truncated: false }),
+        findForkPoint: async (_cwd: string, branch: string) => forkPoints[branch] ?? null,
+        readStatus: async () => "",
+        listUnpushedCommits: async () => [],
+      },
+      busyGuards: new WorktreeBusyGuards(() => false),
+      projectRuntime: {
+        getWorktree: (worktreeId: string) => ({
+          worktreeId,
+          branch: "feature/a",
+          baseBranch: "parent",
+          path: "/wt/a",
+          profile: null,
+          agent: { runtime: "host" },
+        }),
+      },
+      reconciliationService: { reconcile: async () => {} },
+    } as unknown as ProjectContext;
+    return createWorktreeResourceRoutes(ctx);
+  }
+
+  async function branchDiff(forkPoints: Record<string, GitForkPoint>): Promise<unknown> {
+    const res = await call(makeDiffRoutes(forkPoints), projectApiPaths.fetchWorktreeDiff, "GET", { id: "wt-a" });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ uncommitted: "since HEAD", uncommittedTruncated: false });
+    return body.branchDiff;
+  }
+
+  const main: GitForkPoint = { base: "origin/main", commit: "m1", commitCount: 3 };
+
+  it("compares with the recorded base, else the main branch", async () => {
+    const parent: GitForkPoint = { base: "parent", commit: "p1", commitCount: 1 };
+    expect(await branchDiff({ parent, main })).toEqual({ base: "parent", diff: "since p1", truncated: false });
+    expect(await branchDiff({ main })).toEqual({ base: "origin/main", diff: "since m1", truncated: false });
+  });
+
+  it("has no branch diff when nothing is committed or no base is found", async () => {
+    expect(await branchDiff({ main: { ...main, commitCount: 0 } })).toBeNull();
+    expect(await branchDiff({})).toBeNull();
   });
 });

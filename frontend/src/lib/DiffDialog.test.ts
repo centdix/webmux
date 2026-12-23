@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => {
@@ -8,7 +8,7 @@ vi.mock("./api", () => {
 
 import DiffDialog from "./DiffDialog.svelte";
 import DiffDialogHost from "../test-fixtures/DiffDialogHost.svelte";
-import { projectApi } from "./api";
+import { projectApi, sendWorktreePrompt } from "./api";
 import { DIFF_REVIEW_ID, saveMarkdownReview } from "./markdown-review-storage";
 
 const api = projectApi("myproject");
@@ -36,6 +36,7 @@ describe("DiffDialog", () => {
 
   it("shows git status entries and a Cursor link when available", async () => {
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted: "",
       uncommittedTruncated: false,
       gitStatus: "A  src/new-file.ts\nD  src/old-file.ts",
@@ -66,6 +67,7 @@ describe("DiffDialog", () => {
 
   it("shows a VS Code link when the ideUrl uses the vscode scheme", async () => {
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted: "",
       uncommittedTruncated: false,
       gitStatus: "A  src/new-file.ts",
@@ -89,6 +91,7 @@ describe("DiffDialog", () => {
 
   it("renders uncommitted diffs with the app's dark color scheme", async () => {
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted:
         "diff --git a/src/example.ts b/src/example.ts\nindex e69de29..4b825dc 100644\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -0,0 +1 @@\n+const value = 1;\n",
       uncommittedTruncated: false,
@@ -110,6 +113,40 @@ describe("DiffDialog", () => {
     expect(container.querySelector(".d2h-wrapper")).toHaveClass("d2h-dark-color-scheme");
   });
 
+  it("opens on the whole branch when it has commits, with a draft per diff", async () => {
+    const diffOf = (line: string): string =>
+      `diff --git a/a.ts b/a.ts\nindex 1111111..2222222 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -0,0 +1 @@\n+${line}\n`;
+    vi.mocked(sendWorktreePrompt).mockResolvedValue({ ok: true, delivery: "typed" });
+    vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: { base: "origin/main", diff: diffOf("committed"), truncated: false },
+      uncommitted: diffOf("pending"),
+      uncommittedTruncated: false,
+      gitStatus: " M a.ts",
+      unpushedCommits: [],
+    });
+    const { container } = render(DiffDialog, {
+      props: { project: "myproject", worktreeId: "wt-1", branch: "feature/x", onclose: vi.fn() },
+    });
+
+    expect(await screen.findByRole("button", { name: "Branch vs origin/main" })).toHaveClass("active");
+    expect(screen.queryByText("pending")).toBeNull();
+    const cell = container.querySelector(".d2h-ins.d2h-code-linenumber");
+    if (!cell) throw new Error("no added line");
+    await fireEvent.click(cell);
+    await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "Why?" } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Current diff" }));
+    expect(screen.getByText("pending")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Branch vs origin/main" }));
+    expect(screen.getByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Why?");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Send 1 comment to agent" }));
+    expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toBe(
+      "Please address these comments on this branch, uncommitted changes included (git diff --merge-base origin/main):\n\na.ts [L1]\n> +committed\nWhy?",
+    );
+  });
+
   it("keeps pending comments reachable once the diff is gone", async () => {
     saveMarkdownReview(
       { project: "myproject", worktreeId: "wt-1", documentId: DIFF_REVIEW_ID },
@@ -126,6 +163,7 @@ describe("DiffDialog", () => {
       },
     );
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted: "",
       uncommittedTruncated: false,
       gitStatus: "",
@@ -137,11 +175,12 @@ describe("DiffDialog", () => {
     });
 
     expect(await screen.findByRole("button", { name: "1 comment" })).toBeTruthy();
-    expect(screen.getByText("No uncommitted changes")).toBeTruthy();
+    expect(screen.getByText("No changes left")).toBeTruthy();
   });
 
   it("does not refetch when the parent passes a fresh worktree object with the same id", async () => {
     vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      branchDiff: null,
       uncommitted: "",
       uncommittedTruncated: false,
       gitStatus: "M  src/a.ts",

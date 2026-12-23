@@ -7,6 +7,8 @@ import {
   WorktreePaneOutputQuerySchema,
   WorktreePaneParamsSchema,
   WorktreePortParamsSchema,
+  type WorktreeBranchDiff,
+  type WorktreeDiffResponse,
 } from "@webmux/api-contract";
 import { findContainer } from "../adapters/docker";
 import { getWorktreeStoragePaths } from "../adapters/fs";
@@ -45,7 +47,7 @@ import {
   type WorktreePortApiDeps,
 } from "../services/worktree-port-api";
 
-const MAX_DIFF_BYTES = 200 * 1024;
+const MAX_DIFF_BYTES = 1024 * 1024;
 
 export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes {
   const { projectDir, git, runtimeNotifications, portRegistrationService, dashboardActivity, port, prefix } = ctx;
@@ -165,17 +167,30 @@ export function createWorktreeResourceRoutes(ctx: ProjectContext): ProjectRoutes
 
   async function apiGetWorktreeDiff(id: string): Promise<Response> {
     const state = await resolveIdleRouteWorktree(ctx, id);
-    const uncommitted = await git.readDiff(state.path);
-    const gitStatus = await git.readStatus(state.path);
-    const unpushedCommits = await git.listUnpushedCommits(state.path);
-
-    const truncated = uncommitted.length > MAX_DIFF_BYTES;
+    const [uncommitted, branchDiff, gitStatus, unpushedCommits] = await Promise.all([
+      git.readDiff(state.path, "HEAD", MAX_DIFF_BYTES),
+      readBranchDiff(state),
+      git.readStatus(state.path),
+      git.listUnpushedCommits(state.path),
+    ]);
     return jsonResponse({
-      uncommitted: truncated ? uncommitted.slice(0, MAX_DIFF_BYTES) : uncommitted,
-      uncommittedTruncated: truncated,
+      branchDiff,
+      uncommitted: uncommitted.diff,
+      uncommittedTruncated: uncommitted.truncated,
       gitStatus,
       unpushedCommits,
-    });
+    } satisfies WorktreeDiffResponse);
+  }
+
+  /** Null when the branch has no commits of its own: its diff is then the uncommitted one. */
+  async function readBranchDiff(state: ManagedWorktreeRuntimeState): Promise<WorktreeBranchDiff | null> {
+    // A recorded base can be gone, e.g. a merged parent branch.
+    const forkPoint =
+      (state.baseBranch ? await git.findForkPoint(state.path, state.baseBranch) : null) ??
+      (await git.findForkPoint(state.path, ctx.config.workspace.mainBranch));
+    if (!forkPoint || forkPoint.commitCount === 0) return null;
+    const { diff, truncated } = await git.readDiff(state.path, forkPoint.commit, MAX_DIFF_BYTES);
+    return { base: forkPoint.base, diff, truncated };
   }
 
   return {

@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BunGitGateway, type GitGateway, type TryGitCommandResult, type UnpushedCommit } from "../adapters/git";
+import {
+  BunGitGateway,
+  type GitDiff,
+  type GitForkPoint,
+  type GitGateway,
+  type TryGitCommandResult,
+  type UnpushedCommit,
+} from "../adapters/git";
 import type { TmuxBatch, TmuxGateway } from "../adapters/tmux";
 import {
   buildRuntimeEnvMap,
@@ -104,8 +111,12 @@ class FakeGitGateway implements GitGateway {
     return "main";
   }
 
-  async readDiff(): Promise<string> {
-    return "";
+  async readDiff(): Promise<GitDiff> {
+    return { diff: "", truncated: false };
+  }
+
+  async findForkPoint(): Promise<GitForkPoint | null> {
+    return null;
   }
 
   async listUnpushedCommits(): Promise<UnpushedCommit[]> {

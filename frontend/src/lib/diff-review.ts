@@ -126,12 +126,14 @@ export function diffLocation(rows: DiffRow[], anchor: MarkdownAnchor): string {
  *  location, the quoted diff lines and the reviewer's text. */
 export function formatDiffReviewPrompt(
   rows: DiffRow[],
+  /** What the diff shows, e.g. "the uncommitted changes (git diff HEAD)". */
+  subject: string,
   instruction: string,
   comments: Array<Pick<ReviewPromptComment, "anchor" | "text">>,
 ): string {
   const request = instruction.trim()
-    ? `${instruction.trim()}\n\nComments on the uncommitted changes (git diff HEAD):`
-    : "Please address these comments on the uncommitted changes (git diff HEAD):";
+    ? `${instruction.trim()}\n\nComments on ${subject}:`
+    : `Please address these comments on ${subject}:`;
   const items = comments.map(
     ({ anchor, text }) => `${diffLocation(rows, anchor)}\n${quoteLines(anchor.quote)}\n${text.trim()}`,
   );

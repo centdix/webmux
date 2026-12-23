@@ -7,8 +7,9 @@ export interface MarkdownReviewTarget {
   documentId: string;
 }
 
-/** The `documentId` of a review of the uncommitted changes; artifact ids never look like this. */
+/** The `documentId`s of the reviews of a worktree's diffs; artifact ids never look like these. */
 export const DIFF_REVIEW_ID = "diff:uncommitted";
+export const BRANCH_REVIEW_ID = "diff:branch";
 
 const KEY_PREFIX = "wt-markdown-review:v1";
 

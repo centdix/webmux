@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { DiffDialogProps, UnpushedCommit } from "./types";
+  import { SvelteSet } from "svelte/reactivity";
+  import type { DiffDialogProps, UnpushedCommit, WorktreeBranchDiff } from "./types";
   import { projectApi } from "./api";
-  import { DIFF_REVIEW_ID, loadMarkdownReview } from "./markdown-review-storage";
+  import { BRANCH_REVIEW_ID, DIFF_REVIEW_ID, loadMarkdownReview } from "./markdown-review-storage";
   import { errorMessage } from "./utils";
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
@@ -10,6 +11,7 @@
 
   let { project, worktreeId, branch, ideUrl = null, onclose }: DiffDialogProps = $props();
 
+  let branchDiff = $state.raw<WorktreeBranchDiff | null>(null);
   let uncommitted = $state("");
   let uncommittedTruncated = $state(false);
   let gitStatus = $state("");
@@ -28,6 +30,7 @@
     projectApi(fetchProject)
       .fetchWorktreeDiff({ params: { id: fetchWorktreeId } })
       .then((res) => {
+        branchDiff = res.branchDiff;
         uncommitted = res.uncommitted;
         uncommittedTruncated = res.uncommittedTruncated;
         gitStatus = res.gitStatus;
@@ -42,22 +45,32 @@
   });
 
   // Comments outlive their diff, e.g. once the agent commits: they must stay reachable.
-  let hasDraftReview = $derived(
-    loadMarkdownReview({ project: fetchProject, worktreeId: fetchWorktreeId, documentId: DIFF_REVIEW_ID }).comments
-      .length > 0,
-  );
-  let showsDiff = $derived(!!uncommitted || hasDraftReview);
+  function hasDraft(documentId: string): boolean {
+    const target = { project: fetchProject, worktreeId: fetchWorktreeId, documentId };
+    return loadMarkdownReview(target).comments.length > 0;
+  }
+  let hasBranchDraft = $derived(hasDraft(BRANCH_REVIEW_ID));
+  let hasDiffDraft = $derived(hasDraft(DIFF_REVIEW_ID));
+  let showsBranch = $derived(!!branchDiff?.diff || hasBranchDraft);
+  let showsDiff = $derived(!!uncommitted || hasDiffDraft);
   let gitStatusLineCount = $derived(gitStatus ? gitStatus.split("\n").filter((line) => line.length > 0).length : 0);
-  let hasContent = $derived(showsDiff || gitStatusLineCount > 0 || unpushedCommits.length > 0);
+  let hasContent = $derived(showsBranch || showsDiff || gitStatusLineCount > 0 || unpushedCommits.length > 0);
 
-  type DiffTab = "diff" | "status" | "unpushed";
+  type DiffTab = "branch" | "diff" | "status" | "unpushed";
   let activeTab = $state<DiffTab>("diff");
+  /** A diff is rendered once its tab is opened, then only hidden: an open editor holds unsaved text. */
+  const openedTabs = new SvelteSet<DiffTab>();
+
+  function openTab(tab: DiffTab): void {
+    openedTabs.add(tab);
+    activeTab = tab;
+  }
 
   let initialTabSet = false;
   $effect(() => {
     if (!loading && !error && !initialTabSet) {
       initialTabSet = true;
-      activeTab = showsDiff ? "diff" : gitStatusLineCount > 0 ? "status" : "unpushed";
+      openTab(showsBranch ? "branch" : showsDiff ? "diff" : gitStatusLineCount > 0 ? "status" : "unpushed");
     }
   });
 </script>
@@ -77,34 +90,61 @@
   {:else if !hasContent}
     <div class="text-sm text-muted py-8 text-center">No changes</div>
   {:else}
-    <div class="flex gap-1 mb-3">
+    <div class="flex flex-wrap gap-1 mb-3">
+      <button
+        type="button"
+        class="tab-btn"
+        class:active={activeTab === "branch"}
+        disabled={!showsBranch}
+        onclick={() => openTab("branch")}>{branchDiff ? `Branch vs ${branchDiff.base}` : "Branch"}</button
+      >
       <button
         type="button"
         class="tab-btn"
         class:active={activeTab === "diff"}
         disabled={!showsDiff}
-        onclick={() => (activeTab = "diff")}>Current diff</button
+        onclick={() => openTab("diff")}>Current diff</button
       >
       <button
         type="button"
         class="tab-btn"
         class:active={activeTab === "status"}
         disabled={gitStatusLineCount === 0}
-        onclick={() => (activeTab = "status")}>Git status ({gitStatusLineCount})</button
+        onclick={() => openTab("status")}>Git status ({gitStatusLineCount})</button
       >
       <button
         type="button"
         class="tab-btn"
         class:active={activeTab === "unpushed"}
         disabled={unpushedCommits.length === 0}
-        onclick={() => (activeTab = "unpushed")}>Unpushed commits ({unpushedCommits.length})</button
+        onclick={() => openTab("unpushed")}>Unpushed commits ({unpushedCommits.length})</button
       >
     </div>
 
-    {#if showsDiff}
-      <!-- Hidden rather than removed: an open editor holds unsaved text. -->
+    {#if showsBranch && openedTabs.has("branch")}
+      <div class:hidden={activeTab !== "branch"}>
+        <DiffReview
+          {project}
+          {worktreeId}
+          documentId={BRANCH_REVIEW_ID}
+          subject={branchDiff
+            ? `this branch, uncommitted changes included (git diff --merge-base ${branchDiff.base})`
+            : "this branch"}
+          diff={branchDiff?.diff ?? ""}
+          truncated={branchDiff?.truncated ?? false}
+        />
+      </div>
+    {/if}
+    {#if showsDiff && openedTabs.has("diff")}
       <div class:hidden={activeTab !== "diff"}>
-        <DiffReview {project} {worktreeId} diff={uncommitted} truncated={uncommittedTruncated} />
+        <DiffReview
+          {project}
+          {worktreeId}
+          documentId={DIFF_REVIEW_ID}
+          subject="the uncommitted changes (git diff HEAD)"
+          diff={uncommitted}
+          truncated={uncommittedTruncated}
+        />
       </div>
     {/if}
     {#if activeTab === "status" && gitStatusLineCount > 0}

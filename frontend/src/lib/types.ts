@@ -95,6 +95,7 @@ export type {
   WorktreeCreationPhase,
   WorktreeCreationState,
   WorktreeCreateMode,
+  WorktreeBranchDiff,
   WorktreeDiffResponse,
   WorktreeListResponse,
   WorktreeTab,
