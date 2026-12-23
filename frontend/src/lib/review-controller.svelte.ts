@@ -53,6 +53,13 @@ export class ReviewController {
     this.editing = { id: null, anchor, text: "", reattach: false };
   }
 
+  /** Opens a comment to be saved on another passage. */
+  startReattach(id: string, anchor: MarkdownAnchor): void {
+    this.reattachingId = null;
+    this.edit(id);
+    if (this.editing) this.editing = { ...this.editing, anchor, reattach: true };
+  }
+
   // An open editor keeps its unsaved text: it must be saved or cancelled first.
   edit(id: string): void {
     const comment = this.session.review.comments.find((candidate) => candidate.id === id);

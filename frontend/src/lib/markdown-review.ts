@@ -101,6 +101,8 @@ export function commentsAt(
     .map(({ comment }) => comment.id);
 }
 
+const MARKER_GAP_PX = 22;
+
 export interface MarkerGroup {
   ids: string[];
   numbers: number[];
@@ -108,7 +110,10 @@ export interface MarkerGroup {
 }
 
 /** Markers sorted top to bottom; markers closer than `gap` to the previous one join its group. */
-export function groupMarkers(markers: Array<{ id: string; number: number; top: number }>, gap: number): MarkerGroup[] {
+export function groupMarkers(
+  markers: Array<{ id: string; number: number; top: number }>,
+  gap = MARKER_GAP_PX,
+): MarkerGroup[] {
   const groups: MarkerGroup[] = [];
   for (const marker of [...markers].sort((a, b) => a.top - b.top)) {
     const last = groups.at(-1);

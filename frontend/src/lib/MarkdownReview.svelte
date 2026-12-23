@@ -19,6 +19,7 @@
   import { ReviewController } from "./review-controller.svelte";
   import Btn from "./Btn.svelte";
   import MarkdownView from "./MarkdownView.svelte";
+  import ReviewMarkers from "./ReviewMarkers.svelte";
   import ReviewPanel from "./ReviewPanel.svelte";
 
   let {
@@ -49,7 +50,6 @@
   /** Touch screens keep the button out of the way of the native selection handles. */
   const coarsePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
   const canHighlight = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function";
-  const MARKER_GAP_PX = 22;
 
   let scrollEl = $state<HTMLDivElement>();
   let contentEl = $state<HTMLDivElement>();
@@ -83,7 +83,7 @@
       const rect = ranges.get(comment.id)?.getClientRects()[0];
       return rect ? [{ id: comment.id, number, top: rect.top - base.top }] : [];
     });
-    return groupMarkers(measured, MARKER_GAP_PX);
+    return groupMarkers(measured);
   });
 
   $effect(() => {
@@ -171,17 +171,7 @@
       <div bind:this={docEl} onclick={handleDocClick}>
         <MarkdownView {source} class="px-6 py-4" testid="artifact-markdown" />
       </div>
-      {#each markers as marker (marker.ids.join())}
-        <button
-          type="button"
-          class="absolute right-0.5 inline-flex h-5 min-w-5 cursor-pointer items-center justify-center rounded-full bg-accent px-1 text-[11px] font-semibold text-white hover:opacity-90"
-          style:top="{marker.top}px"
-          aria-label={marker.ids.length === 1
-            ? `Edit comment ${marker.numbers[0]}`
-            : `Comments ${marker.numbers.join(", ")}`}
-          onclick={() => review.openComments(marker.ids)}>{marker.numbers.join("·")}</button
-        >
-      {/each}
+      <ReviewMarkers {markers} onopen={(ids) => review.openComments(ids)} />
       {#if selection && !review.editing && !coarsePointer}
         <div class="absolute z-10" style:top="{selection.top}px" style:left="{selection.left}px">
           {@render commentButton("shadow-md")}
