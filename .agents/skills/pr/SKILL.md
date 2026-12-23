@@ -58,4 +58,13 @@ The body MUST be explicit about what changed. Structure:
 - [ ] <Work verification 2>
 ```
 
+## Screenshots
+
+If the PR visibly changes the UI, add a `## Screenshots` section after the summary, with a mobile view too if the layout changes. See `frontend/AGENTS.md` for how to take them.
+
+- Use mock data only: the repo is public.
+- Commit the images to the `pr-assets` branch under `<branch>/`, from a temporary worktree. Never commit them to the PR branch.
+- Embed them with `<img src="https://github.com/centdix/webmux/blob/pr-assets/<branch>/<name>.png?raw=true" alt="<what it shows>" width="720">`.
+- If you can't take them, say why in the PR.
+
 Once the PR is opened, return the PR url to the user.

@@ -29,6 +29,14 @@
 - Responsive: mobile-first with `md:` breakpoint (768px) for desktop layout.
 - Safe-area insets for mobile devices.
 
+### Screenshots
+
+Use `playwright-core@1.65.2`; don't search the machine for another browser or copy.
+
+- Install the browser (no-op if present): `bunx --bun playwright-core@1.65.2 install chromium-headless-shell`
+- Static page: `bunx --bun playwright-core@1.65.2 screenshot --viewport-size=1440,900 <url> out.png`
+- With interactions: in a temp dir, `bun add playwright-core@1.65.2`, then run a script with `bun shot.ts`
+
 ### Planning new features
 
 - Define the data types first in `types.ts`.

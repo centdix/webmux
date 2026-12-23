@@ -47,6 +47,13 @@ Do not ship a shell-drivable feature that only works from one surface.
 - Don't add comments, docstrings, or type annotations to code you didn't change.
 - Don't add error handling for scenarios that can't happen. Trust internal code and framework guarantees.
 
+## Tooling
+
+Use Bun for everything; `node`, `npm` and `npx` may not be installed. Run scripts with `bun file.ts` and binaries with `bunx`.
+
+- Format and lint: `bun fmt`, `bun lint` (not prettier or eslint)
+- Frontend tests use Vitest: `cd frontend && bunx vitest run <file>`. Everywhere else: `bun test <file>`
+
 ## Bug fixing
 
 When investigating and fixing a bug, start by reproducing it with a failing test when practical. Write the test against the current broken behavior, confirm it fails, implement the fix, then rerun that test to confirm it passes.

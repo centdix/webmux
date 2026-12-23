@@ -15,5 +15,4 @@ Carry the task from request to draft PR without waiting for the user.
 4. **Test manually**: Exercise the feature in the running app or CLI, following the tmux rule in the root `AGENTS.md`.
 5. **Deliver**: Once everything is committed and checks pass, push the branch and open a draft PR with the `pr` skill. Also include in the description:
    - What was manually tested and the results
-   - Screenshots of UI changes, if tools are available
    - Choices made on ambiguous points, known limitations and follow-up work
