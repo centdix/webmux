@@ -1,8 +1,10 @@
+import { marked } from "marked";
 import { describe, expect, it } from "vitest";
 import {
   commentsAt,
   createAnchor,
   formatMarkdownReviewPrompt,
+  formatReviewPrompt,
   groupMarkers,
   headingAt,
   locateAnchor,
@@ -97,26 +99,26 @@ describe("formatMarkdownReviewPrompt", () => {
   const code: MarkdownAnchor = { quote: "if (x) {\n    run();\n}", prefix: "", suffix: "", heading: null };
   const NOTE = "(line numbers are for the file as it is now)";
 
-  it("asks to revise the file and gives each comment the lines of its quote", () => {
+  it("names the file and gives each comment the lines of its quote", () => {
     const prompt = formatMarkdownReviewPrompt("docs/plan.md", "", [
       { anchor: auth, text: "Use HTTP-only cookies?", lines: { start: 43, end: 43 } },
       { anchor: code, text: "Rename run.", lines: { start: 54, end: 58 } },
     ]);
     expect(prompt).toBe(
       [
-        `Please revise docs/plan.md ${NOTE} using these comments:`,
-        "[L43] > We will store tokens.\nUse HTTP-only cookies?",
-        "[L54-58] > if (x) {\n>     run();\n> }\nRename run.",
+        `Comments on docs/plan.md ${NOTE}:`,
+        "[L43]\n```\nWe will store tokens.\n```\n\nUse HTTP-only cookies?",
+        "[L54-58]\n```\nif (x) {\n    run();\n}\n```\n\nRename run.",
       ].join("\n\n"),
     );
   });
 
-  it("puts a custom instruction in place of the default request", () => {
+  it("puts the overall instruction first", () => {
     const prompt = formatMarkdownReviewPrompt("docs/plan.md", "  Revise the plan only.  ", [
       { anchor: auth, text: "Why?", lines: { start: 3, end: 3 } },
     ]);
     expect(prompt).toBe(
-      `Revise the plan only.\n\nComments on docs/plan.md ${NOTE}:\n\n[L3] > We will store tokens.\nWhy?`,
+      `Revise the plan only.\n\nComments on docs/plan.md ${NOTE}:\n\n[L3]\n\`\`\`\nWe will store tokens.\n\`\`\`\n\nWhy?`,
     );
   });
 
@@ -124,8 +126,26 @@ describe("formatMarkdownReviewPrompt", () => {
     const prompt = formatMarkdownReviewPrompt("a.md", "", [
       { anchor: { ...auth, quote: "café\n\nnext" }, text: "Plus de détails \x1B[31m日本", lines: null },
     ]);
-    expect(prompt).toContain("\n\n[no longer in the file] > café\n>\n> next\nPlus de détails 日本");
+    expect(prompt).toContain("\n\n[no longer in the file]\n```\ncafé\n\nnext\n```\n\nPlus de détails 日本");
     expect(prompt).not.toContain("\x1B");
+  });
+});
+
+describe("formatReviewPrompt", () => {
+  it.each([
+    ["one line", "single"],
+    ["several lines", "first\nsecond"],
+    ["blank lines", "\nfirst\n\n   \nsecond"],
+    ["markup", "<div>\n  <Foo />\n</div>"],
+    ["Markdown", "# title\n- item\n> quote"],
+    ["code fences", "```ts\nx\n```\n````"],
+  ])("renders all the selected text, and only it, as code: %s", (_name, quote) => {
+    const prompt = formatReviewPrompt("a.md", "", [{ location: "[L1]", quote, text: "Why?" }]);
+    const root = document.createElement("div");
+    root.innerHTML = marked.parse(prompt, { async: false });
+    expect(root.querySelector("pre")?.textContent).toBe(`${quote}\n`);
+    expect([...root.children].map((el) => el.tagName)).toEqual(["P", "P", "PRE", "P"]);
+    expect(root.lastElementChild?.textContent).toBe("Why?");
   });
 });
 

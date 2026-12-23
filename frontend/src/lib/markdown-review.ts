@@ -137,23 +137,36 @@ function label(lines: LineRange | null): string {
   return lines.end > lines.start ? `[L${lines.start}-${lines.end}]` : `[L${lines.start}]`;
 }
 
-/** The passage as a Markdown quote. */
-export function quoteLines(quote: string): string {
-  return quote
-    .split("\n")
-    .map((line) => (line ? `> ${line}` : ">"))
-    .join("\n");
+/** Text as a Markdown code block, fenced by more backticks than it contains in a row. Unlike in a
+ *  `>` quote, nothing in it is read as Markdown and what follows can't become part of it. */
+function codeBlock(text: string, language: string): string {
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return `${fence}${language}\n${text}\n${fence}`;
 }
 
-/** The single message a review sends to the agent: the request, then each comment in document
- *  order, as the quoted passage after the lines it is on, then the reviewer's text. */
-export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
-  const where = `${path} (line numbers are for the file as it is now)`;
-  const request = instruction.trim()
-    ? `${instruction.trim()}\n\nComments on ${where}:`
-    : `Please revise ${where} using these comments:`;
+/** The single message a review sends to the agent: the overall instruction if any, what the
+ *  comments are on, then each comment as its location, the selected text and the reviewer's words.
+ *  It asks for nothing itself: the reviewer's words do. */
+export function formatReviewPrompt(
+  subject: string,
+  instruction: string,
+  comments: Array<{ location: string; quote: string; text: string }>,
+  /** The language of the selected text, for its code block. */
+  language = "",
+): string {
+  const heading = `Comments on ${subject}:`;
+  const intro = instruction.trim() ? [instruction.trim(), heading] : [heading];
   const items = comments.map(
-    ({ anchor, text, lines }) => `${label(lines)} ${quoteLines(anchor.quote)}\n${text.trim()}`,
+    ({ location, quote, text }) => `${location}\n${codeBlock(quote, language)}\n\n${text.trim()}`,
   );
-  return stripTerminalControls([request, ...items].join("\n\n"));
+  return stripTerminalControls([...intro, ...items].join("\n\n"));
+}
+
+export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
+  return formatReviewPrompt(
+    `${path} (line numbers are for the file as it is now)`,
+    instruction,
+    comments.map(({ anchor, text, lines }) => ({ location: label(lines), quote: anchor.quote, text })),
+  );
 }

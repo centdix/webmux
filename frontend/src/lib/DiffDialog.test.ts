@@ -144,7 +144,7 @@ describe("DiffDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     await fireEvent.click(screen.getByRole("button", { name: "Send 1 comment to agent" }));
     expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toBe(
-      "Please address these comments on this branch, uncommitted changes included (git diff --merge-base origin/main):\n\na.ts [L1]\n> +committed\nWhy?",
+      "Comments on this branch, uncommitted changes included (git diff --merge-base origin/main):\n\na.ts [L1]\n```diff\n+committed\n```\n\nWhy?",
     );
   });
 

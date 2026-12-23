@@ -137,7 +137,7 @@ describe("MarkdownReview", () => {
     expect(sendButton).toHaveProperty("disabled", false);
     await fireEvent.click(sendButton);
     expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toContain(
-      "[no longer in the file] > All records migrate.",
+      "[no longer in the file]\n```\nAll records migrate.\n```",
     );
   });
 
@@ -172,8 +172,8 @@ describe("MarkdownReview", () => {
       [
         "Revise the plan only.",
         "Comments on /wt/docs/plan.md (line numbers are for the file as it is now):",
-        "[L3] > store tokens\nCookies?",
-        "[L7] > All records migrate.\nRecovery?",
+        "[L3]\n```\nstore tokens\n```\n\nCookies?",
+        "[L7]\n```\nAll records migrate.\n```\n\nRecovery?",
       ].join("\n\n"),
     );
 
