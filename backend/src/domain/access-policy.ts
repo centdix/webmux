@@ -3,6 +3,22 @@ import { isIP } from "node:net";
 /** Interface the server binds unless `WEBMUX_HOST` says otherwise. */
 export const DEFAULT_BIND_HOST = "127.0.0.1";
 
+const ALL_INTERFACES: readonly string[] = ["0.0.0.0", "::"];
+
+export type BindHost = { ok: true; hostname: string; exposed: boolean } | { ok: false; error: string };
+
+/** The interface `WEBMUX_HOST` asks for. The CLI and the agent hooks always call the server on loopback,
+ *  so an address that leaves loopback out would break both. */
+export function resolveBindHost(raw: string | undefined): BindHost {
+  const hostname = raw?.trim() || DEFAULT_BIND_HOST;
+  const exposed = ALL_INTERFACES.includes(hostname);
+  if (exposed || hostname === DEFAULT_BIND_HOST) return { ok: true, hostname, exposed };
+  return {
+    ok: false,
+    error: `WEBMUX_HOST=${hostname} is not supported: use ${DEFAULT_BIND_HOST} (default), or ${ALL_INTERFACES.join(" or ")} for every interface.`,
+  };
+}
+
 const LOCAL_HOSTNAME = "localhost";
 /** MagicDNS names. Tailscale controls this zone, so nobody can point one of its names at a victim's loopback. */
 const TAILNET_SUFFIX = ".ts.net";

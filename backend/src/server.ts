@@ -10,7 +10,7 @@ import { createProjectsRegistry } from "./adapters/projects-registry";
 import { cleanupStaleSessions } from "./adapters/terminal";
 import { webmuxRuntimeStateDir } from "./adapters/webmux-paths";
 import { guardRoutes, rejectUntrustedRequest } from "./api-route";
-import { DEFAULT_BIND_HOST, parseAllowedHosts } from "./domain/access-policy";
+import { parseAllowedHosts, resolveBindHost } from "./domain/access-policy";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createHubRoutes } from "./hub-routes";
 import { startSerializedInterval } from "./lib/async";
@@ -26,9 +26,15 @@ import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import type { WsData } from "./sockets/protocol";
 
 const PORT = parseInt(Bun.env.PORT || "5111", 10);
-const HOST = Bun.env.WEBMUX_HOST?.trim() || DEFAULT_BIND_HOST;
+const BIND_HOST = resolveBindHost(Bun.env.WEBMUX_HOST);
 const ALLOWED_HOSTS = parseAllowedHosts(Bun.env.WEBMUX_ALLOWED_HOSTS);
 const STATIC_DIR = Bun.env.WEBMUX_STATIC_DIR || "";
+
+if (!BIND_HOST.ok) {
+  log.error(`[serve] ${BIND_HOST.error}`);
+  process.exit(1);
+}
+const { hostname: HOST, exposed: EXPOSED } = BIND_HOST;
 
 function createFetchHandler(state: ServerState): (req: Request) => Promise<Response> {
   return async (req) =>
@@ -220,7 +226,7 @@ process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
 
 log.info(`Dev Dashboard API running at http://localhost:${BOUND_PORT}`);
-if (HOST === "0.0.0.0" || HOST === "::") {
+if (EXPOSED) {
   log.warn("[serve] listening on every interface: anyone who can reach this port has full access to webmux");
   for (const addrs of Object.values(networkInterfaces())) {
     for (const a of addrs ?? []) {

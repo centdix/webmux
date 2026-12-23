@@ -187,7 +187,7 @@ Two environment variables change the defaults. Set them in `~/.config/webmux/.en
 | Variable               | Purpose                                                                                                                                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `WEBMUX_ALLOWED_HOSTS` | Comma-separated hostnames the dashboard may be opened at, for a custom domain or a short machine name, such as `webmux.example.com,devbox`. `localhost`, IP addresses and `*.ts.net` always work |
-| `WEBMUX_HOST`          | Address to listen on (default `127.0.0.1`). `0.0.0.0` listens on every interface: only use it behind a firewall                                                                                  |
+| `WEBMUX_HOST`          | `127.0.0.1` (default), or `0.0.0.0` to listen on every interface: only use it behind a firewall. Other addresses are refused                                                                     |
 
 webmux refuses requests for any other hostname, and requests sent by other websites, with a `403`.
 

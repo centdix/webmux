@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { guardRoutes } from "../api-route";
-import { checkAccess, DEFAULT_BIND_HOST, parseAllowedHosts, type AccessHeaders } from "../domain/access-policy";
+import {
+  checkAccess,
+  DEFAULT_BIND_HOST,
+  parseAllowedHosts,
+  resolveBindHost,
+  type AccessHeaders,
+} from "../domain/access-policy";
 
 function allowed(headers: Partial<AccessHeaders>, allowedHosts = ""): boolean {
   return checkAccess(
@@ -59,6 +65,20 @@ describe("checkAccess", () => {
     const headers = { origin: "https://webmux.example.com", forwardedHost: "webmux.example.com" };
     expect(allowed(headers, "webmux.example.com")).toBe(true);
     expect(allowed(headers)).toBe(false);
+  });
+});
+
+describe("resolveBindHost", () => {
+  it.each([undefined, "", " 127.0.0.1 "])("listens on loopback for %p", (raw) => {
+    expect(resolveBindHost(raw)).toEqual({ ok: true, hostname: "127.0.0.1", exposed: false });
+  });
+
+  it.each(["0.0.0.0", "::"])("listens on every interface for %s", (raw) => {
+    expect(resolveBindHost(raw)).toEqual({ ok: true, hostname: raw, exposed: true });
+  });
+
+  it.each(["100.64.0.1", "::1", "devbox"])("refuses %s, which the CLI and agent hooks can't reach", (raw) => {
+    expect(resolveBindHost(raw).ok).toBe(false);
   });
 });
 
