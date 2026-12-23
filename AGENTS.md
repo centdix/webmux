@@ -51,8 +51,10 @@ Do not ship a shell-drivable feature that only works from one surface.
 
 Use Bun for everything; `node`, `npm` and `npx` may not be installed. Run scripts with `bun file.ts` and binaries with `bunx`.
 
-- Format and lint: `bun fmt`, `bun lint` (not prettier or eslint)
+- Don't run `bun lint` or `bun fmt` yourself: the pre-commit hook does it on staged files. Never use prettier or eslint
+- Type check before committing: `bun run check` in `backend/` or `frontend/`, `bun run check:bin` for the CLI
 - Frontend tests use Vitest: `cd frontend && bunx vitest run <file>`. Everywhere else: `bun test <file>`
+- Whole backend or CLI suite: always `bash scripts/run-with-isolated-tmux.sh bun test backend/src bin/src`
 
 ## Bug fixing
 
