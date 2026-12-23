@@ -40,10 +40,7 @@ interface LocalProjectConfigOverlay {
   autoName: AutoNameConfig | null;
 }
 
-const DEFAULT_PANES: PaneTemplate[] = [
-  { id: "agent", kind: "agent", focus: true },
-  { id: "shell", kind: "shell", split: "right", sizePct: 25 },
-];
+const DEFAULT_PANES: PaneTemplate[] = [{ id: "agent", kind: "agent", focus: true }];
 
 const DEFAULT_CONFIG: ProjectConfig = {
   name: "Webmux",

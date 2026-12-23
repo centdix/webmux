@@ -199,6 +199,21 @@ describe("loadConfig", () => {
     ]);
   });
 
+  it("opens only the agent pane when a profile declares no panes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
+    tempDirs.push(dir);
+    const agentOnly = [{ id: "agent", kind: "agent", focus: true }];
+
+    expect(loadConfig(dir, { resolvedRoot: true }).profiles.default.panes).toEqual(agentOnly);
+    await Bun.write(
+      join(dir, ".webmux.yaml"),
+      "profiles:\n  default:\n    runtime: host\n  empty:\n    runtime: host\n    panes: []\n",
+    );
+    const { profiles } = loadConfig(dir, { resolvedRoot: true });
+    expect(profiles.default.panes).toEqual(agentOnly);
+    expect(profiles.empty.panes).toEqual(agentOnly);
+  });
+
   it("defaults Linear ticket creation option to false", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
     tempDirs.push(dir);
