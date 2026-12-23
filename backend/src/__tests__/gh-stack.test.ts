@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PrEntry } from "../domain/model";
-import { buildPrStack, findStackForBranch, parseGhStackFile, unlistedStackPrs } from "../services/gh-stack";
+import { buildPrStack, parseGhStackFile, unlistedStackPrs } from "../services/gh-stack";
 
 const url = (n: number): string => `https://github.com/o/r/pull/${n}`;
 
@@ -54,18 +54,6 @@ describe("parseGhStackFile", () => {
   it("returns nothing for a malformed file", () => {
     expect(parseGhStackFile(null)).toEqual([]);
     expect(parseGhStackFile({ stacks: "no" })).toEqual([]);
-  });
-});
-
-describe("findStackForBranch", () => {
-  const stacks = parseGhStackFile(file);
-
-  it("finds the stack holding the branch", () => {
-    expect(findStackForBranch(stacks, "b")?.number).toBe(7);
-  });
-
-  it("returns null for a branch in no stack", () => {
-    expect(findStackForBranch(stacks, "main")).toBeNull();
   });
 });
 

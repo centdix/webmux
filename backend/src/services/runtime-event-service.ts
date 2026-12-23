@@ -67,13 +67,13 @@ export async function reportOpenedPrs(
   const gitDir = await deps.resolveWorktreeGitDir(path);
   const opened = await linkOpenedPrs({ gitDir, urls, startedAt }, context, prDeps);
   if (opened.length === 0) return;
-  for (const url of opened) {
+  for (const pr of opened) {
     deps.runtimeNotifications.notify({
       worktreeId,
       branch,
       type: "pr_opened",
-      message: `PR opened on ${branch}`,
-      url,
+      message: `PR ${pr.repo}#${pr.number} opened on ${pr.branch}`,
+      url: pr.url,
     });
   }
   await syncPrStatus(deps.listWorktreeGitDirs, linkedRepos, projectDir, state, prDeps);
