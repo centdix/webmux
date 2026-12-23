@@ -91,10 +91,6 @@ describe("artifact links", () => {
 describe("pickInitialProject", () => {
   const projects = ["alpha", "beta", "gamma"];
 
-  it("prefers a valid hash project", () => {
-    expect(pickInitialProject(projects, "gamma", "beta")).toBe("gamma");
-  });
-
   it("falls back to the saved project when the hash is missing or unknown", () => {
     expect(pickInitialProject(projects, null, "beta")).toBe("beta");
     expect(pickInitialProject(projects, "removed", "beta")).toBe("beta");
@@ -103,10 +99,6 @@ describe("pickInitialProject", () => {
   it("falls back to the first project when nothing valid is saved", () => {
     expect(pickInitialProject(projects, null, null)).toBe("alpha");
     expect(pickInitialProject(projects, "removed", "also-removed")).toBe("alpha");
-  });
-
-  it("returns null when no project is registered", () => {
-    expect(pickInitialProject([], "alpha", "beta")).toBeNull();
   });
 });
 

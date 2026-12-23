@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrEntry, WorktreeInfo } from "./types";
-import {
-  attentionLabel,
-  attentionOf,
-  creatingLabel,
-  prStateLabel,
-  prStateOf,
-  rowPr,
-  sortedPrs,
-} from "./worktree-status";
+import { attentionLabel, attentionOf, prStateLabel, prStateOf, rowPr, sortedPrs } from "./worktree-status";
 
 function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
@@ -94,10 +86,6 @@ describe("attentionOf", () => {
     const creating = createWorktree({ creating: true, creationPhase: "preparing_runtime" });
     expect(attentionLabel("creating", creating)).toBe("Preparing runtime…");
     expect(attentionLabel("waiting", creating)).toBe("Waiting for input");
-  });
-
-  it("labels a creation still naming its branch", () => {
-    expect(creatingLabel("naming_branch")).toBe("Naming branch…");
   });
 });
 

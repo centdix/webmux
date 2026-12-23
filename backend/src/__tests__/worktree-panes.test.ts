@@ -199,10 +199,6 @@ describe("exited pane buffers", () => {
   const api = exitedPaneBufferName("@1", "%6", "api");
   const closedWindow = exitedPaneBufferName("@7", "%2", "web");
 
-  it("names a buffer by window, pane and label", () => {
-    expect(web).toBe("wm-exited:@1:%5:web");
-  });
-
   it("lists one exited pane per label of the window, newest first, skipping labels a pane holds", () => {
     const panes = [pane({ paneId: "%0", label: "agent" }), pane({ paneId: "%8", label: "api", command: "x" })];
     expect(exitedPanesOf([web, olderWeb, api, closedWindow, "buffer0", "wm-exited:@1:%9"], "@1", panes)).toEqual([

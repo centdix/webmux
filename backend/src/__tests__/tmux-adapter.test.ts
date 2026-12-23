@@ -778,8 +778,8 @@ describe("BunTmuxGateway", () => {
   });
 });
 
-/** Runs `body` as a script under its own isolated tmux server, with `gateway` and `projectRoot`
- *  in scope, and returns its parsed JSON output. */
+/** Runs `body` as a script under its own isolated tmux server, with `gateway`, `projectRoot` and `until`
+ *  (polls a check for up to 4s) in scope, and returns its parsed JSON output. */
 async function runGatewayScript<T>(prefix: string, body: string[]): Promise<T> {
   const testRoot = await mkdtemp(join(tmpdir(), prefix));
   const projectRoot = join(testRoot, "repo");
@@ -793,6 +793,9 @@ async function runGatewayScript<T>(prefix: string, body: string[]): Promise<T> {
       "const projectRoot = process.argv[2];",
       'if (!projectRoot) throw new Error("expected projectRoot");',
       "const gateway = new tmux.BunTmuxGateway();",
+      "async function until(check: () => Promise<boolean>): Promise<void> {",
+      "  for (let i = 0; i < 200 && !(await check()); i++) await Bun.sleep(20);",
+      "}",
       ...body,
     ].join("\n"),
   );
@@ -898,7 +901,7 @@ describe("BunTmuxGateway command panes", () => {
       'const windowOptions = { "@wm_pane_cmd_web": "crash;" };',
       "const exitBuffer = `wm-exited:@0:${paneId}:web`;",
       'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'echo first-run; exit 3\'", options: { "@wm_pane_id": "web" }, windowOptions, exitBuffer });',
-      "await Bun.sleep(500);",
+      'await until(async () => (await gateway.readBuffer(exitBuffer)) !== null && !(await gateway.listPanes("panes:w"))?.some((pane) => pane.paneId === paneId));',
       'const exitedPane = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === paneId) ?? null;',
       "const saved = await gateway.readBuffer(exitBuffer);",
       'const command = await gateway.readWindowOption("panes:w", "@wm_pane_cmd_web");',
@@ -911,15 +914,15 @@ describe("BunTmuxGateway command panes", () => {
       "const other = await split();",
       "const otherBuffer = `wm-exited:@0:${other}:api`;",
       "await gateway.runPaneCommand(other, { cwd: projectRoot, command: \"sh -c 'echo first-run; sleep 30'\", options: {}, windowOptions: {}, exitBuffer: otherBuffer });",
-      "await Bun.sleep(300);",
+      'await until(async () => (await gateway.capturePane(other, 50)).includes("first-run"));',
       "await gateway.cancelExitCapture(other);",
       'const pid = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other)?.pid ?? 0;',
       'process.kill(-pid, "SIGKILL");',
-      "await Bun.sleep(500);",
+      'await until(async () => (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other)?.dead === true);',
       'const cancelled = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
       "const cancelledSaved = await gateway.readBuffer(otherBuffer);",
       'await gateway.runPaneCommand(other, { cwd: projectRoot, command: "sh -c \'echo second-run; sleep 30\'", options: { "@wm_pane_id": "api" }, windowOptions: {}, exitBuffer: otherBuffer });',
-      "await Bun.sleep(500);",
+      'await until(async () => (await gateway.capturePane(other, 50)).includes("second-run"));',
       'const restarted = (await gateway.listPanes("panes:w"))?.find((pane) => pane.paneId === other);',
       "const restartedOutput = await gateway.capturePane(other, 50);",
       'await gateway.cancelExitCapture("%999");',
@@ -952,9 +955,9 @@ describe("BunTmuxGateway command panes", () => {
         'await gateway.createWindow({ sessionName: "group", windowName: "w", cwd: projectRoot });',
         'const paneId = await gateway.splitIdlePane({ target: "group:w.0", split: "right", cwd: projectRoot });',
         'await gateway.runPaneCommand(paneId, { cwd: projectRoot, command: "sh -c \'sleep 1000 & sleep 1000\'", options: {}, windowOptions: {}, exitBuffer: "b" });',
-        "await Bun.sleep(500);",
         'const pane = (await gateway.listPanes("group:w"))?.find((candidate) => candidate.paneId === paneId);',
         'if (!pane) throw new Error("pane not found");',
+        "await until(async () => countGroup(pane.pid) >= 3);",
         "const before = countGroup(pane.pid);",
         "const stopped = await terminateProcessGroup(pane.pid);",
         "const after = countGroup(pane.pid);",

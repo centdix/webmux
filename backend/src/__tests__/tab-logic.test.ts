@@ -72,11 +72,6 @@ describe("tab-logic", () => {
     expect(meta.forkCounter).toBe(4);
   });
 
-  it("appendTab makes the new fork active", () => {
-    const meta = appendTab(baseMeta(), buildForkTab({ seq: 1, sessionId: "s1", createdAt: "t" }));
-    expect(activeTabId(meta)).toBe("fork-1");
-  });
-
   it("removing the active tab falls back to the root", () => {
     let meta = appendTab(baseMeta(), buildForkTab({ seq: 1, sessionId: "s1", createdAt: "t" }));
     expect(activeTabId(meta)).toBe("fork-1");

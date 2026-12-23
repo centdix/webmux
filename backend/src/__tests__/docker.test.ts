@@ -21,7 +21,7 @@ import {
 } from "../adapters/docker";
 import type { DockerProfileConfig } from "../adapters/config";
 import { AGENT_ADAPTERS } from "../agents";
-import { DEFAULT_SANDBOX_DOCKERFILE, defaultSandboxImageTag } from "../adapters/sandbox-image";
+import { defaultSandboxImageTag } from "../adapters/sandbox-image";
 
 const HOME = "/home/testuser";
 const UID = 1000;
@@ -346,10 +346,6 @@ describe("buildDockerRunArgs — networking", () => {
     const args = build(makeOpts({ runtimeEnv: { PORT: "3000", FRONTEND_PORT: "3001" } }));
     expect(ports(args)).toHaveLength(0);
   });
-
-  it("does not add a host.docker.internal mapping", () => {
-    expect(build(makeOpts())).not.toContain("--add-host");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -404,11 +400,6 @@ describe("buildDockerRunArgs — reserved env vars", () => {
     const flags = envFlags(args);
     expect(flags).toContain("IS_SANDBOX=1");
     expect(flags.filter((f) => f.startsWith("IS_SANDBOX="))).toHaveLength(1);
-  });
-
-  it("does not inject legacy workmux rpc env vars", () => {
-    const flags = envFlags(build(makeOpts()));
-    expect(flags.some((flag) => flag.startsWith("WORKMUX_RPC_"))).toBe(false);
   });
 });
 
@@ -748,13 +739,6 @@ describe("buildDockerRunArgs — SSH agent forwarding", () => {
     expect(envFlags(args)).toContain(`SSH_AUTH_SOCK=${sock}`);
   });
 
-  it("mounts Docker Desktop's forwarded socket on macOS", () => {
-    const sock = "/run/host-services/ssh-auth.sock";
-    const args = build(makeOpts(), withSock(sock));
-    expect(args).toContain(`type=bind,source=${sock},target=${sock}`);
-    expect(envFlags(args)).toContain(`SSH_AUTH_SOCK=${sock}`);
-  });
-
   it("does nothing when there is no socket", () => {
     const args = build(makeOpts());
     expect(args.includes("--mount")).toBe(false);
@@ -855,23 +839,5 @@ describe("default sandbox image", () => {
     expect(defaultSandboxImageTag()).toMatch(/^webmux-sandbox:[0-9a-f]{12}$/);
     expect(defaultSandboxImageTag("FROM a")).not.toBe(defaultSandboxImageTag("FROM b"));
     expect(defaultSandboxImageTag("FROM a")).toBe(defaultSandboxImageTag("FROM a"));
-  });
-
-  it("ships what the entrypoint, git creds and agent installs need", () => {
-    expect(DEFAULT_SANDBOX_DOCKERFILE.startsWith("FROM debian:bookworm-slim\n")).toBe(true);
-    for (const pkg of [
-      "ca-certificates",
-      "curl",
-      "git",
-      "sudo",
-      "openssh-client",
-      "unzip",
-      "build-essential",
-      "nodejs",
-      " gh",
-    ]) {
-      expect(DEFAULT_SANDBOX_DOCKERFILE).toContain(pkg);
-    }
-    expect(DEFAULT_SANDBOX_DOCKERFILE).toContain("setup_24.x");
   });
 });

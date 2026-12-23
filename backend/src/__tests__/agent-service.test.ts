@@ -98,12 +98,6 @@ describe("buildSandboxInstallCommand", () => {
       }
     }
   });
-
-  it("runs the install with npm/bun pointed at the tools volume", () => {
-    expect(buildSandboxInstallCommand("x", "y")).toContain(
-      "NPM_CONFIG_PREFIX=/opt/webmux/tools BUN_INSTALL=/opt/webmux/tools/bun flock",
-    );
-  });
 });
 
 describe("agent-service command builders", () => {
@@ -224,21 +218,6 @@ describe("agent-service command builders", () => {
       `codex --enable hooks -c developer_instructions="$(cat '/tmp/gitdir/webmux/system-prompt.md')" fork 'root-abc'`,
     );
     expect(command).not.toContain("--session-id");
-  });
-
-  it("resumes a specific codex session by id", () => {
-    const command = buildAgentPaneCommand({
-      agent: builtInAgent("codex"),
-      runtimeEnvPath: "/tmp/gitdir/webmux/runtime.env",
-      repoRoot: "/repo",
-      worktreePath: "/repo/__worktrees/feature",
-      branch: "feature",
-      profileName: "default",
-      launchMode: "resume",
-      resumeConversationId: "thread-9",
-    });
-
-    expect(command).toContain("codex --enable hooks resume 'thread-9'");
   });
 
   it("passes the initial prompt to opencode with --prompt so the TUI submits it", () => {

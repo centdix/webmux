@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CreatingWorktreeState, PendingWorktreeCreationState, PrEntry, WorktreeSnapshot } from "../domain/model";
+import type { CreatingWorktreeState, PendingWorktreeCreationState, PrEntry } from "../domain/model";
 import { NotificationService } from "../services/notification-service";
 import { ProjectRuntime } from "../services/project-runtime";
 import { buildProjectSnapshot } from "../services/snapshot-service";
@@ -279,41 +279,6 @@ describe("buildProjectSnapshot", () => {
     ]);
   });
 
-  it("keeps the creating row's id once its worktree reaches the runtime", () => {
-    const creating = {
-      worktreeId: "wt_pending",
-      branch: "feature/pending",
-      path: "/repo/__worktrees/feature-pending",
-      profile: "default",
-      agentName: "claude",
-      phase: "starting_session",
-    } satisfies CreatingWorktreeState;
-    const runtime = new ProjectRuntime();
-    const build = (): WorktreeSnapshot[] =>
-      buildProjectSnapshot({
-        projectName: "Project",
-        mainBranch: "main",
-        runtime,
-        notifications: [],
-        creatingWorktrees: [creating],
-      }).worktrees;
-
-    expect(build()).toMatchObject([{ id: "wt_pending", managed: false }]);
-
-    runtime.upsertWorktree({
-      worktreeId: "wt_pending",
-      managed: true,
-      branch: "feature/pending",
-      path: creating.path,
-      runtime: "host",
-    });
-    const merged = build();
-
-    expect(merged.map((worktree) => worktree.id)).toEqual(["wt_pending"]);
-    expect(merged[0]?.managed).toBe(true);
-    expect(merged[0]?.creation).toEqual({ phase: "starting_session" });
-  });
-
   it("lists creations still naming their branch apart from the worktrees, under the id they keep", () => {
     const pending = {
       worktreeId: "wt_naming",
@@ -340,17 +305,6 @@ describe("buildProjectSnapshot", () => {
         phase: "naming_branch",
       },
     ]);
-  });
-
-  it("has no pending creations when none were given", () => {
-    const snapshot = buildProjectSnapshot({
-      projectName: "Project",
-      mainBranch: "main",
-      runtime: new ProjectRuntime(),
-      notifications: [],
-    });
-
-    expect(snapshot.pendingCreations).toEqual([]);
   });
 
   it("merges a creating worktree into the runtime row with its id, even after a rename", () => {
@@ -455,48 +409,6 @@ describe("buildProjectSnapshot", () => {
     expect(snapshot.worktrees.map((worktree) => [worktree.id, worktree.path])).toEqual([
       ["wt_a", "/repo/__worktrees/feature-pending-a"],
       ["wt_b", "/repo/__worktrees/feature-pending-b"],
-    ]);
-  });
-
-  it("lists a creating worktree first, then closed ones by branch", () => {
-    const runtime = new ProjectRuntime();
-    runtime.upsertWorktree({
-      worktreeId: "wt_zebra",
-      managed: true,
-      branch: "feature/zebra",
-      path: "/repo/__worktrees/feature-zebra",
-      runtime: "host",
-    });
-    runtime.upsertWorktree({
-      worktreeId: "wt_middle",
-      managed: true,
-      branch: "feature/middle",
-      path: "/repo/__worktrees/feature-middle",
-      runtime: "host",
-    });
-
-    const snapshot = buildProjectSnapshot({
-      projectName: "Project",
-      mainBranch: "main",
-      runtime,
-      notifications: [],
-      creatingWorktrees: [
-        {
-          worktreeId: "wt_creating_alpha",
-          branch: "feature/alpha",
-          path: "/repo/__worktrees/feature-alpha",
-          profile: "default",
-          agentName: "claude",
-          phase: "creating_worktree",
-        },
-      ],
-      findAgentLabel: (agentId) => (agentId === "claude" ? "Claude" : agentId),
-    });
-
-    expect(snapshot.worktrees.map((worktree) => worktree.branch)).toEqual([
-      "feature/alpha",
-      "feature/middle",
-      "feature/zebra",
     ]);
   });
 

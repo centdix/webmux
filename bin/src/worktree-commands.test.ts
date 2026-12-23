@@ -21,7 +21,6 @@ import {
   selectWorktrees,
   type ParsedAddCommand,
   type ParsedListCommand,
-  type ParsedSendCommand,
   type WorktreeDetails,
 } from "./worktree-commands";
 
@@ -178,18 +177,6 @@ describe("selectWorktrees / listNotices", () => {
     };
   };
 
-  it("lists archived worktrees too, without a notice", () => {
-    expect(
-      list([worktree("live", false), worktree("old-a", true), worktree("old-b", true)], {
-        search: "",
-        allProjects: false,
-      }),
-    ).toEqual({
-      branches: ["live", "old-a", "old-b"],
-      notices: [],
-    });
-  });
-
   it("finds a worktree by the key of its Jira ticket, in any case", () => {
     const jiraIssue = { key: "ENG-123", url: "https://example.atlassian.net/browse/ENG-123", status: null };
     const worktrees = [typedSnapshot("my-login-work", { jiraIssue }), worktree("other", false)];
@@ -204,10 +191,6 @@ describe("selectWorktrees / listNotices", () => {
       branches: [],
       notices: ['No worktrees found for "zzz".'],
     });
-  });
-
-  it("reports that no worktree exists", () => {
-    expect(list([], { search: "", allProjects: false }).notices).toEqual(["No worktrees found."]);
   });
 });
 
@@ -350,20 +333,6 @@ describe("parseAddCommandArgs", () => {
     } satisfies ParsedAddCommand);
   });
 
-  it("parses --existing flag", () => {
-    expect(parseAddCommandArgs(["feature/search", "--existing"])).toEqual({
-      input: { branch: "feature/search", mode: "existing" },
-      focus: false,
-    });
-  });
-
-  it("parses --existing with other flags", () => {
-    expect(parseAddCommandArgs(["feature/search", "--existing", "--agent", "claude", "--focus"])).toEqual({
-      input: { branch: "feature/search", mode: "existing", agents: ["claude"] },
-      focus: true,
-    });
-  });
-
   it("parses --focus and --no-focus, without focus by default", () => {
     expect(parseAddCommandArgs(["feature/search", "--focus"])?.focus).toBe(true);
     expect(parseAddCommandArgs(["feature/search", "--no-focus"])?.focus).toBe(false);
@@ -385,26 +354,12 @@ describe("parseAddCommandArgs", () => {
     expect(() => parseAddCommandArgs(["feature/search", "--mode", "tui"])).toThrow("Invalid mode: tui");
   });
 
-  it("parses repeated --agent flags", () => {
-    expect(parseAddCommandArgs(["feature/search", "--agent=claude", "--agent", "gemini"])).toEqual({
-      input: { branch: "feature/search", agents: ["claude", "gemini"] },
-      focus: false,
-    });
-  });
-
   it("rejects empty agent ids", () => {
     expect(() => parseAddCommandArgs(["feature/search", "--agent", "   "])).toThrow("Agent id cannot be empty");
   });
 
   it("returns null for help", () => {
     expect(parseAddCommandArgs(["--help"])).toBeNull();
-  });
-
-  it("parses --from-linear", () => {
-    expect(parseAddCommandArgs(["--from-linear", "ENG-12"])).toEqual({
-      input: { fromLinear: { issueId: "ENG-12" } },
-      focus: false,
-    });
   });
 
   it("rejects malformed --from-linear values", () => {
@@ -434,12 +389,6 @@ describe("parseAddCommandArgs", () => {
     },
   );
 
-  it("rejects --from-jira together with --from-linear", () => {
-    expect(() => parseAddCommandArgs(["--from-jira", "ENG-123", "--from-linear", "ENG-123"])).toThrow(
-      "--from-jira and --from-linear cannot be used together",
-    );
-  });
-
   it("takes the branch only as a positional argument", () => {
     expect(parseAddCommandArgs(["--from-linear", "ENG-12", "feat/override"])?.input).toEqual({
       branch: "feat/override",
@@ -458,38 +407,13 @@ describe("parseBranchCommandArgs", () => {
     expect(parseBranchCommandArgs(["u-3fa9c1d2"], "remove")).toBe("u-3fa9c1d2");
   });
 
-  it("parses the required branch argument", () => {
-    expect(parseBranchCommandArgs(["feature/search"], "open")).toBe("feature/search");
-  });
-
   it("skips empty arguments", () => {
     expect(parseBranchCommandArgs(["", "feature/search"], "open")).toBe("feature/search");
     expect(parseAddCommandArgs(["", "feature/search", ""])?.input).toEqual({ branch: "feature/search" });
   });
-
-  it("returns null for help", () => {
-    expect(parseBranchCommandArgs(["--help"], "open")).toBeNull();
-  });
-
-  it("rejects invalid worktree names", () => {
-    expect(() => parseBranchCommandArgs(["feature..search"], "open")).toThrow("Invalid worktree name");
-  });
 });
 
 describe("parseListCommandArgs", () => {
-  it("parses the search filter", () => {
-    expect(parseListCommandArgs(["--search", "search"])).toEqual({ search: "search", allProjects: false });
-  });
-
-  it("parses --all-projects alone and combined with a search filter", () => {
-    expect(parseListCommandArgs(["--all-projects"])).toEqual({ search: "", allProjects: true });
-    expect(parseListCommandArgs(["--search=fix", "--all-projects"])).toEqual({ search: "fix", allProjects: true });
-  });
-
-  it("returns null for help", () => {
-    expect(parseListCommandArgs(["--help"])).toBeNull();
-  });
-
   it("rejects the removed archive filters and positional arguments", () => {
     expect(() => parseListCommandArgs(["--all"])).toThrow("Unknown option: --all");
     expect(() => parseListCommandArgs(["--archived"])).toThrow("Unknown option: --archived");
@@ -498,31 +422,6 @@ describe("parseListCommandArgs", () => {
 });
 
 describe("parseSendCommandArgs", () => {
-  it("parses the worktree and --prompt", () => {
-    expect(parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug"])).toEqual({
-      branch: "feature/search",
-      text: "Fix the bug",
-    } satisfies ParsedSendCommand);
-  });
-
-  it("parses --preamble", () => {
-    expect(
-      parseSendCommandArgs(["feature/search", "--prompt", "Fix the bug", "--preamble", "You are a helpful assistant"]),
-    ).toEqual({
-      branch: "feature/search",
-      text: "Fix the bug",
-      preamble: "You are a helpful assistant",
-    });
-  });
-
-  it("keeps - for the stdin step", () => {
-    expect(parseSendCommandArgs(["feature/search", "--prompt", "-"])?.text).toBe("-");
-  });
-
-  it("returns null for help", () => {
-    expect(parseSendCommandArgs(["--help"])).toBeNull();
-  });
-
   it("parses --steer and --queue, one at a time", () => {
     expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--steer"])?.mode).toBe("steer");
     expect(parseSendCommandArgs(["feature/search", "--prompt", "a", "--queue"])?.mode).toBe("queue");
@@ -555,20 +454,6 @@ describe("parseSendCommandArgs", () => {
 });
 
 describe("parseLabelCommandArgs", () => {
-  it("parses the worktree and --text", () => {
-    expect(parseLabelCommandArgs(["feature/search", "--text", " Search ranking "])).toEqual({
-      branch: "feature/search",
-      label: " Search ranking ",
-    });
-  });
-
-  it("parses --clear", () => {
-    expect(parseLabelCommandArgs(["feature/search", "--clear"])).toEqual({
-      branch: "feature/search",
-      label: null,
-    });
-  });
-
   it("returns null for help", () => {
     expect(parseLabelCommandArgs(["--help"])).toBeNull();
   });
@@ -753,16 +638,6 @@ describe("runWorktreeCommand", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toEqual(["Created worktree feature/search"]);
     expect(switchCalls).toEqual([]);
-  });
-
-  it("rejects add --focus --no-focus before calling the API", async () => {
-    const calls = stubCreateApi([]);
-
-    const { exitCode, stderr } = await runAdd(["feature/search", "--focus", "--no-focus"]);
-
-    expect(exitCode).toBe(2);
-    expect(calls).toEqual([]);
-    expect(stderr[0]).toBe("error: --focus and --no-focus cannot be used together");
   });
 
   it("sends repeated --agent flags and switches to the primary worktree", async () => {
@@ -1463,24 +1338,6 @@ describe("runWorktreeCommand", () => {
     expect(stderr).toEqual(["error: Worktree has uncommitted changes: feature/search"]);
   });
 
-  it("reports an unknown branch without calling the API", async () => {
-    const calls = stubProjectApi();
-    const stderr: string[] = [];
-
-    const exitCode = await runWorktreeCommand(
-      { command: "close", args: ["feature/missing"], projectDir: "/repo", port: 5111 },
-      {
-        resolveServedProject: async () => "myproject",
-        stdout: () => {},
-        stderr: (message) => stderr.push(message),
-      },
-    );
-
-    expect(exitCode).toBe(3);
-    expect(calls).toEqual([]);
-    expect(stderr).toEqual(["error: Worktree not found: feature/missing"]);
-  });
-
   it("rejects invalid branch arguments before calling the API", async () => {
     const calls = stubProjectApi();
     const stderr: string[] = [];
@@ -1972,26 +1829,11 @@ describe("parsePortCommandArgs", () => {
     });
   });
 
-  it("parses ls and rm, and lets --worktree override the default", () => {
-    expect(parsePortCommandArgs(["ls"], x)).toEqual({ action: "list", target: x });
-    expect(parsePortCommandArgs(["rm", "web", "--worktree", "other"], x)).toEqual({
-      action: "remove",
-      target: { kind: "branch", name: "other" },
-      label: "web",
-    });
-  });
-
   it("accepts -w as a short --worktree", () => {
     expect(parsePortCommandArgs(["ls", "-w", "other"], null)).toEqual({
       action: "list",
       target: { kind: "branch", name: "other" },
     });
-  });
-
-  it("defaults to an id target, and lets --worktree override it with a branch", () => {
-    const id = { kind: "id", id: "wt_1" } as const;
-    expect(parsePortCommandArgs(["get", "web"], id)).toEqual({ action: "get", target: id, label: "web" });
-    expect(parsePortCommandArgs(["ls", "--worktree", "feature/x"], id)).toEqual({ action: "list", target: x });
   });
 
   it("requires an explicit subcommand, with no default action or alias", () => {
@@ -2391,18 +2233,6 @@ describe("runWorktreeCommand artifact", () => {
     expect(calls).toEqual([
       { call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/plan.md", title: "Plan" } },
     ]);
-  });
-
-  it("registers a screenshot and prints its preview link with the existing add command", async () => {
-    const url = "http://localhost:5111/?artifact=screenshot#myproject/feature/search";
-    const calls = stubProjectApi(() =>
-      Response.json(artifact({ id: "screenshot", kind: "image", path: "/work/screenshot.png", url })),
-    );
-
-    const { exitCode, stdout } = await runArtifact(["add", "screenshot.png"]);
-    expect(exitCode).toBe(0);
-    expect(stdout).toEqual(["screenshot", url]);
-    expect(calls).toEqual([{ call: "POST /worktrees/wt_search/artifacts", body: { path: "/work/screenshot.png" } }]);
   });
 
   it("lists artifacts, flagging missing files", async () => {

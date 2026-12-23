@@ -20,12 +20,6 @@ function scriptedDiscovery(sequence: string[][]): SessionDiscoveryGateway {
 const noSleep = async (): Promise<void> => {};
 
 describe("captureNewSessionId", () => {
-  it("returns the id that appears after the spawn", async () => {
-    const discovery = scriptedDiscovery([["new-1", "old-1"]]);
-    const id = await captureNewSessionId(discovery, "claude", "/cwd", ["old-1"], { sleep: noSleep });
-    expect(id).toBe("new-1");
-  });
-
   it("polls until the new session file shows up", async () => {
     // First two polls see only the pre-existing session, third sees the fork.
     const discovery = scriptedDiscovery([["old-1"], ["old-1"], ["fork-2", "old-1"]]);

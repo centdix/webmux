@@ -568,7 +568,7 @@ describe("chat-mode worktree panes on a real tmux server", () => {
         "  runtimeEnvPath: async (path: string) => `${path}/runtime.env`,",
         "  findContainer: async () => null,",
         "  terminateProcessGroup: (pgid: number) => terminateProcessGroup(pgid, { graceMs: 1000 }),",
-        "  sleep: (ms: number) => Bun.sleep(ms),",
+        "  sleep: () => Bun.sleep(50),",
         "};",
         'const worktree = { worktreeId: "wt-feature", branch: "feature", path: worktreePath, sessionName: "svc", windowName: "wm-feature", windowTarget: "svc:=wm-feature", runtime: "host" as const, profilePaneIds: ["agent"], agentPaneId: null };',
         "const before = await panes.listWorktreePanes(deps, worktree);",

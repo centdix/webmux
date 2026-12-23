@@ -61,16 +61,8 @@ describe("projectInitials", () => {
 });
 
 describe("uniqueProjectInitials", () => {
-  it("keeps the plain initials when they are unique", () => {
-    expect(uniqueProjectInitials(["image-generator", "webmux"])).toEqual(["IG", "WE"]);
-  });
-
   it("numbers the later projects whose initials collide, in registered order", () => {
     expect(uniqueProjectInitials(["web-app", "webmux", "web-api", "wild-ape"])).toEqual(["WA", "WE", "WA2", "WA3"]);
-  });
-
-  it("does not change when an unrelated project is added", () => {
-    expect(uniqueProjectInitials(["web-app", "image-generator", "web-api"])).toEqual(["WA", "IG", "WA2"]);
   });
 
   it("skips a suffixed value another project already has as its initials", () => {

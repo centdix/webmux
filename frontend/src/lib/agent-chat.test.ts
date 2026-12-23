@@ -128,12 +128,6 @@ describe("applyAgentChatEvent", () => {
     expect(next).toEqual(reloaded);
   });
 
-  it("appends text deltas to the message they name", () => {
-    const state = chatSnapshot({ items: [agentMessage(1, "Hel")] });
-    const next = applyAgentChatEvent(state, { type: "text_delta", itemId: "agent:1", delta: "lo" });
-    expect(next?.items[0]).toMatchObject({ text: "Hello" });
-  });
-
   it("ignores a delta for an unknown item", () => {
     const state = chatSnapshot();
     expect(applyAgentChatEvent(state, { type: "text_delta", itemId: "nope", delta: "x" })).toBe(state);

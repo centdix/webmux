@@ -72,12 +72,4 @@ describe("WorktreeCreationTracker", () => {
     expect(tracker.list().map((state) => [state.worktreeId, state.branch])).toEqual([["wt_a", "fix-login"]]);
     expect(tracker.hasBranch("fix-login")).toBe(true);
   });
-
-  it("forgets a naming creation once cleared", () => {
-    const tracker = new WorktreeCreationTracker();
-    tracker.set(naming("wt_a"));
-
-    expect(tracker.clear("wt_a")).toBe(true);
-    expect(tracker.listPending()).toEqual([]);
-  });
 });

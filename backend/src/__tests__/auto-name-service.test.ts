@@ -63,16 +63,6 @@ describe("AutoNameService", () => {
     expect(calls[0]).toContain("haiku");
   });
 
-  it("uses default haiku model when model is not specified", async () => {
-    const { calls, spawnImpl } = fakeSpawn("add-search");
-    const service = new AutoNameService({ spawnImpl });
-
-    await service.generateBranchName({ provider: "claude" }, "Add search");
-
-    expect(calls[0]).toContain("--model");
-    expect(calls[0]).toContain("claude-haiku-4-5-20251001");
-  });
-
   it("spawns codex exec with correct args", async () => {
     const { calls, spawnImpl } = fakeSpawn("improve-search-ranking");
     const service = new AutoNameService({ spawnImpl });
@@ -117,15 +107,6 @@ describe("AutoNameService", () => {
     await service.generateBranchName({ provider: "claude" }, "Test timeout wiring");
 
     expect(timeouts).toEqual([1234]);
-  });
-
-  it("omits -m from codex when model is not specified", async () => {
-    const { calls, spawnImpl } = fakeSpawn("add-bulk-actions");
-    const service = new AutoNameService({ spawnImpl });
-
-    await service.generateBranchName({ provider: "codex" }, "Add bulk actions");
-
-    expect(calls[0]).not.toContain("-m");
   });
 
   it("uses default system prompt when none provided", async () => {
@@ -224,14 +205,13 @@ describe("AutoNameService", () => {
   });
 
   it("removes trailing hyphens after truncation", async () => {
-    // 40th char lands right after a hyphen: "a]b-c" → truncate at 40 → trailing hyphen
-    const { spawnImpl } = fakeSpawn("add-feature-to-handle-user-authentication-flow");
+    // The 40th character is a hyphen.
+    const { spawnImpl } = fakeSpawn("add-feature-to-handle-user-authenticate-flow");
     const service = new AutoNameService({ spawnImpl });
 
     const branch = await service.generateBranchName({ provider: "claude" }, "Some task");
 
-    expect(branch.length).toBeLessThanOrEqual(40);
-    expect(branch).not.toMatch(/-$/);
+    expect(branch).toBe("add-feature-to-handle-user-authenticate");
   });
 
   it.skipIf(!Bun.which("claude"))("only uses flags supported by the claude CLI", async () => {

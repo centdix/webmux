@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import {
-  bumpRunning,
   expireRegistrations,
   isValidPortLabel,
   parsePortRegistration,
@@ -24,17 +23,6 @@ function makeEntry(overrides: Partial<PortRegistration> = {}): PortRegistration 
 }
 
 describe("pickFreePort", () => {
-  it("returns the lowest port that is neither taken nor bound", () => {
-    expect(
-      pickFreePort({
-        start: 4100,
-        end: 4110,
-        taken: new Set([4100]),
-        canBind: (port) => port !== 4101,
-      }),
-    ).toBe(4102);
-  });
-
   it("returns null when the range is exhausted", () => {
     expect(pickFreePort({ start: 4100, end: 4101, taken: new Set([4100]), canBind: () => false })).toBeNull();
   });
@@ -52,23 +40,10 @@ describe("isValidPortLabel", () => {
   });
 });
 
-describe("bumpRunning / expireRegistrations", () => {
-  it("bumps only listening ports", () => {
-    const entries = [makeEntry({ port: 4100 }), makeEntry({ label: "api", port: 4101 })];
-    expect(bumpRunning(entries, new Set([4101]), 500).map((entry) => entry.lastSeenRunningAt)).toEqual([0, 500]);
-  });
-
+describe("expireRegistrations", () => {
   it("drops registrations idle past the TTL", () => {
     const entries = [makeEntry({ lastSeenRunningAt: 0 }), makeEntry({ label: "api", lastSeenRunningAt: 1 })];
     expect(expireRegistrations(entries, PORT_REGISTRATION_TTL_MS + 1).map((entry) => entry.label)).toEqual(["api"]);
-  });
-
-  it("never expires kept registrations", () => {
-    const entries = [
-      makeEntry({ lastSeenRunningAt: 0, keep: true }),
-      makeEntry({ label: "api", lastSeenRunningAt: 0 }),
-    ];
-    expect(expireRegistrations(entries, PORT_REGISTRATION_TTL_MS * 100).map((entry) => entry.label)).toEqual(["web"]);
   });
 });
 

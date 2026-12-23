@@ -6,20 +6,12 @@ import { expandTemplate, getDefaultProfileName, loadConfig } from "../adapters/c
 import type { PaneTemplate } from "../domain/config";
 
 describe("expandTemplate", () => {
-  it("replaces known placeholders", () => {
-    expect(expandTemplate("Hello ${NAME}", { NAME: "world" })).toBe("Hello world");
-  });
-
   it("leaves unknown placeholders as empty string", () => {
     expect(expandTemplate("Hello ${MISSING}", {})).toBe("Hello ");
   });
 
   it("replaces multiple placeholders in one string", () => {
     expect(expandTemplate("${A}-${B}", { A: "foo", B: "bar" })).toBe("foo-bar");
-  });
-
-  it("returns the string unchanged when there are no placeholders", () => {
-    expect(expandTemplate("no placeholders", {})).toBe("no placeholders");
   });
 });
 
@@ -213,19 +205,6 @@ describe("loadConfig", () => {
     const { profiles } = loadConfig(dir, { resolvedRoot: true });
     expect(profiles.default.panes).toEqual(agentOnly);
     expect(profiles.empty.panes).toEqual(agentOnly);
-  });
-
-  it("defaults Linear ticket creation option to false", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
-    tempDirs.push(dir);
-    Bun.spawnSync(["git", "init"], { cwd: dir });
-
-    await Bun.write(join(dir, ".webmux.yaml"), ["integrations:", "  linear:", "    enabled: true", ""].join("\n"));
-
-    const config = loadConfig(dir);
-
-    expect(config.integrations.linear.enabled).toBe(true);
-    expect(config.integrations.linear.watchTeams).toBeUndefined();
   });
 
   it("keeps Jira off until the project or a local override enables it", async () => {

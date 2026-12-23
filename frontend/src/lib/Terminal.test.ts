@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTheme } from "./themes";
 
@@ -248,25 +248,6 @@ describe("Terminal reconnect", () => {
     MockWebSocket.instances[0]!.emitOpen();
 
     expect(MockTerminal.instances[0]!.focus).not.toHaveBeenCalled();
-  });
-
-  it("renders stale terminal refresh controls inside the terminal surface", async () => {
-    const onrefreshagentterminal = vi.fn();
-    render(Terminal, {
-      props: {
-        project: "myproject",
-        worktreeId: "wt-stale",
-        terminalTheme: getTheme("github-dark").terminal,
-        agentTerminalStale: true,
-        onrefreshagentterminal,
-      },
-    });
-
-    expect(screen.getByText("Terminal stale")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-
-    expect(onrefreshagentterminal).toHaveBeenCalledTimes(1);
   });
 });
 

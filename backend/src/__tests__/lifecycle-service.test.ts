@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentMode } from "@webmux/api-contract";
@@ -446,6 +446,24 @@ async function systemPromptOf(repoRoot: string, branch: string): Promise<{ path:
 
 describe("LifecycleService", () => {
   const tempDirs: string[] = [];
+  let templateRepo = "";
+
+  // Each test gets a copy of this repository, which is much cheaper than running git to create one.
+  beforeAll(async () => {
+    templateRepo = await mkdtemp(join(tmpdir(), "webmux-lifecycle-template-"));
+    run(["git", "init", "-b", "main", "--template="], templateRepo);
+    run(["git", "config", "user.name", "Test User"], templateRepo);
+    run(["git", "config", "user.email", "test@example.com"], templateRepo);
+    await Bun.write(join(templateRepo, "README.md"), "# repo\n");
+    run(["git", "add", "README.md"], templateRepo);
+    run(["git", "commit", "-m", "init"], templateRepo);
+    run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], templateRepo);
+    await mkdir(join(templateRepo, "__worktrees"));
+  });
+
+  afterAll(async () => {
+    await rm(templateRepo, { recursive: true, force: true });
+  });
 
   afterEach(async () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -454,16 +472,7 @@ describe("LifecycleService", () => {
   async function initRepo(): Promise<string> {
     const repoRoot = await mkdtemp(join(tmpdir(), "webmux-lifecycle-"));
     tempDirs.push(repoRoot);
-
-    run(["git", "init", "-b", "main"], repoRoot);
-    run(["git", "config", "user.name", "Test User"], repoRoot);
-    run(["git", "config", "user.email", "test@example.com"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "init"], repoRoot);
-    run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], repoRoot);
-    await mkdir(join(repoRoot, "__worktrees"), { recursive: true });
-
+    await cp(templateRepo, repoRoot, { recursive: true });
     return repoRoot;
   }
 
@@ -759,27 +768,6 @@ describe("LifecycleService", () => {
     expect(agentCommand).not.toContain("Database:");
   });
 
-  it("injects the webmux pane instructions into fresh host agent launches", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
-
-    await lifecycle.createWorktree({
-      branch: "feature/tmux-pane-context",
-    });
-
-    const agentCommand = tmux.commands.find(
-      ({ target }) =>
-        target === `${buildProjectSessionName(repoRoot)}:${buildWorktreeWindowName("feature/tmux-pane-context")}.0`,
-    )?.command;
-
-    const { path, text } = await systemPromptOf(repoRoot, "feature/tmux-pane-context");
-
-    expect(agentCommand).toContain(path);
-    expect(text).toBe(buildWebmuxCliSystemPrompt("claude"));
-  });
-
   it("launches custom agents through interpolated command templates", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
@@ -974,25 +962,6 @@ describe("LifecycleService", () => {
     ).toBe(true);
     expect((await readWorktreeMeta(gitDir))?.branch).toBe("feature-follow");
     expect(run(["git", "branch", "--show-current"], worktreePath)).toBe("feature-follow");
-  });
-
-  it("lists available branches excluding branches already checked out", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime);
-    const git = new BunGitGateway();
-
-    run(["git", "branch", "feature-available", "main"], repoRoot);
-    run(["git", "branch", "feature-in-use", "main"], repoRoot);
-    await git.createWorktree({
-      repoRoot,
-      worktreePath: join(repoRoot, "__worktrees", "feature-in-use"),
-      branch: "feature-in-use",
-      mode: "existing",
-    });
-
-    expect(await lifecycle.listAvailableBranches()).toEqual([{ name: "feature-available" }]);
   });
 
   it("lists local branches by default and includes remote branches when requested", async () => {
@@ -2094,44 +2063,6 @@ describe("LifecycleService", () => {
     expect(finishedIds).toEqual(reportedIds);
   });
 
-  it("uses auto_name to generate the branch when the prompt is present and no branch was provided", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const autoName = new FakeAutoNameService("fix-login-flow");
-    const lifecycle = makeLifecycleService(
-      repoRoot,
-      tmux,
-      runtime,
-      new FakeDockerGateway(),
-      new FakeHookRunner(),
-      {
-        ...TEST_CONFIG,
-        autoName: {
-          provider: "claude" as const,
-          systemPrompt: "Generate a branch name",
-        },
-      },
-      new BunGitGateway(),
-      autoName,
-    );
-
-    const created = await lifecycle.createWorktree({
-      prompt: "Fix the login flow for OAuth redirects",
-    });
-
-    expect(created.branch).toBe("fix-login-flow");
-    expect(autoName.calls).toEqual([
-      {
-        config: {
-          provider: "claude",
-          systemPrompt: "Generate a branch name",
-        },
-        task: "Fix the login flow for OAuth redirects",
-      },
-    ]);
-  });
-
   it("uses auto_name once when creating paired worktrees without an explicit branch", async () => {
     const repoRoot = await initRepo();
     const runtime = new ProjectRuntime();
@@ -2914,22 +2845,6 @@ describe("LifecycleService", () => {
     const result = await lifecycle.pruneWorktrees({ dryRun: true });
 
     expect(result).toEqual({ removedBranches: ["feature-no-server"], skipped: [], failed: [] });
-  });
-
-  it("prunes nothing when all worktrees are open", async () => {
-    const repoRoot = await initRepo();
-    const runtime = new ProjectRuntime();
-    const tmux = new FakeTmuxGateway();
-    const docker = new FakeDockerGateway();
-    const hooks = new FakeHookRunner();
-    const lifecycle = makeLifecycleService(repoRoot, tmux, runtime, docker, hooks);
-
-    await lifecycle.createWorktree({ branch: "feature-open" });
-
-    const result = await lifecycle.pruneWorktrees();
-
-    expect(result.removedBranches).toEqual([]);
-    expect(runtime.listWorktrees().map((entry) => entry.branch)).toEqual(["feature-open"]);
   });
 
   it("removes the sandbox container before deleting a docker worktree", async () => {

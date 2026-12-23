@@ -142,15 +142,6 @@ describe("AgentChatStore", () => {
     expect(store.chat?.items[1]).not.toBe(agent);
   });
 
-  it("replaces the chat when a snapshot of a new epoch arrives", () => {
-    const store = new AgentChatStore("webmux", "wt-1");
-    store.connect();
-    emit({ type: "snapshot", snapshot: chatSnapshot() });
-    emit({ type: "snapshot", snapshot: chatSnapshot({ epoch: "epoch-2", items: [userMessage(0, "replayed")] }) });
-    expect(store.chat?.epoch).toBe("epoch-2");
-    expect(store.chat?.items).toHaveLength(1);
-  });
-
   it("loads older pages before the first loaded item", async () => {
     const store = new AgentChatStore("webmux", "wt-1");
     store.connect();

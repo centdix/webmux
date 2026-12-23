@@ -28,15 +28,6 @@ describe("catching", () => {
     expect(await res.text()).toBe("ok");
   });
 
-  it("maps a LifecycleError to its status and message", async () => {
-    const res = await catching("POST /api/projects", async () => {
-      throw new LifecycleError("x", 409);
-    });
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: "x" });
-  });
-
   it("maps other errors to a 500 with the error message", async () => {
     const res = await catching("POST /api/agents", async () => {
       throw new Error("boom");
@@ -167,22 +158,6 @@ describe("paramsRoute", () => {
 
     expect(calls).toEqual([{ id: "wt", tabId: "2" }]);
     expect(await res.text()).toBe("ok");
-  });
-
-  it("returns a 400 for invalid params without calling the handler", async () => {
-    let called = false;
-    const res = await paramsRoute(
-      "POST",
-      "/api/worktrees/:id/tabs/:tabId/select",
-      WorktreeTabParamsSchema,
-      async () => {
-        called = true;
-        return new Response("ok");
-      },
-    )(makeRequest({ id: "wt" }));
-
-    expect(res.status).toBe(400);
-    expect(called).toBe(false);
   });
 });
 

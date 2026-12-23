@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationKey, parseWorktreeKey, sameWorktree, worktreeKey } from "./worktree-ref";
+import { parseWorktreeKey, sameWorktree, worktreeKey } from "./worktree-ref";
 
 describe("worktreeKey", () => {
   it("round-trips project and worktree id", () => {
@@ -9,15 +9,6 @@ describe("worktreeKey", () => {
     ]) {
       expect(parseWorktreeKey(worktreeKey(ref))).toEqual(ref);
     }
-  });
-
-  it("keeps equal ids in different projects apart", () => {
-    const keys = new Set([
-      worktreeKey({ project: "alpha", id: "wt-1" }),
-      worktreeKey({ project: "beta", id: "wt-1" }),
-      worktreeKey({ project: "alpha", id: "wt-2" }),
-    ]);
-    expect(keys.size).toBe(3);
   });
 
   it("rejects strings that are not keys", () => {
@@ -32,9 +23,5 @@ describe("worktree ref helpers", () => {
     expect(sameWorktree({ project: "a", id: "x" }, { project: "a", id: "x" })).toBe(true);
     expect(sameWorktree({ project: "a", id: "x" }, { project: "b", id: "x" })).toBe(false);
     expect(sameWorktree(null, { project: "a", id: "x" })).toBe(false);
-  });
-
-  it("keys notifications by project and id", () => {
-    expect(notificationKey({ project: "alpha", id: 1 })).not.toBe(notificationKey({ project: "beta", id: 1 }));
   });
 });

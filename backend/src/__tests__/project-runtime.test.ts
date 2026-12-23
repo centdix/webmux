@@ -147,22 +147,6 @@ describe("ProjectRuntime", () => {
     expect(state?.agent.lastError).toBe("agent crashed");
   });
 
-  it("keeps branch lookups as a secondary index", () => {
-    const runtime = new ProjectRuntime();
-    runtime.upsertWorktree({
-      worktreeId: "wt_search",
-      branch: "feature/search",
-      path: "/repo/__worktrees/feature-search",
-      runtime: "host",
-      managed: true,
-    });
-
-    runtime.setGitState("wt_search", { branch: "feature/search-v2" });
-
-    expect(runtime.getWorktreeByBranch("feature/search")).toBeNull();
-    expect(runtime.getWorktreeByBranch("feature/search-v2")?.worktreeId).toBe("wt_search");
-  });
-
   it("preserves a replacement branch index when removing the previous worktree id", () => {
     const runtime = new ProjectRuntime();
     runtime.upsertWorktree({

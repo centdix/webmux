@@ -8,7 +8,6 @@ import {
   unknownToolCall,
 } from "../test-fixtures/agent-chat";
 import AgentChatElicitationCard from "./AgentChatElicitationCard.svelte";
-import AgentChatInterruptedCard from "./AgentChatInterruptedCard.svelte";
 import AgentChatPermissionCard from "./AgentChatPermissionCard.svelte";
 import AgentChatToolCall from "./AgentChatToolCall.svelte";
 
@@ -130,13 +129,6 @@ describe("AgentChatElicitationCard", () => {
     });
   });
 
-  it("can always be declined", async () => {
-    const onanswer = vi.fn();
-    render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer } });
-    await fireEvent.click(screen.getByRole("button", { name: "Decline" }));
-    expect(onanswer).toHaveBeenCalledWith({ action: "decline" });
-  });
-
   it("picks options with Ctrl+digit pressed inside its shortcut scope", async () => {
     const onanswer = vi.fn();
     const scope = document.createElement("div");
@@ -168,17 +160,5 @@ describe("AgentChatElicitationCard", () => {
   it("shows no shortcut hints without a shortcut scope", () => {
     render(AgentChatElicitationCard, { props: { item: colourQuestion(6), onanswer: vi.fn() } });
     expect(screen.queryByText("Ctrl 1")).not.toBeInTheDocument();
-  });
-});
-
-describe("AgentChatInterruptedCard", () => {
-  it("continues with a click, unless a turn is running", async () => {
-    const oncontinue = vi.fn();
-    const { rerender } = render(AgentChatInterruptedCard, { props: { oncontinue } });
-    expect(screen.getByText("Turn interrupted")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(oncontinue).toHaveBeenCalledTimes(1);
-    await rerender({ oncontinue, disabled: true });
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 });

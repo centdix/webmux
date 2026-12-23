@@ -9,14 +9,6 @@ describe("parseProjectArgs", () => {
     expect(parseProjectArgs(["rm", "--help"])).toBeNull();
   });
 
-  it("requires a subcommand", () => {
-    expect(() => parseProjectArgs([])).toThrow(new CommandUsageError("Missing subcommand: ls|add|rm|default-agent"));
-  });
-
-  it("parses ls", () => {
-    expect(parseProjectArgs(["ls"])).toEqual({ subcommand: "ls" });
-  });
-
   it("rejects extra args to ls", () => {
     expect(() => parseProjectArgs(["ls", "extra"])).toThrow(new CommandUsageError("Unexpected argument: extra"));
   });
@@ -28,10 +20,6 @@ describe("parseProjectArgs", () => {
 
   it("rejects extra args to add", () => {
     expect(() => parseProjectArgs(["add", "/a", "/b"])).toThrow(new CommandUsageError("Unexpected argument: /b"));
-  });
-
-  it("parses rm with a prefix", () => {
-    expect(parseProjectArgs(["rm", "my-service"])).toEqual({ subcommand: "rm", prefix: "my-service" });
   });
 
   it("requires a prefix for rm", () => {

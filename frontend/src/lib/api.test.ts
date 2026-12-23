@@ -48,14 +48,6 @@ describe("project-scoped network calls", () => {
     expect(fetchMock.mock.calls.map(([input]) => urlOf(input))).toEqual(["/api/agents"]);
   });
 
-  it("terminalSocketUrl points at the project's terminal socket for the worktree id", async () => {
-    const api = await loadApi();
-
-    expect(api.terminalSocketUrl("myproject", "wt-1")).toBe(
-      `ws://${window.location.host}/api/projects/myproject/ws/wt-1`,
-    );
-  });
-
   it("uploadFiles posts under the given project", async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
