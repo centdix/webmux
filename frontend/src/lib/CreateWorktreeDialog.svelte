@@ -9,10 +9,14 @@
     WorktreeCreateMode,
   } from "./types";
   import BaseDialog from "./BaseDialog.svelte";
-  import BranchSelector from "./BranchSelector.svelte";
+  import BranchMenu from "./BranchMenu.svelte";
   import Btn from "./Btn.svelte";
+  import ChipButton from "./ChipButton.svelte";
+  import ContextMenu from "./ContextMenu.svelte";
+  import MenuChoice from "./MenuChoice.svelte";
+  import MenuItem from "./MenuItem.svelte";
   import StartupEnvFields from "./StartupEnvFields.svelte";
-  import Toggle from "./Toggle.svelte";
+  import { agentBranches, creationSummary, joinNames } from "./create-worktree";
 
   let {
     profiles = [],
@@ -21,13 +25,13 @@
     defaultAgentId,
     autoNameEnabled = false,
     issue = null,
-    projectName = "",
     availableBranches = [],
     availableBranchesLoading = false,
     availableBranchesError = null,
     baseBranches = [],
     baseBranchesLoading = false,
     baseBranchesError = null,
+    mainBranch,
     lockedBaseBranch = null,
     includeRemoteBranches = $bindable(false),
     startupEnvs = {},
@@ -41,14 +45,14 @@
     autoNameEnabled?: boolean;
     /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
     issue?: TrackerIssue | null;
-    /** The project the work starts in, whichever one the dashboard shows. */
-    projectName?: string;
     availableBranches?: AvailableBranch[];
     availableBranchesLoading?: boolean;
     availableBranchesError?: string | null;
     baseBranches?: AvailableBranch[];
     baseBranchesLoading?: boolean;
     baseBranchesError?: string | null;
+    /** What a new branch starts from unless another base is picked. */
+    mainBranch: string;
     lockedBaseBranch?: string | null;
     includeRemoteBranches: boolean;
     startupEnvs?: Record<string, string | boolean>;
@@ -76,7 +80,10 @@
     node.focus();
   }
 
-  let availableAgentOptions = $derived(agents);
+  type MenuId = "agent" | "profile" | "env" | "base" | "branch";
+
+  const MENU_GAP_PX = 6;
+
   let fallbackProfile = $derived(defaultProfileName || profiles[0]?.name || "default");
   let mode = $state<WorktreeCreateMode>("new");
   let newBranchName = $state("");
@@ -84,7 +91,6 @@
   let selectedExistingBranch = $state("");
   // svelte-ignore state_referenced_locally
   let selectedBaseBranch = $state(lockedBaseBranch ?? "");
-  let multiAgentMode = $state(false);
   let chosenAgentIds = $state<AgentId[]>([]);
   let validChosenAgentIds = $derived(chosenAgentIds.filter((id) => agents.some((agent) => agent.id === id)));
   let selectedAgentIds = $derived(validChosenAgentIds.length > 0 ? validChosenAgentIds : [defaultAgentId]);
@@ -93,15 +99,27 @@
   let setAgentAsDefault = $state(false);
   // svelte-ignore state_referenced_locally
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
+  let menu = $state<{ id: MenuId; x: number; y: number; trigger: HTMLElement } | null>(null);
 
-  let selectedAgents = $derived(availableAgentOptions.filter((agent) => selectedAgentIds.includes(agent.id)));
-  let creatingMultipleAgents = $derived(multiAgentMode && selectedAgentIds.length > 1);
-  let branchPreview = $derived(
-    mode === "new" && creatingMultipleAgents && newBranchName.trim().length > 0
-      ? selectedAgentIds.map((agentId) => `${agentId}-${newBranchName.trim()}`)
-      : [],
+  let creatingMultipleAgents = $derived(selectedAgentIds.length > 1);
+  let agentLabels = $derived(selectedAgentIds.map(agentLabel));
+  let baseBranch = $derived(selectedBaseBranch || mainBranch);
+  let baseBranchChoices = $derived([
+    { name: mainBranch },
+    ...baseBranches.filter((branch) => branch.name !== mainBranch),
+  ]);
+  /** Empty while the server is left to generate a name. */
+  let branchName = $derived(mode === "existing" ? selectedExistingBranch : newBranchName || issue?.branchName || "");
+  /** Untouched issue defaults: the server picks the linked PR's branch (existing) or the issue's branch (new). */
+  let serverResolvesTarget = $derived(
+    issue !== null && mode === "new" && !newBranchName && !selectedBaseBranch && !creatingMultipleAgents,
   );
-  let canSubmit = $derived(agents.length > 0 && (mode === "new" || selectedExistingBranch.length > 0));
+  let changedEnvCount = $derived(Object.keys(startupEnvs).filter((key) => envValues[key] !== startupEnvs[key]).length);
+  let canSetDefaultAgent = $derived(!creatingMultipleAgents && selectedAgentIds[0] !== defaultAgentId);
+  let summary = $derived(
+    creationSummary({ existing: mode === "existing", branch: branchName, baseBranch, agentLabels }),
+  );
+  let canSubmit = $derived(agents.length > 0);
 
   $effect(() => {
     if (!profiles.some((p) => p.name === profile)) {
@@ -109,110 +127,95 @@
     }
   });
 
-  $effect(() => {
-    if (creatingMultipleAgents && mode === "existing") {
-      mode = "new";
-      selectedExistingBranch = "";
-    }
-  });
-
-  function setMultiAgentMode(enabled: boolean): void {
-    multiAgentMode = enabled;
-    if (!enabled) {
-      chosenAgentIds = validChosenAgentIds.slice(0, 1);
-    }
+  function agentLabel(agentId: AgentId): string {
+    return agents.find((agent) => agent.id === agentId)?.label ?? agentId;
   }
 
-  function toggleAgent(agentId: AgentId): void {
-    if (!multiAgentMode) {
-      chosenAgentIds = [agentId];
+  function toggleMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }, id: MenuId): void {
+    const trigger = event.currentTarget;
+    if (menu?.id === id) {
+      menu = null;
       return;
     }
+    const rect = trigger.getBoundingClientRect();
+    menu = { id, x: rect.left, y: rect.bottom + MENU_GAP_PX, trigger };
+  }
 
-    if (selectedAgentIds.includes(agentId)) {
-      if (selectedAgentIds.length === 1) return;
-      chosenAgentIds = selectedAgentIds.filter((id) => id !== agentId);
-      return;
-    }
+  function closeMenu(): void {
+    menu = null;
+  }
 
-    chosenAgentIds = [...selectedAgentIds, agentId];
+  function chooseAgents(agentIds: AgentId[]): void {
+    chosenAgentIds = agentIds;
+    setAgentAsDefault = false;
+  }
+
+  function nameNewBranch(name: string): void {
+    mode = "new";
+    newBranchName = name;
+    closeMenu();
   }
 
   function selectExistingBranch(name: string): void {
-    selectedExistingBranch = name;
-  }
-
-  function openExistingBranchSelector(): void {
     mode = "existing";
-    if (!selectedExistingBranch && issue?.branchName) {
-      selectedExistingBranch = issue.branchName;
-    }
+    selectedExistingBranch = name;
+    closeMenu();
   }
 
-  function switchToNewBranchMode(): void {
-    mode = "new";
+  function submit(): void {
+    if (!canSubmit) return;
+    if (rememberProfileAndEnv) {
+      localStorage.setItem(STORAGE_KEY, profile);
+      localStorage.setItem(ENV_STORAGE_KEY, JSON.stringify(envValues));
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(ENV_STORAGE_KEY);
+    }
+    const filteredEnvs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(envValues)) {
+      if (typeof v === "boolean") {
+        if (v) filteredEnvs[k] = "true";
+      } else if (v) {
+        filteredEnvs[k] = v;
+      }
+    }
+    const trimmedPrompt = prompt.trim();
+    const requestedBranch = mode === "existing" ? selectedExistingBranch : newBranchName;
+    const projectDefaultAgent = canSetDefaultAgent && setAgentAsDefault ? selectedAgentIds[0] : undefined;
+    const request: CreateWorktreeRequest = {
+      ...(serverResolvesTarget ? {} : { mode }),
+      ...(requestedBranch ? { branch: requestedBranch } : {}),
+      ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
+      profile,
+      ...(validChosenAgentIds.length > 0 ? { agents: [...selectedAgentIds] } : {}),
+      ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
+      ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
+    };
+    oncreate(request, projectDefaultAgent);
   }
 </script>
 
-<BaseDialog onclose={oncancel} className="md:max-w-[440px]">
+<BaseDialog onclose={oncancel} maxWidth="640px">
   <form
     onsubmit={(e) => {
       e.preventDefault();
-      if (!canSubmit) return;
-      if (rememberProfileAndEnv) {
-        localStorage.setItem(STORAGE_KEY, profile);
-        localStorage.setItem(ENV_STORAGE_KEY, JSON.stringify(envValues));
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem(ENV_STORAGE_KEY);
-      }
-      const filteredEnvs: Record<string, string> = {};
-      for (const [k, v] of Object.entries(envValues)) {
-        if (typeof v === "boolean") {
-          if (v) filteredEnvs[k] = "true";
-        } else if (v) {
-          filteredEnvs[k] = v;
-        }
-      }
-      const trimmedPrompt = prompt.trim();
-      const branchName = mode === "existing" ? selectedExistingBranch : newBranchName.trim();
-      // Untouched issue defaults: the server picks the linked PR's branch (existing) or the issue's branch (new).
-      const serverResolvesTarget =
-        issue !== null && mode === "new" && !branchName && !selectedBaseBranch && !creatingMultipleAgents;
-      const projectDefaultAgent = setAgentAsDefault && selectedAgentIds.length === 1 ? selectedAgentIds[0] : undefined;
-      const request: CreateWorktreeRequest = {
-        ...(serverResolvesTarget ? {} : { mode }),
-        ...(branchName ? { branch: branchName } : {}),
-        ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
-        profile,
-        ...(validChosenAgentIds.length > 0 || projectDefaultAgent !== undefined
-          ? { agents: [...selectedAgentIds] }
-          : {}),
-        ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
-        ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
-      };
-      oncreate(request, projectDefaultAgent);
+      submit();
     }}
   >
-    <h2 class="text-base mb-4">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
-    {#if issue?.provider === "jira"}
-      <div class="mb-4 text-xs text-muted">
-        <p class="truncate">
-          Jira <span class="font-mono text-accent">{issue.key}</span>
-          <span class="text-primary">{issue.title}</span>
+    <h2 class="mb-3 text-base">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
+
+    <div class="rounded-lg border border-edge bg-surface transition-colors focus-within:border-accent">
+      {#if issue}
+        <p class="flex gap-2 border-b border-edge px-3.5 py-2.5 text-[13px]">
+          <span class="shrink-0 font-mono text-xs leading-5 text-accent">{issue.key}</span>
+          <span class="truncate">{issue.title}</span>
         </p>
-        <p class="mt-1 truncate">Starts in <span class="font-semibold text-primary">{projectName}</span></p>
-      </div>
-    {/if}
-    <div class="mb-4">
-      <label class="block text-xs text-muted mb-1.5" for="wt-prompt"
-        >Prompt <span class="opacity-60">(optional)</span></label
-      >
+      {/if}
       <textarea
-        id="wt-prompt"
-        rows="4"
+        rows="3"
         use:focus
-        class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y"
+        aria-label="Prompt"
+        class="block w-full resize-y bg-transparent px-3.5 py-3 text-sm text-primary placeholder:text-muted/70 outline-none"
         placeholder={issue
           ? "Extra instructions; the issue title and description are included automatically"
           : "Describe the task for the agent..."}
@@ -223,171 +226,230 @@
             e.currentTarget.form?.requestSubmit();
           }
         }}></textarea>
-    </div>
-    <div class="mb-4">
-      {#if mode === "new"}
-        <label class="block text-xs text-muted mb-1.5" for="wt-name"
-          >Branch name <span class="opacity-60">(optional)</span></label
-        >
-        <input
-          id="wt-name"
-          type="text"
-          class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
-          placeholder={issue?.branchName ||
-            (autoNameEnabled ? "generated from prompt if empty" : "auto-generated if empty")}
-          bind:value={newBranchName}
-        />
-        {#if issue && !creatingMultipleAgents}
-          <p class="mt-2 text-[11px] text-muted">
-            {issue.provider === "linear"
-              ? "Leave empty to use the issue's linked PR branch, else the one shown."
-              : "Leave empty to use the branch shown."}
-          </p>
-        {/if}
-        {#if creatingMultipleAgents}
-          <div class="mt-2 text-[11px] text-muted">
-            <p>A separate prefixed branch will be created for each selected agent.</p>
-            {#if branchPreview.length > 0}
-              <ul class="mt-1 space-y-0.5 font-mono text-[11px] text-primary/80">
-                {#each branchPreview as branch}
-                  <li>{branch}</li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
+      <div class="flex flex-wrap gap-1 px-1.5 pb-1.5">
+        {#if agents.length === 0}
+          <p class="px-2 text-xs leading-7 text-muted">No agents available.</p>
         {:else}
-          <button
-            type="button"
-            class="mt-2 text-[11px] text-accent hover:underline"
-            onclick={openExistingBranchSelector}
+          <ChipButton
+            popup="menu"
+            open={menu?.id === "agent"}
+            aria-label="Agent: {joinNames(agentLabels)}"
+            onclick={(event) => toggleMenu(event, "agent")}
           >
-            Use existing branch
-          </button>
+            <span class="max-w-60 truncate">{joinNames(agentLabels)}</span>
+          </ChipButton>
         {/if}
-      {:else}
-        <BranchSelector
-          label="Existing branch"
-          selected={selectedExistingBranch}
-          branches={availableBranches}
-          loading={availableBranchesLoading}
-          error={availableBranchesError}
-          placeholder="Select a branch"
-          initialOpen={true}
-          inlineToggleLabel="include remote"
-          inlineToggleAriaLabel="Include remote branches"
-          inlineToggleChecked={includeRemoteBranches}
-          oninlinetoggle={() => (includeRemoteBranches = !includeRemoteBranches)}
-          onselect={selectExistingBranch}
-        />
-        <button type="button" class="mt-2 text-[11px] text-accent hover:underline" onclick={switchToNewBranchMode}>
-          Create new branch instead
-        </button>
-        <p class="mt-2 text-[11px] text-muted">Removing this worktree will also delete the branch.</p>
-      {/if}
+        {#if profiles.length > 1}
+          <ChipButton popup="menu" open={menu?.id === "profile"} onclick={(event) => toggleMenu(event, "profile")}>
+            <span class="text-muted">Profile</span>
+            <span class="max-w-40 truncate">{profile}</span>
+          </ChipButton>
+        {/if}
+        {#if Object.keys(startupEnvs).length > 0}
+          <ChipButton popup="dialog" open={menu?.id === "env"} onclick={(event) => toggleMenu(event, "env")}>
+            <span class="text-muted">Environment</span>
+            {changedEnvCount > 0 ? `${changedEnvCount} changed` : "defaults"}
+          </ChipButton>
+        {/if}
+      </div>
     </div>
-    {#if mode === "new"}
-      <div class="mb-4">
-        <BranchSelector
-          label="Base branch"
-          selected={selectedBaseBranch}
-          branches={baseBranches}
-          loading={baseBranchesLoading}
-          error={baseBranchesError}
-          placeholder="Project main branch (default)"
+
+    <div class="mt-2 flex flex-wrap items-center gap-x-1 text-muted">
+      <svg
+        aria-hidden="true"
+        class="ml-1 shrink-0"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      >
+        <circle cx="4.5" cy="3.5" r="1.75" />
+        <circle cx="4.5" cy="12.5" r="1.75" />
+        <circle cx="11.5" cy="5" r="1.75" />
+        <path d="M4.5 5.25v5.5M11.5 6.75c0 2.5-3 2.25-5.5 4" />
+      </svg>
+      {#if mode === "new"}
+        <ChipButton
+          popup="dialog"
+          open={menu?.id === "base"}
+          chevron={lockedBaseBranch === null}
           disabled={lockedBaseBranch !== null}
-          onselect={(branch) => (selectedBaseBranch = branch)}
-        />
-        {#if lockedBaseBranch !== null}
-          <p class="mt-2 text-[11px] text-muted">
-            Creating a sub-worktree based on <span class="font-mono">{lockedBaseBranch}</span>.
-          </p>
-        {:else if selectedBaseBranch}
-          <button
-            type="button"
-            class="mt-2 text-[11px] text-accent hover:underline"
-            onclick={() => (selectedBaseBranch = "")}
-          >
-            Use project default branch instead
-          </button>
-        {/if}
-      </div>
-    {/if}
-    <StartupEnvFields {startupEnvs} bind:envValues />
-    <div class="mb-4">
-      <div class="mb-2 flex items-center justify-between gap-2">
-        <span class="text-xs text-muted"
-          >{multiAgentMode ? `Agents (${selectedAgentIds.length} selected)` : "Agent"}</span
+          aria-label="Base branch: {baseBranch}"
+          onclick={(event) => toggleMenu(event, "base")}
         >
-        <label class="flex items-center gap-2 text-[11px] text-muted cursor-pointer">
-          <span>Multiple selection</span>
-          <Toggle
-            size="sm"
-            checked={multiAgentMode}
-            ontoggle={setMultiAgentMode}
-            aria-label="Enable multiple agent selection"
-          />
-        </label>
-      </div>
-      {#if creatingMultipleAgents}
-        <p class="mb-2 text-[11px] text-muted">Creates one worktree per agent.</p>
+          <span class="max-w-[min(14rem,60vw)] truncate font-mono">{baseBranch}</span>
+        </ChipButton>
+        <svg
+          aria-hidden="true"
+          class="shrink-0"
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg
+        >
       {/if}
-      {#if availableAgentOptions.length === 0}
-        <p class="rounded-lg border border-edge bg-surface px-3 py-2 text-[12px] text-muted">No agents available.</p>
-      {:else}
-        <div class="grid gap-2 sm:grid-cols-2">
-          {#each availableAgentOptions as agentOption}
-            <label
-              class="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer text-[13px] transition-colors
-                {selectedAgentIds.includes(agentOption.id)
-                ? 'border-accent bg-accent/10'
-                : 'border-edge hover:bg-hover'}"
-            >
-              <input
-                type={multiAgentMode ? "checkbox" : "radio"}
-                name={multiAgentMode ? undefined : "agent"}
-                checked={selectedAgentIds.includes(agentOption.id)}
-                onchange={() => toggleAgent(agentOption.id)}
-                class="mt-0.5 accent-[var(--accent)]"
-              />
-              <span class="min-w-0 flex-1 truncate text-primary">{agentOption.label}</span>
-            </label>
-          {/each}
-        </div>
-        {#if selectedAgentIds.length === 1}
-          <label class="flex items-center gap-2 mt-2 text-[13px] text-muted cursor-pointer">
-            <input type="checkbox" bind:checked={setAgentAsDefault} class="accent-[var(--accent)]" />
-            Set as project default
-          </label>
-        {/if}
+      <ChipButton
+        popup="dialog"
+        open={menu?.id === "branch"}
+        title={branchName || undefined}
+        onclick={(event) => toggleMenu(event, "branch")}
+      >
+        <span class="sr-only">Branch:</span>
+        <span class="max-w-[min(18rem,60vw)] truncate {branchName ? 'font-mono' : ''}">
+          {branchName || (autoNameEnabled ? "new branch, named from the prompt" : "new branch, name generated")}
+        </span>
+      </ChipButton>
+      {#if mode === "existing"}
+        <p class="text-2xs">Existing branch. Removing this worktree will also delete it.</p>
+      {:else if serverResolvesTarget && issue?.provider === "linear"}
+        <p class="text-2xs">or the branch of its linked PR</p>
       {/if}
     </div>
-    {#if profiles.length > 1}
-      <div class="flex flex-col gap-2 mb-6">
-        {#each profiles as p}
-          <label
-            class="flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer text-[13px] transition-colors
-              {profile === p.name ? 'border-accent bg-accent/10' : 'border-edge hover:bg-hover'}"
-          >
-            <input
-              type="radio"
-              name="profile"
-              value={p.name}
-              checked={profile === p.name}
-              onchange={() => (profile = p.name)}
-              class="accent-[var(--accent)]"
-            />
-            {p.name}
-          </label>
+    {#if creatingMultipleAgents && branchName}
+      <ul class="mt-1 ml-8 space-y-0.5 font-mono text-2xs text-muted">
+        {#each agentBranches(selectedAgentIds, branchName) as branch (branch)}
+          <li class="truncate">{branch}</li>
         {/each}
-      </div>
+      </ul>
     {/if}
-    <label class="flex items-center gap-2 mb-4 text-[13px] text-muted cursor-pointer">
-      <input type="checkbox" bind:checked={rememberProfileAndEnv} class="accent-[var(--accent)]" />
-      Remember profile and environment
-    </label>
-    <div class="flex justify-end gap-2">
-      <Btn type="button" onclick={oncancel}>Cancel</Btn>
-      <Btn type="submit" variant="cta" disabled={!canSubmit}>Create</Btn>
+    {#if canSetDefaultAgent}
+      <label class="mt-2 ml-1 flex cursor-pointer items-center gap-2 text-xs text-muted">
+        <input type="checkbox" bind:checked={setAgentAsDefault} class="accent-accent" />
+        Make {agentLabels[0]} the default for this project
+      </label>
+    {/if}
+
+    <div class="mt-5 flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
+      <p class="min-w-48 flex-1 text-xs break-words text-muted" aria-live="polite">{summary}</p>
+      <div class="flex gap-2">
+        <Btn type="button" onclick={oncancel}>Cancel</Btn>
+        <Btn type="submit" variant="cta" disabled={!canSubmit} title="Create (Enter)">
+          {creatingMultipleAgents ? `Create ${selectedAgentIds.length} worktrees` : "Create worktree"}
+        </Btn>
+      </div>
     </div>
   </form>
+
+  <!-- Outside the form, so Enter in a menu's field does not create the worktree. -->
+  {#if menu?.id === "agent"}
+    <ContextMenu x={menu.x} y={menu.y} label="Agent" trigger={menu.trigger} onclose={closeMenu}>
+      {#each agents as agent (agent.id)}
+        {@const selected = selectedAgentIds.includes(agent.id)}
+        <div class="flex items-center">
+          <div class="min-w-0 flex-1">
+            <MenuChoice
+              multiple
+              checked={selected}
+              onclick={() => {
+                chooseAgents([agent.id]);
+                closeMenu();
+              }}>{agent.label}</MenuChoice
+            >
+          </div>
+          {#if !selected || creatingMultipleAgents}
+            <div class="shrink-0">
+              <MenuItem
+                disabled={mode === "existing"}
+                onclick={() =>
+                  chooseAgents(
+                    selected ? selectedAgentIds.filter((id) => id !== agent.id) : [...selectedAgentIds, agent.id],
+                  )}
+              >
+                <span class="text-accent"
+                  >{selected ? "Remove" : "Also run"}<span class="sr-only"> {agent.label}</span></span
+                >
+              </MenuItem>
+            </div>
+          {/if}
+        </div>
+      {/each}
+      <p class="mt-1 border-t border-edge px-2 pt-2 pb-1 text-2xs text-muted" role="presentation">
+        {mode === "existing"
+          ? "An existing branch takes a single agent."
+          : "“Also run” gives each agent its own worktree on the same task."}
+      </p>
+    </ContextMenu>
+  {:else if menu?.id === "profile"}
+    <ContextMenu x={menu.x} y={menu.y} label="Profile" trigger={menu.trigger} onclose={closeMenu}>
+      {#each profiles as p (p.name)}
+        <MenuChoice
+          checked={profile === p.name}
+          onclick={() => {
+            profile = p.name;
+            closeMenu();
+          }}>{p.name}</MenuChoice
+        >
+      {/each}
+      {@render rememberChoice("menuitemcheckbox")}
+    </ContextMenu>
+  {:else if menu?.id === "env"}
+    <ContextMenu
+      x={menu.x}
+      y={menu.y}
+      label="Environment"
+      role="dialog"
+      wide
+      trigger={menu.trigger}
+      onclose={closeMenu}
+    >
+      <StartupEnvFields {startupEnvs} bind:envValues />
+      {@render rememberChoice()}
+    </ContextMenu>
+  {:else if menu?.id === "base"}
+    <BranchMenu
+      x={menu.x}
+      y={menu.y}
+      trigger={menu.trigger}
+      label="Base branch"
+      selected={baseBranch}
+      branches={baseBranchChoices}
+      loading={baseBranchesLoading}
+      error={baseBranchesError}
+      onselect={(branch) => {
+        selectedBaseBranch = branch === mainBranch ? "" : branch;
+        closeMenu();
+      }}
+      onclose={closeMenu}
+    />
+  {:else if menu?.id === "branch"}
+    <BranchMenu
+      x={menu.x}
+      y={menu.y}
+      trigger={menu.trigger}
+      label="Branch"
+      selected={mode === "existing" ? selectedExistingBranch : ""}
+      branches={availableBranches}
+      loading={availableBranchesLoading}
+      error={availableBranchesError}
+      naming={{
+        name: mode === "new" ? newBranchName : "",
+        generatedLabel: issue?.branchName || (autoNameEnabled ? "Name it from the prompt" : "Generate a name"),
+        onlyNew:
+          lockedBaseBranch !== null
+            ? `Starts from ${lockedBaseBranch}.`
+            : creatingMultipleAgents
+              ? "With several agents, each one gets its own new branch."
+              : null,
+        onname: nameNewBranch,
+      }}
+      includeRemote={includeRemoteBranches}
+      onincluderemote={(include) => (includeRemoteBranches = include)}
+      onselect={selectExistingBranch}
+      onclose={closeMenu}
+    />
+  {/if}
 </BaseDialog>
+
+{#snippet rememberChoice(role?: "menuitemcheckbox")}
+  <label class="mt-1 flex cursor-pointer items-start gap-2 border-t border-edge px-2 pt-2 pb-1.5 text-xs text-muted">
+    <input type="checkbox" {role} bind:checked={rememberProfileAndEnv} class="mt-0.5 shrink-0 accent-accent" />
+    Remember profile and environment in this browser
+  </label>
+{/snippet}

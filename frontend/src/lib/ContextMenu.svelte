@@ -13,6 +13,7 @@
     label,
     role = "menu",
     above = false,
+    wide = false,
     trigger = null,
     onclose,
     children,
@@ -25,10 +26,13 @@
     role?: "menu" | "dialog";
     /** Opens upward: `y` is the menu's bottom edge. */
     above?: boolean;
+    /** For content wider than a list of actions. */
+    wide?: boolean;
     /** What opened it: focus goes back to it when the menu closes from inside,
      *  and clicks on it are left to its own handler (to toggle the menu). */
     trigger?: HTMLElement | null;
-    onclose: () => void;
+    /** Called with the click or key press that dismissed the menu. */
+    onclose: (event: Event) => void;
     children: Snippet;
   } = $props();
 
@@ -63,7 +67,7 @@
     return Array.from(node.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'));
   }
 
-  /** Focus the first item; closing with the focus inside (Escape, an item)
+  /** Focus the first item (or field, in a dialog); closing with the focus inside (Escape, an item)
    *  gives it back to the trigger. */
   function manageFocus(node: HTMLElement): () => void {
     let focusInside = false;
@@ -71,11 +75,12 @@
       focusInside = true;
     }
     function handleFocusOut(event: FocusEvent): void {
-      focusInside = event.relatedTarget instanceof Node && node.contains(event.relatedTarget);
+      // Without a target, it can be the browser removing the focused item with the menu.
+      if (event.relatedTarget instanceof Node) focusInside = node.contains(event.relatedTarget);
     }
     node.addEventListener("focusin", handleFocusIn);
     node.addEventListener("focusout", handleFocusOut);
-    menuItems(node)[0]?.focus();
+    (menuItems(node)[0] ?? node.querySelector<HTMLElement>('input, [role="switch"]'))?.focus();
     return () => {
       node.removeEventListener("focusin", handleFocusIn);
       node.removeEventListener("focusout", handleFocusOut);
@@ -104,7 +109,9 @@
 </script>
 
 <div
-  class="fixed z-50 min-w-44 max-w-64 animate-step-in overflow-y-auto overscroll-contain rounded-lg border border-edge surface-glass p-1 shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]"
+  class="fixed z-50 {wide
+    ? 'w-80 max-w-[calc(100vw-0.5rem)]'
+    : 'min-w-44 max-w-64'} animate-step-in overflow-y-auto overscroll-contain rounded-lg border border-edge surface-glass p-1 shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]"
   style:left="{left}px"
   style:top="{top}px"
   {role}

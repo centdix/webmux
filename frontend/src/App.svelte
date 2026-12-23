@@ -1283,7 +1283,6 @@
     defaultAgentId={createConfig.defaultAgentId}
     autoNameEnabled={createConfig.autoName}
     issue={assignIssue}
-    projectName={store.nameOf(createProject) ?? createProject}
     bind:includeRemoteBranches
     {availableBranches}
     {availableBranchesLoading}
@@ -1291,6 +1290,7 @@
     {baseBranches}
     {baseBranchesLoading}
     {baseBranchesError}
+    mainBranch={createConfig.mainBranch}
     {lockedBaseBranch}
     startupEnvs={createConfig.startupEnvs ?? {}}
     oncreate={handleCreate}

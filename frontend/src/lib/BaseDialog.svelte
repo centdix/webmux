@@ -27,7 +27,8 @@
   bind:this={dialogEl}
   {onclose}
   onmousedown={(e: MouseEvent) => {
-    pressStartedOnBackdrop = e.target === dialogEl;
+    // With a menu open, the press only dismisses the menu.
+    pressStartedOnBackdrop = e.target === dialogEl && !dialogEl.querySelector("[data-popup-menu]");
   }}
   onclick={(e: MouseEvent) => {
     if (e.target === dialogEl && pressStartedOnBackdrop) dialogEl.close();
