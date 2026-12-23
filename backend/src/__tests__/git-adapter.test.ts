@@ -47,8 +47,6 @@ describe("parseGitStatusPorcelainV2", () => {
       dirty: false,
       currentCommit: oid,
       branch: "main",
-      ahead: 0,
-      behind: 0,
     });
   });
 
@@ -66,18 +64,6 @@ describe("parseGitStatusPorcelainV2", () => {
     expect(parseGitStatusPorcelainV2(output.join("\n")).dirty).toBe(true);
   });
 
-  it("leaves ahead and behind null without an upstream", () => {
-    const parsed = parseGitStatusPorcelainV2([`# branch.oid ${oid}`, "# branch.head feature"].join("\n"));
-    expect(parsed.ahead).toBeNull();
-    expect(parsed.behind).toBeNull();
-    expect(parsed.branch).toBe("feature");
-  });
-
-  it("leaves ahead and behind null when the upstream is gone", () => {
-    const output = [`# branch.oid ${oid}`, "# branch.head feature", "# branch.upstream origin/feature"];
-    expect(parseGitStatusPorcelainV2(output.join("\n")).ahead).toBeNull();
-  });
-
   it("returns a null branch on a detached HEAD", () => {
     const parsed = parseGitStatusPorcelainV2([`# branch.oid ${oid}`, "# branch.head (detached)"].join("\n"));
     expect(parsed.branch).toBeNull();
@@ -89,13 +75,6 @@ describe("parseGitStatusPorcelainV2", () => {
     expect(parsed.currentCommit).toBeNull();
     expect(parsed.branch).toBe("main");
     expect(parsed.dirty).toBe(false);
-  });
-
-  it("parses ahead and behind counts", () => {
-    const output = [`# branch.oid ${oid}`, "# branch.head main", "# branch.upstream origin/main", "# branch.ab +3 -12"];
-    const parsed = parseGitStatusPorcelainV2(output.join("\n"));
-    expect(parsed.ahead).toBe(3);
-    expect(parsed.behind).toBe(12);
   });
 });
 
@@ -319,24 +298,23 @@ describe("BunGitGateway", () => {
     run(["git", "add", "README.md"], repoRoot);
     run(["git", "commit", "-m", "init"], repoRoot);
     run(["git", "checkout", "-b", "feature-status"], repoRoot);
-    run(["git", "branch", "--set-upstream-to=main", "feature-status"], repoRoot);
     await Bun.write(join(repoRoot, "README.md"), "# repo\nfeature status\n");
     run(["git", "add", "README.md"], repoRoot);
     run(["git", "commit", "-m", "feature work"], repoRoot);
 
     const cleanStatus = await readGitWorktreeStatus(repoRoot);
     expect(cleanStatus.dirty).toBe(false);
-    expect(cleanStatus.aheadCount).toBe(1);
+    expect(cleanStatus.aheadCount).toBe(2);
     expect(cleanStatus.currentCommit).not.toBeNull();
 
     await Bun.write(join(repoRoot, "README.md"), "# repo\nfeature status\ndirty\n");
     const dirtyStatus = await new BunGitGateway().readWorktreeStatus(repoRoot);
     expect(dirtyStatus.dirty).toBe(true);
-    expect(dirtyStatus.aheadCount).toBe(1);
+    expect(dirtyStatus.aheadCount).toBe(2);
     expect(dirtyStatus.currentCommit).toBe(cleanStatus.currentCommit);
   });
 
-  it("falls back to commits not on origin when no upstream is set", async () => {
+  it("counts commits on no remote branch when no upstream is set", async () => {
     repoRoot = await mkdtemp(join(tmpdir(), "webmux-status-noupstream-"));
     const remote = join(repoRoot, "remote.git");
     const clone = join(repoRoot, "clone");
@@ -362,6 +340,32 @@ describe("BunGitGateway", () => {
 
     run(["git", "checkout", "--detach"], clone);
     expect((await readGitWorktreeStatus(clone)).aheadCount).toBe(2);
+  });
+
+  it("ignores commits pushed under another branch name than the tracked one", async () => {
+    repoRoot = await mkdtemp(join(tmpdir(), "webmux-status-other-branch-"));
+    const remote = join(repoRoot, "remote.git");
+    const clone = join(repoRoot, "clone");
+    run(["git", "init", "--bare", "-b", "main", remote], repoRoot);
+    run(["git", "clone", "-o", "fork", remote, clone], repoRoot);
+    run(["git", "config", "user.name", "Test User"], clone);
+    run(["git", "config", "user.email", "test@example.com"], clone);
+    run(["git", "commit", "--allow-empty", "-m", "init"], clone);
+    run(["git", "push", "fork", "main"], clone);
+    run(["git", "checkout", "-b", "feature"], clone);
+    run(["git", "push", "-u", "fork", "feature"], clone);
+    run(["git", "commit", "--allow-empty", "-m", "next feature"], clone);
+    run(["git", "push", "fork", "HEAD:next-feature"], clone);
+
+    const gateway = new BunGitGateway();
+    expect((await gateway.readWorktreeStatus(clone)).aheadCount).toBe(0);
+    expect(await gateway.listUnpushedCommits(clone)).toEqual([]);
+
+    run(["git", "commit", "--allow-empty", "-m", "local work"], clone);
+    expect((await gateway.readWorktreeStatus(clone)).aheadCount).toBe(1);
+    expect(await gateway.listUnpushedCommits(clone)).toEqual([
+      { hash: read(["git", "rev-parse", "--short", "HEAD"], clone), message: "local work" },
+    ]);
   });
 
   it("reads a repository before its initial commit", async () => {
