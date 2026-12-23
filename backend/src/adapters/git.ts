@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { createKeyedSerializer } from "../lib/async";
 
@@ -48,6 +49,21 @@ export interface UnpushedCommit {
   message: string;
 }
 
+export interface GitDiff {
+  diff: string;
+  /** The diff was longer than asked for: `diff` stops after its last whole line. */
+  truncated: boolean;
+}
+
+/** Where a branch left another one. */
+export interface GitForkPoint {
+  /** The branch it left, as a ref git resolves, e.g. `origin/main`. */
+  base: string;
+  commit: string;
+  /** Commits on HEAD since then. */
+  commitCount: number;
+}
+
 export type TryGitCommandResult = { ok: true; stdout: string } | { ok: false; stderr: string };
 
 export interface RemoveGitWorktreeDeps {
@@ -70,7 +86,10 @@ export interface GitGateway {
   removeWorktree(opts: RemoveGitWorktreeOptions): Promise<void>;
   deleteBranch(repoRoot: string, branch: string, force?: boolean): Promise<void>;
   currentBranch(repoRoot: string): Promise<string>;
-  readDiff(cwd: string): Promise<string>;
+  /** Changes in the working tree since `from`: committed, staged, unstaged and untracked. */
+  readDiff(cwd: string, from: string, maxBytes: number): Promise<GitDiff>;
+  /** Where HEAD left `branch` or its `origin` counterpart, whichever it left last. */
+  findForkPoint(cwd: string, branch: string): Promise<GitForkPoint | null>;
   listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]>;
   countUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number>;
   fetchBranch(repoRoot: string, remote: string, branch: string): Promise<TryGitCommandResult>;
@@ -116,6 +135,70 @@ async function tryRunGit(args: string[], cwd: string): Promise<TryGitCommandResu
     return { ok: false, stderr: result.stderr };
   }
   return { ok: true, stdout: result.stdout };
+}
+
+/** Reads at most `maxBytes` of a git command's output, then stops the command. Null when it fails. */
+async function readBoundedGitOutput(
+  args: string[],
+  cwd: string,
+  maxBytes: number,
+  env: Record<string, string>,
+): Promise<{ output: string; truncated: boolean } | null> {
+  let proc: Bun.Subprocess<"ignore", "pipe", "ignore">;
+  try {
+    proc = Bun.spawn(["git", ...args], {
+      cwd,
+      env: { ...Bun.env, ...env },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+  } catch {
+    return null;
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of proc.stdout) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size > maxBytes) {
+      proc.kill();
+      await proc.exited;
+      const kept = Buffer.concat(chunks).subarray(0, maxBytes);
+      return { output: kept.subarray(0, kept.lastIndexOf("\n") + 1).toString(), truncated: true };
+    }
+  }
+  if ((await proc.exited) !== 0) return null;
+  return { output: Buffer.concat(chunks).toString(), truncated: false };
+}
+
+/** Diffs the working tree with untracked files as new files. They are listed in a copy of the git
+ *  index: the worktree's own index stays untouched. */
+async function readDiffWithUntracked(cwd: string, from: string, maxBytes: number): Promise<GitDiff> {
+  const dir = await mkdtemp(join(tmpdir(), "webmux-index-"));
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, "index") };
+    await copyFile(join(await resolveWorktreeGitDir(cwd), "index"), env.GIT_INDEX_FILE);
+    const listed = await readBoundedGitOutput(["ls-files", "--others", "--exclude-standard", "-z"], cwd, Infinity, env);
+    // A nested repo is listed as a directory: git can't show its files, and may refuse to add it.
+    const files = (listed?.output ?? "").split("\0").filter((path) => path && !path.endsWith("/"));
+    if (files.length > 0) {
+      const list = join(dir, "untracked");
+      await Bun.write(list, files.join("\0"));
+      const add = [
+        "--literal-pathspecs",
+        "add",
+        "--intent-to-add",
+        `--pathspec-from-file=${list}`,
+        "--pathspec-file-nul",
+      ];
+      await readBoundedGitOutput(add, cwd, maxBytes, env);
+    }
+    const result = await readBoundedGitOutput(["diff", "--no-color", "--no-ext-diff", from], cwd, maxBytes, env);
+    return { diff: result?.output ?? "", truncated: result?.truncated ?? false };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** Commands that move the main checkout (checkout, merge, reset) must not interleave
@@ -445,9 +528,29 @@ export class BunGitGateway implements GitGateway {
     return await runGit(["branch", "--show-current"], repoRoot);
   }
 
-  async readDiff(cwd: string): Promise<string> {
-    const result = await tryRunGit(["diff", "HEAD", "--no-color"], cwd);
-    return result.ok ? result.stdout : "";
+  async readDiff(cwd: string, from: string, maxBytes: number): Promise<GitDiff> {
+    try {
+      return await readDiffWithUntracked(cwd, from, maxBytes);
+    } catch {
+      return { diff: "", truncated: false };
+    }
+  }
+
+  async findForkPoint(cwd: string, branch: string): Promise<GitForkPoint | null> {
+    const candidates = await Promise.all(
+      [`origin/${branch}`, branch].map(async (base): Promise<GitForkPoint | null> => {
+        const mergeBase = await tryRunGit(["merge-base", base, "HEAD"], cwd);
+        if (!mergeBase.ok) return null;
+        const count = await tryRunGit(["rev-list", "--count", `${mergeBase.stdout}..HEAD`], cwd);
+        return count.ok ? { base, commit: mergeBase.stdout, commitCount: parseInt(count.stdout, 10) || 0 } : null;
+      }),
+    );
+    return candidates
+      .filter((candidate) => candidate !== null)
+      .reduce<GitForkPoint | null>(
+        (best, candidate) => (best && best.commitCount <= candidate.commitCount ? best : candidate),
+        null,
+      );
   }
 
   async countUnsavedCommits(cwd: string, baseBranches: string[]): Promise<number> {

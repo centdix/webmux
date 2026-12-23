@@ -61,33 +61,37 @@
     onscroll={updateFades}
   >
     <div class="flex w-max items-center gap-1">
-      {#if worktree.dirty || worktree.unpushed}
-        <TopBarButton
-          {mobile}
-          title={worktree.dirty ? "Uncommitted changes — open diff" : "Unpushed commits — open diff"}
-          onclick={ondirtyclick}
+      <TopBarButton
+        {mobile}
+        title={worktree.dirty
+          ? "Uncommitted changes — open diff"
+          : worktree.unpushed
+            ? "Unpushed commits — open diff"
+            : "Review the changes of this branch"}
+        onclick={ondirtyclick}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
-          </svg>
-          Changes
+          <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
+        </svg>
+        Changes
+        {#if worktree.dirty || worktree.unpushed}
           <span
             class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] leading-none font-semibold {worktree.dirty
               ? 'bg-warning/15 text-warning'
               : 'bg-accent/15 text-accent'}">{worktree.dirty ? "±" : "↑"}</span
           >
-        </TopBarButton>
-      {/if}
+        {/if}
+      </TopBarButton>
       {#each prs as pr (`${pr.repo}#${pr.number}`)}
         <PrButton {pr} {mobile} {onCiClick} {onReviewsClick} />
       {/each}

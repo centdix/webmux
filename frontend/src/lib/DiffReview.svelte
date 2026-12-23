@@ -11,7 +11,6 @@
     type DiffRow,
   } from "./diff-review";
   import { groupMarkers } from "./markdown-review";
-  import { DIFF_REVIEW_ID } from "./markdown-review-storage";
   import { ReviewController } from "./review-controller.svelte";
   import ReviewMarkers from "./ReviewMarkers.svelte";
   import ReviewPanel from "./ReviewPanel.svelte";
@@ -19,9 +18,20 @@
   let {
     project,
     worktreeId,
+    documentId,
+    subject,
     diff,
     truncated,
-  }: { project: string; worktreeId: string; diff: string; truncated: boolean } = $props();
+  }: {
+    project: string;
+    worktreeId: string;
+    /** Which of the worktree's diffs this is: each has its own draft. */
+    documentId: string;
+    /** What the diff shows, as told to the agent. */
+    subject: string;
+    diff: string;
+    truncated: boolean;
+  } = $props();
 
   let scrollEl = $state<HTMLDivElement>();
   let contentEl = $state<HTMLDivElement>();
@@ -33,11 +43,12 @@
 
   const review: ReviewController = new ReviewController({
     // svelte-ignore state_referenced_locally
-    target: { project, worktreeId, documentId: DIFF_REVIEW_ID },
+    target: { project, worktreeId, documentId },
     locate: (anchor) => locateRows(rows, anchor),
     format: (instruction, entries) =>
       formatDiffReviewPrompt(
         rows,
+        subject,
         instruction,
         entries.map((entry) => entry.comment),
       ),
@@ -133,10 +144,10 @@
 <div class="diff-review flex flex-col max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
   <div bind:this={scrollEl} class="diff-container flex-1 min-h-24 overflow-auto outline-none" tabindex="-1">
     {#if truncated}
-      <div class="text-[11px] text-warning px-3 py-1">Truncated (exceeded 200KB)</div>
+      <div class="text-[11px] text-warning px-3 py-1">Truncated (exceeded 1MB)</div>
     {/if}
     {#if !diff}
-      <div class="text-sm text-muted py-8 text-center">No uncommitted changes</div>
+      <div class="text-sm text-muted py-8 text-center">No changes left</div>
     {/if}
     <div bind:this={contentEl} class="relative">
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -160,6 +171,11 @@
     font-size: 12px;
   }
 
+  /* Laying out every line of a 1MB diff takes seconds: skip the files off screen. */
+  .diff-container :global(.d2h-file-wrapper) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 500px;
+  }
   .diff-container :global(.d2h-wrapper) {
     background: transparent;
   }

@@ -29,7 +29,16 @@ index 1111111..0000000
 `;
 
 function renderDiff(diff = DIFF): ReturnType<typeof render> {
-  return render(DiffReview, { props: { project: "p", worktreeId: "wt-1", diff, truncated: false } });
+  return render(DiffReview, {
+    props: {
+      project: "p",
+      worktreeId: "wt-1",
+      documentId: "diff:uncommitted",
+      subject: "the uncommitted changes (git diff HEAD)",
+      diff,
+      truncated: false,
+    },
+  });
 }
 
 async function clickLine(content: string, shiftKey = false): Promise<void> {
