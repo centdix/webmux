@@ -369,7 +369,7 @@
       }
     });
 
-    // Let app-level shortcuts (Cmd+Arrow, Cmd+K) bubble up
+    // Let app-level shortcuts (Cmd+Shift+Arrow, Cmd+K) bubble up
     // instead of being consumed by xterm.  Return false → xterm ignores the event.
     term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
       // Shift+Enter: send CSI u escape sequence so apps like Claude Code
@@ -408,7 +408,7 @@
         }
         return true;
       }
-      if (mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) return false;
+      if (mod && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) return false;
       // Ctrl+K stays with the shell, where it deletes to the end of the line.
       if (e.metaKey && (e.key === "k" || e.key === "K")) return false;
       return true;

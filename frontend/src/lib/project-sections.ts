@@ -132,7 +132,7 @@ export function shownRows(sections: ProjectSection[]): WorktreeListRow[] {
   return sections.flatMap((section) => (section.open ? unfoldedRows(section) : []));
 }
 
-/** The keys Cmd+Up/Down moves through: the rows on screen, plus the selected
+/** The keys Cmd+Shift+Up/Down moves through: the rows on screen, plus the selected
  *  one when its project is collapsed, so stepping starts from its place. */
 export function navigationKeys(sections: ProjectSection[], selectedKey: string | null): string[] {
   return sections.flatMap((section) => {
