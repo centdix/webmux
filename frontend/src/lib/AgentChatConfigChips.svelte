@@ -1,6 +1,7 @@
 <script lang="ts">
+  import ChipButton from "./ChipButton.svelte";
   import ContextMenu from "./ContextMenu.svelte";
-  import MenuItem from "./MenuItem.svelte";
+  import MenuChoice from "./MenuChoice.svelte";
   import { chipLabel, currentChoiceName, groupConfigChoices, splitConfigOptions } from "./agent-chat-composer";
   import type { AgentChatConfigOption } from "./types";
 
@@ -21,8 +22,6 @@
   let menuOption = $derived(split.chips.find((option) => option.id === menu?.optionId));
 
   const MENU_GAP_PX = 6;
-  const chip =
-    "flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-primary/70 transition duration-150 hover:bg-hover hover:text-primary active:scale-[0.97]";
 
   function toggleMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }, optionId: string): void {
     const trigger = event.currentTarget;
@@ -47,12 +46,10 @@
   {#each split.chips as option (option.id)}
     {#if option.type === "select"}
       {@const label = chipLabel(option)}
-      <button
-        type="button"
-        class="{chip} {menu?.optionId === option.id ? 'bg-hover text-primary' : ''}"
+      <ChipButton
+        popup="menu"
+        open={menu?.optionId === option.id}
         aria-label="{option.name}: {currentChoiceName(option)}"
-        aria-haspopup="menu"
-        aria-expanded={menu?.optionId === option.id}
         title={option.description ?? option.name}
         onclick={(event) => toggleMenu(event, option.id)}
       >
@@ -60,38 +57,24 @@
           {#if label.name}<span class="text-muted">{label.name}:</span>{/if}
           {label.choice}
         </span>
-        <svg
-          aria-hidden="true"
-          class="shrink-0 opacity-60"
-          width="10"
-          height="10"
-          viewBox="0 0 12 12"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"><path d="m3 4.5 3 3 3-3" /></svg
-        >
-      </button>
+      </ChipButton>
     {:else}
-      <button
-        type="button"
-        class="{chip} {option.currentValue ? 'bg-active text-primary' : ''}"
+      <ChipButton
+        class={option.currentValue ? "bg-active text-primary" : ""}
         aria-pressed={option.currentValue}
         title={option.description ?? undefined}
         onclick={() => onconfig(option.id, !option.currentValue)}
       >
         {option.name}
-      </button>
+      </ChipButton>
     {/if}
   {/each}
   {#if split.more.length > 0}
-    <button
-      type="button"
-      class="{chip} {menu?.optionId === MORE ? 'bg-hover text-primary' : ''}"
+    <ChipButton
+      popup="menu"
+      open={menu?.optionId === MORE}
+      chevron={false}
       aria-label="More options"
-      aria-haspopup="menu"
-      aria-expanded={menu?.optionId === MORE}
       title="More options"
       onclick={(event) => toggleMenu(event, MORE)}
     >
@@ -100,7 +83,7 @@
         <circle cx="8" cy="8" r="1.25" />
         <circle cx="12.5" cy="8" r="1.25" />
       </svg>
-    </button>
+    </ChipButton>
   {/if}
 </div>
 
@@ -111,28 +94,7 @@
   name: string,
   description: string | null,
 )}
-  <MenuItem {checked} onclick={() => choose(optionId, value)}>
-    <span class="flex items-start gap-2">
-      <svg
-        aria-hidden="true"
-        class="mt-0.5 shrink-0 text-accent {checked ? '' : 'invisible'}"
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.75"
-        stroke-linecap="round"
-        stroke-linejoin="round"><path d="m2.5 6.5 2.5 2.5 4.5-5" /></svg
-      >
-      <span class="min-w-0">
-        <span class="block">{name}</span>
-        {#if description}
-          <span class="mt-0.5 block text-2xs text-muted">{description}</span>
-        {/if}
-      </span>
-    </span>
-  </MenuItem>
+  <MenuChoice {checked} {description} onclick={() => choose(optionId, value)}>{name}</MenuChoice>
 {/snippet}
 
 {#snippet groupHeading(name: string)}

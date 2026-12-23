@@ -1291,6 +1291,7 @@
     {baseBranches}
     {baseBranchesLoading}
     {baseBranchesError}
+    mainBranch={createConfig.mainBranch}
     {lockedBaseBranch}
     startupEnvs={createConfig.startupEnvs ?? {}}
     oncreate={handleCreate}

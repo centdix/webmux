@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type {
   AppConfig,
@@ -436,13 +436,35 @@ function restoreBrowserMocks(): void {
   HTMLDialogElement.prototype.close = originalDialogClose;
 }
 
-async function openCreateDialogAndSubmit(branch: string): Promise<void> {
+async function openCreateDialog(): Promise<void> {
   await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
   await screen.findByText("New Worktree");
-  await fireEvent.input(screen.getByLabelText(/Branch name/i), {
-    target: { value: branch },
-  });
-  await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+}
+
+/** Open the menu of one of the create dialog's settings. */
+async function openCreateSetting(name: "Agent" | "Base branch" | "Branch" | "Environment"): Promise<void> {
+  await fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}\\b`) }));
+}
+
+async function typeBranchName(branch: string): Promise<HTMLElement> {
+  await openCreateSetting("Branch");
+  const field = screen.getByLabelText("Branch name");
+  await fireEvent.input(field, { target: { value: branch } });
+  return field;
+}
+
+async function nameBranch(branch: string): Promise<void> {
+  await fireEvent.keyDown(await typeBranchName(branch), { key: "Enter" });
+}
+
+async function submitCreateDialog(): Promise<void> {
+  await fireEvent.click(screen.getByRole("button", { name: /^Create (worktree|\d+ worktrees)$/ }));
+}
+
+async function openCreateDialogAndSubmit(branch: string): Promise<void> {
+  await openCreateDialog();
+  await nameBranch(branch);
+  await submitCreateDialog();
 }
 
 async function openCreateDialogWithBaseAndSubmit(
@@ -450,15 +472,12 @@ async function openCreateDialogWithBaseAndSubmit(
   baseBranch: string,
   defaultAgent?: string,
 ): Promise<void> {
-  await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-  await screen.findByText("New Worktree");
-  if (defaultAgent) expect(screen.getByRole("radio", { name: defaultAgent })).toBeChecked();
-  await fireEvent.input(screen.getByLabelText(/Branch name/i), {
-    target: { value: branch },
-  });
-  await fireEvent.click(screen.getByRole("button", { name: "Base branch" }));
+  await openCreateDialog();
+  if (defaultAgent) expect(screen.getByRole("button", { name: `Agent: ${defaultAgent}` })).toBeInTheDocument();
+  await nameBranch(branch);
+  await openCreateSetting("Base branch");
   await fireEvent.click(await screen.findByRole("button", { name: baseBranch }));
-  await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await submitCreateDialog();
 }
 
 function sidebarProjectNames(): string[] {
@@ -1293,8 +1312,8 @@ describe("App create selection", () => {
       within(await openRowMenu("feature/doc")).getByRole("menuitem", { name: "Create sub-worktree" }),
     );
     expect(await screen.findByText("New Sub-Worktree")).toBeInTheDocument();
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "feature/doc-child" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await nameBranch("feature/doc-child");
+    await submitCreateDialog();
 
     await waitFor(() => expect(api.createWorktree).toHaveBeenCalled());
     expect(projectOfFirstCall(api.createWorktree)).toBe("docs");
@@ -1319,7 +1338,11 @@ describe("App create selection", () => {
     docsConfig.resolve(createConfig({ startupEnvs: { DOCS_ENV: "preview" } }));
 
     expect(await screen.findByText("New Sub-Worktree")).toBeInTheDocument();
+    await openCreateSetting("Environment");
     expect(screen.getByLabelText("DOCS_ENV")).toHaveValue("preview");
+    await fireEvent.click(screen.getByRole("checkbox", { name: /^Remember profile and environment/ }));
+    await submitCreateDialog();
+    expect(localStorage.getItem("wt-default-envs")).toBe('{"DOCS_ENV":"preview"}');
   });
 
   it("drops a pending sub-worktree dialog with a toast when its project config fails to load", async () => {
@@ -1538,10 +1561,9 @@ describe("App create selection", () => {
     renderApp();
 
     await screen.findByText("Select a worktree");
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
+    await openCreateDialog();
     await fireEvent.input(screen.getByLabelText(/Prompt/i), { target: { value: "Fix the login flow" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await submitCreateDialog();
 
     const pendingRow = await screen.findByRole("button", { name: "Naming branch…" });
     expect(pendingRow).toBeDisabled();
@@ -1628,8 +1650,8 @@ describe("App create selection", () => {
 
     async function submitCreate(branch: string): Promise<void> {
       await screen.findByText("New Worktree");
-      await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: branch } });
-      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await nameBranch(branch);
+      await submitCreateDialog();
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalled());
     }
 
@@ -1825,14 +1847,11 @@ describe("App create selection", () => {
 
     await screen.findByText("Select a worktree");
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
-    await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), {
-      target: { value: "feature/new" },
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await openCreateDialog();
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Also run Codex" }));
+    await nameBranch("feature/new");
+    await submitCreateDialog();
 
     createResult.resolve(createdResult("claude-feature/new", "codex-feature/new"));
 
@@ -2130,8 +2149,8 @@ describe("App create selection", () => {
 
     await fireEvent.click(within(detail).getByRole("button", { name: "Implement" }));
     await screen.findByText("New Worktree");
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "doc-1" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await nameBranch("doc-1");
+    await submitCreateDialog();
 
     await waitFor(() => expect(docs.createWorktree).toHaveBeenCalledTimes(1));
     expect(docs.createWorktree).toHaveBeenCalledWith({
@@ -2169,10 +2188,9 @@ describe("App create selection", () => {
       "placeholder",
       expect.stringMatching(/title and description are included automatically/),
     );
-    const branch = screen.getByLabelText(/Branch name/i);
-    expect(branch).toHaveValue("");
-    expect(branch).toHaveAttribute("placeholder", "web-1");
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(screen.getByRole("button", { name: "Branch: web-1" })).toBeInTheDocument();
+    expect(screen.getByText("or the branch of its linked PR")).toBeInTheDocument();
+    await submitCreateDialog();
 
     await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
     const body = vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body;
@@ -2186,8 +2204,8 @@ describe("App create selection", () => {
     await implementLinearIssue();
 
     await fireEvent.input(screen.getByLabelText(/Prompt/i), { target: { value: "Add tests" } });
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "custom/web-1" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await nameBranch("custom/web-1");
+    await submitCreateDialog();
 
     await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
     expect(api.createWorktree).toHaveBeenCalledWith({
@@ -2248,8 +2266,8 @@ describe("App create selection", () => {
       renderApp();
       const dialog = within(await implementJiraIssue(await openPanel(/^Jira \(1\) · webmux\b/)));
       expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("");
-      expect(dialog.getByLabelText(/Branch name/i)).toHaveAttribute("placeholder", "ENG-123-fix-login");
-      await fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+      expect(dialog.getByRole("button", { name: "Branch: ENG-123-fix-login" })).toBeInTheDocument();
+      await submitCreateDialog();
 
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
       expect(vi.mocked(api.createWorktree).mock.calls[0]?.[0]?.body).toEqual({
@@ -2269,20 +2287,15 @@ describe("App create selection", () => {
       await screen.findByTitle("main");
       await chooseProject("docs");
       const dialog = within(await implementJiraIssue(await openPanel(/^Jira \(1\) · docs\b/)));
-      const target = (): string | undefined =>
-        dialog
-          .getByText(/^Starts in/)
-          .textContent?.replace(/\s+/g, " ")
-          .trim();
-      expect(target()).toBe("Starts in docs");
+      expect(dialog.getByText("in docs")).toBeInTheDocument();
 
       await fireEvent.input(dialog.getByLabelText(/Prompt/i), { target: { value: "Start with a failing test." } });
       await fireEvent.click(rowButton("feature/web"));
       expect(await screen.findByRole("button", { name: /^Jira \(1\) · webmux\b/ })).toBeInTheDocument();
-      expect(target()).toBe("Starts in docs");
+      expect(dialog.getByText("in docs")).toBeInTheDocument();
       expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("Start with a failing test.");
-      await fireEvent.input(dialog.getByLabelText(/Branch name/i), { target: { value: "my-login-work" } });
-      await fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+      await nameBranch("my-login-work");
+      await submitCreateDialog();
 
       await waitFor(() => expect(docs.createWorktree).toHaveBeenCalledTimes(1));
       expect(docs.createWorktree).toHaveBeenCalledWith({
@@ -2313,14 +2326,14 @@ describe("App create selection", () => {
       expect(details.getByRole("link", { name: "ENG-123" })).toHaveAttribute("href", LOGIN.url);
       await fireEvent.click(details.getByRole("button", { name: "Implement" }));
       await screen.findByText("New Worktree");
-      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await submitCreateDialog();
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
       expect(lastBody()).toMatchObject({ fromJira: { issueKey: "ENG-123" } });
       expect(lastBody()).not.toHaveProperty("fromLinear");
 
       const dialog = await implementIssue(within(linear).getByRole("button", { name: /Write the changelog/ }));
-      expect(within(dialog).queryByText(/Starts in/)).not.toBeInTheDocument();
-      await fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+      expect(within(dialog).getByText("Write the changelog")).toBeInTheDocument();
+      await submitCreateDialog();
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
       expect(lastBody()).toMatchObject({ fromLinear: { issueId: "ENG-123" } });
       expect(lastBody()).not.toHaveProperty("fromJira");
@@ -2339,12 +2352,12 @@ describe("App create selection", () => {
       renderApp();
       const panel = await openPanel(/^Jira \(1\) · webmux\b/);
       await implementJiraIssue(panel);
-      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await submitCreateDialog();
       expect(await screen.findByText(`Failed to create: ${message}`)).toBeInTheDocument();
       await fireEvent.click(await within(panel).findByRole("button", { name: "Check again" }));
 
       await implementJiraIssue(panel);
-      await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await submitCreateDialog();
       await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(2));
       expect(vi.mocked(api.createWorktree).mock.calls[1]?.[0]?.body).toMatchObject({
         fromJira: { issueKey: "ENG-123" },
@@ -2361,15 +2374,16 @@ describe("App create selection", () => {
     );
     renderApp();
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
-    await fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
-    const setDefault = screen.getByRole("checkbox", { name: "Set as project default" });
+    await openCreateDialog();
+    expect(screen.queryByRole("checkbox", { name: /default for this project/ })).not.toBeInTheDocument();
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Codex" }));
+    const setDefault = screen.getByRole("checkbox", { name: "Make Codex the default for this project" });
     expect(setDefault).not.toBeChecked();
     await fireEvent.click(setDefault);
     expect(api.updateDefaultAgent).not.toHaveBeenCalled();
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), { target: { value: "feature/new" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await nameBranch("feature/new");
+    await submitCreateDialog();
 
     await waitFor(() => expect(api.updateDefaultAgent).toHaveBeenCalledWith({ body: { agent: "codex" } }));
     expect(api.createWorktree).toHaveBeenCalledWith({ body: expect.objectContaining({ agents: ["codex"] }) });
@@ -2380,18 +2394,15 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
+    await openCreateDialog();
 
-    await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), {
-      target: { value: "feature/new" },
-    });
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Also run Codex" }));
+    await nameBranch("feature/new");
 
     expect(screen.getByText("claude-feature/new")).toBeInTheDocument();
     expect(screen.getByText("codex-feature/new")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "Set as project default" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /default for this project/ })).not.toBeInTheDocument();
   });
 
   it("submits multi-agent worktree creation when multiple agents are selected", async () => {
@@ -2400,19 +2411,12 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
+    await openCreateDialog();
 
-    await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Use existing branch" })).not.toBeInTheDocument();
-    });
-
-    await fireEvent.input(screen.getByLabelText(/Branch name/i), {
-      target: { value: "feature/new" },
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Also run Codex" }));
+    await nameBranch("feature/new");
+    await submitCreateDialog();
 
     await waitFor(() => {
       expect(api.createWorktree).toHaveBeenCalledWith({
@@ -2451,6 +2455,65 @@ describe("App create selection", () => {
     });
   });
 
+  it("checks out an existing branch, with a single agent", async () => {
+    vi.mocked(fetchWorktrees).mockResolvedValue([]);
+    vi.mocked(api.fetchAvailableBranches).mockResolvedValue({ branches: [{ name: "feature/old" }] });
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("feature/old"));
+
+    renderApp();
+    await openCreateDialog();
+    await openCreateSetting("Branch");
+    await fireEvent.click(await screen.findByRole("button", { name: "feature/old" }));
+
+    expect(screen.getByText("Checks out feature/old with Claude")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Base branch/ })).not.toBeInTheDocument();
+    await openCreateSetting("Agent");
+    expect(screen.getByRole("menuitem", { name: "Also run Codex" })).toBeDisabled();
+    await submitCreateDialog();
+
+    await waitFor(() =>
+      expect(api.createWorktree).toHaveBeenCalledWith({
+        body: { mode: "existing", branch: "feature/old", profile: "default", worktreeId: expect.any(String) },
+      }),
+    );
+  });
+
+  it("offers no existing branch once several agents are picked", async () => {
+    vi.mocked(fetchWorktrees).mockResolvedValue([]);
+    vi.mocked(api.fetchAvailableBranches).mockResolvedValue({ branches: [{ name: "feature/old" }] });
+
+    renderApp();
+    await openCreateDialog();
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Also run Codex" }));
+    await openCreateSetting("Branch");
+
+    expect(screen.getByText("With several agents, each one gets its own new branch.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "feature/old" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a typed branch name when Create is clicked straight away, and drops it on Escape", async () => {
+    vi.mocked(fetchWorktrees).mockResolvedValue([]);
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("fix-login"));
+
+    renderApp();
+    await openCreateDialog();
+    const escape = createEvent.keyDown(await typeBranchName("dropped"), { key: "Escape" });
+    await fireEvent(screen.getByLabelText("Branch name"), escape);
+    // Else the browser would also close the dialog.
+    expect(escape.defaultPrevented).toBe(true);
+    expect(screen.queryByLabelText("Branch name")).not.toBeInTheDocument();
+    expect(screen.queryByText("dropped")).not.toBeInTheDocument();
+
+    await typeBranchName("fix login");
+    await submitCreateDialog();
+    await waitFor(() =>
+      expect(api.createWorktree).toHaveBeenCalledWith({
+        body: expect.objectContaining({ mode: "new", branch: "fix-login" }),
+      }),
+    );
+  });
+
   it("caches branch lists across dialog openings and only fetches each mode once", async () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([]);
     vi.mocked(api.fetchAvailableBranches)
@@ -2460,8 +2523,7 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
+    await openCreateDialog();
 
     await waitFor(() => {
       expect(api.fetchAvailableBranches).toHaveBeenCalledTimes(1);
@@ -2469,7 +2531,7 @@ describe("App create selection", () => {
       expect(api.fetchBaseBranches).toHaveBeenCalledTimes(1);
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Use existing branch" }));
+    await openCreateSetting("Branch");
     await fireEvent.click(await screen.findByRole("switch", { name: /include remote branches/i }));
 
     await waitFor(() => {
@@ -2478,15 +2540,14 @@ describe("App create selection", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
+    await openCreateDialog();
 
     await waitFor(() => {
       expect(api.fetchAvailableBranches).toHaveBeenCalledTimes(2);
       expect(api.fetchBaseBranches).toHaveBeenCalledTimes(1);
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Use existing branch" }));
+    await openCreateSetting("Branch");
     await fireEvent.click(await screen.findByRole("switch", { name: /include remote branches/i }));
 
     await waitFor(() => {
@@ -2505,9 +2566,8 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
-    await screen.findByText("New Worktree");
-    await fireEvent.click(screen.getByRole("button", { name: "Use existing branch" }));
+    await openCreateDialog();
+    await openCreateSetting("Branch");
 
     expect(await screen.findByRole("button", { name: "feature/local-only" })).toBeInTheDocument();
 
