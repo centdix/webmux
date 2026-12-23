@@ -1,4 +1,4 @@
-import { readWorktreePrs, writeWorktreePrs } from "../adapters/fs";
+import { readWorktreePrs, updateWorktreePrs } from "../adapters/fs";
 import type { LinkedRepoConfig } from "../domain/config";
 import type { CiCheck, PrComment, PrEntry } from "../domain/model";
 import { mapWithConcurrency, startSerializedInterval } from "../lib/async";
@@ -81,7 +81,7 @@ interface GhOpenPrsResponse {
 type FetchPrsResult = { ok: true; data: Map<string, PrEntry> } | { ok: false; error: string; rateLimited: boolean };
 
 /** The fields a single-PR refresh can re-read: everything else is list-only. */
-type PrStatus = Pick<PrEntry, "state" | "isDraft">;
+type PrStatus = Pick<PrEntry, "state" | "isDraft" | "branch">;
 
 /** Outcome of one `gh` invocation. */
 export type GhRunResult = ProcessResult;
@@ -300,6 +300,7 @@ export function parseOpenPrs(json: string, repoLabel: string): Map<string, PrEnt
     prs.set(entry.headRefName, {
       repo: repoLabel,
       number: entry.number,
+      branch: entry.headRefName,
       state: entry.state.toLowerCase() as PrEntry["state"],
       isDraft: entry.isDraft === true,
       reviewDecision: parseReviewDecision(entry.reviewDecision),
@@ -335,11 +336,27 @@ export function parsePrUrl(url: string): PrRef | null {
   return { host: match[1], owner: match[2], name: match[3], number: parseInt(match[4], 10) };
 }
 
-/** Cache key for a PR: the real repo it lives in plus its number, so equal PR
- *  numbers in different repos never collide. */
+/** `host/owner/name`, lowercase: GitHub ignores the case of all three. */
+function repoKey(ref: RepoRef): string {
+  return `${ref.host}/${ref.owner}/${ref.name}`.toLowerCase();
+}
+
+function refKey(ref: PrRef): string {
+  return `${repoKey(ref)}#${ref.number}`;
+}
+
+/** Key of a PR: the real repo it lives in plus its number, so equal PR numbers in
+ *  different repos never collide. */
 export function prKey(entry: Pick<PrEntry, "repo" | "number" | "url">): string {
   const ref = parsePrUrl(entry.url);
-  return ref ? `${ref.host}/${ref.owner}/${ref.name}#${ref.number}` : `${entry.repo}#${entry.number}`;
+  return ref ? refKey(ref) : `${entry.repo}#${entry.number}`;
+}
+
+/** The `PrEntry.repo` of a repo. An unknown `projectRepo` (not resolved yet) matches nothing. */
+function repoLabelOf(ref: RepoRef, linkedRepos: LinkedRepoConfig[], projectRepo: RepoRef | undefined): string {
+  if (projectRepo && repoKey(ref) === repoKey(projectRepo)) return "";
+  const slug = `${ref.owner}/${ref.name}`;
+  return linkedRepos.find((lr) => lr.repo.toLowerCase() === slug.toLowerCase())?.alias ?? slug;
 }
 
 /** Whether `gh` output reports a GitHub primary or secondary rate limit. */
@@ -354,9 +371,9 @@ export function nextBackoff(prev: RepoBackoff | undefined, now: number): RepoBac
   return { failures, until: now + delay };
 }
 
-/** GraphQL query reading state/isDraft of several PRs of one repo in one call. */
+/** GraphQL query reading the status of several PRs of one repo in one call. */
 export function buildPrStatusBatchQuery(numbers: number[]): string {
-  const fields = numbers.map((n) => `pr${n}: pullRequest(number: ${n}) { state isDraft }`);
+  const fields = numbers.map((n) => `pr${n}: pullRequest(number: ${n}) { state isDraft headRefName }`);
   return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`;
 }
 
@@ -371,11 +388,12 @@ export function parsePrStatusBatch(json: string): Map<number, PrStatus> | null {
     for (const [alias, value] of Object.entries(repository)) {
       const match = alias.match(/^pr(\d+)$/);
       if (!match || !value || typeof value !== "object") continue;
-      const pr = value as { state?: unknown; isDraft?: unknown };
+      const pr = value as { state?: unknown; isDraft?: unknown; headRefName?: unknown };
       if (typeof pr.state !== "string") continue;
       statuses.set(parseInt(match[1], 10), {
         state: pr.state.toLowerCase() as PrEntry["state"],
         isDraft: pr.isDraft === true,
+        ...(typeof pr.headRefName === "string" ? { branch: pr.headRefName } : {}),
       });
     }
     return statuses;
@@ -600,69 +618,78 @@ async function fetchPrStatuses(ref: RepoRef, numbers: number[], runGh: GhRunner)
   };
 }
 
-/** Update stored PR state for worktrees whose PRs are no longer in the open PR list.
- *  Re-reads every entry still marked "open", with one call per repo (not per PR).
- *  Refreshes `isDraft` too: an entry can be absent from the open-PR list while still
- *  open (a failed repo fetch, or a renamed branch), and a draft marked ready
- *  in that window would otherwise keep rendering as a draft. */
-async function refreshStalePrData(gitDirs: string[], state: PrSyncState, deps: PrSyncDeps): Promise<void> {
-  const stored = await Promise.all(gitDirs.map(async (gitDir) => ({ gitDir, entries: await readWorktreePrs(gitDir) })));
-  const stale = stored.filter(({ entries }) => entries.some((e) => e.state === "open"));
-  if (stale.length === 0) return;
-
+/** Re-read the stored PRs the branch queries did not return: those still marked open, and those stored
+ *  before their branch was. One call per repo (not per PR), returning statuses by `prKey`. */
+async function fetchStoredPrStatuses(
+  worktreeGitDirs: ReadonlyMap<string, string>,
+  branchPrs: ReadonlyMap<string, PrEntry[]>,
+  labelOf: (entry: PrEntry) => string,
+  state: PrSyncState,
+  deps: PrSyncDeps,
+): Promise<Map<string, PrStatus>> {
+  const stored = await Promise.all(
+    [...worktreeGitDirs].map(async ([branch, gitDir]) => {
+      const listed = new Set(branchPrs.get(branch)?.map(prKey));
+      return (await readWorktreePrs(gitDir)).filter((entry) => !listed.has(prKey(entry)));
+    }),
+  );
   const now = deps.now();
-  const byRepo = new Map<string, { ref: PrRef; repoLabels: Set<string>; numbers: Set<number> }>();
-  for (const { entries } of stale) {
-    for (const entry of entries) {
-      if (entry.state !== "open" || isBackingOff(state, entry.repo, "graphql", now)) continue;
-      const ref = parsePrUrl(entry.url);
-      if (!ref) continue;
-      const repoKey = `${ref.host}/${ref.owner}/${ref.name}`;
-      const group = byRepo.get(repoKey) ?? { ref, repoLabels: new Set<string>(), numbers: new Set<number>() };
-      group.repoLabels.add(entry.repo);
-      group.numbers.add(ref.number);
-      byRepo.set(repoKey, group);
-    }
+  const byRepo = new Map<string, { ref: RepoRef; numbers: Set<number> }>();
+  for (const entry of stored.flat()) {
+    if (entry.state !== "open" && entry.branch !== undefined) continue;
+    const label = labelOf(entry);
+    const ref = parsePrUrl(entry.url);
+    if (!ref || isBackingOff(state, label, "graphql", now)) continue;
+    const group = byRepo.get(label) ?? { ref, numbers: new Set<number>() };
+    group.numbers.add(ref.number);
+    byRepo.set(label, group);
   }
 
   const statuses = new Map<string, PrStatus>();
   await Promise.all(
-    [...byRepo].map(async ([repoKey, group]) => {
-      const result = await fetchPrStatuses(group.ref, [...group.numbers], deps.runGh);
-      for (const label of group.repoLabels) {
-        recordGhOutcome(state, label, "graphql", ghOutcome(result), now);
-      }
+    [...byRepo].map(async ([label, { ref, numbers }]) => {
+      const result = await fetchPrStatuses(ref, [...numbers], deps.runGh);
+      recordGhOutcome(state, label, "graphql", ghOutcome(result), now);
       if (!result.ok) return;
-      for (const [number, status] of result.data) statuses.set(`${repoKey}#${number}`, status);
+      for (const [number, status] of result.data) statuses.set(refKey({ ...ref, number }), status);
     }),
   );
+  return statuses;
+}
 
-  await Promise.all(
-    stale.map(({ gitDir, entries }) =>
-      writeWorktreePrs(
-        gitDir,
-        entries.map((entry) => {
-          if (entry.state !== "open") return entry;
-          const status = statuses.get(prKey(entry));
-          return status ? { ...entry, ...status } : entry;
-        }),
-      ),
-    ),
-  );
+/** A worktree's PRs after a sync: its branch's open ones, then the others it already had, updated.
+ *  Returns `current` itself when nothing changed. */
+function mergeStoredPrs(
+  current: PrEntry[],
+  branchPrs: PrEntry[],
+  statuses: ReadonlyMap<string, PrStatus>,
+  labelOf: (entry: PrEntry) => string,
+): PrEntry[] {
+  const listed = new Set(branchPrs.map(prKey));
+  const others = current
+    .filter((entry) => !listed.has(prKey(entry)))
+    .map((entry) => {
+      const status = statuses.get(prKey(entry));
+      const repo = labelOf(entry);
+      return status || repo !== entry.repo ? { ...entry, ...status, repo } : entry;
+    });
+  if (branchPrs.length === 0 && others.every((entry, i) => entry === current[i])) return current;
+  return [...branchPrs, ...others];
 }
 
 /** Record a PR the agent just opened (known only by its URL) on the worktree, so the
  *  badge shows before the next sync. Needs no `gh` call; the sync fills in the rest.
  *  Returns false when the URL is not a PR URL or the PR is already recorded. */
-export async function linkOpenedPr(gitDir: string, url: string, linkedRepos: LinkedRepoConfig[]): Promise<boolean> {
+export async function linkOpenedPr(
+  gitDir: string,
+  url: string,
+  linkedRepos: LinkedRepoConfig[],
+  projectRepo: RepoRef | undefined,
+): Promise<boolean> {
   const ref = parsePrUrl(url);
   if (!ref) return false;
-  const existing = await readWorktreePrs(gitDir);
-  const key = `${ref.host}/${ref.owner}/${ref.name}#${ref.number}`;
-  if (existing.some((entry) => prKey(entry) === key)) return false;
-  const slug = `${ref.owner}/${ref.name}`.toLowerCase();
   const entry: PrEntry = {
-    repo: linkedRepos.find((lr) => lr.repo.toLowerCase() === slug)?.alias ?? "",
+    repo: repoLabelOf(ref, linkedRepos, projectRepo),
     number: ref.number,
     state: "open",
     isDraft: false,
@@ -673,8 +700,12 @@ export async function linkOpenedPr(gitDir: string, url: string, linkedRepos: Lin
     ciChecks: [],
     comments: [],
   };
-  await writeWorktreePrs(gitDir, [entry, ...existing]);
-  return true;
+  let added = false;
+  await updateWorktreePrs(gitDir, (current) => {
+    added = !current.some((existing) => prKey(existing) === refKey(ref));
+    return added ? [entry, ...current] : current;
+  });
+  return added;
 }
 
 /** Set `stack` on each worktree's project-repo PR that belongs to a gh stack. Stack PRs
@@ -733,7 +764,7 @@ async function attachStacks(
   }
 }
 
-/** Sync PR status into per-worktree webmux storage for all worktrees that have open PRs.
+/** Sync PR status into the webmux storage of every worktree: its branch's PRs and those opened from it.
  *  `state` holds this project's caches and backoff and must not be shared with
  *  another project. */
 export async function syncPrStatus(
@@ -865,24 +896,18 @@ export async function syncPrStatus(
   }
   await attachStacks(branchPrs, worktreeGitDirs, stacks, state, deps);
 
-  const seen = new Set<string>();
-
-  for (const [branch, entries] of branchPrs) {
-    const gitDir = worktreeGitDirs.get(branch);
-    if (!gitDir || seen.has(gitDir)) continue;
-    seen.add(gitDir);
-
-    await writeWorktreePrs(gitDir, entries);
-  }
-
-  if (seen.size > 0) {
-    log.debug(`[pr] synced ${seen.size} worktree(s) with PR data from ${listedRepos.size} repo(s)`);
-  }
-
-  // For worktrees not matched by the open-PR sync, refresh any stale "open"
-  // entries so merged/closed PRs are reflected in stored worktree PR state.
-  const unseenDirs = [...new Set(worktreeGitDirs.values())].filter((gitDir) => !seen.has(gitDir));
-  await refreshStalePrData(unseenDirs, state, deps);
+  const projectRepo = state.repoRefs.get("");
+  const labelOf = (entry: PrEntry): string => {
+    const ref = parsePrUrl(entry.url);
+    return ref && projectRepo ? repoLabelOf(ref, linkedRepos, projectRepo) : entry.repo;
+  };
+  const statuses = await fetchStoredPrStatuses(worktreeGitDirs, branchPrs, labelOf, state, deps);
+  await Promise.all(
+    [...worktreeGitDirs].map(([branch, gitDir]) =>
+      updateWorktreePrs(gitDir, (current) => mergeStoredPrs(current, branchPrs.get(branch) ?? [], statuses, labelOf)),
+    ),
+  );
+  log.debug(`[pr] synced ${worktreeGitDirs.size} worktree(s) with PR data from ${listedRepos.size} repo(s)`);
 
   // Evict cached comments for PRs no longer open — only in repos whose PR query
   // succeeded this sync, so a failed or skipped call never wipes the cache.

@@ -46,7 +46,8 @@ export async function publishRuntimeEvent(
   const worktree = applied.data;
 
   if (event.type === "pr_opened" && event.url) {
-    if (await linkOpenedPr(await deps.resolveWorktreeGitDir(worktree.path), event.url, deps.linkedRepos)) {
+    const gitDir = await deps.resolveWorktreeGitDir(worktree.path);
+    if (await linkOpenedPr(gitDir, event.url, deps.linkedRepos, deps.prSyncState.repoRefs.get(""))) {
       void syncPrStatus(deps.listWorktreeGitDirs, deps.linkedRepos, deps.projectDir, deps.prSyncState).catch(
         (err: unknown) => {
           log.error(`[pr] sync after pr_opened failed: ${err}`);
