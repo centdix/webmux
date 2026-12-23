@@ -25,7 +25,6 @@
     defaultAgentId,
     autoNameEnabled = false,
     issue = null,
-    projectName = "",
     availableBranches = [],
     availableBranchesLoading = false,
     availableBranchesError = null,
@@ -46,8 +45,6 @@
     autoNameEnabled?: boolean;
     /** Implementing this issue: the server adds its title/description to the prompt and resolves the branch. */
     issue?: TrackerIssue | null;
-    /** The project the work starts in, whichever one the dashboard shows. */
-    projectName?: string;
     availableBranches?: AvailableBranch[];
     availableBranchesLoading?: boolean;
     availableBranchesError?: string | null;
@@ -205,10 +202,7 @@
       submit();
     }}
   >
-    <div class="mb-3 flex items-baseline gap-2">
-      <h2 class="shrink-0 text-base">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
-      <p class="min-w-0 truncate text-[13px] text-muted">in {projectName}</p>
-    </div>
+    <h2 class="mb-3 text-base">{lockedBaseBranch !== null ? "New Sub-Worktree" : "New Worktree"}</h2>
 
     <div class="rounded-lg border border-edge bg-surface transition-colors focus-within:border-accent">
       {#if issue}

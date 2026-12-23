@@ -2277,7 +2277,7 @@ describe("App create selection", () => {
       });
     });
 
-    it("creates in the project named in the dialog, even after a project switch, with the branch and instructions given", async () => {
+    it("creates in the project the dialog was opened for, even after a project switch, with the branch and instructions given", async () => {
       useThreeProjects();
       const docs = useDocsClient();
       vi.mocked(fetchJiraIssues).mockResolvedValue(ready(LOGIN));
@@ -2287,12 +2287,10 @@ describe("App create selection", () => {
       await screen.findByTitle("main");
       await chooseProject("docs");
       const dialog = within(await implementJiraIssue(await openPanel(/^Jira \(1\) · docs\b/)));
-      expect(dialog.getByText("in docs")).toBeInTheDocument();
 
       await fireEvent.input(dialog.getByLabelText(/Prompt/i), { target: { value: "Start with a failing test." } });
       await fireEvent.click(rowButton("feature/web"));
       expect(await screen.findByRole("button", { name: /^Jira \(1\) · webmux\b/ })).toBeInTheDocument();
-      expect(dialog.getByText("in docs")).toBeInTheDocument();
       expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("Start with a failing test.");
       await nameBranch("my-login-work");
       await submitCreateDialog();

@@ -1283,7 +1283,6 @@
     defaultAgentId={createConfig.defaultAgentId}
     autoNameEnabled={createConfig.autoName}
     issue={assignIssue}
-    projectName={store.nameOf(createProject) ?? createProject}
     bind:includeRemoteBranches
     {availableBranches}
     {availableBranchesLoading}
