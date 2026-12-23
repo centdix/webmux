@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => {
   const client = { fetchWorktreeDiff: vi.fn() };
-  return { projectApi: vi.fn(() => client) };
+  return { projectApi: vi.fn(() => client), sendWorktreePrompt: vi.fn() };
 });
 
 import DiffDialog from "./DiffDialog.svelte";
 import DiffDialogHost from "../test-fixtures/DiffDialogHost.svelte";
 import { projectApi } from "./api";
+import { DIFF_REVIEW_ID, saveMarkdownReview } from "./markdown-review-storage";
 
 const api = projectApi("myproject");
 
@@ -18,6 +19,7 @@ const originalDialogClose = HTMLDialogElement.prototype.close;
 describe("DiffDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement): void {
       this.open = true;
     });
@@ -106,6 +108,36 @@ describe("DiffDialog", () => {
     await screen.findByRole("button", { name: "Current diff" });
 
     expect(container.querySelector(".d2h-wrapper")).toHaveClass("d2h-dark-color-scheme");
+  });
+
+  it("keeps pending comments reachable once the diff is gone", async () => {
+    saveMarkdownReview(
+      { project: "myproject", worktreeId: "wt-1", documentId: DIFF_REVIEW_ID },
+      {
+        comments: [
+          {
+            id: "c1",
+            anchor: { quote: "+x", prefix: "", suffix: "", heading: "a.ts" },
+            text: "Why?",
+            sendOriginal: false,
+          },
+        ],
+        instruction: "",
+      },
+    );
+    vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+      uncommitted: "",
+      uncommittedTruncated: false,
+      gitStatus: "",
+      unpushedCommits: [],
+    });
+
+    render(DiffDialog, {
+      props: { project: "myproject", worktreeId: "wt-1", branch: "feature/done", onclose: vi.fn() },
+    });
+
+    expect(await screen.findByRole("button", { name: "1 comment" })).toBeTruthy();
+    expect(screen.getByText("No uncommitted changes")).toBeTruthy();
   });
 
   it("does not refetch when the parent passes a fresh worktree object with the same id", async () => {

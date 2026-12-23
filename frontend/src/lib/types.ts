@@ -177,6 +177,15 @@ export interface MarkdownReview {
   instruction: string;
 }
 
+/** The comment being written: a new one when `id` is null. */
+export interface ReviewDraft {
+  id: string | null;
+  anchor: MarkdownAnchor;
+  text: string;
+  /** Saving also points an existing comment at `anchor`. */
+  reattach: boolean;
+}
+
 /** A review comment as listed and numbered: in document order, those whose passage changed last. */
 export interface MarkdownReviewEntry {
   comment: MarkdownComment;

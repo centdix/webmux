@@ -1,10 +1,11 @@
 <script lang="ts">
-  import type { MarkdownReviewEntry } from "./types";
+  import type { MarkdownAnchor, MarkdownReviewEntry } from "./types";
   import Btn from "./Btn.svelte";
   import LinkBtn from "./LinkBtn.svelte";
 
   let {
     entries,
+    locationOf,
     onselect,
     onedit,
     ondelete,
@@ -13,6 +14,8 @@
   }: {
     /** In document order; comments whose passage changed come last. */
     entries: MarkdownReviewEntry[];
+    /** Where a comment's quote is, when the quote alone doesn't say. */
+    locationOf?: (anchor: MarkdownAnchor) => string;
     onselect: (id: string) => void;
     onedit: (id: string) => void;
     ondelete: (id: string) => void;
@@ -36,6 +39,9 @@
           onclick={() => onselect(comment.id)}
           aria-label="Show passage {number}"
         >
+          {#if locationOf}
+            <span class="block mb-1 font-mono text-[11px] text-accent break-all">{locationOf(comment.anchor)}</span>
+          {/if}
           <span class="block line-clamp-2 border-l-2 border-edge pl-2 text-muted whitespace-pre-wrap"
             >{comment.anchor.quote}</span
           >

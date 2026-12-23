@@ -1,16 +1,19 @@
 import type { MarkdownAnchor, MarkdownComment, MarkdownReview } from "./types";
 
-/** The artifact a review is about. */
+/** The document a review is about: an artifact, or a worktree's diff. */
 export interface MarkdownReviewTarget {
   project: string;
   worktreeId: string;
-  artifactId: string;
+  documentId: string;
 }
+
+/** The `documentId` of a review of the uncommitted changes; artifact ids never look like this. */
+export const DIFF_REVIEW_ID = "diff:uncommitted";
 
 const KEY_PREFIX = "wt-markdown-review:v1";
 
 export function markdownReviewStorageKey(target: MarkdownReviewTarget): string {
-  return [KEY_PREFIX, target.project, target.worktreeId, target.artifactId].map(encodeURIComponent).join(":");
+  return [KEY_PREFIX, target.project, target.worktreeId, target.documentId].map(encodeURIComponent).join(":");
 }
 
 export function emptyMarkdownReview(): MarkdownReview {

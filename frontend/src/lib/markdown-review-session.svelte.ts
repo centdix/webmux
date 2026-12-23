@@ -2,7 +2,7 @@ import { loadMarkdownReview, saveMarkdownReview, type MarkdownReviewTarget } fro
 import type { MarkdownAnchor, MarkdownComment, MarkdownReview } from "./types";
 import { randomUuid } from "./utils";
 
-/** The draft review of one artifact: restored from and saved to the browser on every change. */
+/** The draft review of one document: restored from and saved to the browser on every change. */
 export class MarkdownReviewSession {
   readonly target: MarkdownReviewTarget;
   review = $state<MarkdownReview>({ comments: [], instruction: "" });

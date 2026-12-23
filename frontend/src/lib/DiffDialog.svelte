@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { html as diff2html } from "diff2html";
-  import { ColorSchemeType } from "diff2html/lib/types";
-  import "diff2html/bundles/css/diff2html.min.css";
   import type { DiffDialogProps, UnpushedCommit } from "./types";
   import { projectApi } from "./api";
+  import { DIFF_REVIEW_ID, loadMarkdownReview } from "./markdown-review-storage";
   import { errorMessage } from "./utils";
   import BaseDialog from "./BaseDialog.svelte";
   import Btn from "./Btn.svelte";
+  import DiffReview from "./DiffReview.svelte";
   import IdeButton from "./IdeButton.svelte";
 
   let { project, worktreeId, branch, ideUrl = null, onclose }: DiffDialogProps = $props();
@@ -42,15 +41,14 @@
       });
   });
 
-  const diffOpts = {
-    outputFormat: "line-by-line" as const,
-    colorScheme: ColorSchemeType.DARK,
-    drawFileList: false,
-  };
-
-  let renderedUncommitted = $derived(uncommitted ? diff2html(uncommitted, diffOpts) : "");
+  // Comments outlive their diff, e.g. once the agent commits: they must stay reachable.
+  let hasDraftReview = $derived(
+    loadMarkdownReview({ project: fetchProject, worktreeId: fetchWorktreeId, documentId: DIFF_REVIEW_ID }).comments
+      .length > 0,
+  );
+  let showsDiff = $derived(!!uncommitted || hasDraftReview);
   let gitStatusLineCount = $derived(gitStatus ? gitStatus.split("\n").filter((line) => line.length > 0).length : 0);
-  let hasContent = $derived(!!uncommitted || gitStatusLineCount > 0 || unpushedCommits.length > 0);
+  let hasContent = $derived(showsDiff || gitStatusLineCount > 0 || unpushedCommits.length > 0);
 
   type DiffTab = "diff" | "status" | "unpushed";
   let activeTab = $state<DiffTab>("diff");
@@ -59,7 +57,7 @@
   $effect(() => {
     if (!loading && !error && !initialTabSet) {
       initialTabSet = true;
-      activeTab = uncommitted ? "diff" : gitStatusLineCount > 0 ? "status" : "unpushed";
+      activeTab = showsDiff ? "diff" : gitStatusLineCount > 0 ? "status" : "unpushed";
     }
   });
 </script>
@@ -84,7 +82,7 @@
         type="button"
         class="tab-btn"
         class:active={activeTab === "diff"}
-        disabled={!uncommitted}
+        disabled={!showsDiff}
         onclick={() => (activeTab = "diff")}>Current diff</button
       >
       <button
@@ -103,14 +101,13 @@
       >
     </div>
 
-    {#if activeTab === "diff" && uncommitted}
-      <div class="diff-container overflow-auto max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
-        {#if uncommittedTruncated}
-          <div class="text-[11px] text-warning px-3 py-1">Truncated (exceeded 200KB)</div>
-        {/if}
-        {@html renderedUncommitted}
+    {#if showsDiff}
+      <!-- Hidden rather than removed: an open editor holds unsaved text. -->
+      <div class:hidden={activeTab !== "diff"}>
+        <DiffReview {project} {worktreeId} diff={uncommitted} truncated={uncommittedTruncated} />
       </div>
-    {:else if activeTab === "status" && gitStatusLineCount > 0}
+    {/if}
+    {#if activeTab === "status" && gitStatusLineCount > 0}
       <div class="overflow-auto max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
         <div class="px-3 py-2 text-[11px] text-muted border-b border-edge bg-surface font-mono">git status --short</div>
         <pre class="git-status-output">{gitStatus}</pre>
@@ -174,10 +171,6 @@
     background: transparent;
   }
 
-  .diff-container {
-    font-size: 12px;
-  }
-
   .git-status-output {
     margin: 0;
     padding: 12px;
@@ -186,41 +179,5 @@
     white-space: pre-wrap;
     word-break: break-word;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  }
-
-  .diff-container :global(.d2h-wrapper) {
-    background: transparent;
-  }
-  .diff-container :global(.d2h-file-header) {
-    background: var(--color-surface);
-    border-color: var(--color-edge);
-    color: var(--color-primary);
-  }
-  .diff-container :global(.d2h-file-name) {
-    color: var(--color-primary);
-  }
-  .diff-container :global(.d2h-code-linenumber),
-  .diff-container :global(.d2h-code-line) {
-    color: var(--color-primary);
-    font-size: 11px;
-  }
-  .diff-container :global(.d2h-code-line-ctn) {
-    color: var(--color-primary);
-  }
-  .diff-container :global(td.d2h-code-linenumber) {
-    border-color: var(--color-edge);
-    position: static;
-  }
-
-  @media (max-width: 768px) {
-    .diff-container {
-      max-height: calc(100dvh - 8rem) !important;
-      font-size: 10px;
-    }
-    .diff-container :global(.d2h-code-line),
-    .diff-container :global(.d2h-code-linenumber) {
-      font-size: 10px;
-      padding: 0 4px;
-    }
   }
 </style>

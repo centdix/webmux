@@ -101,6 +101,8 @@ export function commentsAt(
     .map(({ comment }) => comment.id);
 }
 
+const MARKER_GAP_PX = 22;
+
 export interface MarkerGroup {
   ids: string[];
   numbers: number[];
@@ -108,7 +110,10 @@ export interface MarkerGroup {
 }
 
 /** Markers sorted top to bottom; markers closer than `gap` to the previous one join its group. */
-export function groupMarkers(markers: Array<{ id: string; number: number; top: number }>, gap: number): MarkerGroup[] {
+export function groupMarkers(
+  markers: Array<{ id: string; number: number; top: number }>,
+  gap = MARKER_GAP_PX,
+): MarkerGroup[] {
   const groups: MarkerGroup[] = [];
   for (const marker of [...markers].sort((a, b) => a.top - b.top)) {
     const last = groups.at(-1);
@@ -132,6 +137,14 @@ function label(lines: LineRange | null): string {
   return lines.end > lines.start ? `[L${lines.start}-${lines.end}]` : `[L${lines.start}]`;
 }
 
+/** The passage as a Markdown quote. */
+export function quoteLines(quote: string): string {
+  return quote
+    .split("\n")
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
+}
+
 /** The single message a review sends to the agent: the request, then each comment in document
  *  order, as the quoted passage after the lines it is on, then the reviewer's text. */
 export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
@@ -139,12 +152,8 @@ export function formatMarkdownReviewPrompt(path: string, instruction: string, co
   const request = instruction.trim()
     ? `${instruction.trim()}\n\nComments on ${where}:`
     : `Please revise ${where} using these comments:`;
-  const items = comments.map(({ anchor, text, lines }) => {
-    const quote = anchor.quote
-      .split("\n")
-      .map((line, i) => `${i === 0 ? `${label(lines)} ` : ""}>${line ? ` ${line}` : ""}`)
-      .join("\n");
-    return `${quote}\n${text.trim()}`;
-  });
+  const items = comments.map(
+    ({ anchor, text, lines }) => `${label(lines)} ${quoteLines(anchor.quote)}\n${text.trim()}`,
+  );
   return stripTerminalControls([request, ...items].join("\n\n"));
 }

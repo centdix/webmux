@@ -23,7 +23,7 @@ const artifact: WorktreeArtifact = {
   mtimeMs: 1,
   size: 1,
 };
-const target = { project: "p", worktreeId: "wt-1", artifactId: "a1" };
+const target = { project: "p", worktreeId: "wt-1", documentId: "a1" };
 const DOC =
   "# Authentication\n\nWe will store tokens in **localStorage** for now.\n\n## Database\n\nAll records migrate.";
 

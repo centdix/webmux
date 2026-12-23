@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadMarkdownReview, markdownReviewStorageKey, saveMarkdownReview } from "./markdown-review-storage";
 import type { MarkdownReview } from "./types";
 
-const target = { project: "p", worktreeId: "wt-1", artifactId: "a1" };
+const target = { project: "p", worktreeId: "wt-1", documentId: "a1" };
 const review: MarkdownReview = {
   comments: [
     {
@@ -33,12 +33,12 @@ describe("markdown review storage", () => {
     for (const other of [
       { ...target, project: "q" },
       { ...target, worktreeId: "wt-2" },
-      { ...target, artifactId: "a2" },
+      { ...target, documentId: "a2" },
     ]) {
       expect(loadMarkdownReview(other).comments).toEqual([]);
     }
-    expect(markdownReviewStorageKey({ project: "a:b", worktreeId: "c", artifactId: "d" })).not.toBe(
-      markdownReviewStorageKey({ project: "a", worktreeId: "b:c", artifactId: "d" }),
+    expect(markdownReviewStorageKey({ project: "a:b", worktreeId: "c", documentId: "d" })).not.toBe(
+      markdownReviewStorageKey({ project: "a", worktreeId: "b:c", documentId: "d" }),
     );
   });
 
