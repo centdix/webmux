@@ -25,7 +25,7 @@
   let layers = $derived([...stack.layers].reverse());
 </script>
 
-<ContextMenu {x} {y} {trigger} label="Stack #{stack.number}" {onclose}>
+<ContextMenu {x} {y} {trigger} label="Stack #{stack.number}" inBody {onclose}>
   {#each layers as layer (layer.number)}
     {@const isCurrent = layer.number === current}
     <MenuItem href={layer.url} external onclick={onclose}>
