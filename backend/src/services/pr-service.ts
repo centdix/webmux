@@ -13,6 +13,7 @@ import {
   type StackPrStatus,
 } from "./gh-stack";
 
+/** PRs one auto-remove sweep reads, and review comments kept per PR. */
 const PR_FETCH_LIMIT = 50;
 const GH_TIMEOUT_MS = 15_000;
 
@@ -23,7 +24,7 @@ type GhCheckStatus = "QUEUED" | "IN_PROGRESS" | "COMPLETED" | "WAITING" | "REQUE
 type GhCheckConclusion = "SUCCESS" | "FAILURE" | "NEUTRAL" | "CANCELLED" | "SKIPPED" | "TIMED_OUT" | "ACTION_REQUIRED";
 
 interface GhComment {
-  author: { login: string };
+  author: { login: string } | null;
   body: string;
   createdAt: string;
 }
@@ -67,9 +68,14 @@ interface GhPrEntry {
   isDraft?: boolean;
   reviewDecision?: string | null;
   updatedAt: string;
-  statusCheckRollup: GhCheckEntry[] | null;
   url: string;
-  comments: GhComment[];
+  comments: { nodes: GhComment[] };
+  commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: GhCheckEntry[] } } | null } }[] };
+}
+
+/** Response of `buildOpenPrsQuery`: the open PR of each branch, if any. */
+interface GhOpenPrsResponse {
+  data?: { repository?: Record<string, { nodes: GhPrEntry[] } | null> | null } | null;
 }
 
 type FetchPrsResult = { ok: true; data: Map<string, PrEntry> } | { ok: false; error: string; rateLimited: boolean };
@@ -102,7 +108,7 @@ interface CachedReviewComments {
   etag: string | null;
 }
 
-/** GitHub quota a call draws from: `gh pr list` and `gh api graphql` use the
+/** GitHub quota a call draws from: `gh pr list`, `gh repo view` and `gh api graphql` use the
  *  GraphQL points budget, `gh api repos/...` the separate REST request budget. */
 export type GhBucket = "graphql" | "rest";
 
@@ -119,6 +125,8 @@ export interface PrSyncState {
   reviewComments: Map<string, CachedReviewComments>;
   /** Keyed by `backoffKey` (bucket + repo label). */
   backoff: Map<string, RepoBackoff>;
+  /** Where each repo lives on GitHub, keyed by repo label. */
+  repoRefs: Map<string, RepoRef>;
   /** Merged or closed stack PRs, keyed by URL: final, so never fetched again. */
   finalStackPrs: Map<string, StackPrStatus>;
 }
@@ -129,7 +137,7 @@ export function backoffKey(repoLabel: string, bucket: GhBucket): string {
 }
 
 export function createPrSyncState(): PrSyncState {
-  return { reviewComments: new Map(), backoff: new Map(), finalStackPrs: new Map() };
+  return { reviewComments: new Map(), backoff: new Map(), repoRefs: new Map(), finalStackPrs: new Map() };
 }
 
 const BACKOFF_BASE_MS = 10_000;
@@ -262,24 +270,44 @@ function parseReviewDecision(raw: string | null | undefined): PrEntry["reviewDec
   return "none";
 }
 
-/** Parse raw `gh pr list --json` output into a branch → PrEntry map. Throws on invalid JSON. */
-export function parsePrResponse(json: string, repoLabel?: string): Map<string, PrEntry> {
+/** GraphQL query reading the most recent open PR of each branch in one call. */
+export function buildOpenPrsQuery(branches: string[]): string {
+  const fields = branches.map(
+    (branch, i) =>
+      `b${i}: pullRequests(headRefName: ${JSON.stringify(branch)}, states: OPEN, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }`,
+  );
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }
+fragment pr on PullRequest {
+  number headRefName state isDraft reviewDecision updatedAt url
+  comments(last: 100) { nodes { author { login } body createdAt } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+    __typename
+    ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
+    ... on StatusContext { context state targetUrl createdAt }
+  } } } } } }
+}`;
+}
+
+/** Parse the response of `buildOpenPrsQuery` into a branch → PrEntry map. Throws when it is unusable. */
+export function parseOpenPrs(json: string, repoLabel: string): Map<string, PrEntry> {
+  const { data } = JSON.parse(json) as GhOpenPrsResponse;
+  if (!data?.repository) throw new Error("no repository in the response");
   const prs = new Map<string, PrEntry>();
-  const entries = JSON.parse(json) as GhPrEntry[];
-  for (const entry of entries) {
-    // If multiple PRs share the same branch in one repo, the first (most recent) wins.
-    if (prs.has(entry.headRefName)) continue;
+  for (const found of Object.values(data.repository)) {
+    const entry = found?.nodes[0];
+    if (!entry) continue;
+    const checks = entry.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? null;
     prs.set(entry.headRefName, {
-      repo: repoLabel ?? "",
+      repo: repoLabel,
       number: entry.number,
       state: entry.state.toLowerCase() as PrEntry["state"],
       isDraft: entry.isDraft === true,
       reviewDecision: parseReviewDecision(entry.reviewDecision),
       url: entry.url,
       updatedAt: entry.updatedAt ?? "",
-      ciStatus: summarizeChecks(entry.statusCheckRollup),
-      ciChecks: mapChecks(entry.statusCheckRollup),
-      comments: (entry.comments ?? []).map((c) => ({
+      ciStatus: summarizeChecks(checks),
+      ciChecks: mapChecks(checks),
+      comments: entry.comments.nodes.map((c) => ({
         type: "comment" as const,
         author: c.author?.login ?? "unknown",
         body: c.body ?? "",
@@ -290,10 +318,13 @@ export function parsePrResponse(json: string, repoLabel?: string): Map<string, P
   return prs;
 }
 
-interface PrRef {
+interface RepoRef {
   host: string;
   owner: string;
   name: string;
+}
+
+interface PrRef extends RepoRef {
   number: number;
 }
 
@@ -394,47 +425,74 @@ function recordGhOutcome(
   }
 }
 
-/**
- * Fetch all open PRs from a repo via `gh` CLI.
- * Returns a Result: on success, a map of branch name → PrEntry; on failure, an error string.
- * Applies a hard timeout so a hung `gh` process never stalls the caller.
- */
-export async function fetchAllPrs(
-  repoSlug?: string,
-  repoLabel?: string,
-  cwd?: string,
-  runGh: GhRunner = spawnGh,
-): Promise<FetchPrsResult> {
-  const label = repoSlug ?? "current";
-  const args = [
-    "pr",
-    "list",
-    "--state",
-    "open",
-    "--json",
-    "number,headRefName,state,isDraft,reviewDecision,updatedAt,statusCheckRollup,url,comments",
-    "--limit",
-    String(PR_FETCH_LIMIT),
-  ];
-  if (repoSlug) args.push("--repo", repoSlug);
+type RepoRefResult = { ok: true; data: RepoRef } | { ok: false; error: string; rateLimited: boolean };
 
-  const result = await runGh(args, cwd);
-  if (result.timedOut) {
-    return { ok: false, error: `gh pr list timed out for ${label}`, rateLimited: false };
-  }
-
-  if (result.exitCode !== 0) {
+/** Resolve a repo as `gh` does (the project's own from the cwd's remotes), once per project and repo. */
+async function resolveRepoRef(
+  { label, slug }: RepoTarget,
+  cwd: string | undefined,
+  state: PrSyncState,
+  runGh: GhRunner,
+): Promise<RepoRefResult> {
+  const known = state.repoRefs.get(label);
+  if (known) return { ok: true, data: known };
+  const name = slug ?? "current";
+  const result = await runGh(["repo", "view", ...(slug ? [slug] : []), "--json", "url"], cwd);
+  if (result.timedOut) return { ok: false, error: `gh repo view timed out for ${name}`, rateLimited: false };
+  const url = result.stdout.match(/"url":\s*"https?:\/\/([^/"]+)\/([^/"]+)\/([^/"]+)"/);
+  if (result.exitCode !== 0 || !url) {
     return {
       ok: false,
-      error: `gh pr list failed for ${label} (exit ${result.exitCode}): ${result.stderr.trim()}`,
+      error: `gh repo view failed for ${name} (exit ${result.exitCode}): ${result.stderr.trim()}`,
       rateLimited: isRateLimitError(result.stderr),
     };
   }
+  const ref = { host: url[1], owner: url[2], name: url[3] };
+  state.repoRefs.set(label, ref);
+  return { ok: true, data: ref };
+}
 
+/** Run a GraphQL query taking `$owner` and `$name`. */
+function runRepoQuery(ref: RepoRef, query: string, runGh: GhRunner): Promise<GhRunResult> {
+  return runGh(
+    [
+      "api",
+      "graphql",
+      "--hostname",
+      ref.host,
+      "-f",
+      `query=${query}`,
+      "-f",
+      `owner=${ref.owner}`,
+      "-f",
+      `name=${ref.name}`,
+    ],
+    undefined,
+  );
+}
+
+/** Fetch the open PRs of the given branches in one repo, as a map of branch → PrEntry. */
+async function fetchOpenPrs(
+  target: RepoTarget,
+  branches: string[],
+  cwd: string | undefined,
+  state: PrSyncState,
+  runGh: GhRunner,
+): Promise<FetchPrsResult> {
+  const ref = await resolveRepoRef(target, cwd, state, runGh);
+  if (!ref.ok) return ref;
+  const name = target.slug ?? "current";
+  const result = await runRepoQuery(ref.data, buildOpenPrsQuery(branches), runGh);
+  if (result.timedOut) return { ok: false, error: `PR query timed out for ${name}`, rateLimited: false };
   try {
-    return { ok: true, data: parsePrResponse(result.stdout, repoLabel) };
+    // gh exits non-zero when part of the query failed but still prints the rest.
+    return { ok: true, data: parseOpenPrs(result.stdout, target.label) };
   } catch (err) {
-    return { ok: false, error: `failed to parse gh output for ${label}: ${err}`, rateLimited: false };
+    return {
+      ok: false,
+      error: `PR query failed for ${name} (exit ${result.exitCode}): ${result.stderr.trim() || err}`,
+      rateLimited: isRateLimitError(`${result.stderr}\n${result.stdout}`),
+    };
   }
 }
 
@@ -529,26 +587,8 @@ async function fetchReviewComments(
 type PrStatusesResult = { ok: true; data: Map<number, PrStatus> } | { ok: false; rateLimited: boolean };
 
 /** Read the current state of several PRs of one repo with a single GraphQL call. */
-async function fetchPrStatuses(
-  ref: Pick<PrRef, "host" | "owner" | "name">,
-  numbers: number[],
-  runGh: GhRunner,
-): Promise<PrStatusesResult> {
-  const result = await runGh(
-    [
-      "api",
-      "graphql",
-      "--hostname",
-      ref.host,
-      "-f",
-      `query=${buildPrStatusBatchQuery(numbers)}`,
-      "-f",
-      `owner=${ref.owner}`,
-      "-f",
-      `name=${ref.name}`,
-    ],
-    undefined,
-  );
+async function fetchPrStatuses(ref: RepoRef, numbers: number[], runGh: GhRunner): Promise<PrStatusesResult> {
+  const result = await runRepoQuery(ref, buildPrStatusBatchQuery(numbers), runGh);
   if (result.timedOut) return { ok: false, rateLimited: false };
 
   // gh exits non-zero when one alias fails to resolve but still prints the rest.
@@ -563,7 +603,7 @@ async function fetchPrStatuses(
 /** Update stored PR state for worktrees whose PRs are no longer in the open PR list.
  *  Re-reads every entry still marked "open", with one call per repo (not per PR).
  *  Refreshes `isDraft` too: an entry can be absent from the open-PR list while still
- *  open (a failed repo fetch, or PR_FETCH_LIMIT truncation), and a draft marked ready
+ *  open (a failed repo fetch, or a renamed branch), and a draft marked ready
  *  in that window would otherwise keep rendering as a draft. */
 async function refreshStalePrData(gitDirs: string[], state: PrSyncState, deps: PrSyncDeps): Promise<void> {
   const stored = await Promise.all(gitDirs.map(async (gitDir) => ({ gitDir, entries: await readWorktreePrs(gitDir) })));
@@ -643,12 +683,10 @@ export async function linkOpenedPr(gitDir: string, url: string, linkedRepos: Lin
 async function attachStacks(
   branchPrs: Map<string, PrEntry[]>,
   worktreeGitDirs: Map<string, string>,
+  stacks: GhStack[],
   state: PrSyncState,
   deps: PrSyncDeps,
 ): Promise<void> {
-  const anyGitDir = worktreeGitDirs.values().next().value;
-  if (anyGitDir === undefined) return;
-  const stacks = await deps.readGhStacks(anyGitDir);
   if (stacks.length === 0) return;
 
   const openPrs = new Map<string, PrEntry>();
@@ -706,15 +744,28 @@ export async function syncPrStatus(
   deps: PrSyncDeps = DEFAULT_PR_SYNC_DEPS,
 ): Promise<void> {
   log.debug(`[pr] starting sync (${1 + linkedRepos.length} repo(s))`);
+  const worktreeGitDirs = await getWorktreeGitDirs();
+  const anyGitDir = worktreeGitDirs.values().next().value;
+  if (anyGitDir === undefined) return;
+  const activeBranches = new Set(worktreeGitDirs.keys());
+  // A stack also shows its layers that have no worktree.
+  const stacks = (await deps.readGhStacks(anyGitDir)).filter((stack) =>
+    stack.branches.some(({ branch }) => activeBranches.has(branch)),
+  );
+  const branches = [
+    ...new Set([...activeBranches, ...stacks.flatMap((stack) => stack.branches.map(({ branch }) => branch))]),
+  ];
+
   const now = deps.now();
   // Fetch current repo + all linked repos in parallel, skipping repos in backoff.
   const allRepoResults = await Promise.all(
-    repoTargets(linkedRepos).map(async ({ label, slug }) => {
+    repoTargets(linkedRepos).map(async (target) => {
+      const { label, slug } = target;
       if (isBackingOff(state, label, "graphql", now)) {
-        log.info(`[pr] skipping PR list for ${slug ?? "current"}: rate-limit backoff`);
+        log.info(`[pr] skipping PRs of ${slug ?? "current"}: rate-limit backoff`);
         return { label, result: null };
       }
-      const result = await fetchAllPrs(slug, label, projectDir, deps.runGh);
+      const result = await fetchOpenPrs(target, branches, projectDir, state, deps.runGh);
       recordGhOutcome(state, label, "graphql", ghOutcome(result), now);
       return { label, result };
     }),
@@ -736,9 +787,6 @@ export async function syncPrStatus(
       branchPrs.set(branch, existing);
     }
   }
-
-  const worktreeGitDirs = await getWorktreeGitDirs();
-  const activeBranches = new Set(worktreeGitDirs.keys());
 
   // Fetch inline review comments only for PRs matching active worktrees.
   // PRs that haven't been updated reuse cached comments (saves API calls).
@@ -815,7 +863,7 @@ export async function syncPrStatus(
       if (!rateLimitedRepos.has(repo)) recordGhOutcome(state, repo, "rest", "ok", deps.now());
     }
   }
-  await attachStacks(branchPrs, worktreeGitDirs, state, deps);
+  await attachStacks(branchPrs, worktreeGitDirs, stacks, state, deps);
 
   const seen = new Set<string>();
 
@@ -836,7 +884,7 @@ export async function syncPrStatus(
   const unseenDirs = [...new Set(worktreeGitDirs.values())].filter((gitDir) => !seen.has(gitDir));
   await refreshStalePrData(unseenDirs, state, deps);
 
-  // Evict cached comments for PRs no longer open — only in repos whose list call
+  // Evict cached comments for PRs no longer open — only in repos whose PR query
   // succeeded this sync, so a failed or skipped call never wipes the cache.
   const openKeys = new Set<string>();
   for (const entries of branchPrs.values()) {
@@ -931,7 +979,7 @@ async function fetchRepoBranchStates(
     "all",
     "--json",
     "headRefName,state",
-    // Shares the display-sync limit. On a repo with heavy merged/closed history an
+    // On a repo with heavy merged/closed history an
     // older PR for a still-checked-out branch may fall outside the window and never
     // be swept -- best-effort, but fails safe (a missed cleanup, never a wrong one).
     "--limit",

@@ -6,7 +6,8 @@ import {
   mapChecks,
   isRateLimitError,
   nextBackoff,
-  parsePrResponse,
+  buildOpenPrsQuery,
+  parseOpenPrs,
   parsePrStatusBatch,
   parseReviewComments,
   prKey,
@@ -110,55 +111,61 @@ describe("parseReviewComments", () => {
   });
 });
 
-describe("parsePrResponse — review decision", () => {
-  const base = {
-    number: 1,
-    headRefName: "b",
-    state: "OPEN",
-    updatedAt: "",
-    statusCheckRollup: null,
-    url: "https://github.com/o/r/pull/1",
-    comments: [],
-  };
-  it.each<[string, PrEntry["reviewDecision"]]>([
-    ["APPROVED", "approved"],
-    ["CHANGES_REQUESTED", "changes_requested"],
-    ["REVIEW_REQUIRED", "review_required"],
-    ["", "none"],
-  ])("maps %s to %s", (raw, expected) => {
-    const prs = parsePrResponse(JSON.stringify([{ ...base, reviewDecision: raw }]));
-    expect(prs.get("b")?.reviewDecision).toBe(expected);
-  });
-});
-
-describe("parsePrResponse — draft state", () => {
-  function ghPr(over: Record<string, unknown> = {}): unknown {
-    return {
+describe("parseOpenPrs", () => {
+  function parseOne(over: Record<string, unknown> = {}): PrEntry | undefined {
+    const node = {
       number: 42,
       headRefName: "feature/x",
       state: "OPEN",
       isDraft: false,
+      reviewDecision: null,
       updatedAt: "2026-07-23T09:00:00Z",
-      statusCheckRollup: null,
       url: "https://github.com/o/r/pull/42",
-      comments: [],
+      comments: { nodes: [] },
+      commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
       ...over,
     };
+    return parseOpenPrs(JSON.stringify({ data: { repository: { b0: { nodes: [node] } } } }), "lib").get("feature/x");
   }
 
-  it("marks a draft PR as draft", () => {
-    const prs = parsePrResponse(JSON.stringify([ghPr({ isDraft: true })]));
-    expect(prs.get("feature/x")?.isDraft).toBe(true);
+  it.each<[string | null, PrEntry["reviewDecision"]]>([
+    ["APPROVED", "approved"],
+    ["CHANGES_REQUESTED", "changes_requested"],
+    ["REVIEW_REQUIRED", "review_required"],
+    [null, "none"],
+  ])("maps review decision %s to %s", (raw, expected) => {
+    expect(parseOne({ reviewDecision: raw })?.reviewDecision).toBe(expected);
   });
 
-  it("marks a PR that is ready for review as not draft", () => {
-    const prs = parsePrResponse(JSON.stringify([ghPr()]));
-    expect(prs.get("feature/x")?.isDraft).toBe(false);
+  it("reads whether a PR is a draft", () => {
+    expect(parseOne()?.isDraft).toBe(false);
+    expect(parseOne({ isDraft: true })?.isDraft).toBe(true);
   });
 
-  it("treats a missing isDraft field as not draft", () => {
-    const prs = parsePrResponse(JSON.stringify([ghPr({ isDraft: undefined })]));
-    expect(prs.get("feature/x")?.isDraft).toBe(false);
+  it("reads the checks of the last commit and the comments", () => {
+    const contexts = { nodes: [checkRun({ name: "types", conclusion: "FAILURE" })] };
+    const pr = parseOne({
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] },
+      comments: { nodes: [{ author: null, body: "hi", createdAt: "2026-07-23T09:00:00Z" }] },
+    });
+    expect(pr).toMatchObject({
+      repo: "lib",
+      ciStatus: "failed",
+      ciChecks: [{ name: "types", status: "failed" }],
+      comments: [{ author: "unknown", body: "hi" }],
+    });
+  });
+
+  it("leaves out branches without an open PR, and throws on an unusable response", () => {
+    expect(parseOpenPrs('{"data":{"repository":{"b0":{"nodes":[]},"b1":null}}}', "").size).toBe(0);
+    expect(() => parseOpenPrs('{"data":{"repository":null}}', "")).toThrow();
+    expect(() => parseOpenPrs("", "")).toThrow();
+  });
+});
+
+describe("buildOpenPrsQuery", () => {
+  it("escapes branch names", () => {
+    expect(buildOpenPrsQuery(['say-"hi"'])).toContain('b0: pullRequests(headRefName: "say-\\"hi\\""');
   });
 });
 
