@@ -17,8 +17,6 @@
     ["Switch worktree", "Cmd+Up/Down"],
     ["Switch project", "Cmd+Shift+Up/Down"],
     ["New worktree", "Cmd+K"],
-    ["Remove worktree", "Cmd+D"],
-    ["Open a closed worktree", "Cmd+Enter"],
   ];
 
   let shortcutsAt = $state<{ x: number; y: number; trigger: HTMLElement } | null>(null);

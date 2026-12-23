@@ -333,6 +333,17 @@ describe("Terminal input", () => {
     expect(handler(new KeyboardEvent("keydown", { key: "v", ctrlKey: true }))).toBe(false);
   });
 
+  it("keeps Ctrl+D and Ctrl+K for the shell, and leaves Cmd+K to the app", () => {
+    render(Terminal, {
+      props: { project: "myproject", worktreeId: "wt-shell", terminalTheme: getTheme("github-dark").terminal },
+    });
+    const handler = MockTerminal.instances[0]!.attachCustomKeyEventHandler.mock.calls[0]![0];
+
+    expect(handler(new KeyboardEvent("keydown", { key: "d", ctrlKey: true }))).toBe(true);
+    expect(handler(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))).toBe(true);
+    expect(handler(new KeyboardEvent("keydown", { key: "k", metaKey: true }))).toBe(false);
+  });
+
   it("turns a vertical swipe into a wheel event while the app tracks the mouse", () => {
     const { container } = render(Terminal, {
       props: {
