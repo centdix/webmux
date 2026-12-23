@@ -237,6 +237,9 @@ export const AgentChatStopReasonSchema = z.enum([
 export const AgentChatQueuedMessageSchema = z.object({
   id: z.string(),
   text: z.string(),
+  /** Why the message, sent without the chat open (a worktree's first prompt), could not be sent: it stays
+   *  here for the user to send again. */
+  sendError: z.string().optional(),
 });
 
 export const AgentChatSessionSchema = z.object({
