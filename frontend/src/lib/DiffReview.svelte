@@ -8,6 +8,7 @@
     diffLocation,
     formatDiffReviewPrompt,
     locateRows,
+    selectRows,
     type DiffRow,
   } from "./diff-review";
   import { groupMarkers } from "./markdown-review";
@@ -40,6 +41,9 @@
   let layoutVersion = $state(0);
   /** The row a shift-click extends from. */
   let firstRow = 0;
+  /** The rows being selected. Kept apart from the open comment until released: opening the editor
+   *  moves the lines under the pointer. */
+  let drag = $state.raw<{ from: number; to: number } | null>(null);
 
   const review: ReviewController = new ReviewController({
     // svelte-ignore state_referenced_locally
@@ -54,6 +58,9 @@
       ),
     oneditorclose: () => scrollEl?.focus({ preventScroll: true }),
   });
+
+  /** A saved comment stays on its lines, unless it is being reattached. */
+  let canSelect = $derived(!review.editing?.id || review.editing.reattach);
 
   let files = $derived(parse(diff));
   let rendered = $derived(
@@ -92,9 +99,10 @@
 
   // The editor takes room from the diff: keep the lines it is about in view.
   $effect(() => {
-    const active = review.activeSpan ? rows.slice(review.activeSpan.start, review.activeSpan.end) : [];
+    const span = drag ? selectRows(rows, drag.from, drag.to) : review.activeSpan;
+    const active = span ? rows.slice(span.start, span.end) : [];
     for (const row of active) row.el.classList.add("diff-active");
-    active.at(-1)?.el.scrollIntoView({ block: "nearest" });
+    if (!drag) active.at(-1)?.el.scrollIntoView({ block: "nearest" });
     return () => {
       for (const row of active) row.el.classList.remove("diff-active");
     };
@@ -108,31 +116,43 @@
   });
 
   function rowAt(target: EventTarget | null): number {
-    const cell = target instanceof Element ? target.closest("td.d2h-code-linenumber") : null;
-    return cell ? rows.findIndex((row) => row.el === cell.parentElement) : -1;
+    const el = target instanceof Element ? target.closest("tr") : null;
+    return el ? rows.findIndex((row) => row.el === el) : -1;
   }
 
-  // A line number starts a comment on its line; while that comment is open, another one moves it
-  // there, or extends it with Shift.
-  function handleClick(event: MouseEvent): void {
+  function isLineNumber(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("td.d2h-code-linenumber") !== null;
+  }
+
+  function handlePointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || !canSelect || !isLineNumber(event.target)) return;
     const row = rowAt(event.target);
     if (row === -1) return;
+    const extend = event.shiftKey && review.editing && rows[firstRow].hunk === rows[row].hunk;
+    if (!extend) firstRow = row;
+    drag = { from: firstRow, to: row };
+  }
+
+  function handlePointerOver(event: PointerEvent): void {
+    if (!drag) return;
+    const row = rowAt(event.target);
+    if (row !== -1) drag = { from: drag.from, to: row };
+  }
+
+  // Selected lines start a comment, or become those of the one being written.
+  function handlePointerUp(): void {
+    if (!drag) return;
+    const anchor = anchorRows(rows, selectRows(rows, drag.from, drag.to));
+    drag = null;
     const { editing, reattachingId } = review;
-    if (editing) {
-      if (editing.id && !editing.reattach) return;
-      if (!event.shiftKey || rows[firstRow].hunk !== rows[row].hunk) firstRow = row;
-      review.editing = { ...editing, anchor: anchorRows(rows, firstRow, row) };
-      return;
-    }
-    firstRow = row;
-    const anchor = anchorRows(rows, row, row);
-    if (reattachingId) review.startReattach(reattachingId, anchor);
+    if (editing) review.editing = { ...editing, anchor };
+    else if (reattachingId) review.startReattach(reattachingId, anchor);
     else review.startComment(anchor);
   }
 
-  /** Keeps the editor focused and the page unselected when clicking line numbers. */
+  /** Keeps the editor focused and the page unselected when pressing line numbers. */
   function handleMouseDown(event: MouseEvent): void {
-    if (rowAt(event.target) !== -1) event.preventDefault();
+    if (isLineNumber(event.target)) event.preventDefault();
   }
 
   function showLines(id: string): void {
@@ -140,6 +160,8 @@
     if (span) rows[span.start].el.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 </script>
+
+<svelte:window onpointerup={handlePointerUp} onpointercancel={() => (drag = null)} />
 
 <div class="diff-review flex flex-col max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
   <div bind:this={scrollEl} class="diff-container flex-1 min-h-24 overflow-auto outline-none" tabindex="-1">
@@ -150,8 +172,14 @@
       <div class="text-sm text-muted py-8 text-center">No changes left</div>
     {/if}
     <div bind:this={contentEl} class="relative">
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div bind:this={diffEl} onclick={handleClick} onmousedown={handleMouseDown}>
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_mouse_events_have_key_events -->
+      <div
+        bind:this={diffEl}
+        class:can-select={canSelect}
+        onpointerdown={handlePointerDown}
+        onpointerover={handlePointerOver}
+        onmousedown={handleMouseDown}
+      >
         {@html rendered}
       </div>
       <ReviewMarkers {markers} onopen={(ids) => review.openComments(ids)} />
@@ -159,8 +187,8 @@
   </div>
   <ReviewPanel
     {review}
-    emptyHint="Click a line number to leave a comment for the agent, Shift-click another to extend it."
-    reattachHint={(number) => `Click the new line number for comment ${number}.`}
+    emptyHint="Click a line number, or drag across several, to leave a comment for the agent."
+    reattachHint={(number) => `Click or drag across the new line numbers for comment ${number}.`}
     locationOf={(anchor) => diffLocation(rows, anchor)}
     onselect={showLines}
   />
@@ -197,7 +225,25 @@
   }
   .diff-container :global(td.d2h-code-linenumber) {
     border-color: var(--color-edge);
-    position: static;
+    position: relative;
+  }
+  @media (hover: hover) {
+    .can-select :global(tr:hover td.d2h-code-linenumber:not(.d2h-info)::after) {
+      content: "+";
+      position: absolute;
+      z-index: 1;
+      top: 50%;
+      right: -20px;
+      width: 18px;
+      height: 18px;
+      transform: translateY(-50%);
+      border-radius: 4px;
+      background: var(--color-accent);
+      color: white;
+      font-size: 15px;
+      line-height: 17px;
+      text-align: center;
+    }
   }
   .diff-container :global(td.d2h-code-linenumber:not(.d2h-info):hover) {
     color: var(--color-accent);

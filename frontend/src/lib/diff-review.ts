@@ -52,12 +52,16 @@ function splitRows(text: string): string[] {
   return text ? text.split("\n") : [];
 }
 
-/** An anchor for the rows between two rows, in either order, with enough context to find them
- *  again. A range can't leave its hunk: when it would, only `to` is kept. */
-export function anchorRows(rows: DiffRow[], from: number, to: number): MarkdownAnchor {
-  const other = rows[from].hunk === rows[to].hunk ? from : to;
-  const start = Math.min(other, to);
-  const end = Math.max(other, to) + 1;
+/** The rows from one row to another, in either order, stopping at the edge of the first one's hunk. */
+export function selectRows(rows: DiffRow[], from: number, to: number): TextSpan {
+  const step = Math.sign(to - from);
+  let last = from;
+  while (last !== to && rows[last + step].hunk === rows[from].hunk) last += step;
+  return { start: Math.min(from, last), end: Math.max(from, last) + 1 };
+}
+
+/** An anchor for a range of rows of one hunk, with enough context to find them again. */
+export function anchorRows(rows: DiffRow[], { start, end }: TextSpan): MarkdownAnchor {
   const { path } = rows[start];
   const fileStart = rows.findIndex((row) => row.path === path);
   const fileEnd = rows.findLastIndex((row) => row.path === path) + 1;

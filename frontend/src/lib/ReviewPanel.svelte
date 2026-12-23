@@ -18,7 +18,8 @@
     review: ReviewController;
     emptyHint: string;
     reattachHint: (number: number) => string;
-    /** Where a comment's quote is, when the quote alone doesn't say. */
+    /** Where a comment's quote is, when the quote alone doesn't say. The editor then only shows the
+     *  quote if it is no longer in the document. */
     locationOf?: (anchor: MarkdownAnchor) => string;
     /** Brings a comment's passage into view. */
     onselect: (id: string) => void;
@@ -29,7 +30,7 @@
 {#if review.editing}
   <MarkdownReviewEditor
     location={locationOf?.(review.editing.anchor)}
-    quote={review.editing.anchor.quote}
+    quote={locationOf && review.activeSpan ? undefined : review.editing.anchor.quote}
     initialText={review.editing.text}
     isNew={review.editing.id === null}
     onsave={(text) => review.save(text)}
