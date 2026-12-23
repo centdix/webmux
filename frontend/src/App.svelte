@@ -870,9 +870,10 @@
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
 
+    // In a text field these keys move the cursor or select to its start or end.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && isTextEntryTarget(e.target)) return;
+
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey) {
-      // Select to the start/end of a text field.
-      if (isTextEntryTarget(e.target)) return;
       e.preventDefault();
       const prefixes = store.projects.map((entry) => entry.prefix);
       const next = stepKey(prefixes, activeProject, e.key === "ArrowUp" ? -1 : 1);
@@ -886,14 +887,6 @@
     } else if (e.key === "k" || e.key === "K") {
       e.preventDefault();
       openCreateDialog(activeProject);
-    } else if (e.key === "d" || e.key === "D") {
-      e.preventDefault();
-      if (selection.selected) removeRef = selection.selected;
-    } else if (e.key === "Enter") {
-      if (selectedWorktree && selectedWorktree.mux !== "✓" && !selectedWorktree.creating && !isSelectedOpening) {
-        e.preventDefault();
-        openSelectedWorktree();
-      }
     }
   }
 

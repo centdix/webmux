@@ -1233,7 +1233,7 @@ describe("App create selection", () => {
     await press("ArrowUp", `#${PROJECT}/feature/web`, { ctrlKey: true, shiftKey: true });
   });
 
-  it("leaves Cmd+Shift+Up/Down to text fields, but not to the terminal's", async () => {
+  it("leaves Cmd+Up/Down, with or without Shift, to text fields, but not to the terminal's", async () => {
     useThreeProjects();
     localStorage.setItem(`wt-last-selected-worktree:${PROJECT}`, "wt-feature/web");
 
@@ -1242,6 +1242,7 @@ describe("App create selection", () => {
 
     const search = screen.getByLabelText("Search worktrees");
     expect(await fireEvent.keyDown(search, { key: "ArrowDown", metaKey: true, shiftKey: true })).toBe(true);
+    expect(await fireEvent.keyDown(search, { key: "ArrowUp", metaKey: true })).toBe(true);
     expect(window.location.hash).toBe(`#${PROJECT}/feature/web`);
 
     const terminalInput = document.createElement("textarea");
@@ -1249,6 +1250,8 @@ describe("App create selection", () => {
     document.body.appendChild(terminalInput);
     expect(await fireEvent.keyDown(terminalInput, { key: "ArrowDown", metaKey: true, shiftKey: true })).toBe(false);
     await waitFor(() => expect(window.location.hash).toBe("#images/main"));
+    expect(await fireEvent.keyDown(terminalInput, { key: "ArrowUp", metaKey: true })).toBe(false);
+    await waitFor(() => expect(window.location.hash).toBe(`#${PROJECT}/feature/web`));
     terminalInput.remove();
   });
 
@@ -1373,7 +1376,7 @@ describe("App create selection", () => {
     await fireEvent.click(rowButton("feature/img"));
     await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
 
-    await fireEvent.keyDown(window, { key: "d", metaKey: true });
+    await fireEvent.click(within(await openRowMenu("feature/img")).getByRole("menuitem", { name: "Remove" }));
     await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
 
     await waitFor(() =>
