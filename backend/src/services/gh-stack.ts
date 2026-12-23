@@ -36,10 +36,6 @@ export function parseGhStackFile(raw: unknown): GhStack[] {
   return stacks;
 }
 
-export function findStackForBranch(stacks: GhStack[], branch: string): GhStack | null {
-  return stacks.find((stack) => stack.branches.some((b) => b.branch === branch)) ?? null;
-}
-
 /** State of a stack PR that is not in the open-PR list. */
 export type StackPrStatus = Pick<PrEntry, "state" | "isDraft">;
 

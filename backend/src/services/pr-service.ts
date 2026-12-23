@@ -1,18 +1,11 @@
 import { readWorktreePrs, updateWorktreePrs } from "../adapters/fs";
 import type { LinkedRepoConfig } from "../domain/config";
-import type { CiCheck, PrComment, PrEntry } from "../domain/model";
+import type { CiCheck, PrComment, PrEntry, PrStack } from "../domain/model";
 import { mapWithConcurrency, startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
 import { runWithTimeout, type ProcessResult } from "../lib/process";
 import { isRecord } from "../lib/type-guards";
-import {
-  buildPrStack,
-  findStackForBranch,
-  readGhStacks,
-  unlistedStackPrs,
-  type GhStack,
-  type StackPrStatus,
-} from "./gh-stack";
+import { buildPrStack, readGhStacks, unlistedStackPrs, type GhStack, type StackPrStatus } from "./gh-stack";
 
 /** PRs one auto-remove sweep reads, and review comments kept per PR. */
 const PR_FETCH_LIMIT = 50;
@@ -680,21 +673,19 @@ async function fetchPrBatch<T>(
  *  before their branch was. One call per repo (not per PR), returning them by the `prKey` they are stored
  *  under: GitHub answers for a renamed repo with its new URL. */
 async function fetchStoredPrs(
-  worktreeGitDirs: ReadonlyMap<string, string>,
+  stored: ReadonlyMap<string, PrEntry[]>,
   branchPrs: ReadonlyMap<string, PrEntry[]>,
   labelOf: (entry: PrEntry) => string,
   state: PrSyncState,
   deps: PrSyncDeps,
 ): Promise<Map<string, PrEntry>> {
-  const stored = await Promise.all(
-    [...worktreeGitDirs].map(async ([branch, gitDir]) => {
-      const listed = new Set(branchPrs.get(branch)?.map(prKey));
-      return (await readWorktreePrs(gitDir)).filter((entry) => !listed.has(prKey(entry)));
-    }),
-  );
+  const unlisted = [...stored].flatMap(([branch, entries]) => {
+    const listed = new Set(branchPrs.get(branch)?.map(prKey));
+    return entries.filter((entry) => !listed.has(prKey(entry)));
+  });
   const now = deps.now();
   const byRepo = new Map<string, { ref: RepoRef; numbers: Set<number> }>();
-  for (const entry of stored.flat()) {
+  for (const entry of unlisted) {
     if (entry.state !== "open" && entry.branch !== undefined) continue;
     const label = labelOf(entry);
     const ref = parsePrUrl(entry.url);
@@ -716,25 +707,32 @@ async function fetchStoredPrs(
   return prs;
 }
 
+/** `entry` with the stack it belongs to now, or `entry` itself when that is the one it has. */
+function withStack(entry: PrEntry, stack: PrStack | undefined): PrEntry {
+  return Bun.deepEquals(entry.stack, stack) ? entry : { ...entry, stack };
+}
+
 /** A worktree's PRs after a sync: its branch's open ones, then the others it already had, updated.
+ *  `stacks` is null when they could not be read: each PR then keeps its own.
  *  Returns `current` itself when nothing changed. */
 function mergeStoredPrs(
   current: PrEntry[],
   branchPrs: PrEntry[],
   storedPrs: ReadonlyMap<string, PrEntry>,
+  stacks: ReadonlyMap<number, PrStack> | null,
   labelOf: (entry: PrEntry) => string,
 ): PrEntry[] {
+  const stackOf = (entry: PrEntry): PrStack | undefined => (entry.repo === "" ? stacks?.get(entry.number) : undefined);
   const listed = new Set(branchPrs.map(prKey));
   const others = current
     .map((entry) => {
-      const latest = storedPrs.get(prKey(entry));
-      if (latest) return entry.stack ? { ...latest, stack: entry.stack } : latest;
       const repo = labelOf(entry);
-      return repo === entry.repo ? entry : { ...entry, repo };
+      const latest = storedPrs.get(prKey(entry)) ?? (repo === entry.repo ? entry : { ...entry, repo });
+      return withStack(latest, stacks ? stackOf(latest) : entry.stack);
     })
     .filter((entry) => !listed.has(prKey(entry)));
   if (branchPrs.length === 0 && others.every((entry, i) => entry === current[i])) return current;
-  return [...branchPrs, ...others];
+  return [...branchPrs.map((entry) => withStack(entry, stackOf(entry))), ...others];
 }
 
 /** Look up where PRs come from, one call per repo, into `state.prOrigins`. Returns false when a call
@@ -782,6 +780,8 @@ export interface PrintedPrUrls {
   startedAt: number | undefined;
 }
 
+export type OpenedPr = PrEntry & { branch: string };
+
 export interface PrLinkContext {
   worktreeGitDirs: ReadonlyMap<string, string>;
   linkedRepos: LinkedRepoConfig[];
@@ -791,12 +791,12 @@ export interface PrLinkContext {
 
 /** Link to a worktree the PRs a command run there opened, in any repo. A printed URL proves nothing (it
  *  may come from a list or a doc), so GitHub tells: the PR must be the user's and as recent as the command.
- *  Returns the URLs of the PRs not returned before. */
+ *  Returns the PRs not returned before. */
 export async function linkOpenedPrs(
   printed: PrintedPrUrls,
   { worktreeGitDirs, linkedRepos, projectDir, state }: PrLinkContext,
   deps: PrSyncDeps = DEFAULT_PR_SYNC_DEPS,
-): Promise<string[]> {
+): Promise<OpenedPr[]> {
   const since = (printed.startedAt ?? deps.now() - UNKNOWN_START_WINDOW_MS) - CLOCK_SKEW_MS;
   const refs = printed.urls.map(parsePrUrl).filter((ref) => ref !== null);
   const candidates = [...new Map(refs.map((ref) => [refKey(ref), ref])).values()].slice(-MAX_PRINTED_URLS);
@@ -814,7 +814,7 @@ export async function linkOpenedPrs(
   }
   if (!complete) log.warn(`[pr] could not check who opened ${printed.urls.join(", ")}`);
 
-  const opened = candidates.flatMap((ref): PrEntry[] => {
+  const opened = candidates.flatMap((ref): OpenedPr[] => {
     const origin = state.prOrigins.get(refKey(ref));
     if (!origin?.byViewer || origin.createdAt < since) return [];
     const repo = labelOf(ref);
@@ -831,11 +831,11 @@ export async function linkOpenedPrs(
 
   const unreported = opened.filter((entry) => !state.reportedPrs.has(prKey(entry)));
   for (const entry of unreported) state.reportedPrs.add(prKey(entry));
-  return unreported.map((entry) => entry.url);
+  return unreported;
 }
 
 /** A PR just opened: the next sync fills in the rest. */
-function newPrEntry(ref: PrRef, repo: string, branch: string): PrEntry {
+function newPrEntry(ref: PrRef, repo: string, branch: string): OpenedPr {
   return {
     repo,
     number: ref.number,
@@ -851,38 +851,25 @@ function newPrEntry(ref: PrRef, repo: string, branch: string): PrEntry {
   };
 }
 
-/** Set `stack` on each worktree's project-repo PR that belongs to a gh stack. Stack PRs
+/** The stack to show on each project-repo PR of `stacks`, by PR number. Stack PRs
  *  missing from the open list are read with one GraphQL call; merged or closed ones
  *  are cached for good. */
-async function attachStacks(
-  branchPrs: Map<string, PrEntry[]>,
-  worktreeGitDirs: Map<string, string>,
+async function readPrStacks(
+  branchPrs: ReadonlyMap<string, PrEntry[]>,
   stacks: GhStack[],
   state: PrSyncState,
   deps: PrSyncDeps,
-): Promise<void> {
-  if (stacks.length === 0) return;
-
+): Promise<Map<number, PrStack>> {
   const openPrs = new Map<string, PrEntry>();
   for (const [branch, entries] of branchPrs) {
     const own = entries.find((e) => e.repo === "");
     if (own) openPrs.set(branch, own);
   }
-  const targets: Array<{ entry: PrEntry; stack: GhStack }> = [];
-  for (const branch of worktreeGitDirs.keys()) {
-    const entry = openPrs.get(branch);
-    const stack = entry ? findStackForBranch(stacks, branch) : null;
-    if (entry && stack) targets.push({ entry, stack });
-  }
-  if (targets.length === 0) return;
 
   const statuses = new Map<number, StackPrStatus>();
   /** PR number → URL of stack PRs whose state is not known yet. */
   const toFetch = new Map<number, string>();
-  for (const pr of unlistedStackPrs(
-    targets.map((t) => t.stack),
-    openPrs,
-  )) {
+  for (const pr of unlistedStackPrs(stacks, openPrs)) {
     const final = state.finalStackPrs.get(pr.url);
     if (final) statuses.set(pr.number, final);
     else toFetch.set(pr.number, pr.url);
@@ -901,10 +888,13 @@ async function attachStacks(
     }
   }
 
-  for (const { entry, stack } of targets) {
+  const byNumber = new Map<number, PrStack>();
+  for (const stack of stacks) {
     const prStack = buildPrStack(stack, openPrs, statuses);
-    if (prStack) entry.stack = prStack;
+    if (!prStack) continue;
+    for (const { number } of prStack.layers) byNumber.set(number, prStack);
   }
+  return byNumber;
 }
 
 /** Add to each PR its inline review comments. PRs that haven't been updated reuse cached ones (saves
@@ -991,9 +981,15 @@ export async function syncPrStatus(
   const anyGitDir = worktreeGitDirs.values().next().value;
   if (anyGitDir === undefined) return;
   const activeBranches = new Set(worktreeGitDirs.keys());
+  const stored = new Map(
+    await Promise.all(
+      [...worktreeGitDirs].map(async ([branch, gitDir]) => [branch, await readWorktreePrs(gitDir)] as const),
+    ),
+  );
+  const storedNumbers = new Set([...stored.values()].flat().flatMap((pr) => (pr.repo === "" ? [pr.number] : [])));
   // A stack also shows its layers that have no worktree.
   const stacks = (await deps.readGhStacks(anyGitDir)).filter((stack) =>
-    stack.branches.some(({ branch }) => activeBranches.has(branch)),
+    stack.branches.some(({ branch, pr }) => activeBranches.has(branch) || (pr && storedNumbers.has(pr.number))),
   );
   const branches = [
     ...new Set([...activeBranches, ...stacks.flatMap((stack) => stack.branches.map(({ branch }) => branch))]),
@@ -1037,15 +1033,17 @@ export async function syncPrStatus(
     const ref = parsePrUrl(entry.url);
     return ref && projectRepo ? repoLabelOf(ref, linkedRepos, projectRepo) : entry.repo;
   };
-  const storedPrs = await fetchStoredPrs(worktreeGitDirs, branchPrs, labelOf, state, deps);
+  const storedPrs = await fetchStoredPrs(stored, branchPrs, labelOf, state, deps);
   // Stack layers without a worktree show no comments.
   const shownPrs = [...[...activeBranches].flatMap((branch) => branchPrs.get(branch) ?? []), ...storedPrs.values()];
   await attachReviewComments(shownPrs, state, deps);
-  await attachStacks(branchPrs, worktreeGitDirs, stacks, state, deps);
+  const prStacks = listedRepos.has(PROJECT_REPO.label) ? await readPrStacks(branchPrs, stacks, state, deps) : null;
 
   await Promise.all(
     [...worktreeGitDirs].map(([branch, gitDir]) =>
-      updateWorktreePrs(gitDir, (current) => mergeStoredPrs(current, branchPrs.get(branch) ?? [], storedPrs, labelOf)),
+      updateWorktreePrs(gitDir, (current) =>
+        mergeStoredPrs(current, branchPrs.get(branch) ?? [], storedPrs, prStacks, labelOf),
+      ),
     ),
   );
   log.debug(`[pr] synced ${worktreeGitDirs.size} worktree(s) with PR data from ${listedRepos.size} repo(s)`);

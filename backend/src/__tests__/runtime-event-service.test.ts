@@ -97,9 +97,9 @@ describe("reportOpenedPrs", () => {
     await reportOpenedPrs(deps, worktree, event, prDeps);
     await reportOpenedPrs(deps, worktree, event, prDeps);
 
-    expect(notifications.list().map(({ type, url }) => [type, url])).toEqual([
-      ["pr_opened", urls[1]],
-      ["pr_opened", urls[2]],
+    expect(notifications.list()).toMatchObject([
+      { type: "pr_opened", branch: "feat", message: "PR org/other#2 opened on pr2", url: urls[1] },
+      { type: "pr_opened", branch: "feat", message: "PR org/other#3 opened on pr3", url: urls[2] },
     ]);
     expect((await readWorktreePrs(gitDir)).map((pr) => pr.number)).toEqual([2, 3]);
   });

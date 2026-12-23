@@ -598,7 +598,7 @@ describe("linkOpenedPrs", () => {
     urls: string[],
     { branch = "feat", startedAt, linked = [] }: { branch?: string; startedAt?: number; linked?: TestProject[] } = {},
   ): Promise<string[]> {
-    return await linkOpenedPrs(
+    const opened = await linkOpenedPrs(
       { gitDir: project.gitDirs.get(branch) ?? "", urls, startedAt },
       {
         worktreeGitDirs: project.gitDirs,
@@ -608,6 +608,7 @@ describe("linkOpenedPrs", () => {
       },
       deps,
     );
+    return opened.map((pr) => pr.url);
   }
 
   const stored = (project: TestProject, branch = "feat"): Promise<PrEntry[]> =>
@@ -915,6 +916,52 @@ describe("syncPrStatus — gh stacks", () => {
     expect(gh.openPrsCalls()[0].args.join(" ")).not.toContain("unrelated");
     const [top] = await readWorktreePrs(a.gitDirs.get("top") ?? "");
     expect(top.stack?.layers.map((l) => l.number)).toEqual([2, 3]);
+  });
+
+  it("keeps the stack of linked PRs current when their branches are not checked out", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    const layers: FakePr[] = [
+      { number: 2, branch: "base", updatedAt: "t1" },
+      { number: 3, branch: "top", updatedAt: "t1" },
+    ];
+    gh.addRepo(a.slug, layers, a.dir);
+    const gitDir = a.gitDirs.get("feat") ?? "";
+    await updateWorktreePrs(gitDir, () => layers.map(({ number }) => storedOpenPr(a.slug, "", number)));
+    let stacks = [
+      {
+        number: 40,
+        branches: layers.map(({ number, branch }) => ({ branch, pr: { number, url: prUrl(a.slug, number) } })),
+      },
+    ];
+    const clock = { now: 0 };
+    const deps: PrSyncDeps = { ...makeDeps(gh, clock), readGhStacks: async () => stacks };
+    const shownStacks = async (): Promise<(string[] | undefined)[]> => {
+      await sync(a, deps);
+      return (await readWorktreePrs(gitDir)).map((pr) => pr.stack?.layers.map((l) => `${l.number} ${l.state}`));
+    };
+
+    const open = ["2 open", "3 open"];
+    expect(await shownStacks()).toEqual([open, open]);
+
+    gh.addRepo(a.slug, [layers[1]], a.dir);
+    gh.closedStates.set(`${a.slug}#2`, "MERGED");
+    const halfMerged = ["2 merged", "3 open"];
+    expect(await shownStacks()).toEqual([halfMerged, halfMerged]);
+
+    // PR 2 is final and no longer read, but its stack still follows PR 3.
+    gh.addRepo(a.slug, [], a.dir);
+    gh.closedStates.set(`${a.slug}#3`, "CLOSED");
+    const done = ["2 merged", "3 closed"];
+    expect(await shownStacks()).toEqual([done, done]);
+
+    gh.rateLimited.add(a.slug);
+    expect(await shownStacks()).toEqual([done, done]);
+
+    gh.rateLimited.clear();
+    clock.now += 60_000;
+    stacks = [];
+    expect(await shownStacks()).toEqual([undefined, undefined]);
   });
 
   it("leaves PRs outside any stack without one", async () => {
