@@ -24,10 +24,11 @@ function send(ws: WsClient, event: AgentChatEvent): void {
   if (ws.readyState <= 1) ws.send(JSON.stringify(event));
 }
 
-/** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change of the worktree's ACP chat. */
+/** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change of the worktree's ACP chat. A chat the
+ *  server still holds shows at once, and its adapter starts meanwhile (another `snapshot` follows). */
 export function createAgentChatSocket(deps: AgentChatSocketDeps): AgentChatSocket {
   async function open(ws: WsClient, data: AgentChatWsData): Promise<void> {
-    // Subscribe before attaching so nothing is missed, but forward only once the snapshot is out:
+    // Subscribe before attaching so nothing is missed, but forward only once a snapshot is out:
     // events before it are already part of it.
     let closed = false;
     data.unsubscribe = () => {
@@ -50,6 +51,12 @@ export function createAgentChatSocket(deps: AgentChatSocketDeps): AgentChatSocke
       unsubscribe();
     };
 
+    const held = deps.snapshot(worktreeId);
+    if (held && held.items.length > 0) {
+      send(ws, { type: "snapshot", snapshot: held });
+      ready = true;
+    }
+
     await deps.attach(worktreeId);
     if (closed) return;
     const snapshot = deps.snapshot(worktreeId);
@@ -59,8 +66,10 @@ export function createAgentChatSocket(deps: AgentChatSocketDeps): AgentChatSocke
       closeWithInternalError(ws, "The chat is not available");
       return;
     }
-    send(ws, { type: "snapshot", snapshot });
-    ready = true;
+    if (!ready) {
+      send(ws, { type: "snapshot", snapshot });
+      ready = true;
+    }
   }
 
   return {

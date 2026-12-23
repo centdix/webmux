@@ -78,6 +78,38 @@ describe("createAgentChatSocket", () => {
     expect(listeners).toHaveLength(0);
   });
 
+  it("sends the chat the server holds before its adapter starts, and streams the start", async () => {
+    const listeners: AgentChatListener[] = [];
+    const held: AgentChatSnapshot = {
+      ...snapshot("held"),
+      items: [{ id: "u", seq: 0, turnId: "t", type: "user_message", text: "hi", attachments: [] }],
+    };
+    let finishStart = (): void => {};
+    const socket = createAgentChatSocket({
+      prefix: "p",
+      resolve: async (id) => ({ ok: true, data: id }),
+      attach: () =>
+        new Promise<void>((resolve) => {
+          finishStart = resolve;
+        }),
+      snapshot: () => held,
+      subscribe: (_worktreeId, listener) => {
+        listeners.push(listener);
+        return () => {};
+      },
+    });
+    const ws = fakeWs();
+    socket.handlers.open(ws, { kind: "chat", prefix: "p", worktreeId: "1", unsubscribe: null });
+    await Bun.sleep(5);
+    expect(ws.sent).toEqual([{ type: "snapshot", snapshot: held }]);
+
+    const reloaded: AgentChatEvent = { type: "snapshot", snapshot: snapshot("reloaded") };
+    for (const listener of listeners) listener(reloaded);
+    finishStart();
+    await Bun.sleep(5);
+    expect(ws.sent).toEqual([{ type: "snapshot", snapshot: held }, reloaded]);
+  });
+
   it("closes with the reason when the worktree does not chat over ACP", async () => {
     const socket = createAgentChatSocket({
       prefix: "p",

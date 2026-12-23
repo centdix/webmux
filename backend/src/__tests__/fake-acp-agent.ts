@@ -67,6 +67,8 @@ export class FakeAcpAgent {
   stopDelay: Promise<void> | null = null;
   /** Replayed by `session/load`, per session id. */
   readonly history = new Map<string, SessionUpdate[]>();
+  /** While set, a `session/load` waits for it once its history is sent, before answering. */
+  loadGate: Promise<void> | null = null;
   /** What a session starts with, and what the adapter advertises. */
   defaultMode = "default";
   defaultModel = "sonnet";
@@ -190,6 +192,7 @@ export class FakeAcpAgent {
         const history = this.history.get(params.sessionId);
         if (!history) throw new Error(`unknown session ${params.sessionId}`);
         for (const update of history) await client.notify("session/update", { sessionId: params.sessionId, update });
+        if (this.loadGate) await this.loadGate;
         return { configOptions: this.configOptions(openConfig(params.sessionId)) };
       })
       .onRequest("session/set_config_option", ({ params }) => {

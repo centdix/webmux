@@ -130,8 +130,9 @@ interface AcpWorktreeSession {
   sessionId: string | null;
   configChoices: AcpConfigChoice[];
   starting: Promise<void> | null;
-  /** A `session/load` replay is running: updates build the projection without being streamed. */
-  replaying: boolean;
+  /** The projection of the session being created or loaded: updates build it without being streamed, while
+   *  `projection` still shows the chat as it was. */
+  opening: AcpChatProjection | null;
   turnId: string | null;
   lastStopReason: AgentChatStopReason | null;
   /** The adapter advertised the steering extension at `initialize`. */
@@ -623,7 +624,7 @@ export class AcpSessionService {
       sessionId: target.data.sessionId,
       configChoices: [],
       starting: null,
-      replaying: false,
+      opening: null,
       turnId: null,
       lastStopReason: null,
       canSteer: false,
@@ -805,9 +806,9 @@ export class AcpSessionService {
     if (intent.kind === "load" && !canLoad) throw new Error("The agent cannot load past sessions");
     const knownSessionId = sessionToLoad(session, intent);
     if (knownSessionId && canLoad) {
-      session.projection = new AcpChatProjection();
-      session.projection.startReplay();
-      session.replaying = true;
+      const replay = new AcpChatProjection();
+      replay.startReplay();
+      session.opening = replay;
       try {
         const loaded = await adapter.agent.request("session/load", {
           sessionId: knownSessionId,
@@ -815,22 +816,29 @@ export class AcpSessionService {
           mcpServers: [],
           systemPrompt,
         });
+        replay.endReplay();
+        session.projection = replay;
         return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [] };
       } catch (error) {
         log.warn(`[acp] worktreeId=${target.worktreeId} session/load ${knownSessionId} failed: ${errorMessage(error)}`);
         if (intent.kind === "load") throw error;
       } finally {
-        session.replaying = false;
-        session.projection.endReplay();
+        session.opening = null;
       }
     }
-    session.projection = new AcpChatProjection();
-    const created = await adapter.agent.request("session/new", {
-      cwd: target.cwd,
-      mcpServers: [],
-      systemPrompt,
-    });
-    return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
+    const fresh = new AcpChatProjection();
+    session.opening = fresh;
+    try {
+      const created = await adapter.agent.request("session/new", {
+        cwd: target.cwd,
+        mcpServers: [],
+        systemPrompt,
+      });
+      session.projection = fresh;
+      return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
+    } finally {
+      session.opening = null;
+    }
   }
 
   /** A yolo profile starts each session in the adapter's bypass mode, when it is advertised. */
@@ -913,8 +921,11 @@ export class AcpSessionService {
 
   private handleUpdate(session: AcpWorktreeSession, generation: number, notification: SessionNotification): void {
     if (generation !== session.generation) return;
+    if (session.opening) {
+      session.opening.applyUpdate(notification.update);
+      return;
+    }
     const changes = session.projection.applyUpdate(notification.update);
-    if (session.replaying) return;
     if (notification.update.sessionUpdate === "config_option_update" && session.state === "ready") {
       const followed = followConfigChoices(session.configChoices, session.projection.configOptions);
       if (followed.some((choice, index) => choice !== session.configChoices[index])) {

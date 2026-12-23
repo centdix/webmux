@@ -779,6 +779,31 @@ describe("AcpSessionService", () => {
     ]);
   });
 
+  it("shows the chat as it was while its adapter restarts, then the reloaded one", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 30 });
+    await service.send(WORKTREE, "first");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    const before = service.snapshot(WORKTREE);
+
+    agent.history.set("session-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "first" }, messageId: "u1" },
+    ]);
+    const gate = deferred();
+    agent.loadGate = gate.promise;
+    const attaching = service.attach(WORKTREE);
+    await until(() => agent.loads.length === 1);
+    await Bun.sleep(5);
+    const during = service.snapshot(WORKTREE);
+    expect(during?.session.adapter).toBe("starting");
+    expect(during?.epoch).toBe(before?.epoch ?? "");
+    expect(during?.items).toEqual(before?.items ?? []);
+
+    gate.resolve();
+    const attached = await attaching;
+    expect(attached.ok && attached.data.epoch).not.toBe(before?.epoch ?? "");
+    expect(attached.ok && attached.data.items).toMatchObject([{ type: "user_message", text: "first" }]);
+  });
+
   it("starts no adapter for a session stopped while a message to it was on its way", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     await service.attach(WORKTREE);
