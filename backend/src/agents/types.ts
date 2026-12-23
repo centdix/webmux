@@ -65,8 +65,8 @@ export interface AcpCliLaunch {
 }
 
 export interface AcpLaunchEnvInput {
-  /** The worktree's system prompt file, or null when there is no prompt or the agent takes it on `session/new`
-   *  and `session/load`. */
+  /** The worktree's system prompt file, or null when there is no prompt or the agent takes it when it
+   *  opens a session. */
   systemPromptPath: string | null;
   yolo: boolean;
   /** The agent CLI on the PATH, the binary the TUI runs too. */

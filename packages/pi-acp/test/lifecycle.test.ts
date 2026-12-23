@@ -66,13 +66,25 @@ test("a user extension that fails to load is skipped, one of webmux's fails the 
   mkdirSync(userExtensions, { recursive: true });
   await Bun.write(join(userExtensions, "broken.ts"), 'throw new Error("broken user extension");\n');
   try {
+    const cwd = tempCwd();
     const test = await client();
-    const { sessionId } = await newSession(test);
+    const { sessionId } = await newSession(test, cwd);
     const notice = await test.waitFor((update) => update.sessionUpdate === "agent_message_chunk");
     expect(chunkText([notice])).toStartWith(`pi could not load the extension ${join(userExtensions, "broken.ts")}:`);
     expect(test.updatesOf(sessionId, "agent_message_chunk")[0]?._meta).toEqual({
       webmux: { notice: { severity: "error" } },
     });
+
+    // A client that resumes the session kept its chat, which already shows the notice.
+    faux().setResponses([fauxAssistantMessage("Hello.")]);
+    await prompt(test, sessionId, "hi");
+    await test.connection.agent.request("session/close", { sessionId });
+    const second = await client();
+    await second.connection.agent.request("session/resume", { sessionId, cwd, mcpServers: [] });
+    await second.waitFor((update) => update.sessionUpdate === "available_commands_update");
+    faux().setResponses([fauxAssistantMessage("Still here.")]);
+    await prompt(second, sessionId, "again");
+    expect(chunkText(second.updatesOf(sessionId, "agent_message_chunk"))).toBe("Still here.");
   } finally {
     rmSync(userExtensions, { recursive: true });
   }

@@ -107,11 +107,12 @@ export class PiAcpSession {
   }
 
   /** Sends what the client shows of a session it just got: the context usage, the `/` commands a prompt can run, and
-   *  the user's extensions that failed to load. */
-  announce(): void {
+   *  the user's extensions that failed to load when `loadErrors` is set. */
+  announce({ loadErrors }: { loadErrors: boolean }): void {
     if (this.disposed) return;
     this.publishUsage();
     this.emit(availableCommandsUpdate(sessionCommands(this.session)));
+    if (!loadErrors) return;
     for (const { path, error } of extensionLoadErrors(this.runtime)) {
       this.notice(`pi could not load the extension ${path}: ${error}`, "error");
     }

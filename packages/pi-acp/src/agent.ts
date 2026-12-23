@@ -4,6 +4,7 @@ import {
   type AgentContext,
   type ContentBlock,
   RequestError,
+  type SessionConfigOption,
   type SystemPrompt,
   agent,
 } from "@agentclientprotocol/sdk";
@@ -102,6 +103,33 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
     return { session: opened, runtime };
   };
 
+  /** Opens the stored session `sessionId` for the client, its history shown again when `replay` is set. */
+  const openStored = async (
+    client: AgentContext,
+    params: { sessionId: string; cwd: string; systemPrompt?: SystemPrompt | null },
+    replay: boolean,
+  ): Promise<{ configOptions: SessionConfigOption[] }> => {
+    try {
+      await close(params.sessionId);
+      const opened = await openSession(client, params, params.sessionId);
+      if (!opened) throw RequestError.sessionNotFound(params.sessionId);
+      const { session: stored, runtime } = opened;
+      const pi = await loadedPi();
+      // The history first, then what the extensions show as they start.
+      await disposeOnFailure(stored, async () => {
+        if (replay) await stored.replay(pi.branchEntries(runtime.session));
+        await stored.start();
+      });
+      sessions.set(stored.id, stored);
+      const configOptions = await stored.configOptions();
+      // A client that resumes kept the chat, where the extensions that failed to load already show.
+      setTimeout(() => stored.announce({ loadErrors: replay }), 0);
+      return { configOptions };
+    } catch (error) {
+      throw toRequestError(error);
+    }
+  };
+
   const app = agent({ name: packageJson.name })
     .onRequest("initialize", ({ params }) => {
       canElicit = params.clientCapabilities?.elicitation?.form != null;
@@ -111,7 +139,7 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         agentCapabilities: {
           loadSession: true,
           promptCapabilities: { image: true },
-          sessionCapabilities: { list: {}, close: {}, systemPrompt: {} },
+          sessionCapabilities: { list: {}, resume: {}, close: {}, systemPrompt: {} },
         },
         _meta: { steering: { supported: true } },
       };
@@ -129,32 +157,14 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         sessions.set(created.id, created);
         const configOptions = await created.configOptions();
         // After the response: until then the client does not know the session.
-        setTimeout(() => created.announce(), 0);
+        setTimeout(() => created.announce({ loadErrors: true }), 0);
         return { sessionId: created.id, configOptions };
       } catch (error) {
         throw toRequestError(error);
       }
     })
-    .onRequest("session/load", async ({ params, client }) => {
-      try {
-        await close(params.sessionId);
-        const opened = await openSession(client, params, params.sessionId);
-        if (!opened) throw RequestError.sessionNotFound(params.sessionId);
-        const { session: loaded, runtime } = opened;
-        const pi = await loadedPi();
-        // The history first, then what the extensions show as they start.
-        await disposeOnFailure(loaded, async () => {
-          await loaded.replay(pi.branchEntries(runtime.session));
-          await loaded.start();
-        });
-        sessions.set(loaded.id, loaded);
-        const configOptions = await loaded.configOptions();
-        setTimeout(() => loaded.announce(), 0);
-        return { configOptions };
-      } catch (error) {
-        throw toRequestError(error);
-      }
-    })
+    .onRequest("session/load", ({ params, client }) => openStored(client, params, true))
+    .onRequest("session/resume", ({ params, client }) => openStored(client, params, false))
     .onRequest("session/list", async ({ params }) => {
       const all = await (await loadedPi()).listSessions(params.cwd ?? null);
       const start = Math.max(0, Number.parseInt(params.cursor ?? "0", 10) || 0);

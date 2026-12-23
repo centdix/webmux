@@ -2,7 +2,7 @@
  * The adapter process: ACP over stdio. pi runs in this process, so anything it or an extension prints would corrupt
  * the protocol on stdout: it goes to stderr instead, and only the connection writes to stdout.
  *
- * Env: see `PI_ACP_ENV`. The system prompt comes with `session/new` and `session/load`.
+ * Env: see `PI_ACP_ENV`. The system prompt comes with `session/new`, `session/load` and `session/resume`.
  */
 import { Console } from "node:console";
 import { realpathSync } from "node:fs";

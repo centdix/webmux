@@ -25,7 +25,8 @@ function send(ws: WsClient, event: AgentChatEvent): void {
 }
 
 /** `/ws/agents/worktrees/:id/chat`: a `snapshot` first, then every change of the worktree's ACP chat. A chat the
- *  server still holds shows at once, and its adapter starts meanwhile (another `snapshot` follows). */
+ *  server still holds shows at once, and its adapter starts meanwhile (another `snapshot` follows if it reloads the
+ *  session instead of resuming it). */
 export function createAgentChatSocket(deps: AgentChatSocketDeps): AgentChatSocket {
   async function open(ws: WsClient, data: AgentChatWsData): Promise<void> {
     // Subscribe before attaching so nothing is missed, but forward only once a snapshot is out:

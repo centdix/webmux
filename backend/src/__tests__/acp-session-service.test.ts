@@ -804,6 +804,64 @@ describe("AcpSessionService", () => {
     expect(attached.ok && attached.data.items).toMatchObject([{ type: "user_message", text: "first" }]);
   });
 
+  it("keeps the chat in place across an idle stop when the agent can resume its session", async () => {
+    const { service, agent, events } = setup({ idleTimeoutMs: 30 });
+    agent.canResume = true;
+    await service.send(WORKTREE, "first");
+    await service.setConfigOption(WORKTREE, "mode", "plan");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    const before = service.snapshot(WORKTREE);
+    events.length = 0;
+
+    await service.send(WORKTREE, "second");
+    await until(() => service.snapshot(WORKTREE)?.items.length === 4);
+    expect(agent.resumes).toEqual(["session-1"]);
+    expect(agent.loads).toEqual([]);
+    expect(agent.prompts.at(-1)).toMatchObject({ text: "second", mode: "plan" });
+    // A snapshot would drop the older pages a client loaded.
+    expect(events.some((event) => event.type === "snapshot")).toBe(false);
+    expect(events).toContainEqual({ type: "session", session: expect.objectContaining({ adapter: "ready" }) });
+    const after = service.snapshot(WORKTREE);
+    expect(after?.epoch).toBe(before?.epoch ?? "");
+    expect(after?.items.slice(0, 2)).toEqual(before?.items ?? []);
+  });
+
+  it("reloads the chat when the session does not resume", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 30 });
+    agent.canResume = true;
+    agent.resumeError = new Error("cannot resume");
+    await service.send(WORKTREE, "first");
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    agent.history.set("session-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "reloaded" }, messageId: "u1" },
+    ]);
+
+    const attached = await service.attach(WORKTREE);
+    expect(agent.resumes).toEqual(["session-1"]);
+    expect(attached.ok && attached.data.items).toMatchObject([{ type: "user_message", text: "reloaded" }]);
+  });
+
+  it("reloads the chat after a crash, and shows the cut turn as interrupted once", async () => {
+    const { service, agent } = setup({ idleTimeoutMs: 30 });
+    agent.canResume = true;
+    agent.history.set("session-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "first" }, messageId: "u1" },
+    ]);
+    agent.onPrompt = () => new Promise(() => {});
+    await service.send(WORKTREE, "first");
+    await until(() => agent.prompts.length === 1);
+    agent.crash();
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+    await service.attach(WORKTREE);
+    expect(agent.loads).toEqual(["session-1"]);
+    expect(agent.resumes).toEqual([]);
+    await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    await service.attach(WORKTREE);
+    expect(agent.resumes).toEqual(["session-1"]);
+    expect(service.snapshot(WORKTREE)?.items.map((item) => item.type)).toEqual(["user_message", "turn_interrupted"]);
+  });
+
   it("starts no adapter for a session stopped while a message to it was on its way", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     await service.attach(WORKTREE);
