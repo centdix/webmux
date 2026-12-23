@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isSubmitShortcut } from "./utils";
   import Btn from "./Btn.svelte";
 
   let {
@@ -37,8 +38,10 @@
       event.preventDefault();
       event.stopPropagation();
       oncancel();
-    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    } else if (isSubmitShortcut(event)) {
+      // Once the comment is saved, the review around the editor would send it.
       event.preventDefault();
+      event.stopPropagation();
       save();
     }
   }

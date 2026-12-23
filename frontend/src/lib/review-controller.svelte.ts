@@ -5,7 +5,7 @@ import { MarkdownReviewSession } from "./markdown-review-session.svelte";
 import { markdownReviewStorageKey, unsavedDrafts, type MarkdownReviewTarget } from "./markdown-review-storage";
 import { getToastController } from "./toast-context";
 import type { MarkdownAnchor, MarkdownReviewEntry, ReviewDraft } from "./types";
-import { errorMessage } from "./utils";
+import { errorMessage, isSubmitShortcut } from "./utils";
 
 interface ReviewControllerOptions {
   target: MarkdownReviewTarget;
@@ -113,6 +113,14 @@ export class ReviewController {
     this.listOpen = !this.listOpen;
     if (!this.listOpen) this.shownId = null;
   }
+
+  /** For the element around the document and its panel. */
+  handleKeydown = (event: KeyboardEvent): void => {
+    if (!isSubmitShortcut(event) || !this.canSend) return;
+    event.preventDefault();
+    // Holding the keys that saved a comment must not send it.
+    if (!event.repeat) void this.send();
+  };
 
   async send(): Promise<void> {
     if (!this.canSend) return;

@@ -160,11 +160,10 @@ describe("MarkdownReview", () => {
     renderReview();
     await addComment("All records migrate.", "Recovery?");
     await addComment("store tokens", "Cookies?");
-    await fireEvent.input(screen.getByRole("textbox", { name: "Overall instruction" }), {
-      target: { value: "Revise the plan only." },
-    });
+    const instruction = screen.getByRole("textbox", { name: "Overall instruction" });
+    await fireEvent.input(instruction, { target: { value: "Revise the plan only." } });
     const sendButton = screen.getByRole("button", { name: "Send 2 comments to agent" });
-    await fireEvent.click(sendButton);
+    await fireEvent.keyDown(instruction, { key: "Enter", metaKey: true });
     await fireEvent.click(sendButton);
     expect(sendWorktreePrompt).toHaveBeenCalledTimes(1);
     const [project, worktreeId, body] = vi.mocked(sendWorktreePrompt).mock.calls[0];

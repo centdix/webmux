@@ -104,6 +104,23 @@ describe("DiffReview", () => {
     expect(await screen.findByText(/^Click a line number/)).toBeTruthy();
   });
 
+  it("sends with Ctrl+Enter once no comment is being written, not with the press that saved the last one", async () => {
+    renderDiff();
+    await clickLine("one");
+    await saveText("First");
+    const diffArea = document.activeElement;
+    if (!diffArea) throw new Error("nothing is focused");
+    await fireEvent.keyDown(diffArea, { key: "Enter", ctrlKey: true, repeat: true });
+    await clickLine("four");
+    await fireEvent.keyDown(diffArea, { key: "Enter", ctrlKey: true });
+    await saveText("Second");
+    expect(sendWorktreePrompt).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(diffArea, { key: "Enter", ctrlKey: true });
+    expect(sendWorktreePrompt).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendWorktreePrompt).mock.calls[0][2].text).toMatch(/First[^]*Second/);
+  });
+
   it("comments on the lines dragged across, in either direction, once released", async () => {
     renderDiff();
     await dragOver("three", "TWO <b>", "one", "two <b>");
