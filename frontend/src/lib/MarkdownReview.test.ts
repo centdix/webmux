@@ -8,7 +8,7 @@ vi.mock("./toast-context", () => ({ getToastController: () => toast }));
 
 import MarkdownReview from "./MarkdownReview.svelte";
 import { sendWorktreePrompt } from "./api";
-import { markdownReviewStorageKey } from "./markdown-review-storage";
+import { markdownReviewStorageKey, unsavedDrafts } from "./markdown-review-storage";
 import type { WorktreeArtifact } from "./types";
 
 const artifact: WorktreeArtifact = {
@@ -67,6 +67,7 @@ describe("MarkdownReview", () => {
     vi.mocked(sendWorktreePrompt).mockReset();
     vi.clearAllMocks();
     localStorage.clear();
+    unsavedDrafts.clear();
   });
 
   afterEach(() => {

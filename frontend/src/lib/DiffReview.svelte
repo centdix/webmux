@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { html as diff2html, parse } from "diff2html";
   import { ColorSchemeType } from "diff2html/lib/types";
   import "diff2html/bundles/css/diff2html.min.css";
@@ -11,6 +12,7 @@
     selectRows,
     type DiffRow,
   } from "./diff-review";
+  import type { MarkdownAnchor } from "./types";
   import { groupMarkers } from "./markdown-review";
   import { ReviewController } from "./review-controller.svelte";
   import ReviewMarkers from "./ReviewMarkers.svelte";
@@ -39,8 +41,8 @@
   let diffEl = $state<HTMLDivElement>();
   let rows = $state.raw<DiffRow[]>([]);
   let layoutVersion = $state(0);
-  /** The row a shift-click extends from. */
-  let firstRow = 0;
+  /** The row a shift-click extends from; -1 when the open comment's lines are gone. */
+  let firstRow = -1;
   /** The rows being selected. Kept apart from the open comment until released: opening the editor
    *  moves the lines under the pointer. */
   let drag = $state.raw<{ from: number; to: number } | null>(null);
@@ -62,7 +64,32 @@
   /** A saved comment stays on its lines, unless it is being reattached. */
   let canSelect = $derived(!review.editing?.id || review.editing.reattach);
 
-  let files = $derived(parse(diff));
+  /** The diff on screen: a new one waits for the end of a drag, whose rows it would replace. */
+  // svelte-ignore state_referenced_locally
+  let shownDiff = $state.raw(diff);
+  /** Where to scroll back to once a new diff is rendered. */
+  let scrollAnchor: { anchor: MarkdownAnchor; top: number } | null = null;
+
+  $effect.pre(() => {
+    if (drag || diff === shownDiff) return;
+    scrollAnchor = untrack(readScrollAnchor);
+    shownDiff = diff;
+  });
+
+  /** The first line in view and its position, unless scrolled to the top. */
+  function readScrollAnchor(): { anchor: MarkdownAnchor; top: number } | null {
+    if (!scrollEl?.scrollTop || !diffEl) return null;
+    const viewTop = scrollEl.getBoundingClientRect().top;
+    const isInView = (el: Element): boolean => el.getBoundingClientRect().bottom > viewTop;
+    // Measuring a line lays out its whole file: look for the file first.
+    const file = [...diffEl.querySelectorAll(".d2h-file-wrapper")].find(isInView);
+    const start = rows.findIndex((row) => file?.contains(row.el) && isInView(row.el));
+    if (start === -1) return null;
+    const { top } = rows[start].el.getBoundingClientRect();
+    return { anchor: anchorRows(rows, { start, end: start + 1 }), top };
+  }
+
+  let files = $derived(parse(shownDiff));
   let rendered = $derived(
     diff2html(files, { outputFormat: "line-by-line", colorScheme: ColorSchemeType.DARK, drawFileList: false }),
   );
@@ -75,6 +102,13 @@
       diffEl,
       files.map((file) => (file.isDeleted ? file.oldName : file.newName)),
     );
+    untrack(() => {
+      firstRow = review.activeSpan?.start ?? -1;
+      const span = scrollAnchor && locateRows(rows, scrollAnchor.anchor);
+      if (scrollEl && scrollAnchor && span)
+        scrollEl.scrollTop += rows[span.start].el.getBoundingClientRect().top - scrollAnchor.top;
+      scrollAnchor = null;
+    });
   });
 
   let markers = $derived.by(() => {
@@ -97,15 +131,24 @@
     };
   });
 
-  // The editor takes room from the diff: keep the lines it is about in view.
   $effect(() => {
     const span = drag ? selectRows(rows, drag.from, drag.to) : review.activeSpan;
     const active = span ? rows.slice(span.start, span.end) : [];
     for (const row of active) row.el.classList.add("diff-active");
-    if (!drag) active.at(-1)?.el.scrollIntoView({ block: "nearest" });
     return () => {
       for (const row of active) row.el.classList.remove("diff-active");
     };
+  });
+
+  // The editor takes room from the diff: keep the lines it is about in view. Not when the diff
+  // changes, which would take the reader away from what they scrolled to.
+  $effect(() => {
+    void review.editing;
+    void review.shownId;
+    untrack(() => {
+      const span = review.activeSpan;
+      if (span) rows[span.end - 1].el.scrollIntoView({ block: "nearest" });
+    });
   });
 
   $effect(() => {
@@ -128,7 +171,7 @@
     if (event.button !== 0 || !canSelect || !isLineNumber(event.target)) return;
     const row = rowAt(event.target);
     if (row === -1) return;
-    const extend = event.shiftKey && review.editing && rows[firstRow].hunk === rows[row].hunk;
+    const extend = event.shiftKey && review.editing && rows[firstRow]?.hunk === rows[row].hunk;
     if (!extend) firstRow = row;
     drag = { from: firstRow, to: row };
   }
@@ -163,12 +206,12 @@
 
 <svelte:window onpointerup={handlePointerUp} onpointercancel={() => (drag = null)} />
 
-<div class="diff-review flex flex-col max-h-[60vh] md:max-h-[70vh] rounded-md border border-edge">
+<div class="flex flex-col h-full min-h-0 overflow-hidden rounded-md border border-edge">
   <div bind:this={scrollEl} class="diff-container flex-1 min-h-24 overflow-auto outline-none" tabindex="-1">
     {#if truncated}
       <div class="text-[11px] text-warning px-3 py-1">Truncated (exceeded 1MB)</div>
     {/if}
-    {#if !diff}
+    {#if !shownDiff}
       <div class="text-sm text-muted py-8 text-center">No changes left</div>
     {/if}
     <div bind:this={contentEl} class="relative">
@@ -263,11 +306,6 @@
     .diff-container :global(.d2h-code-linenumber) {
       font-size: 10px;
       padding: 0 4px;
-    }
-  }
-  @media (max-width: 768px) {
-    .diff-review {
-      max-height: calc(100dvh - 12rem);
     }
   }
 </style>

@@ -25,10 +25,12 @@ const DEFAULT_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 220;
 // The list keeps at least 140px beside the rail.
 export const MIN_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 140;
 export const MAX_SIDEBAR_WIDTH = 500;
+export const DIFF_PANEL_WIDTH_STORAGE_KEY = "wt-diff-panel-width";
+export const DEFAULT_DIFF_PANEL_WIDTH = 700;
 export const ARTIFACT_PANEL_WIDTH_STORAGE_KEY = "wt-artifact-panel-width";
 export const DEFAULT_ARTIFACT_PANEL_WIDTH = 480;
-export const MIN_ARTIFACT_PANEL_WIDTH = 320;
-/** The terminal or chat keeps at least this much beside the artifact panel. */
+export const MIN_SIDE_PANEL_WIDTH = 320;
+/** The terminal or chat keeps at least this much beside the side panel. */
 export const MIN_MAIN_CONTENT_WIDTH = 360;
 
 export function prLabel(pr: Pick<PrEntry, "repo" | "number">): string {

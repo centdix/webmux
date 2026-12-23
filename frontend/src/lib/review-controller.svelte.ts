@@ -1,7 +1,8 @@
+import { onDestroy } from "svelte";
 import { sendWorktreePrompt } from "./api";
 import { orderReviewEntries, type TextSpan } from "./markdown-review";
 import { MarkdownReviewSession } from "./markdown-review-session.svelte";
-import type { MarkdownReviewTarget } from "./markdown-review-storage";
+import { markdownReviewStorageKey, unsavedDrafts, type MarkdownReviewTarget } from "./markdown-review-storage";
 import { getToastController } from "./toast-context";
 import type { MarkdownAnchor, MarkdownReviewEntry, ReviewDraft } from "./types";
 import { errorMessage } from "./utils";
@@ -20,6 +21,8 @@ interface ReviewControllerOptions {
 export class ReviewController {
   readonly session: MarkdownReviewSession;
   editing = $state.raw<ReviewDraft | null>(null);
+  /** What the editor holds now; `editing.text` is what it opened with. */
+  editorText = "";
   shownId = $state<string | null>(null);
   reattachingId = $state<string | null>(null);
   listOpen = $state(false);
@@ -46,11 +49,23 @@ export class ReviewController {
   constructor(options: ReviewControllerOptions) {
     this.options = options;
     this.session = new MarkdownReviewSession(options.target);
+    const key = markdownReviewStorageKey(options.target);
+    const unsaved = unsavedDrafts.get(key);
+    if (unsaved) this.openEditor(unsaved);
+    onDestroy(() => {
+      if (this.editing && this.editorText.trim()) unsavedDrafts.set(key, { ...this.editing, text: this.editorText });
+      else unsavedDrafts.delete(key);
+    });
+  }
+
+  private openEditor(draft: ReviewDraft): void {
+    this.shownId = null;
+    this.editing = draft;
+    this.editorText = draft.text;
   }
 
   startComment(anchor: MarkdownAnchor): void {
-    this.shownId = null;
-    this.editing = { id: null, anchor, text: "", reattach: false };
+    this.openEditor({ id: null, anchor, text: "", reattach: false });
   }
 
   /** Opens a comment to be saved on another passage. */
@@ -64,8 +79,7 @@ export class ReviewController {
   edit(id: string): void {
     const comment = this.session.review.comments.find((candidate) => candidate.id === id);
     if (!comment || this.editing) return;
-    this.shownId = null;
-    this.editing = { id, anchor: comment.anchor, text: comment.text, reattach: false };
+    this.openEditor({ id, anchor: comment.anchor, text: comment.text, reattach: false });
   }
 
   closeEditor(): void {

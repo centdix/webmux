@@ -23,6 +23,7 @@
   import Btn from "./lib/Btn.svelte";
   import AddProjectForm from "./lib/AddProjectForm.svelte";
   import BaseDialog from "./lib/BaseDialog.svelte";
+  import ViewerDialog from "./lib/ViewerDialog.svelte";
   import { lazyDefault } from "./lib/lazy";
   import type {
     AddProjectResponse,
@@ -32,7 +33,8 @@
     AppNotification,
     CreateWorktreeRequest,
     ArtifactViewerProps,
-    DiffDialogProps,
+    DiffViewerProps,
+    SidePanel,
     WorktreeArtifact,
     PrEntry,
     JiraIssuesResponse,
@@ -59,7 +61,9 @@
     MAX_SIDEBAR_WIDTH,
     ARTIFACT_PANEL_WIDTH_STORAGE_KEY,
     DEFAULT_ARTIFACT_PANEL_WIDTH,
-    MIN_ARTIFACT_PANEL_WIDTH,
+    DIFF_PANEL_WIDTH_STORAGE_KEY,
+    DEFAULT_DIFF_PANEL_WIDTH,
+    MIN_SIDE_PANEL_WIDTH,
     MIN_MAIN_CONTENT_WIDTH,
     clampWidth,
     loadSavedWidth,
@@ -209,18 +213,18 @@
   let showSettingsDialog = $state(false);
   let ciDetailsPr = $state<PrEntry | null>(null);
   let commentReviewPr = $state<PrEntry | null>(null);
-  let showDiffDialog = $state(false);
-  let DiffDialogComponent = $state<Component<DiffDialogProps> | null>(null);
+  let DiffViewerComponent = $state<Component<DiffViewerProps> | null>(null);
   let ArtifactViewerComponent = $state<Component<ArtifactViewerProps> | null>(null);
-  let ArtifactViewerDialogComponent = $state<Component<ArtifactViewerProps> | null>(null);
-  /** The open artifact and its worktree: it closes when another worktree is selected. */
-  let viewedArtifact = $state<{ artifact: WorktreeArtifact; worktree: WorktreeRef } | null>(null);
-  let shownArtifact = $derived(
-    viewedArtifact && sameWorktree(viewedArtifact.worktree, selection.selected) ? viewedArtifact : null,
-  );
-  let artifactPanelWidth = $state(loadSavedWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_ARTIFACT_PANEL_WIDTH);
+  /** It closes when another worktree is selected. */
+  let sidePanel = $state.raw<SidePanel | null>(null);
+  let shownPanel = $derived(sidePanel && sameWorktree(sidePanel.worktree, selection.selected) ? sidePanel : null);
+  const PANEL_WIDTH_STORAGE_KEYS = { diff: DIFF_PANEL_WIDTH_STORAGE_KEY, artifact: ARTIFACT_PANEL_WIDTH_STORAGE_KEY };
+  let panelWidths = $state({
+    diff: loadSavedWidth(DIFF_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_DIFF_PANEL_WIDTH,
+    artifact: loadSavedWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_ARTIFACT_PANEL_WIDTH,
+  });
   let contentRowWidth = $state(0);
-  let maxArtifactPanelWidth = $derived(Math.max(MIN_ARTIFACT_PANEL_WIDTH, contentRowWidth - MIN_MAIN_CONTENT_WIDTH));
+  let maxSidePanelWidth = $derived(Math.max(MIN_SIDE_PANEL_WIDTH, contentRowWidth - MIN_MAIN_CONTENT_WIDTH));
   /** Artifact to open once its worktree is selected: from the link the page
    *  was opened with, or one clicked in a terminal. */
   let pendingArtifactLink = $state<ArtifactLink | null>(takeArtifactLinkFromLocation());
@@ -321,14 +325,17 @@
     notifications.receive(n, viewing);
   }
 
-  const loadDiffDialog = lazyDefault(() => import("./lib/DiffDialog.svelte"));
+  const loadDiffViewer = lazyDefault(() => import("./lib/DiffViewer.svelte"));
   const loadArtifactViewer = lazyDefault(() => import("./lib/ArtifactViewer.svelte"));
-  const loadArtifactViewerDialog = lazyDefault(() => import("./lib/ArtifactViewerDialog.svelte"));
 
-  async function openDiffDialog(): Promise<void> {
+  async function toggleDiff(): Promise<void> {
+    if (shownPanel?.view === "diff") {
+      sidePanel = null;
+      return;
+    }
     try {
-      DiffDialogComponent = await loadDiffDialog();
-      showDiffDialog = true;
+      DiffViewerComponent = await loadDiffViewer();
+      if (selection.selected) sidePanel = { view: "diff", worktree: refOf(selection.selected) };
     } catch (err: unknown) {
       showToast({
         tone: "error",
@@ -340,11 +347,8 @@
 
   async function openArtifact(artifact: WorktreeArtifact): Promise<void> {
     try {
-      [ArtifactViewerComponent, ArtifactViewerDialogComponent] = await Promise.all([
-        loadArtifactViewer(),
-        loadArtifactViewerDialog(),
-      ]);
-      if (selection.selected) viewedArtifact = { artifact, worktree: refOf(selection.selected) };
+      ArtifactViewerComponent = await loadArtifactViewer();
+      if (selection.selected) sidePanel = { view: "artifact", artifact, worktree: refOf(selection.selected) };
     } catch (err: unknown) {
       showToast({
         tone: "error",
@@ -406,15 +410,16 @@
   let sidebarWidth = $state(loadSavedSidebarWidth());
 
   $effect(() => {
-    if (viewedArtifact && !shownArtifact) viewedArtifact = null;
+    if (sidePanel && !shownPanel) sidePanel = null;
   });
 
-  // The saved width stays the preference; a narrower window only caps it.
+  // The saved widths stay the preference; a narrower window only caps them.
   $effect(() => {
-    const max = maxArtifactPanelWidth;
+    const max = maxSidePanelWidth;
     if (contentRowWidth === 0) return;
     untrack(() => {
-      artifactPanelWidth = clampWidth(artifactPanelWidth, MIN_ARTIFACT_PANEL_WIDTH, max);
+      panelWidths.diff = clampWidth(panelWidths.diff, MIN_SIDE_PANEL_WIDTH, max);
+      panelWidths.artifact = clampWidth(panelWidths.artifact, MIN_SIDE_PANEL_WIDTH, max);
     });
   });
 
@@ -1106,7 +1111,7 @@
         if (selectedWorktree) openLabelDialog(selectedWorktree);
       }}
       onsettings={() => (showSettingsDialog = true)}
-      ondirtyclick={openDiffDialog}
+      ondirtyclick={() => void toggleDiff()}
       onartifactselect={(artifact) => void openArtifact(artifact)}
       onCiClick={(pr) => (ciDetailsPr = pr)}
       onReviewsClick={(pr) => (commentReviewPr = pr)}
@@ -1226,30 +1231,22 @@
           </div>
         {/if}
       </div>
-      {#if !isMobile && shownArtifact && ArtifactViewerComponent}
+      {#if !isMobile && shownPanel}
+        {@const view = shownPanel.view}
         <ResizeHandle
-          bind:size={artifactPanelWidth}
-          min={MIN_ARTIFACT_PANEL_WIDTH}
-          max={maxArtifactPanelWidth}
+          bind:size={panelWidths[view]}
+          min={MIN_SIDE_PANEL_WIDTH}
+          max={maxSidePanelWidth}
           direction={-1}
-          label="Resize artifact panel"
-          oncommit={(width) => saveWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY, width)}
+          label="Resize {view} panel"
+          oncommit={(width) => saveWidth(PANEL_WIDTH_STORAGE_KEYS[view], width)}
         />
         <aside
           class="shrink-0 min-h-0 flex flex-col bg-sidebar border-l border-edge p-3"
-          style:width="{artifactPanelWidth}px"
-          aria-label="Artifact"
+          style:width="{panelWidths[view]}px"
+          aria-label={view === "diff" ? "Changes" : "Artifact"}
         >
-          {#key shownArtifact.artifact.id}
-            <ArtifactViewerComponent
-              project={shownArtifact.worktree.project}
-              worktreeId={shownArtifact.worktree.id}
-              artifact={shownArtifact.artifact}
-              {sshHost}
-              ide={config.ide}
-              onclose={() => (viewedArtifact = null)}
-            />
-          {/key}
+          {@render sidePanelContent(shownPanel)}
         </aside>
       {/if}
     </div>
@@ -1400,27 +1397,33 @@
   />
 {/if}
 
-{#if showDiffDialog && selectedWorktree && DiffDialogComponent}
-  <DiffDialogComponent
-    project={activeProject}
-    worktreeId={selectedWorktree.id}
-    branch={selectedWorktree.branch}
-    ideUrl={makeIdeUrl(selectedWorktree?.dir, sshHost, config.ide)}
-    onclose={() => (showDiffDialog = false)}
-  />
-{/if}
-
-{#if isMobile && shownArtifact && ArtifactViewerDialogComponent}
-  {#key shownArtifact.artifact.id}
-    <ArtifactViewerDialogComponent
-      project={shownArtifact.worktree.project}
-      worktreeId={shownArtifact.worktree.id}
-      artifact={shownArtifact.artifact}
-      {sshHost}
-      ide={config.ide}
-      onclose={() => (viewedArtifact = null)}
+{#snippet sidePanelContent(panel: SidePanel)}
+  {#if panel.view === "artifact" && ArtifactViewerComponent}
+    {#key panel.artifact.id}
+      <ArtifactViewerComponent
+        project={panel.worktree.project}
+        worktreeId={panel.worktree.id}
+        artifact={panel.artifact}
+        {sshHost}
+        ide={config.ide}
+        onclose={() => (sidePanel = null)}
+      />
+    {/key}
+  {:else if panel.view === "diff" && DiffViewerComponent && selectedWorktree}
+    <DiffViewerComponent
+      project={panel.worktree.project}
+      worktreeId={panel.worktree.id}
+      branch={selectedWorktree.branch}
+      ideUrl={makeIdeUrl(selectedWorktree.dir, sshHost, config.ide)}
+      onclose={() => (sidePanel = null)}
     />
-  {/key}
+  {/if}
+{/snippet}
+
+{#if isMobile && shownPanel}
+  <ViewerDialog onclose={() => (sidePanel = null)}>
+    {@render sidePanelContent(shownPanel)}
+  </ViewerDialog>
 {/if}
 
 {#if detailIssue}

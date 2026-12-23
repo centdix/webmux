@@ -33,6 +33,7 @@
     quote={locationOf && review.activeSpan ? undefined : review.editing.anchor.quote}
     initialText={review.editing.text}
     isNew={review.editing.id === null}
+    ontextchange={(text) => (review.editorText = text)}
     onsave={(text) => review.save(text)}
     oncancel={() => review.closeEditor()}
     ondelete={review.editing.id ? () => review.editing?.id && review.remove(review.editing.id) : undefined}
