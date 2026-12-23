@@ -218,7 +218,7 @@
         </p>
       {/if}
       <textarea
-        rows="5"
+        rows="3"
         use:focus
         aria-label="Prompt"
         class="block w-full resize-y bg-transparent px-3.5 py-3 text-sm text-primary placeholder:text-muted/70 outline-none"
