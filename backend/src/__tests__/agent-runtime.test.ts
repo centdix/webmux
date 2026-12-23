@@ -206,9 +206,9 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
       expect(await process.exited).toBe(0);
       expect(capturedPayload).toEqual({
-        type: "pr_opened",
+        type: "pr_urls_printed",
         worktreeId: "worktree-1",
-        url: "https://github.com/windmill-labs/webmux/pull/322",
+        urls: ["https://github.com/windmill-labs/webmux/pull/322"],
       });
     } finally {
       server.stop(true);
@@ -258,9 +258,9 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
       expect(exitCode).toBe(0);
       expect(capturedPayload).toEqual({
-        type: "pr_opened",
+        type: "pr_urls_printed",
         worktreeId: "worktree-1",
-        url: "https://github.com/windmill-labs/webmux/pull/321",
+        urls: ["https://github.com/windmill-labs/webmux/pull/321"],
       });
     } finally {
       server.stop(true);
@@ -376,7 +376,7 @@ describe("ensureAgentRuntimeArtifacts", () => {
     expect(JSON.parse(stdout)).toEqual({});
   });
 
-  it("detects Codex Bash PR creation payloads", async () => {
+  it("reports every PR url a Codex command printed, whatever the command", async () => {
     const gitDir = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-gitdir-"));
     const worktreePath = await mkdtemp(join(tmpdir(), "webmux-agent-runtime-worktree-"));
     tempDirs.push(gitDir, worktreePath);
@@ -407,10 +407,10 @@ describe("ensureAgentRuntimeArtifacts", () => {
         JSON.stringify({
           tool_name: "Bash",
           tool_input: {
-            command: "gh pr create --fill",
+            command: "gh stack submit --auto",
           },
           tool_response: {
-            stdout: "Created pull request: https://github.com/windmill-labs/webmux/pull/123",
+            stdout: "a https://github.com/o/r/pull/1\nb https://github.com/o/r/pull/2\nhttps://github.com/o/r/pull/1",
           },
         }),
       );
@@ -424,9 +424,9 @@ describe("ensureAgentRuntimeArtifacts", () => {
 
       expect(exitCode).toBe(0);
       expect(capturedPayload).toEqual({
-        type: "pr_opened",
+        type: "pr_urls_printed",
         worktreeId: "worktree-1",
-        url: "https://github.com/windmill-labs/webmux/pull/123",
+        urls: ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"],
       });
     } finally {
       server.stop(true);

@@ -51,9 +51,6 @@ def build_parser():
     status_changed.add_argument("--lifecycle", choices=["starting", "running", "idle", "stopped"], required=True)
     status_changed.add_argument("--best-effort", action="store_true")
 
-    pr_opened = subparsers.add_parser("pr-opened")
-    pr_opened.add_argument("--url")
-
     runtime_error = subparsers.add_parser("runtime-error")
     runtime_error.add_argument("--message", required=True)
 
@@ -81,10 +78,9 @@ def build_payload(command, args, control_env):
         payload["type"] = "agent_status_changed"
         payload["lifecycle"] = args.lifecycle
         return payload
-    if command == "pr-opened":
-        payload["type"] = "pr_opened"
-        if args.url:
-            payload["url"] = args.url
+    if command == "pr-urls-printed":
+        payload["type"] = "pr_urls_printed"
+        payload["urls"] = args.urls
         return payload
     if command == "runtime-error":
         payload["type"] = "runtime_error"
@@ -119,28 +115,24 @@ def iter_string_values(value):
             yield from iter_string_values(child)
 
 
-def find_pr_url(value):
-    for text in iter_string_values(value):
-        match = re.search(r"https://github\\.com/[^\\s\\"]+/pull/\\d+", text)
-        if match:
-            return match.group(0)
-    return None
+def find_pr_urls(value):
+    # Same pattern as PR_URL_PATTERN in acp-chat-projection.ts.
+    pattern = r"https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
+    return list(dict.fromkeys(url for text in iter_string_values(value) for url in re.findall(pattern, text)))
 
 
-def maybe_send_pr_opened(hook_payload, control_env):
+def maybe_send_pr_urls(hook_payload, control_env):
     tool_name = hook_payload.get("tool_name")
-    tool_input = hook_payload.get("tool_input")
     # Agents spell the shell tool differently ("Bash" for Claude, "bash" for opencode).
     normalized_tool = tool_name.lower() if isinstance(tool_name, str) else ""
-    if not isinstance(tool_input, dict) or normalized_tool != "bash":
+    if normalized_tool != "bash":
         return True
 
-    command = tool_input.get("command")
-    if not isinstance(command, str) or "gh pr create" not in command:
+    urls = find_pr_urls(hook_payload.get("tool_response"))
+    if not urls:
         return True
 
-    pr_args = argparse.Namespace(url=find_pr_url(hook_payload.get("tool_response")))
-    return send_payload(build_payload("pr-opened", pr_args, control_env), control_env)
+    return send_payload(build_payload("pr-urls-printed", argparse.Namespace(urls=urls), control_env), control_env)
 
 
 def send_payload(payload, control_env):
@@ -203,12 +195,12 @@ def main():
 
     if parsed.command in ("codex-post-tool-use", "opencode-post-tool-use", "pi-post-tool-use"):
         hook_payload = read_hook_payload()
-        maybe_send_pr_opened(hook_payload, control_env)
+        maybe_send_pr_urls(hook_payload, control_env)
         return 0
 
     if parsed.command == "claude-post-tool-use":
         hook_payload = read_hook_payload()
-        return 0 if maybe_send_pr_opened(hook_payload, control_env) else 1
+        return 0 if maybe_send_pr_urls(hook_payload, control_env) else 1
 
     if parsed.command == "codex-stop":
         send_payload(build_payload("agent-stopped", parsed, control_env), control_env)

@@ -371,7 +371,7 @@ function noticeSeverity(raw: string): ItemOf<"notice">["severity"] {
   return raw === "warning" || raw === "error" ? raw : "info";
 }
 
-const PR_URL_PATTERN = /https:\/\/github\.com\/[^\s"'`]+\/pull\/\d+/;
+const PR_URL_PATTERN = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 
 function collectStrings(value: unknown, into: string[]): void {
   if (typeof value === "string") into.push(value);
@@ -379,23 +379,17 @@ function collectStrings(value: unknown, into: string[]): void {
   else if (isRecord(value)) for (const entry of Object.values(value)) collectStrings(entry, into);
 }
 
-/** A completed `gh pr create` tool call → the PR it opened (`url` null when its output has none);
- *  null for any other call. Same rule as the hooks' `maybe_send_pr_opened`. */
-export function findOpenedPr(item: AgentChatItem): { url: string | null } | null {
-  if (item.type !== "tool_call" || item.status !== "completed" || item.kind !== "execute") return null;
-  const command = isRecord(item.rawInput) ? readString(item.rawInput.command) : null;
-  if (!(command ?? item.title).includes("gh pr create")) return null;
+/** The PR URLs a finished shell command printed, even one that failed: it may have opened a PR first. */
+export function printedPrUrls(item: AgentChatItem): string[] {
+  if (item.type !== "tool_call" || item.kind !== "execute") return [];
+  if (item.status !== "completed" && item.status !== "failed") return [];
   const texts: string[] = [];
   for (const block of item.content) {
     if (block.type === "text") texts.push(block.text);
     if (block.type === "terminal") texts.push(block.output);
   }
   collectStrings(item.rawOutput, texts);
-  for (const text of texts) {
-    const match = PR_URL_PATTERN.exec(text);
-    if (match) return { url: match[0] };
-  }
-  return { url: null };
+  return [...new Set(texts.flatMap((text) => text.match(PR_URL_PATTERN) ?? []))];
 }
 
 /** The user message Claude writes into its transcript when a turn is cancelled, which a replay hands back

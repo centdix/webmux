@@ -4,6 +4,7 @@ import type { CiCheck, PrComment, PrEntry } from "../domain/model";
 import { mapWithConcurrency, startSerializedInterval } from "../lib/async";
 import { log } from "../lib/log";
 import { runWithTimeout, type ProcessResult } from "../lib/process";
+import { isRecord } from "../lib/type-guards";
 import {
   buildPrStack,
   findStackForBranch,
@@ -83,6 +84,13 @@ type FetchPrsResult = { ok: true; data: Map<string, PrEntry> } | { ok: false; er
 /** The fields a single-PR refresh can re-read: everything else is list-only. */
 type PrStatus = Pick<PrEntry, "state" | "isDraft" | "branch">;
 
+/** What tells whether a command opened a PR. None of it changes later. */
+interface PrOrigin {
+  createdAt: number;
+  byViewer: boolean;
+  branch: string;
+}
+
 /** Outcome of one `gh` invocation. */
 export type GhRunResult = ProcessResult;
 
@@ -92,6 +100,7 @@ export type GhRunner = (args: string[], cwd: string | undefined) => Promise<GhRu
 export interface PrSyncDeps {
   runGh: GhRunner;
   now: () => number;
+  sleep: (ms: number) => Promise<void>;
   /** gh-stack's stacks for the repository of a worktree git dir. */
   readGhStacks: (gitDir: string) => Promise<GhStack[]>;
 }
@@ -129,6 +138,10 @@ export interface PrSyncState {
   repoRefs: Map<string, RepoRef>;
   /** Merged or closed stack PRs, keyed by URL: final, so never fetched again. */
   finalStackPrs: Map<string, StackPrStatus>;
+  /** PRs whose URL a command printed, keyed by `prKey`: never looked up again. */
+  prOrigins: Map<string, PrOrigin>;
+  /** Opened PRs already reported to the user, by `prKey`. */
+  reportedPrs: Set<string>;
 }
 
 /** Backoff key for a repo label ("" for the project repo, else the alias) and bucket. */
@@ -137,7 +150,14 @@ export function backoffKey(repoLabel: string, bucket: GhBucket): string {
 }
 
 export function createPrSyncState(): PrSyncState {
-  return { reviewComments: new Map(), backoff: new Map(), repoRefs: new Map(), finalStackPrs: new Map() };
+  return {
+    reviewComments: new Map(),
+    backoff: new Map(),
+    repoRefs: new Map(),
+    finalStackPrs: new Map(),
+    prOrigins: new Map(),
+    reportedPrs: new Set(),
+  };
 }
 
 const BACKOFF_BASE_MS = 10_000;
@@ -371,35 +391,47 @@ export function nextBackoff(prev: RepoBackoff | undefined, now: number): RepoBac
   return { failures, until: now + delay };
 }
 
-/** GraphQL query reading the status of several PRs of one repo in one call. */
-export function buildPrStatusBatchQuery(numbers: number[]): string {
-  const fields = numbers.map((n) => `pr${n}: pullRequest(number: ${n}) { state isDraft headRefName }`);
-  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`;
+/** GraphQL query reading `fields` of several PRs of one repo in one call. */
+export function buildPrBatchQuery(numbers: number[], fields: string): string {
+  const prs = numbers.map((n) => `pr${n}: pullRequest(number: ${n}) { ${fields} }`);
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${prs.join(" ")} } }`;
 }
 
-/** Parse the response of `buildPrStatusBatchQuery`: PR number → status. PRs the
- *  response doesn't resolve are omitted. Returns null when unusable. */
-export function parsePrStatusBatch(json: string): Map<number, PrStatus> | null {
+/** Parse the response of `buildPrBatchQuery`: PR number → what `read` makes of it. PRs that don't
+ *  resolve, or that `read` refuses, are omitted. Returns null when unusable. */
+export function parsePrBatch<T>(json: string, read: (pr: Record<string, unknown>) => T | null): Map<number, T> | null {
   try {
-    const data = JSON.parse(json) as { data?: { repository?: Record<string, unknown> | null } };
+    const data = JSON.parse(json) as { data?: { repository?: unknown } };
     const repository = data.data?.repository;
-    if (!repository || typeof repository !== "object") return null;
-    const statuses = new Map<number, PrStatus>();
+    if (!isRecord(repository)) return null;
+    const prs = new Map<number, T>();
     for (const [alias, value] of Object.entries(repository)) {
       const match = alias.match(/^pr(\d+)$/);
-      if (!match || !value || typeof value !== "object") continue;
-      const pr = value as { state?: unknown; isDraft?: unknown; headRefName?: unknown };
-      if (typeof pr.state !== "string") continue;
-      statuses.set(parseInt(match[1], 10), {
-        state: pr.state.toLowerCase() as PrEntry["state"],
-        isDraft: pr.isDraft === true,
-        ...(typeof pr.headRefName === "string" ? { branch: pr.headRefName } : {}),
-      });
+      const pr = match && isRecord(value) ? read(value) : null;
+      if (match && pr !== null) prs.set(parseInt(match[1], 10), pr);
     }
-    return statuses;
+    return prs;
   } catch {
     return null;
   }
+}
+
+const PR_STATUS_FIELDS = "state isDraft headRefName";
+
+export function readPrStatus(pr: Record<string, unknown>): PrStatus | null {
+  if (typeof pr.state !== "string") return null;
+  return {
+    state: pr.state.toLowerCase() as PrEntry["state"],
+    isDraft: pr.isDraft === true,
+    ...(typeof pr.headRefName === "string" ? { branch: pr.headRefName } : {}),
+  };
+}
+
+const PR_ORIGIN_FIELDS = "createdAt viewerDidAuthor headRefName";
+
+function readPrOrigin(pr: Record<string, unknown>): PrOrigin | null {
+  if (typeof pr.createdAt !== "string" || typeof pr.headRefName !== "string") return null;
+  return { createdAt: toEpoch(pr.createdAt), byViewer: pr.viewerDidAuthor === true, branch: pr.headRefName };
 }
 
 // ── I/O functions ─────────────────────────────────────────────────────────────
@@ -415,7 +447,7 @@ function ghOutcome(result: { ok: true } | { ok: false; rateLimited: boolean }): 
   return result.rateLimited ? "rate_limited" : "failed";
 }
 
-const DEFAULT_PR_SYNC_DEPS: PrSyncDeps = { runGh: spawnGh, now: Date.now, readGhStacks };
+const DEFAULT_PR_SYNC_DEPS: PrSyncDeps = { runGh: spawnGh, now: Date.now, sleep: Bun.sleep, readGhStacks };
 
 function isBackingOff(state: PrSyncState, repoLabel: string, bucket: GhBucket, now: number): boolean {
   const backoff = state.backoff.get(backoffKey(repoLabel, bucket));
@@ -521,8 +553,10 @@ interface RepoTarget {
   slug: string | undefined;
 }
 
+const PROJECT_REPO: RepoTarget = { label: "", slug: undefined };
+
 function repoTargets(linkedRepos: LinkedRepoConfig[]): RepoTarget[] {
-  return [{ label: "", slug: undefined }, ...linkedRepos.map(({ repo, alias }) => ({ label: alias, slug: repo }))];
+  return [PROJECT_REPO, ...linkedRepos.map(({ repo, alias }) => ({ label: alias, slug: repo }))];
 }
 
 function sortByCreatedAt(comments: PrComment[]): PrComment[] {
@@ -602,16 +636,24 @@ async function fetchReviewComments(
   }
 }
 
-type PrStatusesResult = { ok: true; data: Map<number, PrStatus> } | { ok: false; rateLimited: boolean };
+type PrBatchResult<T> = { ok: true; data: Map<number, T> } | { ok: false; rateLimited: boolean };
 
-/** Read the current state of several PRs of one repo with a single GraphQL call. */
-async function fetchPrStatuses(ref: RepoRef, numbers: number[], runGh: GhRunner): Promise<PrStatusesResult> {
-  const result = await runRepoQuery(ref, buildPrStatusBatchQuery(numbers), runGh);
+/** Read `fields` of several PRs of one repo with a single GraphQL call. */
+async function fetchPrBatch<T>(
+  ref: RepoRef,
+  numbers: number[],
+  fields: string,
+  read: (pr: Record<string, unknown>) => T | null,
+  runGh: GhRunner,
+): Promise<PrBatchResult<T>> {
+  const result = await runRepoQuery(ref, buildPrBatchQuery(numbers, fields), runGh);
   if (result.timedOut) return { ok: false, rateLimited: false };
 
   // gh exits non-zero when one alias fails to resolve but still prints the rest.
-  const statuses = parsePrStatusBatch(result.stdout);
-  if (statuses) return { ok: true, data: statuses };
+  const prs = parsePrBatch(result.stdout, read);
+  if (prs) return { ok: true, data: prs };
+  // A repo that doesn't exist, or that the user cannot see, is an answer too.
+  if (result.stdout.includes('"NOT_FOUND"')) return { ok: true, data: new Map() };
   return {
     ok: false,
     rateLimited: result.exitCode !== 0 && isRateLimitError(`${result.stderr}\n${result.stdout}`),
@@ -648,7 +690,7 @@ async function fetchStoredPrStatuses(
   const statuses = new Map<string, PrStatus>();
   await Promise.all(
     [...byRepo].map(async ([label, { ref, numbers }]) => {
-      const result = await fetchPrStatuses(ref, [...numbers], deps.runGh);
+      const result = await fetchPrBatch(ref, [...numbers], PR_STATUS_FIELDS, readPrStatus, deps.runGh);
       recordGhOutcome(state, label, "graphql", ghOutcome(result), now);
       if (!result.ok) return;
       for (const [number, status] of result.data) statuses.set(refKey({ ...ref, number }), status);
@@ -677,35 +719,118 @@ function mergeStoredPrs(
   return [...branchPrs, ...others];
 }
 
-/** Record a PR the agent just opened (known only by its URL) on the worktree, so the
- *  badge shows before the next sync. Needs no `gh` call; the sync fills in the rest.
- *  Returns false when the URL is not a PR URL or the PR is already recorded. */
-export async function linkOpenedPr(
-  gitDir: string,
-  url: string,
-  linkedRepos: LinkedRepoConfig[],
-  projectRepo: RepoRef | undefined,
+/** Look up where PRs come from, one call per repo, into `state.prOrigins`. Returns false when a call
+ *  failed and is worth repeating. */
+async function fetchPrOrigins(
+  refs: PrRef[],
+  labelOf: (ref: RepoRef) => string,
+  state: PrSyncState,
+  deps: PrSyncDeps,
 ): Promise<boolean> {
-  const ref = parsePrUrl(url);
-  if (!ref) return false;
-  const entry: PrEntry = {
-    repo: repoLabelOf(ref, linkedRepos, projectRepo),
+  const byRepo = Map.groupBy(
+    refs.filter((ref) => !state.prOrigins.has(refKey(ref))),
+    repoKey,
+  );
+  const now = deps.now();
+  const done = await Promise.all(
+    [...byRepo.values()].map(async (group) => {
+      const [repo] = group;
+      const label = labelOf(repo);
+      if (isBackingOff(state, label, "graphql", now)) return false;
+      const numbers = group.map((ref) => ref.number);
+      const result = await fetchPrBatch(repo, numbers, PR_ORIGIN_FIELDS, readPrOrigin, deps.runGh);
+      recordGhOutcome(state, label, "graphql", ghOutcome(result), now);
+      if (!result.ok) return false;
+      for (const [number, origin] of result.data) state.prOrigins.set(refKey({ ...repo, number }), origin);
+      return true;
+    }),
+  );
+  return done.every(Boolean);
+}
+
+/** How long before being reported a PR may have been opened, when the command's start is unknown. */
+const UNKNOWN_START_WINDOW_MS = 10 * 60_000;
+/** Tolerated difference between this machine's clock and GitHub's. */
+const CLOCK_SKEW_MS = 30_000;
+const MAX_PRINTED_URLS = 20;
+/** Longer than the first rate-limit backoff. */
+const ORIGIN_RETRY_DELAY_MS = 15_000;
+
+export interface PrintedPrUrls {
+  /** Git dir of the worktree the command ran in. */
+  gitDir: string;
+  urls: string[];
+  /** When the command started (epoch ms), if known. */
+  startedAt: number | undefined;
+}
+
+export interface PrLinkContext {
+  worktreeGitDirs: ReadonlyMap<string, string>;
+  linkedRepos: LinkedRepoConfig[];
+  projectDir: string;
+  state: PrSyncState;
+}
+
+/** Link to a worktree the PRs a command run there opened, in any repo. A printed URL proves nothing (it
+ *  may come from a list or a doc), so GitHub tells: the PR must be the user's and as recent as the command.
+ *  Returns the URLs of the PRs not returned before. */
+export async function linkOpenedPrs(
+  printed: PrintedPrUrls,
+  { worktreeGitDirs, linkedRepos, projectDir, state }: PrLinkContext,
+  deps: PrSyncDeps = DEFAULT_PR_SYNC_DEPS,
+): Promise<string[]> {
+  const since = (printed.startedAt ?? deps.now() - UNKNOWN_START_WINDOW_MS) - CLOCK_SKEW_MS;
+  const refs = printed.urls.map(parsePrUrl).filter((ref) => ref !== null);
+  const candidates = [...new Map(refs.map((ref) => [refKey(ref), ref])).values()].slice(-MAX_PRINTED_URLS);
+  if (candidates.length === 0) return [];
+
+  const labelOf = (ref: RepoRef): string => repoLabelOf(ref, linkedRepos, state.repoRefs.get(PROJECT_REPO.label));
+  const lookUp = async (): Promise<boolean> => {
+    const projectRepo = await resolveRepoRef(PROJECT_REPO, projectDir, state, deps.runGh);
+    return (await fetchPrOrigins(candidates, labelOf, state, deps)) && projectRepo.ok;
+  };
+  let complete = await lookUp();
+  if (!complete) {
+    await deps.sleep(ORIGIN_RETRY_DELAY_MS);
+    complete = await lookUp();
+  }
+  if (!complete) log.warn(`[pr] could not check who opened ${printed.urls.join(", ")}`);
+
+  const opened = candidates.flatMap((ref): PrEntry[] => {
+    const origin = state.prOrigins.get(refKey(ref));
+    if (!origin?.byViewer || origin.createdAt < since) return [];
+    const repo = labelOf(ref);
+    // The PR of a branch checked out in another worktree is that worktree's: the sync finds it by its branch.
+    const synced = repoTargets(linkedRepos).some(({ label }) => label === repo);
+    const owner = synced ? worktreeGitDirs.get(origin.branch) : undefined;
+    return owner === undefined || owner === printed.gitDir ? [newPrEntry(ref, repo, origin.branch)] : [];
+  });
+  await updateWorktreePrs(printed.gitDir, (current) => {
+    const known = new Set(current.map(prKey));
+    const added = opened.filter((entry) => !known.has(prKey(entry)));
+    return added.length > 0 ? [...added, ...current] : current;
+  });
+
+  const unreported = opened.filter((entry) => !state.reportedPrs.has(prKey(entry)));
+  for (const entry of unreported) state.reportedPrs.add(prKey(entry));
+  return unreported.map((entry) => entry.url);
+}
+
+/** A PR just opened: the next sync fills in the rest. */
+function newPrEntry(ref: PrRef, repo: string, branch: string): PrEntry {
+  return {
+    repo,
     number: ref.number,
+    branch,
     state: "open",
     isDraft: false,
     reviewDecision: "none",
-    url,
+    url: `https://${ref.host}/${ref.owner}/${ref.name}/pull/${ref.number}`,
     updatedAt: "",
     ciStatus: "none",
     ciChecks: [],
     comments: [],
   };
-  let added = false;
-  await updateWorktreePrs(gitDir, (current) => {
-    added = !current.some((existing) => prKey(existing) === refKey(ref));
-    return added ? [entry, ...current] : current;
-  });
-  return added;
 }
 
 /** Set `stack` on each worktree's project-repo PR that belongs to a gh stack. Stack PRs
@@ -747,7 +872,7 @@ async function attachStacks(
   const ref = parsePrUrl(toFetch.values().next().value ?? "");
   const now = deps.now();
   if (ref && !isBackingOff(state, "", "graphql", now)) {
-    const result = await fetchPrStatuses(ref, [...toFetch.keys()], deps.runGh);
+    const result = await fetchPrBatch(ref, [...toFetch.keys()], PR_STATUS_FIELDS, readPrStatus, deps.runGh);
     recordGhOutcome(state, "", "graphql", ghOutcome(result), now);
     if (result.ok) {
       for (const [number, status] of result.data) {
@@ -896,7 +1021,7 @@ export async function syncPrStatus(
   }
   await attachStacks(branchPrs, worktreeGitDirs, stacks, state, deps);
 
-  const projectRepo = state.repoRefs.get("");
+  const projectRepo = state.repoRefs.get(PROJECT_REPO.label);
   const labelOf = (entry: PrEntry): string => {
     const ref = parsePrUrl(entry.url);
     return ref && projectRepo ? repoLabelOf(ref, linkedRepos, projectRepo) : entry.repo;

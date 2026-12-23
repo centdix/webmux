@@ -1,6 +1,12 @@
-import { describe, expect, it } from "bun:test";
-import { applyRuntimeEvent } from "../services/runtime-event-service";
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readWorktreePrs } from "../adapters/fs";
+import { NotificationService } from "../services/notification-service";
+import { createPrSyncState, type GhRunner } from "../services/pr-service";
 import { ProjectRuntime } from "../services/project-runtime";
+import { applyRuntimeEvent, reportOpenedPrs } from "../services/runtime-event-service";
 
 describe("applyRuntimeEvent", () => {
   it("applies the event to a known worktree without reconciling", async () => {
@@ -45,5 +51,56 @@ describe("applyRuntimeEvent", () => {
     if (result.ok) throw new Error("expected the event to be rejected");
     expect(result.response.status).toBe(404);
     expect(await result.response.json()).toEqual({ error: "Unknown worktree id: wt-gone" });
+  });
+});
+
+describe("reportOpenedPrs", () => {
+  let gitDir = "";
+  afterEach(() => rm(gitDir, { recursive: true, force: true }));
+
+  it("links and notifies about each PR a command opened, once, and stays silent about the others", async () => {
+    gitDir = await mkdtemp(join(tmpdir(), "webmux-runtime-event-"));
+    const now = Date.parse("2026-12-23T21:48:27Z");
+    const createdAt: Record<string, string> = {
+      pr1: "2026-12-23T10:00:00Z",
+      pr2: "2026-12-23T21:47:07Z",
+      pr3: "2026-12-23T21:47:11Z",
+    };
+    const runGh: GhRunner = async (args) => {
+      const query = args.find((arg) => arg.startsWith("query=")) ?? "";
+      const prs = [...query.matchAll(/(pr\d+): pullRequest/g)].map(([, alias]) => [
+        alias,
+        { createdAt: createdAt[alias], viewerDidAuthor: true, headRefName: alias, state: "OPEN", isDraft: false },
+      ]);
+      const stdout =
+        args[0] === "repo"
+          ? '{"url":"https://github.com/org/a"}'
+          : JSON.stringify({ data: { repository: Object.fromEntries(prs) } });
+      return { timedOut: false, exitCode: 0, stdout, stderr: "" };
+    };
+    const notifications = new NotificationService("p");
+    const deps = {
+      projectDir: "/projects/a",
+      projectRuntime: new ProjectRuntime(),
+      reconcile: async () => {},
+      resolveWorktreeGitDir: async () => gitDir,
+      linkedRepos: [],
+      prSyncState: createPrSyncState(),
+      listWorktreeGitDirs: async () => new Map([["feat", gitDir]]),
+      runtimeNotifications: notifications,
+    };
+    const worktree = { path: "/w/feat", worktreeId: "wt", branch: "feat" };
+    const urls = [1, 2, 3].map((n) => `https://github.com/org/other/pull/${n}`);
+    const event = { worktreeId: "wt", type: "pr_urls_printed" as const, urls, startedAt: now - 90_000 };
+    const prDeps = { runGh, now: () => now, sleep: async () => {}, readGhStacks: async () => [] };
+
+    await reportOpenedPrs(deps, worktree, event, prDeps);
+    await reportOpenedPrs(deps, worktree, event, prDeps);
+
+    expect(notifications.list().map(({ type, url }) => [type, url])).toEqual([
+      ["pr_opened", urls[1]],
+      ["pr_opened", urls[2]],
+    ]);
+    expect((await readWorktreePrs(gitDir)).map((pr) => pr.number)).toEqual([2, 3]);
   });
 });

@@ -29,7 +29,14 @@ describe("parseRuntimeEvent", () => {
     });
   });
 
-  it("accepts and drops the branch sent by older hook scripts", () => {
+  it("reads printed PR urls", () => {
+    const event = { worktreeId: "wt_search", type: "pr_urls_printed", urls: ["https://github.com/org/repo/pull/1"] };
+    expect(parseRuntimeEvent(event)).toEqual(event as ReturnType<typeof parseRuntimeEvent>);
+    expect(parseRuntimeEvent({ ...event, urls: [1] })).toBeNull();
+    expect(parseRuntimeEvent({ ...event, urls: undefined })).toBeNull();
+  });
+
+  it("reads the pr_opened events of older hook scripts", () => {
     expect(
       parseRuntimeEvent({
         worktreeId: "wt_search",
@@ -39,8 +46,13 @@ describe("parseRuntimeEvent", () => {
       }),
     ).toEqual({
       worktreeId: "wt_search",
-      type: "pr_opened",
-      url: "https://github.com/org/repo/pull/1",
+      type: "pr_urls_printed",
+      urls: ["https://github.com/org/repo/pull/1"],
+    });
+    expect(parseRuntimeEvent({ worktreeId: "wt_search", type: "pr_opened" })).toEqual({
+      worktreeId: "wt_search",
+      type: "pr_urls_printed",
+      urls: [],
     });
   });
 

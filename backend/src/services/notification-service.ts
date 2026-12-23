@@ -24,8 +24,6 @@ function eventToNotificationInput(event: RuntimeEvent, branch: string): Notifica
   switch (event.type) {
     case "agent_stopped":
       return { worktreeId, branch, type: "agent_stopped", message: `Agent stopped on ${branch}` };
-    case "pr_opened":
-      return { worktreeId, branch, type: "pr_opened", message: `PR opened on ${branch}`, url: event.url };
     case "runtime_error":
       return { worktreeId, branch, type: "runtime_error", message: `Runtime error on ${branch}: ${event.message}` };
     default:
