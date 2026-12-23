@@ -7,6 +7,7 @@
   import PrButton from "./PrButton.svelte";
   import ServicesMenu from "./ServicesMenu.svelte";
   import TopBarButton from "./TopBarButton.svelte";
+  import { sortedPrs } from "./worktree-status";
 
   /** The worktree's one-click actions: changes, PRs and the Jira ticket scroll sideways, services and the editor (artifacts on mobile) stay pinned. */
   let {
@@ -30,8 +31,7 @@
     onartifactselect?: (artifact: WorktreeArtifact) => void;
   } = $props();
 
-  // Main repo PRs first, then linked repos.
-  let prs = $derived([...worktree.prs].sort((a, b) => Number(a.repo !== "") - Number(b.repo !== "")));
+  let prs = $derived(sortedPrs(worktree));
   let hasServices = $derived(worktree.services.some((svc) => svc.port));
 
   let scroller = $state<HTMLDivElement>();
@@ -92,7 +92,7 @@
           >
         {/if}
       </TopBarButton>
-      {#each prs as pr (`${pr.repo}#${pr.number}`)}
+      {#each prs as pr (pr.url)}
         <PrButton {pr} {mobile} {onCiClick} {onReviewsClick} />
       {/each}
       {#if worktree.jiraIssue}

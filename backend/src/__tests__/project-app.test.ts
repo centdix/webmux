@@ -181,8 +181,11 @@ describe("createProjectApp", () => {
         await fetch(`${url}/ci-logs/7?repo=api`);
         expect(fetchJobLog).toHaveBeenLastCalledWith(7, "org/api", runtime.projectDir);
 
+        await fetch(`${url}/ci-logs/7?repo=org/other`);
+        expect(fetchJobLog).toHaveBeenLastCalledWith(7, "org/other", runtime.projectDir);
+
         expect((await fetch(`${url}/ci-logs/7?repo=unknown`)).status).toBe(404);
-        expect(fetchJobLog).toHaveBeenCalledTimes(2);
+        expect(fetchJobLog).toHaveBeenCalledTimes(3);
       });
     } finally {
       fetchJobLog.mockRestore();

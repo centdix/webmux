@@ -17,7 +17,8 @@
     onReviewsClick: (pr: PrEntry) => void;
   } = $props();
 
-  let ref = $derived(pr.repo ? `${pr.repo}#${pr.number}` : `#${pr.number}`);
+  // The repo's name alone, without its owner: the title has both.
+  let ref = $derived(`${pr.repo.slice(pr.repo.lastIndexOf("/") + 1)}#${pr.number}`);
   let isDraft = $derived(isDraftPr(pr));
   let iconClass = $derived(
     pr.state === "merged"

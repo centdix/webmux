@@ -11,7 +11,8 @@ import {
   parsePrBatch,
   parseReviewComments,
   prKey,
-  readPrStatus,
+  prRepoSlug,
+  PR_STATUS,
   summarizeChecks,
 } from "../services/pr-service";
 
@@ -183,7 +184,7 @@ describe("parsePrBatch — stale-entry refresh", () => {
         },
       },
     });
-    expect(parsePrBatch(json, readPrStatus)).toEqual(
+    expect(parsePrBatch(json, PR_STATUS.read)).toEqual(
       new Map([
         [1, { state: "open", isDraft: true }],
         [2, { state: "open", isDraft: false }],
@@ -194,13 +195,13 @@ describe("parsePrBatch — stale-entry refresh", () => {
 
   it("omits PRs the response could not resolve", () => {
     const json = JSON.stringify({ data: { repository: { pr1: null, pr2: { state: "CLOSED" } } } });
-    expect(parsePrBatch(json, readPrStatus)).toEqual(new Map([[2, { state: "closed", isDraft: false }]]));
+    expect(parsePrBatch(json, PR_STATUS.read)).toEqual(new Map([[2, { state: "closed", isDraft: false }]]));
   });
 
   it("returns null for unusable output", () => {
-    expect(parsePrBatch("not json", readPrStatus)).toBeNull();
-    expect(parsePrBatch(JSON.stringify({ data: { repository: null } }), readPrStatus)).toBeNull();
-    expect(parsePrBatch(JSON.stringify({ errors: [{ type: "RATE_LIMITED" }] }), readPrStatus)).toBeNull();
+    expect(parsePrBatch("not json", PR_STATUS.read)).toBeNull();
+    expect(parsePrBatch(JSON.stringify({ data: { repository: null } }), PR_STATUS.read)).toBeNull();
+    expect(parsePrBatch(JSON.stringify({ errors: [{ type: "RATE_LIMITED" }] }), PR_STATUS.read)).toBeNull();
   });
 });
 
@@ -210,6 +211,15 @@ describe("prKey", () => {
     const b = prKey({ repo: "", number: 12, url: "https://github.com/org/b/pull/12" });
     expect(a).toBe("github.com/org/a#12");
     expect(b).toBe("github.com/org/b#12");
+  });
+});
+
+describe("prRepoSlug", () => {
+  it("resolves aliases and full names, and nothing else", () => {
+    const linked = [{ repo: "org/api-server", alias: "api" }];
+    expect(prRepoSlug("api", linked)).toBe("org/api-server");
+    expect(prRepoSlug("org/other.js", linked)).toBe("org/other.js");
+    for (const label of ["other", "org/..", "org/a/b", "org/a?x=1"]) expect(prRepoSlug(label, linked)).toBeNull();
   });
 });
 

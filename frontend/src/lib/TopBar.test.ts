@@ -402,7 +402,18 @@ describe("TopBar", () => {
       props: {
         name: "feature/pr",
         worktree: createWorktree("feature/pr", {
-          prs: [pr, { ...pr, repo: "api", number: 7, reviewDecision: "none" as const, ciChecks: [], comments: [] }],
+          prs: [
+            {
+              ...pr,
+              repo: "example/api",
+              number: 42,
+              url: "https://github.com/example/api/pull/42",
+              reviewDecision: "none" as const,
+              ciChecks: [],
+              comments: [],
+            },
+            pr,
+          ],
         }),
         sshHost: "",
         ide: "cursor",
@@ -416,7 +427,8 @@ describe("TopBar", () => {
     });
 
     expect(screen.getByTitle("Open PR #42")).toHaveAttribute("href", pr.url);
-    expect(screen.getByText("api#7")).toBeInTheDocument();
+    expect(screen.getByText("api#42").closest("a")).toHaveAttribute("title", "Open example/api #42");
+    expect(screen.getAllByText(/#42$/).map((ref) => ref.textContent)).toEqual(["#42", "api#42"]);
     expect(screen.getByTitle("PR approved")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "View CI checks for PR #42" }));
     expect(onCiClick).toHaveBeenCalledWith(pr);
