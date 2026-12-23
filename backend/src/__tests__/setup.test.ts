@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expandTemplate, getDefaultProfileName, loadConfig } from "../adapters/config";
+import type { PaneTemplate } from "../domain/config";
 
 describe("expandTemplate", () => {
   it("replaces known placeholders", () => {
@@ -202,7 +203,7 @@ describe("loadConfig", () => {
   it("opens only the agent pane when a profile declares no panes", async () => {
     const dir = await mkdtemp(join(tmpdir(), "webmux-config-"));
     tempDirs.push(dir);
-    const agentOnly = [{ id: "agent", kind: "agent", focus: true }];
+    const agentOnly: PaneTemplate[] = [{ id: "agent", kind: "agent", focus: true }];
 
     expect(loadConfig(dir, { resolvedRoot: true }).profiles.default.panes).toEqual(agentOnly);
     await Bun.write(
