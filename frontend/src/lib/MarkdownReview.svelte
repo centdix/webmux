@@ -164,7 +164,8 @@
   >
 {/snippet}
 
-<div class="flex flex-col h-full min-h-0">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="flex flex-col h-full min-h-0" onkeydown={review.handleKeydown}>
   <div bind:this={scrollEl} class="flex-1 min-h-0 overflow-auto outline-none" tabindex="-1">
     <div bind:this={contentEl} class="relative">
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

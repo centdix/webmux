@@ -259,6 +259,11 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** Ctrl+Enter, or Cmd+Enter: saves or sends what is being written. */
+export function isSubmitShortcut(event: KeyboardEvent): boolean {
+  return event.key === "Enter" && (event.metaKey || event.ctrlKey);
+}
+
 export function clampWidth(width: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, width));
 }

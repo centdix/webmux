@@ -211,7 +211,11 @@
 
 <svelte:window onpointerup={handlePointerUp} onpointercancel={() => (drag = null)} />
 
-<div class="flex flex-col h-full min-h-0 overflow-hidden rounded-md border border-edge">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="flex flex-col h-full min-h-0 overflow-hidden rounded-md border border-edge"
+  onkeydown={review.handleKeydown}
+>
   <div bind:this={scrollEl} class="diff-container flex-1 min-h-24 overflow-auto outline-none" tabindex="-1">
     {#if truncated}
       <div class="text-[11px] text-warning px-3 py-1">Truncated (exceeded 1MB)</div>

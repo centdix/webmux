@@ -91,7 +91,7 @@
         oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
           review.session.setInstruction(event.currentTarget.value)}
       />
-      <Btn small variant="cta" disabled={!review.canSend} onclick={() => review.send()}
+      <Btn small variant="cta" disabled={!review.canSend} onclick={() => review.send()} title="Cmd/Ctrl+Enter"
         >{review.sending ? "Sending…" : `Send ${review.count} comment${review.count === 1 ? "" : "s"} to agent`}</Btn
       >
     {/if}
