@@ -93,7 +93,7 @@ export function belongsInUnmanagedGroup(worktree: WorktreeInfo): boolean {
   return !worktree.managed && !worktree.creating;
 }
 
-/** The current project's rows: those matching the search, favorites first,
+/** A project's rows: those matching the search, favorites first,
  *  split into active, unmanaged (not adopted by webmux) and archived (each
  *  nesting its own sub-worktrees).
  *  Creations still naming their branch always show, right after the favorites,

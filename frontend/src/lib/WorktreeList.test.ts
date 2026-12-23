@@ -1,8 +1,15 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import type { ComponentProps } from "svelte";
+import { createRawSnippet, type ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WorktreeList from "./WorktreeList.svelte";
-import type { PendingCreationInfo, PrEntry, ProjectListRows, WorktreeInfo, WorktreeListRow } from "./types";
+import type {
+  PendingCreationInfo,
+  PrEntry,
+  ProjectListRows,
+  ProjectSection,
+  WorktreeInfo,
+  WorktreeListRow,
+} from "./types";
 
 function createWorktree(branch: string, project = "webmux"): WorktreeInfo {
   return {
@@ -90,14 +97,38 @@ function createPr(overrides: Partial<PrEntry> = {}): PrEntry {
 }
 
 type ListProps = ComponentProps<typeof WorktreeList>;
+/** The list's props, with those of its single project's section at the top level. */
+type ListOverrides = Partial<Omit<ListProps, "sections">> & Partial<ProjectSection>;
 
-function listProps(overrides: Partial<ListProps> = {}): ListProps {
+function createSection(overrides: Partial<ProjectSection> = {}): ProjectSection {
   return {
+    prefix: "webmux",
+    name: "webmux",
+    initials: "WE",
+    tint: "",
+    needsYou: 0,
+    running: false,
+    error: null,
     rows: rowsOf([]),
+    open: true,
     showUnmanaged: false,
     showArchived: false,
+    ...overrides,
+  };
+}
+
+function listProps({ rows, error, open, showUnmanaged, showArchived, ...overrides }: ListOverrides = {}): ListProps {
+  const section = createSection({
+    rows: rows ?? rowsOf([]),
+    error: error ?? null,
+    open: open ?? true,
+    showUnmanaged: showUnmanaged ?? false,
+    showArchived: showArchived ?? false,
+  });
+  return {
+    sections: [section],
+    current: "webmux",
     query: "",
-    error: null,
     selected: null,
     removing: new Set<string>(),
     initializing: new Set<string>(),
@@ -105,6 +136,7 @@ function listProps(overrides: Partial<ListProps> = {}): ListProps {
     notified: new Set<string>(),
     favorites: new Set<string>(),
     onselect: vi.fn(),
+    ontoggleproject: vi.fn(),
     ontoggleunmanaged: vi.fn(),
     ontogglearchived: vi.fn(),
     onretry: vi.fn(),
@@ -117,12 +149,16 @@ function listProps(overrides: Partial<ListProps> = {}): ListProps {
     oneditlabel: vi.fn(),
     oneditprofile: vi.fn(),
     ontogglefavorite: vi.fn(),
+    projectActions: createRawSnippet(() => ({ render: () => "<span></span>" })),
     ...overrides,
   };
 }
 
-function renderList(overrides: Partial<ListProps> = {}): ReturnType<typeof render> {
-  return render(WorktreeList, { props: listProps(overrides) });
+function renderList(overrides: ListOverrides = {}): {
+  rerender: (overrides: ListOverrides) => Promise<void>;
+} {
+  const { rerender } = render(WorktreeList, { props: listProps(overrides) });
+  return { rerender: (next) => rerender(listProps({ ...overrides, ...next })) };
 }
 
 function row(name: string): HTMLElement {
@@ -414,7 +450,7 @@ describe("WorktreeList", () => {
 
     const attentions = screen
       .getAllByRole("button")
-      .filter((button) => !button.getAttribute("aria-label")?.startsWith("Actions for"))
+      .filter((button) => !button.hasAttribute("aria-label"))
       .map((button) => button.querySelector("[data-attention]")?.getAttribute("data-attention"));
     expect(attentions).toEqual(["waiting", "unread", "closed", "creating"]);
   });
@@ -461,7 +497,7 @@ describe("WorktreeList", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("feature/old")).not.toBeInTheDocument();
     await fireEvent.click(toggle);
-    expect(ontogglearchived).toHaveBeenCalledTimes(1);
+    expect(ontogglearchived).toHaveBeenCalledExactlyOnceWith("webmux");
 
     await rerender({ showArchived: true });
     expect(
@@ -487,7 +523,7 @@ describe("WorktreeList", () => {
     );
     expect(screen.queryByText("external")).not.toBeInTheDocument();
     await fireEvent.click(toggle);
-    expect(ontoggleunmanaged).toHaveBeenCalledTimes(1);
+    expect(ontoggleunmanaged).toHaveBeenCalledExactlyOnceWith("webmux");
 
     await rerender({ showUnmanaged: true });
     expect(within(screen.getByRole("list", { name: "Unmanaged worktrees" })).getByText("external")).toBeInTheDocument();
@@ -517,12 +553,55 @@ describe("WorktreeList", () => {
 
     expect(screen.getByText("No worktrees yet.")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "New worktree" }));
-    expect(oncreate).toHaveBeenCalledTimes(1);
+    expect(oncreate).toHaveBeenCalledExactlyOnceWith("webmux");
   });
 
   it("says when a search matches nothing active", () => {
     renderList({ query: "zzz", rows: rowsOf([], [{ ...createWorktree("zzz-old"), archived: true }]) });
 
     expect(screen.getByText('No active matches for "zzz".')).toBeInTheDocument();
+  });
+
+  describe("with several projects", () => {
+    const images = createSection({
+      prefix: "images",
+      name: "images",
+      rows: rowsOf([createWorktree("feature/img", "images")]),
+    });
+    const webmux = createSection({ rows: rowsOf([createWorktree("feature/web")]) });
+
+    function renderSections(sections: ProjectSection[], overrides: ListOverrides = {}): ListProps {
+      const props = { ...listProps(overrides), sections };
+      render(WorktreeList, { props });
+      return props;
+    }
+
+    it("groups the rows under their project's header, hiding those of a collapsed one", async () => {
+      const { ontoggleproject } = renderSections([webmux, { ...images, open: false }]);
+
+      expect(within(screen.getByRole("region", { name: "webmux" })).getByText("feature/web")).toBeInTheDocument();
+      expect(screen.queryByText("feature/img")).not.toBeInTheDocument();
+      const header = screen.getByRole("button", { name: "images" });
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      await fireEvent.click(header);
+      expect(ontoggleproject).toHaveBeenCalledExactlyOnceWith("images");
+    });
+
+    it("marks the current project's header only while no row shows the selection", () => {
+      const selected = { project: "images", id: "wt-feature/img" };
+      renderSections([webmux, images], { current: "images", selected });
+      expect(screen.getByRole("button", { name: "images" })).not.toHaveAttribute("aria-current");
+      cleanup();
+
+      renderSections([webmux, { ...images, open: false }], { current: "images", selected });
+      expect(screen.getByRole("button", { name: "images" })).toHaveAttribute("aria-current", "true");
+      expect(screen.getByRole("button", { name: "webmux" })).not.toHaveAttribute("aria-current");
+    });
+
+    it("says once that a search matches nothing in any project", () => {
+      renderSections([], { query: "zzz" });
+
+      expect(screen.getByText('No matches for "zzz".')).toBeInTheDocument();
+    });
   });
 });

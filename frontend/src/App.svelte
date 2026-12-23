@@ -19,7 +19,7 @@
   import WorktreeLabelDialog from "./lib/WorktreeLabelDialog.svelte";
   import WorktreeProfileDialog from "./lib/WorktreeProfileDialog.svelte";
   import ProjectActionsMenu from "./lib/ProjectActionsMenu.svelte";
-  import ProjectRail from "./lib/ProjectRail.svelte";
+  import SidebarFooter from "./lib/SidebarFooter.svelte";
   import Btn from "./lib/Btn.svelte";
   import AddProjectForm from "./lib/AddProjectForm.svelte";
   import BaseDialog from "./lib/BaseDialog.svelte";
@@ -70,16 +70,14 @@
     saveWidth,
     loadFavoriteWorktreeKeys,
     saveFavoriteWorktreeKeys,
+    loadCollapsedProjects,
+    saveCollapsedProjects,
+    toggled,
     projectRepos,
     DEFAULT_CONFIG_CREATED_TOAST,
   } from "./lib/utils";
-  import {
-    belongsInUnmanagedGroup,
-    buildProjectListRows,
-    matchesWorktreeSearch,
-    worktreeRowsOf,
-  } from "./lib/worktree-list";
-  import { buildProjectRail } from "./lib/project-rail";
+  import { belongsInUnmanagedGroup, matchesWorktreeSearch } from "./lib/worktree-list";
+  import { buildProjectSections, navigationKeys, unfoldedRows } from "./lib/project-sections";
   import { supportsWorktreeChat, supportsWorktreeTabs } from "./lib/agent-capabilities";
   import { paneTabs, resolveWorktreeMainView } from "./lib/agent-chat-layout";
   import { getTheme } from "./lib/themes";
@@ -174,9 +172,9 @@
   const pull = new ProjectPull(showToast);
   const removal = new ProjectRemoval(handleProjectRemoved);
 
-  /** The project chosen on the rail, which always holds the selected
-   *  worktree: the sidebar lists it, and the main panel, its dialogs, the
-   *  config they read, the Linear and Jira panels, Cmd+K and the poll focus target it. */
+  /** The selected worktree's project, or the one switched to when it has no
+   *  worktree: the main panel, its dialogs, the config they read, the Linear
+   *  and Jira panels, Cmd+K and the poll focus target it. */
   let activeProject = $derived(selection.project);
   let config = $derived(configs.get(activeProject) ?? DEFAULT_CONFIG);
   let linearData = $derived(linear.get(activeProject));
@@ -185,6 +183,7 @@
   let jiraResponse = $derived(jira.get(activeProject));
   let hasLoadedWorktrees = $derived(store.hasLoaded(activeProject));
   let favoriteKeys = $state(loadFavoriteWorktreeKeys());
+  let collapsedProjects = $state.raw<ReadonlySet<string>>(loadCollapsedProjects());
 
   function worktreeSupportsChat(worktree: WorktreeInfo | undefined): boolean {
     return supportsWorktreeChat(config.agents, worktree);
@@ -247,8 +246,9 @@
   let includeRemoteBranches = $state(false);
   let searchQuery = $state("");
   let worktreeSearchInput = $state<HTMLInputElement | null>(null);
-  let showArchivedWorktrees = $state(false);
-  let showUnmanagedWorktrees = $state(false);
+  /** Prefixes of the projects whose archived / unmanaged group is unfolded. */
+  let archivedShown = $state.raw<ReadonlySet<string>>(new Set());
+  let unmanagedShown = $state.raw<ReadonlySet<string>>(new Set());
   // Branch lists are per project: keyed `<project>:<local|remote>` / `<project>`.
   let availableBranchCache: Record<string, AvailableBranch[]> = {};
   let availableBranchRequests: Record<string, Promise<AvailableBranch[]>> = {};
@@ -434,25 +434,28 @@
     | undefined = $state();
 
   let trimmedWorktreeSearch = $derived(searchQuery.trim());
-  let railItems = $derived(buildProjectRail(store.projects, notifications.unreadWorktrees));
   let activeProjectName = $derived(store.nameOf(activeProject) ?? activeProject);
-  let listRows = $derived(
-    buildProjectListRows(store.worktreesOf(activeProject), store.pendingCreationsOf(activeProject), {
+  let sections = $derived(
+    buildProjectSections(store.projects, {
       query: trimmedWorktreeSearch,
       favorites: favoriteKeys,
+      notified: notifications.unreadWorktrees,
+      collapsed: collapsedProjects,
+      unmanagedShown,
+      archivedShown,
     }),
   );
-  /** The current project's rows on screen, top to bottom: the order
-   *  Cmd+Up/Down and the neighbor picked on remove follow. */
-  let visibleWorktrees = $derived(
-    [
-      ...worktreeRowsOf(listRows.active),
-      ...(showUnmanagedWorktrees ? listRows.unmanaged : []),
-      ...(showArchivedWorktrees ? listRows.archived : []),
-    ].map((row) => row.worktree),
+  /** The current project's worktrees that can stay or become selected. It can
+   *  be collapsed: folding it away must not change what the main panel shows. */
+  let visibleWorktrees = $derived.by(() => {
+    const section = sections.find((entry) => entry.prefix === activeProject);
+    return section ? unfoldedRows(section).map((row) => row.worktree) : [];
+  });
+  let navigableKeys = $derived(
+    navigationKeys(sections, selection.selected && worktreeKey(selection.selected)).filter(
+      (key) => !store.removing.keys.has(key),
+    ),
   );
-  let visibleKeys = $derived(visibleWorktrees.map(worktreeKey));
-  let navigableKeys = $derived(visibleKeys.filter((key) => !store.removing.keys.has(key)));
   let selectableWorktrees = $derived(visibleWorktrees.filter((w) => !store.removing.has(w)));
   let selectedWorktree = $derived(
     selection.selected && !store.removing.has(selection.selected) ? store.find(selection.selected) : undefined,
@@ -714,17 +717,18 @@
 
   function selectNeighborOf(ref: WorktreeRef): void {
     if (!sameWorktree(ref, selection.selected)) return;
-    const neighbor = neighborKey(visibleKeys, worktreeKey(ref), store.removing.keys);
+    const neighbor = neighborKey(visibleWorktrees.map(worktreeKey), worktreeKey(ref), store.removing.keys);
     selection.select(neighbor ? parseWorktreeKey(neighbor) : null);
   }
 
   function revealWorktreeInFilters(ref: WorktreeRef): void {
     const worktree = store.find(ref);
     if (!worktree) return;
+    expandProject(ref.project);
     if (worktree.archived) {
-      showArchivedWorktrees = true;
+      archivedShown = new Set([...archivedShown, ref.project]);
     } else if (belongsInUnmanagedGroup(worktree)) {
-      showUnmanagedWorktrees = true;
+      unmanagedShown = new Set([...unmanagedShown, ref.project]);
     }
     if (trimmedWorktreeSearch && !matchesWorktreeSearch(worktree, trimmedWorktreeSearch)) {
       searchQuery = "";
@@ -732,16 +736,31 @@
   }
 
   function toggleFavoriteWorktree(ref: WorktreeRef): void {
-    const key = worktreeKey(ref);
-    const next = new Set(favoriteKeys);
-    if (!next.delete(key)) next.add(key);
-    favoriteKeys = next;
-    saveFavoriteWorktreeKeys(next);
+    favoriteKeys = toggled(favoriteKeys, worktreeKey(ref));
+    saveFavoriteWorktreeKeys(favoriteKeys);
   }
 
-  /** Show a project's list (rail, Cmd+Shift+Up/Down) and reselect its last
-   *  selected worktree, without remounting anything. */
+  function toggleProjectCollapsed(prefix: string): void {
+    collapsedProjects = toggled(collapsedProjects, prefix);
+    saveCollapsedProjects(collapsedProjects);
+  }
+
+  function expandProject(prefix: string): void {
+    if (collapsedProjects.has(prefix)) toggleProjectCollapsed(prefix);
+  }
+
+  /** A project without worktrees has no row to select it by: its header makes
+   *  it current, which shows its Linear and Jira tickets. */
+  function handleProjectHeaderClick(prefix: string): void {
+    if (prefix !== activeProject && store.worktreesOf(prefix).length === 0) switchToProject(prefix);
+    // A search keeps every project open.
+    else if (!trimmedWorktreeSearch) toggleProjectCollapsed(prefix);
+  }
+
+  /** Make a project current (Cmd+Shift+Up/Down, hash, its header when empty)
+   *  and reselect its last selected worktree, without remounting anything. */
   function switchToProject(prefix: string): void {
+    expandProject(prefix);
     if (pendingCreate && pendingCreate.project !== prefix) cancelCreateAutoSelect();
     selection.switchProject(prefix);
   }
@@ -855,14 +874,15 @@
       // Select to the start/end of a text field.
       if (isTextEntryTarget(e.target)) return;
       e.preventDefault();
-      const prefixes = railItems.map((item) => item.prefix);
+      const prefixes = store.projects.map((entry) => entry.prefix);
       const next = stepKey(prefixes, activeProject, e.key === "ArrowUp" ? -1 : 1);
       if (next && next !== activeProject) switchToProject(next);
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       const current = selection.selected ? worktreeKey(selection.selected) : null;
       const next = stepKey(navigableKeys, current, e.key === "ArrowUp" ? -1 : 1);
-      if (next !== current) selection.select(next ? parseWorktreeKey(next) : null);
+      const ref = next && next !== current ? parseWorktreeKey(next) : null;
+      if (ref) selectWorktree(ref);
     } else if (e.key === "k" || e.key === "K") {
       e.preventDefault();
       openCreateDialog(activeProject);
@@ -945,35 +965,12 @@
     <aside
       class="{isMobile
         ? 'fixed inset-0 z-50 w-full'
-        : ''} bg-sidebar border-r border-edge flex overflow-hidden shrink-0"
+        : ''} bg-sidebar border-r border-edge flex flex-col overflow-hidden shrink-0"
       style={isMobile ? "" : `width: ${sidebarWidth}px`}
     >
-      <ProjectRail
-        items={railItems}
-        current={activeProject}
-        showShortcuts={!isMobile}
-        onselect={switchToProject}
-        onaddproject={() => (showAddProjectDialog = true)}
-        onsettings={() => (showSettingsDialog = true)}
-      />
-      <div class="flex min-w-0 flex-1 flex-col" bind:clientHeight={sidebarHeight}>
-        <div class="flex flex-col gap-2 px-2.5 pt-3 pb-2" bind:offsetHeight={sidebarHeaderHeight}>
-          <div class="flex items-center gap-1">
-            <h1 class="min-w-0 flex-1 truncate text-sm font-semibold" title={activeProjectName}>{activeProjectName}</h1>
-            <ProjectActionsMenu
-              name={activeProjectName}
-              repos={projectRepos(configs.get(activeProject), sshHost)}
-              showShortcuts={!isMobile}
-              onopen={() => configs.ensure(activeProject)}
-              oncreate={() => openCreateDialog(activeProject)}
-              onpull={(repo) => pull.start({ project: activeProject, repo })}
-              onremove={() => removal.start({ prefix: activeProject, name: activeProjectName })}
-            />
-            {#if isMobile}
-              <IconBtn icon="close" label="Close sidebar" onclick={() => (sidebarOpen = false)} />
-            {/if}
-          </div>
-          <div class="relative">
+      <div class="flex min-h-0 flex-1 flex-col" bind:clientHeight={sidebarHeight}>
+        <div class="flex items-center gap-1 px-2 pt-2.5 pb-2" bind:offsetHeight={sidebarHeaderHeight}>
+          <div class="relative min-w-0 flex-1">
             <svg
               class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted"
               width="12"
@@ -1005,13 +1002,14 @@
               >
             {/if}
           </div>
+          {#if isMobile}
+            <IconBtn icon="close" label="Close sidebar" onclick={() => (sidebarOpen = false)} />
+          {/if}
         </div>
         <WorktreeList
-          rows={listRows}
-          showUnmanaged={showUnmanagedWorktrees}
-          showArchived={showArchivedWorktrees}
+          {sections}
+          current={activeProject}
           query={trimmedWorktreeSearch}
-          error={store.errorOf(activeProject)}
           selected={selection.selected}
           removing={store.removing.keys}
           initializing={store.opening.keys}
@@ -1019,10 +1017,11 @@
           notified={notifications.unreadWorktrees}
           favorites={favoriteKeys}
           onselect={selectWorktree}
-          ontoggleunmanaged={() => (showUnmanagedWorktrees = !showUnmanagedWorktrees)}
-          ontogglearchived={() => (showArchivedWorktrees = !showArchivedWorktrees)}
+          ontoggleproject={handleProjectHeaderClick}
+          ontoggleunmanaged={(prefix) => (unmanagedShown = toggled(unmanagedShown, prefix))}
+          ontogglearchived={(prefix) => (archivedShown = toggled(archivedShown, prefix))}
           onretry={() => void store.refresh()}
-          oncreate={() => openCreateDialog(activeProject)}
+          oncreate={openCreateDialog}
           onopen={(ref) => void actions.open(ref)}
           onclose={(ref) => void actions.close(ref)}
           onarchive={(ref) => void actions.toggleArchived(ref)}
@@ -1031,7 +1030,19 @@
           oneditprofile={openProfileDialog}
           oncreatesubworktree={openSubworktreeDialog}
           ontogglefavorite={toggleFavoriteWorktree}
-        />
+        >
+          {#snippet projectActions({ prefix, name })}
+            <ProjectActionsMenu
+              {name}
+              repos={projectRepos(configs.get(prefix), sshHost)}
+              showShortcuts={!isMobile && prefix === activeProject}
+              onopen={() => configs.ensure(prefix)}
+              oncreate={() => openCreateDialog(prefix)}
+              onpull={(repo) => pull.start({ project: prefix, repo })}
+              onremove={() => removal.start({ prefix, name })}
+            />
+          {/snippet}
+        </WorktreeList>
         {#if canResizeIssueSection}
           <ResizeHandle
             bind:size={() => shownIssueSectionHeight, (size) => (resizedIssueSectionHeight = size)}
@@ -1074,6 +1085,11 @@
           {/if}
         </div>
       </div>
+      <SidebarFooter
+        showShortcuts={!isMobile}
+        onaddproject={() => (showAddProjectDialog = true)}
+        onsettings={() => (showSettingsDialog = true)}
+      />
     </aside>
     {#if !isMobile}
       <ResizeHandle

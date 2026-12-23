@@ -14,16 +14,16 @@ import type { ThemeKey } from "./themes";
 export const SSH_STORAGE_KEY = "wt-ssh-host";
 export const THEME_STORAGE_KEY = "wt-theme";
 export const LAST_SELECTED_WORKTREE_STORAGE_KEY = "wt-last-selected-worktree";
-/** Rail included; the legacy key saved the list's width alone. */
+/** The key dates from the project rail, since removed: the width still spans the
+ *  whole sidebar. The legacy key saved the list's width alone. */
 export const SIDEBAR_WIDTH_STORAGE_KEY = "wt-sidebar-width-with-rail";
 export const LEGACY_SIDEBAR_WIDTH_STORAGE_KEY = "wt-sidebar-width";
 export const FAVORITE_WORKTREE_KEYS_STORAGE_KEY = "wt-favorite-worktree-keys";
 export const LAST_PROJECT_STORAGE_KEY = "wt-last-project";
-const PROJECT_RAIL_WIDTH = 48;
-// The project rail + the 220px list.
-const DEFAULT_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 220;
-// The list keeps at least 140px beside the rail.
-export const MIN_SIDEBAR_WIDTH = PROJECT_RAIL_WIDTH + 140;
+export const COLLAPSED_PROJECTS_STORAGE_KEY = "wt-collapsed-projects";
+const LEGACY_SIDEBAR_WIDTH_OFFSET = 48;
+const DEFAULT_SIDEBAR_WIDTH = 268;
+export const MIN_SIDEBAR_WIDTH = 188;
 export const MAX_SIDEBAR_WIDTH = 500;
 export const DIFF_PANEL_WIDTH_STORAGE_KEY = "wt-diff-panel-width";
 export const DEFAULT_DIFF_PANEL_WIDTH = 700;
@@ -222,6 +222,22 @@ export function saveFavoriteWorktreeKeys(keys: ReadonlySet<string>): void {
   saveStringSet(FAVORITE_WORKTREE_KEYS_STORAGE_KEY, keys);
 }
 
+/** Prefixes of the projects collapsed in the sidebar. */
+export function loadCollapsedProjects(): Set<string> {
+  return new Set(parseStringArray(localStorage.getItem(COLLAPSED_PROJECTS_STORAGE_KEY)));
+}
+
+export function saveCollapsedProjects(prefixes: ReadonlySet<string>): void {
+  saveStringSet(COLLAPSED_PROJECTS_STORAGE_KEY, prefixes);
+}
+
+/** A copy of `values` with `value` added, or removed when it was there. */
+export function toggled(values: ReadonlySet<string>, value: string): Set<string> {
+  const next = new Set(values);
+  if (!next.delete(value)) next.add(value);
+  return next;
+}
+
 export function applyTheme(key: ThemeKey): void {
   const theme = getTheme(key);
   const root = document.documentElement;
@@ -262,14 +278,13 @@ export function saveWidth(key: string, width: number): void {
   localStorage.setItem(key, String(Math.round(width)));
 }
 
-/** The saved width, or a pre-rail one widened by the rail (moved to the new
- *  key once). */
+/** The saved width, or a legacy one widened (moved to the new key once). */
 export function loadSavedSidebarWidth(): number {
   const saved = loadSavedWidth(SIDEBAR_WIDTH_STORAGE_KEY);
   if (saved !== null) return clampSidebarWidth(saved);
   const legacy = loadSavedWidth(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY);
   if (legacy === null) return DEFAULT_SIDEBAR_WIDTH;
-  const migrated = clampSidebarWidth(legacy + PROJECT_RAIL_WIDTH);
+  const migrated = clampSidebarWidth(legacy + LEGACY_SIDEBAR_WIDTH_OFFSET);
   saveSidebarWidth(migrated);
   localStorage.removeItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY);
   return migrated;

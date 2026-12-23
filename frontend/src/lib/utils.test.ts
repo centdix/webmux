@@ -38,7 +38,7 @@ describe("sidebar width persistence", () => {
     expect(loadSavedSidebarWidth()).toBe(MAX_SIDEBAR_WIDTH);
   });
 
-  it("widens a width saved before the project rail by the rail, once", () => {
+  it("widens a width saved under the legacy key, once", () => {
     localStorage.setItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY, "250");
 
     expect(loadSavedSidebarWidth()).toBe(298);
