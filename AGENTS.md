@@ -25,7 +25,7 @@ Every feature used to drive worktrees from a shell must work in **both the front
 - Add it to the API/backend first.
 - Wire it into the frontend UI.
 - Wire it into the CLI (`bin/src/worktree-commands.ts`) — update parsing, help text, and the runtime handler.
-- Add tests for both surfaces.
+- Test the logic once, where it lives. Test the UI and CLI only for what they add.
 
 Do not ship a shell-drivable feature that only works from one surface.
 
@@ -55,6 +55,13 @@ Use Bun for everything; `node`, `npm` and `npx` may not be installed. Run script
 - Type check before committing: `bun run check` in `backend/` or `frontend/`, `bun run check:bin` for the CLI
 - Frontend tests use Vitest: `cd frontend && bunx vitest run <file>`. Everywhere else: `bun test <file>`
 - Whole backend or CLI suite: always `bash scripts/run-with-isolated-tmux.sh bun test --parallel backend/src bin/src`
+
+## Tests
+
+- Test behavior a user or caller would notice. Before adding a test, name the bug it would catch; if another test already catches it, don't add it.
+- Don't test fakes, libraries, types, constants or exact wording, and don't write one test per flag or field: use one test for the whole case.
+- When you replace or remove a feature, delete its tests in the same PR. Don't adapt them, and don't add tests that the old behavior is gone.
+- Keep tests fast: wait for a condition, never a fixed sleep. Use real tmux, git or a server only when a fake would hide the bug.
 
 ## Delivering
 
