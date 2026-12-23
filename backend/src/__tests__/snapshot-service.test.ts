@@ -43,7 +43,7 @@ describe("buildProjectSnapshot", () => {
             name: "build",
             status: "pending",
             url: "https://github.com/org/repo/actions/runs/123",
-            runId: 123,
+            jobId: 123,
           },
         ],
         comments: [
@@ -140,7 +140,7 @@ describe("buildProjectSnapshot", () => {
                 name: "build",
                 status: "pending",
                 url: "https://github.com/org/repo/actions/runs/123",
-                runId: 123,
+                jobId: 123,
               },
             ],
             comments: [

@@ -263,7 +263,8 @@ export const CiCheckSchema = z.object({
   name: z.string(),
   status: z.enum(["pending", "success", "failed", "skipped"]),
   url: z.string().nullable(),
-  runId: z.number().nullable(),
+  /** The GitHub Actions job behind the check; null for external checks. */
+  jobId: z.number().nullable(),
 });
 
 export const PrStackLayerSchema = z.object({
@@ -643,8 +644,13 @@ export const AgentIdParamsSchema = z.object({
   id: AgentIdSchema,
 });
 
-export const RunIdParamsSchema = z.object({
-  runId: NumberLikePathParamSchema,
+export const CiLogsParamsSchema = z.object({
+  jobId: NumberLikePathParamSchema,
+});
+
+export const CiLogsQuerySchema = z.object({
+  /** Alias of the linked repo the job ran in; the project's own repo when absent. */
+  repo: z.string().optional(),
 });
 
 export const ProjectSummarySchema = z.object({

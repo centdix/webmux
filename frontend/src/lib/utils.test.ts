@@ -17,7 +17,6 @@ import {
   randomUuid,
   resolveSelectedId,
   prBadgeClass,
-  prStateTextClass,
   saveFavoriteWorktreeKeys,
   saveLastProject,
   saveSelectedWorktree,
@@ -201,11 +200,6 @@ describe("PR draft styling", () => {
     ...over,
   });
 
-  it("mutes a draft PR and keeps a ready-for-review PR highlighted", () => {
-    expect(prStateTextClass(pr({ isDraft: true }))).toBe("text-muted");
-    expect(prStateTextClass(pr({}))).toBe("text-primary");
-  });
-
   it("badges a draft PR as muted and a ready-for-review PR as open", () => {
     expect(prBadgeClass(pr({ isDraft: true }))).toBe("bg-muted/20 text-muted");
     expect(prBadgeClass(pr({}))).toBe("bg-success/20 text-success");
@@ -213,7 +207,7 @@ describe("PR draft styling", () => {
 
   it("keeps merged and closed colors regardless of the draft flag", () => {
     expect(prBadgeClass(pr({ state: "merged", isDraft: true }))).toBe("bg-merged/20 text-merged");
-    expect(prStateTextClass(pr({ state: "closed", isDraft: true }))).toBe("text-danger");
+    expect(prBadgeClass(pr({ state: "closed", isDraft: true }))).toBe("bg-danger/20 text-danger");
   });
 });
 

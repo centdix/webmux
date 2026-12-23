@@ -601,6 +601,39 @@ describe("App create selection", () => {
       await waitFor(() => expect(screen.queryByRole("complementary", { name: "Artifact" })).toBeNull());
     });
 
+    it("toggles the CI checks of a PR and keeps them current", async () => {
+      const withCheck = (status: "pending" | "success"): WorktreeInfo =>
+        createWorktree("main", {
+          prs: [
+            {
+              repo: "",
+              number: 7,
+              state: "open",
+              isDraft: false,
+              reviewDecision: "none",
+              url: "https://github.com/org/repo/pull/7",
+              updatedAt: "2026-01-01T00:00:00Z",
+              ciStatus: status,
+              ciChecks: [{ name: "types", status, url: null, jobId: 2 }],
+              comments: [],
+            },
+          ],
+        });
+      vi.mocked(fetchWorktrees).mockResolvedValue([withCheck("pending")]);
+      renderApp();
+      const ciButton = await screen.findByRole("button", { name: "View CI checks for PR #7" });
+      await fireEvent.click(ciButton);
+      const panel = await screen.findByRole("complementary", { name: "CI checks" });
+      expect(within(panel).getByRole("img", { name: "running" })).toBeInTheDocument();
+
+      vi.mocked(fetchWorktrees).mockResolvedValue([withCheck("success")]);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(panel).toHaveTextContent("1 passed"), { timeout: 7000 });
+
+      await fireEvent.click(ciButton);
+      expect(screen.queryByRole("complementary", { name: "CI checks" })).toBeNull();
+    }, 10_000);
+
     it("opens in a full-screen dialog on mobile", async () => {
       vi.mocked(window.matchMedia).mockImplementation(
         (query) => Object.assign(new EventTarget(), { matches: true, media: query }) as unknown as MediaQueryList,

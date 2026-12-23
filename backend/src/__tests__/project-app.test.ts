@@ -13,6 +13,7 @@ import { createProjectApp } from "../project-app";
 import { resolveWorktreeAgentMode } from "../project-context";
 import { createWebmuxRuntime, type WebmuxRuntime } from "../runtime";
 import { createAgentConfigChoices } from "../services/acp-worktree-target";
+import * as ciLogsService from "../services/ci-logs-service";
 import { CustomAgentsStore } from "../services/custom-agents-store";
 import { GlobalSettingsStore } from "../services/global-settings-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
@@ -165,6 +166,26 @@ describe("createProjectApp", () => {
       expect(await response.json()).toMatchObject({ label: "app", port: expect.any(Number) });
     } finally {
       await server.stop(true);
+    }
+  });
+
+  it("reads a CI log from the project's repo or the linked repo asked for", async () => {
+    const { runtime, routes } = await makeApp();
+    runtime.config.integrations.github.linkedRepos.push({ repo: "org/api", alias: "api" });
+    const fetchJobLog = spyOn(ciLogsService, "fetchJobLog").mockResolvedValue({ ok: true, data: "boom" });
+    try {
+      await serve(routes, async (url) => {
+        expect(await (await fetch(`${url}/ci-logs/7`)).json()).toEqual({ logs: "boom" });
+        expect(fetchJobLog).toHaveBeenLastCalledWith(7, undefined, runtime.projectDir);
+
+        await fetch(`${url}/ci-logs/7?repo=api`);
+        expect(fetchJobLog).toHaveBeenLastCalledWith(7, "org/api", runtime.projectDir);
+
+        expect((await fetch(`${url}/ci-logs/7?repo=unknown`)).status).toBe(404);
+        expect(fetchJobLog).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      fetchJobLog.mockRestore();
     }
   });
 

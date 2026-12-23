@@ -350,13 +350,14 @@ function isPrComment(raw: unknown): raw is PrComment {
   );
 }
 
-function isCiCheck(raw: unknown): raw is CiCheck {
+/** `jobId` is absent in checks written before it replaced the run id; the read path defaults it to null. */
+function isCiCheck(raw: unknown): raw is Omit<CiCheck, "jobId"> & { jobId?: number | null } {
   if (!isRecord(raw)) return false;
   return (
     typeof raw.name === "string" &&
     (raw.status === "pending" || raw.status === "success" || raw.status === "failed" || raw.status === "skipped") &&
     (raw.url === null || typeof raw.url === "string") &&
-    (raw.runId === null || typeof raw.runId === "number")
+    (raw.jobId === undefined || raw.jobId === null || typeof raw.jobId === "number")
   );
 }
 
@@ -381,8 +382,9 @@ function isPrStack(raw: unknown): raw is PrStack {
 
 /** `isDraft` is absent in entries written before draft tracking existed; the read
  *  path defaults it to false rather than discarding the stored PR. */
-function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecision"> & {
+function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecision" | "ciChecks"> & {
   isDraft?: boolean;
+  ciChecks: (Omit<CiCheck, "jobId"> & { jobId?: number | null })[];
   reviewDecision?: PrEntry["reviewDecision"];
 } {
   if (!isRecord(raw)) return false;
@@ -426,6 +428,7 @@ export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {
       ...entry,
       isDraft: entry.isDraft ?? false,
       reviewDecision: entry.reviewDecision ?? "none",
+      ciChecks: entry.ciChecks.map((check) => ({ ...check, jobId: check.jobId ?? null })),
     }));
   } catch {
     return [];

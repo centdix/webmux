@@ -395,7 +395,7 @@ describe("TopBar", () => {
       url: "https://github.com/example/repo/pull/42",
       updatedAt: "2026-03-23T12:00:00.000Z",
       ciStatus: "success" as const,
-      ciChecks: [{ name: "test", status: "success" as const, url: null, runId: null }],
+      ciChecks: [{ name: "test", status: "success" as const, url: null, jobId: null }],
       comments: [{ type: "comment" as const, author: "a", body: "b", createdAt: "2026-03-23T12:00:00.000Z" }],
     };
     render(TopBar, {
@@ -591,7 +591,7 @@ describe("TopBar", () => {
           url: "https://github.com/example/repo/pull/9",
           updatedAt: "2026-03-23T12:00:00.000Z",
           ciStatus: "success",
-          ciChecks: [{ name: "test", status: "success", url: null, runId: null }],
+          ciChecks: [{ name: "test", status: "success", url: null, jobId: null }],
           comments: [],
         },
       ],

@@ -3,18 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrEntry } from "./types";
 
 vi.mock("./api", () => {
-  const client = { fetchCiLogs: vi.fn() };
   return {
-    projectApi: vi.fn(() => client),
     sendWorktreePrompt: vi.fn(async () => ({ ok: true, delivery: "typed" })),
   };
 });
 
-import CiDetailsDialog from "./CiDetailsDialog.svelte";
 import CommentReviewDialog from "./CommentReviewDialog.svelte";
-import { projectApi, sendWorktreePrompt } from "./api";
-
-const api = projectApi("myproject");
+import { sendWorktreePrompt } from "./api";
 
 const originalDialogShowModal = HTMLDialogElement.prototype.showModal;
 const originalDialogClose = HTMLDialogElement.prototype.close;
@@ -28,11 +23,11 @@ const pr: PrEntry = {
   url: "https://github.com/org/repo/pull/7",
   updatedAt: "2026-01-01T00:00:00Z",
   ciStatus: "failed",
-  ciChecks: [{ name: "test", status: "failed", url: null, runId: 42 }],
+  ciChecks: [{ name: "test", status: "failed", url: null, jobId: 42 }],
   comments: [{ type: "comment", author: "reviewer", body: "Please rename this", createdAt: "2026-01-01T00:00:00Z" }],
 };
 
-describe("PR prompt dialogs send to the worktree by id", () => {
+describe("CommentReviewDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement): void {
@@ -49,19 +44,7 @@ describe("PR prompt dialogs send to the worktree by id", () => {
     HTMLDialogElement.prototype.close = originalDialogClose;
   });
 
-  it("CiDetailsDialog asks the agent to fix a check", async () => {
-    vi.mocked(api.fetchCiLogs).mockResolvedValue({ logs: "test\tboom" });
-    render(CiDetailsDialog, {
-      props: { project: "myproject", pr, worktreeId: "wt-ci", onclose: vi.fn(), onfixsuccess: vi.fn() },
-    });
-
-    await fireEvent.click(screen.getByRole("button", { name: "View logs" }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Ask agent to fix" }));
-
-    expect(sendWorktreePrompt).toHaveBeenCalledWith("myproject", "wt-ci", expect.objectContaining({ text: "boom" }));
-  });
-
-  it("CommentReviewDialog sends the selected comments", async () => {
+  it("sends the selected comments to the worktree by id", async () => {
     render(CommentReviewDialog, {
       props: { project: "myproject", pr, worktreeId: "wt-review", onclose: vi.fn(), onsendsuccess: vi.fn() },
     });

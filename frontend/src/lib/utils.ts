@@ -29,6 +29,8 @@ export const DIFF_PANEL_WIDTH_STORAGE_KEY = "wt-diff-panel-width";
 export const DEFAULT_DIFF_PANEL_WIDTH = 700;
 export const ARTIFACT_PANEL_WIDTH_STORAGE_KEY = "wt-artifact-panel-width";
 export const DEFAULT_ARTIFACT_PANEL_WIDTH = 480;
+export const CI_PANEL_WIDTH_STORAGE_KEY = "wt-ci-panel-width";
+export const DEFAULT_CI_PANEL_WIDTH = 500;
 export const MIN_SIDE_PANEL_WIDTH = 320;
 /** The terminal or chat keeps at least this much beside the side panel. */
 export const MIN_MAIN_CONTENT_WIDTH = 360;
@@ -49,13 +51,6 @@ export function isChangesRequestedPr(pr: Pick<PrEntry, "state" | "reviewDecision
   return pr.state === "open" && pr.reviewDecision === "changes_requested";
 }
 
-export function prStateTextClass(pr: Pick<PrEntry, "state" | "isDraft">): string {
-  if (pr.state === "merged") return "text-merged";
-  if (pr.state === "closed") return "text-danger";
-  if (isDraftPr(pr)) return "text-muted";
-  return "text-primary";
-}
-
 export function prBadgeClass(pr: Pick<PrEntry, "state" | "isDraft">): string {
   if (pr.state === "merged") return "bg-merged/20 text-merged";
   if (pr.state === "closed") return "bg-danger/20 text-danger";
@@ -64,29 +59,11 @@ export function prBadgeClass(pr: Pick<PrEntry, "state" | "isDraft">): string {
   return "bg-muted/20 text-muted";
 }
 
-export function ciStatusTextClass(ciStatus: PrEntry["ciStatus"]): string {
-  if (ciStatus === "failed") return "text-danger";
-  if (ciStatus === "success") return "text-success";
-  if (ciStatus === "pending") return "text-warning";
-  return "text-muted";
-}
-
 export function ciStatusDotClass(ciStatus: PrEntry["ciStatus"]): string {
   if (ciStatus === "failed") return "bg-danger";
   if (ciStatus === "success") return "bg-success";
   if (ciStatus === "pending") return "bg-warning animate-pulse";
   return "bg-muted";
-}
-
-export function prStatusShellClass(pr: Pick<PrEntry, "ciChecks" | "ciStatus" | "state">): string {
-  if (pr.ciChecks.length > 0) {
-    if (pr.ciStatus === "failed") return "border-danger/40 bg-danger/5";
-    if (pr.ciStatus === "pending") return "border-warning/40 bg-warning/5";
-    if (pr.ciStatus === "success") return "border-success/30 bg-success/5";
-  }
-  if (pr.state === "merged") return "border-merged/35 bg-merged/8";
-  if (pr.state === "closed") return "border-danger/35 bg-danger/5";
-  return "border-edge bg-surface";
 }
 
 const IDES: Record<IdeKind, { scheme: string; label: string }> = {

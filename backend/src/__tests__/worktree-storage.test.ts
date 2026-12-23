@@ -523,7 +523,7 @@ describe("initializeManagedWorktree", () => {
             name: "build",
             status: "pending",
             url: "https://github.com/org/repo/actions/runs/123",
-            runId: 123,
+            jobId: 123,
           },
         ],
         comments: [],
@@ -545,12 +545,37 @@ describe("initializeManagedWorktree", () => {
             name: "build",
             status: "pending",
             url: "https://github.com/org/repo/actions/runs/123",
-            runId: 123,
+            jobId: 123,
           },
         ],
         comments: [],
       },
     ]);
+  });
+
+  it("keeps PR entries whose checks were stored before job ids", async () => {
+    gitDir = await mkdtemp(join(tmpdir(), "webmux-prs-legacy-checks-"));
+    const { webmuxDir, prsPath } = getWorktreeStoragePaths(gitDir);
+    await mkdir(webmuxDir, { recursive: true });
+    await Bun.write(
+      prsPath,
+      JSON.stringify([
+        {
+          repo: "",
+          number: 77,
+          state: "merged",
+          url: "https://github.com/org/repo/pull/77",
+          updatedAt: "2026-03-06T00:00:00.000Z",
+          ciStatus: "success",
+          ciChecks: [{ name: "build", status: "success", url: null, runId: 123 }],
+          comments: [],
+        },
+      ]),
+    );
+
+    const entries = await readWorktreePrs(gitDir);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].ciChecks[0]).toMatchObject({ name: "build", jobId: null });
   });
 
   it("defaults isDraft to false for PR entries stored before draft tracking", async () => {

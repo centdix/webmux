@@ -69,7 +69,7 @@ function makeDefaultState(input: {
   };
 }
 
-function clonePrEntry(pr: PrEntry): PrEntry {
+export function clonePrEntry(pr: PrEntry): PrEntry {
   return {
     ...pr,
     ciChecks: pr.ciChecks.map((check) => ({ ...check })),

@@ -204,7 +204,10 @@ export interface ArtifactViewerProps {
 
 /** What the panel right of the terminal or chat shows, and for which worktree. */
 export type SidePanel = { worktree: WorktreeRef } & (
-  { view: "diff" } | { view: "artifact"; artifact: WorktreeArtifact }
+  | { view: "diff" }
+  | { view: "artifact"; artifact: WorktreeArtifact }
+  /** `pr` as it was on opening: the panel shows its current state while the worktree still lists it. */
+  | { view: "ci"; pr: PrEntry }
 );
 
 /** A Linear issue or Jira ticket as the panels and dialogs show it. Both trackers can have an `ENG-123`: only
