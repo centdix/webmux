@@ -457,6 +457,10 @@ describe("TopBar", () => {
     await fireEvent.click(toggle);
 
     const menu = screen.getByRole("menu", { name: "Stack #40" });
+    // The scrolling row of PRs masks its edges, which would hide the menu.
+    expect(toggle.closest(".topbar-actions-scroll")).not.toBeNull();
+    expect(menu.closest(".topbar-actions-scroll")).toBeNull();
+    expect(menu).toContainElement(document.activeElement as HTMLElement);
     const items = Array.from(menu.querySelectorAll("a"));
     expect(items.map((a) => a.getAttribute("href"))).toEqual(
       [3, 2, 1].map((n) => `https://github.com/example/repo/pull/${n}`),
@@ -464,6 +468,10 @@ describe("TopBar", () => {
     expect(items[0]).toHaveAttribute("target", "_blank");
     expect(items[0].querySelector("[aria-current]")).not.toBeNull();
     expect(items[1].querySelector("[aria-current]")).toBeNull();
+
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
   });
 
   it("shows no stack segment for a PR outside a stack", () => {

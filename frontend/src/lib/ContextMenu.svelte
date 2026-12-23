@@ -14,6 +14,7 @@
     role = "menu",
     above = false,
     wide = false,
+    inBody = false,
     trigger = null,
     onclose,
     children,
@@ -28,6 +29,8 @@
     above?: boolean;
     /** For content wider than a list of actions. */
     wide?: boolean;
+    /** Rendered in the page's body, for a trigger inside an element that clips or masks its content. */
+    inBody?: boolean;
     /** What opened it: focus goes back to it when the menu closes from inside,
      *  and clicks on it are left to its own handler (to toggle the menu). */
     trigger?: HTMLElement | null;
@@ -42,6 +45,12 @@
   const MIN_HEIGHT = 96;
   let left = $state(0);
   let top = $state(0);
+
+  function moveToBody(node: HTMLElement): (() => void) | void {
+    if (!inBody) return;
+    document.body.append(node);
+    return () => node.remove();
+  }
 
   function place(node: HTMLElement): () => void {
     function clamp(): void {
@@ -119,6 +128,7 @@
   tabindex="-1"
   data-popup-menu
   onkeydown={handleKeydown}
+  {@attach moveToBody}
   {@attach place}
   {@attach manageFocus}
   {@attach dismissible(onclose, trigger)}
