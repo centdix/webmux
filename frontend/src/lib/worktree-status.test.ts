@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { PrEntry, WorktreeInfo } from "./types";
-import { attentionLabel, attentionOf, creatingLabel, prStateLabel, prStateOf, rowPr } from "./worktree-status";
+import {
+  attentionLabel,
+  attentionOf,
+  creatingLabel,
+  prStateLabel,
+  prStateOf,
+  rowPr,
+  sortedPrs,
+} from "./worktree-status";
 
 function createWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
@@ -114,5 +122,15 @@ describe("PR state", () => {
     const open = createPr({ number: 2 });
     expect(rowPr(createWorktree({ prs: [merged] }))).toBe(merged);
     expect(rowPr(createWorktree({ prs: [merged, open] }))).toBe(open);
+  });
+
+  it("puts the PR of the worktree's branch before those opened from it elsewhere", () => {
+    const elsewhere = createPr({ repo: "org/other", number: 1, branch: "feat" });
+    const otherBranch = createPr({ number: 2, branch: "other" });
+    const own = createPr({ number: 3, branch: "feat", state: "merged" });
+    const worktree = createWorktree({ branch: "feat", prs: [elsewhere, otherBranch, own] });
+    expect(sortedPrs(worktree)).toEqual([own, otherBranch, elsewhere]);
+    expect(rowPr(worktree)).toBe(own);
+    expect(rowPr(createWorktree({ branch: "feat", prs: [elsewhere] }))).toBe(elsewhere);
   });
 });

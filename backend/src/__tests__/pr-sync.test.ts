@@ -29,6 +29,14 @@ interface GhCall {
   cwd: string | undefined;
 }
 
+const PASSED_CHECK = {
+  __typename: "CheckRun",
+  name: "test",
+  status: "COMPLETED",
+  conclusion: "SUCCESS",
+  detailsUrl: null,
+};
+
 /** A stub `gh` serving one GitHub repo per project dir (resolved from cwd, like
  *  `{owner}/{repo}` placeholders) plus repos addressed by an explicit slug. */
 class FakeGh {
@@ -47,6 +55,8 @@ class FakeGh {
   readonly closedStates = new Map<string, "MERGED" | "CLOSED">();
   /** Runs while a query re-reading PRs by number is in flight. */
   onStatusCall: (() => Promise<void>) | null = null;
+  /** Old slug → new slug of renamed repos; GitHub answers for both, with the new one. */
+  readonly renamed = new Map<string, string>();
   private readonly repoByCwd = new Map<string, string>();
   private readonly prsBySlug = new Map<string, FakePr[]>();
 
@@ -79,7 +89,9 @@ class FakeGh {
 
   /** Queries re-reading the state of PRs by number. */
   statusCalls(): GhCall[] {
-    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("{ state isDraft headRefName }")));
+    return this.graphqlCalls().filter(
+      (c) => c.args.some((a) => a.includes("pullRequest(number: ")) && !this.originCalls().includes(c),
+    );
   }
 
   /** Queries asking where PRs come from. */
@@ -121,7 +133,9 @@ class FakeGh {
       return this.comments(args, slug);
     }
     if (args[0] === "api" && args[1] === "graphql") {
-      return args.some((a) => a.includes("headRefName: ")) ? this.openPrs(args, slug) : this.prStatuses(args, slug);
+      return args.some((a) => a.includes("headRefName: "))
+        ? this.openPrs(args, slug)
+        : this.prStatuses(args, this.renamed.get(slug) ?? slug);
     }
     return { timedOut: false, exitCode: 1, stdout: "", stderr: `unexpected gh call: ${args.join(" ")}` };
   };
@@ -188,6 +202,12 @@ class FakeGh {
       repository[`pr${n}`] = {
         state: this.closedStates.get(`${slug}#${n}`) ?? "OPEN",
         isDraft: false,
+        number: Number(n),
+        url: `https://github.com/${slug}/pull/${n}`,
+        updatedAt: pr?.updatedAt ?? "t0",
+        reviewDecision: "APPROVED",
+        comments: { nodes: [] },
+        commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [PASSED_CHECK] } } } }] },
         headRefName: pr?.branch ?? "gone",
         createdAt: new Date(pr?.createdAt ?? 0).toISOString(),
         viewerDidAuthor: pr?.foreign !== true,
@@ -317,11 +337,11 @@ describe("syncPrStatus — review comment caches across projects", () => {
 
     const sentEtags = gh.commentCalls().map((c) => {
       const idx = c.args.indexOf("--header");
-      return { cwd: c.cwd, header: idx >= 0 ? c.args[idx + 1] : null };
+      return { path: c.args[1].split("?")[0], header: idx >= 0 ? c.args[idx + 1] : null };
     });
     expect(sentEtags).toEqual([
-      { cwd: a.dir, header: `If-None-Match: ${gh.etagFor(a.slug, 12)}` },
-      { cwd: b.dir, header: `If-None-Match: ${gh.etagFor(b.slug, 12)}` },
+      { path: `repos/${a.slug}/pulls/12/comments`, header: `If-None-Match: ${gh.etagFor(a.slug, 12)}` },
+      { path: `repos/${b.slug}/pulls/12/comments`, header: `If-None-Match: ${gh.etagFor(b.slug, 12)}` },
     ]);
   });
 });
@@ -742,6 +762,46 @@ describe("syncPrStatus — PRs opened from a worktree", () => {
       { repo: "", number: 289, branch: "feat", state: "open" },
       { repo: "org/other", number: 198, branch: "elsewhere", state: "merged" },
     ]);
+  });
+
+  it("reads their CI, review and comments, asking for comments again only after an update", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.addRepo("org/other", [{ number: 5, branch: "elsewhere", updatedAt: "t1" }]);
+    const gitDir = a.gitDirs.get("feat") ?? "";
+    await add(gitDir, "org/other", 5);
+
+    await sync(a, makeDeps(gh));
+    await sync(a, makeDeps(gh));
+
+    expect(await readWorktreePrs(gitDir)).toMatchObject([
+      { repo: "org/other", ciStatus: "success", ciChecks: [{ name: "test" }], reviewDecision: "approved" },
+    ]);
+    expect(gh.commentCalls().map((c) => c.args[1])).toEqual(["repos/org/other/pulls/5/comments?per_page=100"]);
+  });
+
+  it("follows a renamed repo without showing its PR twice", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 5, branch: "feat", updatedAt: "t1" }]);
+    gh.renamed.set("org/old", a.slug);
+    gh.closedStates.set(`${a.slug}#6`, "MERGED");
+    const gitDir = a.gitDirs.get("feat") ?? "";
+    await add(gitDir, "org/old", 6);
+    await add(gitDir, "org/old", 5);
+
+    await sync(a, makeDeps(gh));
+
+    expect((await readWorktreePrs(gitDir)).map((pr) => [pr.url, pr.state])).toEqual([
+      [prUrl(a.slug, 5), "open"],
+      [prUrl(a.slug, 6), "merged"],
+    ]);
+  });
+
+  it("lists a PR once when a linked repo is the project's own", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 5, branch: "feat", updatedAt: "t1" }]);
+    await sync(a, makeDeps(gh), [a]);
+    expect(await readWorktreePrs(a.gitDirs.get("feat") ?? "")).toMatchObject([{ repo: "", number: 5 }]);
   });
 
   it("corrects entries stored without a branch or under the wrong repo, once", async () => {

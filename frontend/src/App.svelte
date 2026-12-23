@@ -352,7 +352,7 @@
   }
 
   function isSamePr(a: PrEntry, b: PrEntry): boolean {
-    return a.repo === b.repo && a.number === b.number;
+    return a.url === b.url;
   }
 
   function toggleCi(pr: PrEntry): void {
@@ -1424,7 +1424,7 @@
       onclose={() => (sidePanel = null)}
     />
   {:else if panel.view === "ci"}
-    {#key `${panel.pr.repo}#${panel.pr.number}`}
+    {#key panel.pr.url}
       <CiPanel
         project={panel.worktree.project}
         pr={selectedWorktree?.prs.find((pr) => isSamePr(pr, panel.pr)) ?? panel.pr}

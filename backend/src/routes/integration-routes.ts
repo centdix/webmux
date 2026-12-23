@@ -19,6 +19,7 @@ import { forcePullMainBranch, pullMainBranch } from "../services/auto-pull-servi
 import { fetchJobLog } from "../services/ci-logs-service";
 import { readAssignedJiraIssues } from "../services/jira-service";
 import { readAssignedIssues } from "../services/linear-service";
+import { prRepoSlug } from "../services/pr-service";
 import type { ProjectBackgroundService } from "../services/project-background-service";
 import { publishRuntimeEvent } from "../services/runtime-event-service";
 
@@ -117,9 +118,9 @@ export function createIntegrationRoutes(
     const query = parseQuery(req, CiLogsQuerySchema);
     if (!query.ok) return query.response;
     const { repo } = query.data;
-    const linkedRepo = repo ? config.integrations.github.linkedRepos.find((lr) => lr.alias === repo) : undefined;
-    if (repo && !linkedRepo) return errorResponse(`Unknown linked repo: ${repo}`, 404);
-    const result = await fetchJobLog(jobId, linkedRepo?.repo, projectDir);
+    const slug = repo ? prRepoSlug(repo, config.integrations.github.linkedRepos) : undefined;
+    if (slug === null) return errorResponse(`Unknown repo: ${repo}`, 404);
+    const result = await fetchJobLog(jobId, slug, projectDir);
     if (!result.ok) return errorResponse(`Failed to fetch logs: ${result.error}`, 502);
     return jsonResponse({ logs: result.data });
   }

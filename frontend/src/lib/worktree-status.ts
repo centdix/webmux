@@ -64,7 +64,21 @@ export function prStateLabel(pr: PrMarkSubject): string {
   return `#${pr.number}${pr.repo ? ` (${pr.repo})` : ""} · ${PR_STATE_TEXT[prStateOf(pr)]}`;
 }
 
-/** The PR a row shows: its open one, else the first. */
+/** 0 for the PR of the worktree's own branch, 1 for others of the project's repo, 2 for other repos. */
+function prDistance(worktree: WorktreeInfo, pr: PrEntry): number {
+  if (pr.repo !== "") return 2;
+  return pr.branch === worktree.branch ? 0 : 1;
+}
+
+/** A worktree's PRs, its own branch's first. */
+export function sortedPrs(worktree: WorktreeInfo): PrEntry[] {
+  return worktree.prs.toSorted((a, b) => prDistance(worktree, a) - prDistance(worktree, b));
+}
+
+/** The PR a row shows: its own branch's, else another, the open one first. */
 export function rowPr(worktree: WorktreeInfo): PrEntry | null {
-  return worktree.prs.find((entry) => entry.state === "open") ?? worktree.prs[0] ?? null;
+  const prs = sortedPrs(worktree);
+  const own = prs.filter((pr) => prDistance(worktree, pr) === 0);
+  const candidates = own.length > 0 ? own : prs;
+  return candidates.find((pr) => pr.state === "open") ?? candidates[0] ?? null;
 }

@@ -652,7 +652,7 @@ export const CiLogsParamsSchema = z.object({
 });
 
 export const CiLogsQuerySchema = z.object({
-  /** Alias of the linked repo the job ran in; the project's own repo when absent. */
+  /** The `PrEntry.repo` of the job's PR; the project's own repo when absent. */
   repo: z.string().optional(),
 });
 
