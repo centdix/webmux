@@ -132,7 +132,8 @@ describe("DiffDialog", () => {
     expect(screen.queryByText("pending")).toBeNull();
     const cell = container.querySelector(".d2h-ins.d2h-code-linenumber");
     if (!cell) throw new Error("no added line");
-    await fireEvent.click(cell);
+    await fireEvent.pointerDown(cell);
+    await fireEvent.pointerUp(cell);
     await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "Why?" } });
 
     await fireEvent.click(screen.getByRole("button", { name: "Current diff" }));

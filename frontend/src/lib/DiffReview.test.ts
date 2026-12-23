@@ -41,13 +41,28 @@ function renderDiff(diff = DIFF): ReturnType<typeof render> {
   });
 }
 
-async function clickLine(content: string, shiftKey = false): Promise<void> {
+function lineCell(content: string, selector: string): Element {
   const row = [...document.querySelectorAll("tr")].find(
     (tr) => tr.querySelector(".d2h-code-line-ctn")?.textContent === content,
   );
-  const cell = row?.querySelector(".d2h-code-linenumber");
+  const cell = row?.querySelector(selector);
   if (!cell) throw new Error(`no line "${content}"`);
-  await fireEvent.click(cell, { shiftKey });
+  return cell;
+}
+
+async function press(content: string, shiftKey = false): Promise<void> {
+  await fireEvent.pointerDown(lineCell(content, ".d2h-code-linenumber"), { shiftKey });
+}
+
+async function clickLine(content: string, shiftKey = false): Promise<void> {
+  await press(content, shiftKey);
+  await fireEvent.pointerUp(window);
+}
+
+/** Drags from a line number over the code of other lines, without releasing. */
+async function dragOver(from: string, ...over: string[]): Promise<void> {
+  await press(from);
+  for (const content of over) await fireEvent.pointerOver(lineCell(content, ".d2h-code-line-ctn"));
 }
 
 async function saveText(text: string): Promise<void> {
@@ -87,6 +102,55 @@ describe("DiffReview", () => {
     expect(await screen.findByText(/^Click a line number/)).toBeTruthy();
   });
 
+  it("comments on the lines dragged across, in either direction, once released", async () => {
+    renderDiff();
+    await dragOver("three", "TWO <b>", "one", "two <b>");
+    expect(document.querySelectorAll("tr.diff-active")).toHaveLength(3);
+    expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    await fireEvent.pointerUp(document.body);
+    expect(screen.getByText("src/a.ts [L2-3]")).toBeTruthy();
+    expect(document.querySelector("blockquote")).toBeNull();
+    await saveText("Why?");
+    expect(await sentText()).toContain("src/a.ts [L2-3]\n> -two <b>\n> +TWO <b>\n>  three\nWhy?");
+  });
+
+  it("stops a drag at the edge of its hunk", async () => {
+    renderDiff();
+    await dragOver("three", "last");
+    await fireEvent.pointerUp(window);
+    expect(screen.getByText("src/a.ts [L3-4]")).toBeTruthy();
+    await dragOver("last", "one");
+    await fireEvent.pointerUp(window);
+    expect(screen.getByText("src/a.ts [L20-22]")).toBeTruthy();
+  });
+
+  it("ignores cancelled drags, other buttons and presses on the code", async () => {
+    renderDiff();
+    await dragOver("one", "three");
+    await fireEvent.pointerCancel(window);
+    await fireEvent.pointerUp(window);
+    await fireEvent.pointerDown(lineCell("one", ".d2h-code-linenumber"), { button: 2 });
+    await fireEvent.pointerUp(window);
+    await fireEvent.pointerDown(lineCell("one", ".d2h-code-line-ctn"));
+    await fireEvent.pointerUp(window);
+    expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    expect(document.querySelector("tr.diff-active")).toBeNull();
+  });
+
+  it("keeps a saved comment on its lines, and quotes them once they left the diff", async () => {
+    renderDiff();
+    await clickLine("added");
+    await saveText("Explain");
+    await fireEvent.click(screen.getByRole("button", { name: "Edit comment 1" }));
+    await clickLine("last");
+    expect(screen.getByText("src/a.ts [L21]")).toBeTruthy();
+    cleanup();
+    renderDiff(DIFF.replace("+added", "+changed"));
+    await fireEvent.click(screen.getByRole("button", { name: "1 comment" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(document.querySelector("blockquote")?.textContent).toContain("+added");
+  });
+
   it("moves and extends the open comment without losing its text, within one hunk", async () => {
     renderDiff();
     await clickLine("one");
@@ -98,6 +162,9 @@ describe("DiffReview", () => {
     expect(screen.getByText("src/a.ts [L21]")).toBeTruthy();
     await clickLine("last", true);
     expect(screen.getByText("src/a.ts [L21-22]")).toBeTruthy();
+    await dragOver("one", "three");
+    await fireEvent.pointerUp(window);
+    expect(screen.getByText("src/a.ts [L1-3]")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Half typed");
   });
 
@@ -132,7 +199,8 @@ describe("DiffReview", () => {
     const hunks = [10, 50, 90].map((line) => `@@ -${line},2 +${line},3 @@\n {\n+  x\n }\n`).join("");
     renderDiff(HEADER + hunks);
     const cell = document.querySelectorAll(".d2h-ins.d2h-code-linenumber")[1];
-    await fireEvent.click(cell);
+    await fireEvent.pointerDown(cell);
+    await fireEvent.pointerUp(window);
     expect(screen.getByText("src/a.ts [L51]")).toBeTruthy();
   });
 

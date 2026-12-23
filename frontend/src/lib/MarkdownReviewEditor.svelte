@@ -12,7 +12,8 @@
   }: {
     /** Where the quote is, when the quote alone doesn't say. */
     location?: string;
-    quote: string;
+    /** Omitted when the location is enough. */
+    quote?: string;
     initialText?: string;
     isNew: boolean;
     onsave: (text: string) => void;
@@ -55,11 +56,13 @@
   {#if location}
     <span class="font-mono text-[11px] text-accent break-all">{location}</span>
   {/if}
-  <blockquote
-    class="m-0 max-h-20 overflow-auto border-l-2 border-accent pl-2 text-[12px] text-muted whitespace-pre-wrap"
-  >
-    {quote}
-  </blockquote>
+  {#if quote}
+    <blockquote
+      class="m-0 max-h-20 overflow-auto border-l-2 border-accent pl-2 text-[12px] text-muted whitespace-pre-wrap"
+    >
+      {quote}
+    </blockquote>
+  {/if}
   <textarea
     rows="3"
     use:focus
