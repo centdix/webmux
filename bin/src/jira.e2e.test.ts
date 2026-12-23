@@ -117,7 +117,9 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
 
   it("leaves nothing behind when the lookup fails, and creates the worktree on a retry", async () => {
     const request = { fromJira: { issueKey: "ENG-1234" }, branch: "my-logout-work" };
-    const before = { branches: (await worktrees()).map((worktree) => worktree.branch), panes: e2e.tmuxPanes() };
+    // Not the window names: tmux renames the windows webmux did not create after what runs in them.
+    const panePids = (): number[] => e2e.tmuxPanes().map((pane) => pane.pid);
+    const before = { branches: (await worktrees()).map((worktree) => worktree.branch), panes: panePids() };
 
     await acli.setState("failing");
     expect(await createWorktree(request)).toEqual({
@@ -127,7 +129,7 @@ describe.skipIf(!REAL_TMUX)("Jira tickets end to end (real server, isolated tmux
     await acli.setState("signed-out");
     expect(await createWorktree(request)).toMatchObject({ status: 503 });
     expect((await worktrees()).map((worktree) => worktree.branch)).toEqual(before.branches);
-    expect(e2e.tmuxPanes()).toEqual(before.panes);
+    expect(panePids()).toEqual(before.panes);
     expect(await Bun.file(join(promptsDir, request.branch)).exists()).toBe(false);
 
     await acli.setState("ready");
