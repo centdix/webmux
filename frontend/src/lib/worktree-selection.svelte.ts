@@ -3,7 +3,7 @@ import type { PendingSelection, WorktreeInfo, WorktreeRef } from "./types";
 import { loadSavedSelectedWorktree, saveSelectedWorktree } from "./utils";
 import { refOf } from "./worktree-ref";
 
-/** Key Cmd+Up/Down moves to in `keys` (the displayed order): from nothing,
+/** Key Cmd+Shift+Up/Down moves to in `keys` (the displayed order): from nothing,
  *  the first or last one; at either end, stay put. */
 export function stepKey(keys: string[], current: string | null, direction: -1 | 1): string | null {
   if (keys.length === 0) return current;

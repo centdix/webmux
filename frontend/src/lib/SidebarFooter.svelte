@@ -14,8 +14,7 @@
   } = $props();
 
   const SHORTCUTS: Array<[string, string]> = [
-    ["Switch worktree", "Cmd+Up/Down"],
-    ["Switch project", "Cmd+Shift+Up/Down"],
+    ["Switch worktree", "Cmd+Shift+Up/Down"],
     ["New worktree", "Cmd+K"],
   ];
 
