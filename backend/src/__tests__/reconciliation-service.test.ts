@@ -20,7 +20,7 @@ import {
   WM_WINDOW_ROLE_OPTION,
   WM_WORKTREE_ID_OPTION,
 } from "../adapters/tmux";
-import { writeWorktreeMeta, writeWorktreePrs } from "../adapters/fs";
+import { writeWorktreeMeta, updateWorktreePrs } from "../adapters/fs";
 import { ProjectRuntime } from "../services/project-runtime";
 import { ReconciliationService } from "../services/reconciliation-service";
 import { makeUnmanagedWorktreeId } from "../services/worktree-identity";
@@ -268,7 +268,7 @@ describe("ReconciliationService", () => {
       runtime: "host",
       startupEnvValues: {},
     });
-    await writeWorktreePrs(managedGitDir, [
+    await updateWorktreePrs(managedGitDir, () => [
       {
         repo: "org/repo",
         number: 77,

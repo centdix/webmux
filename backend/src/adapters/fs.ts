@@ -18,6 +18,7 @@ import type {
 } from "../domain/model";
 import type { WorktreeArtifactRecord } from "@webmux/api-contract";
 import { parseArtifacts } from "../domain/artifacts";
+import { createKeyedSerializer } from "../lib/async";
 import { writeFileAtomic } from "../lib/file-atomic";
 import {
   conversationSessionId,
@@ -391,6 +392,7 @@ function isPrEntry(raw: unknown): raw is Omit<PrEntry, "isDraft" | "reviewDecisi
   return (
     typeof raw.repo === "string" &&
     typeof raw.number === "number" &&
+    (raw.branch === undefined || typeof raw.branch === "string") &&
     (raw.state === "open" || raw.state === "closed" || raw.state === "merged") &&
     (raw.isDraft === undefined || typeof raw.isDraft === "boolean") &&
     (raw.reviewDecision === undefined || typeof raw.reviewDecision === "string") &&
@@ -435,9 +437,18 @@ export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {
   }
 }
 
-export async function writeWorktreePrs(gitDir: string, prs: PrEntry[]): Promise<void> {
-  const { prsPath } = await ensureWorktreeStorageDirs(gitDir);
-  await Bun.write(prsPath, JSON.stringify(prs, null, 2) + "\n");
+const serializePrUpdate = createKeyedSerializer();
+
+/** Change the stored PRs, one update at a time per worktree. `update` gets the latest list and is
+ *  synchronous, so no change can be lost to one made meanwhile; returning that same list writes nothing. */
+export async function updateWorktreePrs(gitDir: string, update: (current: PrEntry[]) => PrEntry[]): Promise<void> {
+  await serializePrUpdate(gitDir, async () => {
+    const current = await readWorktreePrs(gitDir);
+    const next = update(current);
+    if (next === current) return;
+    const { prsPath } = await ensureWorktreeStorageDirs(gitDir);
+    await writeFileAtomic(prsPath, JSON.stringify(next, null, 2) + "\n");
+  });
 }
 
 export async function readWorktreeArtifacts(gitDir: string): Promise<WorktreeArtifactRecord[]> {

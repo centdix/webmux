@@ -19,7 +19,7 @@ import {
   readWorktreePrs,
   readWorktreeMeta,
   renderEnvFile,
-  writeWorktreePrs,
+  updateWorktreePrs,
   writeWorktreeMeta,
 } from "../adapters/fs";
 import type { WorktreeConversationMeta, WorktreeMeta } from "../domain/model";
@@ -508,7 +508,7 @@ describe("initializeManagedWorktree", () => {
   it("round-trips PR storage through the worktree webmux dir", async () => {
     gitDir = await mkdtemp(join(tmpdir(), "webmux-prs-gitdir-"));
 
-    await writeWorktreePrs(gitDir, [
+    await updateWorktreePrs(gitDir, () => [
       {
         repo: "org/repo",
         number: 77,

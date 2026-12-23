@@ -283,8 +283,11 @@ export const PrStackSchema = z.object({
 });
 
 export const PrEntrySchema = z.object({
+  /** "" for the project's own repo, a linked repo's alias, else `owner/name`. */
   repo: z.string(),
   number: z.number(),
+  /** Head branch; absent until the first sync reads it. */
+  branch: z.string().optional(),
   state: z.enum(["open", "closed", "merged"]),
   isDraft: z.boolean(),
   reviewDecision: z.enum(["none", "approved", "changes_requested", "review_required"]),

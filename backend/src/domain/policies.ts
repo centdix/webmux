@@ -61,6 +61,14 @@ export function deriveProjectPrefix(projectDir: string, takenPrefixes: Iterable<
   return `${base}-${Date.now()}`;
 }
 
+/** Whether the branch's work already landed: only the last PR of that branch in the project's own
+ *  repo tells, not one the agent opened elsewhere nor one merged before the branch was reused. */
+export function hasMergedBranchPr(prs: readonly PrEntry[], branch: string): boolean {
+  const own = prs.filter((pr) => pr.repo === "" && pr.branch === branch);
+  const last = Math.max(...own.map((pr) => pr.number));
+  return own.some((pr) => pr.number === last && pr.state === "merged");
+}
+
 /** The fields worktree list ordering depends on, normalized across the surfaces
  *  that render a list (snapshot for the UI, `wt list` for the CLI). */
 export interface WorktreeOrderFields {

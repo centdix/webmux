@@ -183,8 +183,11 @@ export interface CiCheck {
 }
 
 export interface PrEntry {
+  /** "" for the project's own repo, a linked repo's alias, else `owner/name`. */
   repo: string;
   number: number;
+  /** Head branch; absent until the first sync reads it. */
+  branch?: string;
   state: "open" | "closed" | "merged";
   isDraft: boolean;
   reviewDecision: "none" | "approved" | "changes_requested" | "review_required";

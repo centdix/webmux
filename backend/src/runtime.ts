@@ -11,6 +11,7 @@ import { FileSessionDiscovery } from "./adapters/session-discovery";
 import type { CustomAgentsStore } from "./services/custom-agents-store";
 import type { GlobalSettingsStore } from "./services/global-settings-store";
 import { AutoNameService } from "./services/auto-name-service";
+import { hasMergedBranchPr } from "./domain/policies";
 import { ArchiveStateService } from "./services/archive-state-service";
 import { LifecycleService } from "./services/lifecycle-service";
 import { NotificationService as RuntimeNotificationService } from "./services/notification-service";
@@ -102,8 +103,10 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     docker,
     reconciliation: reconciliationService,
     portRegistrations,
-    hasMergedPr: (worktreeId) =>
-      projectRuntime.getWorktree(worktreeId)?.prs.some((pr) => pr.state === "merged") ?? false,
+    hasMergedPr: (worktreeId) => {
+      const worktree = projectRuntime.getWorktree(worktreeId);
+      return worktree !== null && hasMergedBranchPr(worktree.prs, worktree.branch);
+    },
     resetAgentLifecycle: (worktreeId) => projectRuntime.resetAgentLifecycle(worktreeId),
     hooks,
     autoName,
