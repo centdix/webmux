@@ -67,6 +67,8 @@ export default defineConfig({
   },
   server: {
     host,
+    // Reachable through `tailscale serve`; the backend trusts the same names.
+    allowedHosts: [".ts.net"],
     port,
     proxy,
   },
