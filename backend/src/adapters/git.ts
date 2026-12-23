@@ -40,6 +40,7 @@ export interface RemoveGitWorktreeOptions {
 
 export interface GitWorktreeStatus {
   dirty: boolean;
+  /** Number of commits `listUnpushedCommits` returns. */
   aheadCount: number;
   currentCommit: string | null;
 }
@@ -375,14 +376,11 @@ export interface GitPorcelainV2Status {
   dirty: boolean;
   currentCommit: string | null;
   branch: string | null;
-  /** Commits ahead/behind the upstream; null when no upstream is tracked (or it is gone). */
-  ahead: number | null;
-  behind: number | null;
 }
 
 /** Parses `git status --porcelain=v2 --branch`: `#` lines are headers, any other line is a change. */
 export function parseGitStatusPorcelainV2(output: string): GitPorcelainV2Status {
-  const status: GitPorcelainV2Status = { dirty: false, currentCommit: null, branch: null, ahead: null, behind: null };
+  const status: GitPorcelainV2Status = { dirty: false, currentCommit: null, branch: null };
   for (const line of output.split("\n")) {
     if (line.length === 0) continue;
     if (!line.startsWith("# ")) {
@@ -395,16 +393,14 @@ export function parseGitStatusPorcelainV2(output: string): GitPorcelainV2Status 
       status.currentCommit = value === "(initial)" ? null : value;
     } else if (key === "branch.head") {
       status.branch = value === "(detached)" ? null : value;
-    } else if (key === "branch.ab") {
-      const match = /^\+(\d+) -(\d+)$/.exec(value);
-      if (match) {
-        status.ahead = parseInt(match[1], 10);
-        status.behind = parseInt(match[2], 10);
-      }
     }
   }
   return status;
 }
+
+/** Commits on no remote-tracking branch. The upstream is not used: it can be a merged PR's
+ *  branch, while the commits were pushed under another name. */
+const UNPUSHED_COMMITS = ["HEAD", "--not", "--remotes"];
 
 export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeStatus> {
   const status = await tryRunGit(["status", "--porcelain=v2", "--branch"], cwd);
@@ -413,12 +409,10 @@ export async function readGitWorktreeStatus(cwd: string): Promise<GitWorktreeSta
   }
   const parsed = parseGitStatusPorcelainV2(status.stdout);
 
-  let aheadCount = parsed.ahead ?? 0;
-  if (parsed.ahead === null && parsed.currentCommit !== null) {
-    // No upstream: count commits not on any origin/* branch. May slightly over-count
-    // on repos with many branches, but is a reasonable default when no upstream is set.
-    const fallback = await tryRunGit(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd);
-    aheadCount = fallback.ok ? parseInt(fallback.stdout, 10) || 0 : 0;
+  let aheadCount = 0;
+  if (parsed.currentCommit !== null) {
+    const count = await tryRunGit(["rev-list", "--count", ...UNPUSHED_COMMITS], cwd);
+    aheadCount = count.ok ? parseInt(count.stdout, 10) || 0 : 0;
   }
 
   return { dirty: parsed.dirty, aheadCount, currentCommit: parsed.currentCommit };
@@ -434,7 +428,7 @@ export async function countGitUnsavedCommits(cwd: string, baseBranches: string[]
     }),
   );
   const existing = bases.filter((commit): commit is string => commit !== null);
-  const output = await runGit(["rev-list", "--count", "HEAD", "--not", "--remotes", ...existing], cwd);
+  const output = await runGit(["rev-list", "--count", ...UNPUSHED_COMMITS, ...existing], cwd);
   return parseInt(output, 10) || 0;
 }
 
@@ -558,11 +552,7 @@ export class BunGitGateway implements GitGateway {
   }
 
   async listUnpushedCommits(cwd: string): Promise<UnpushedCommit[]> {
-    let result = await tryRunGit(["log", "--oneline", "@{upstream}..HEAD"], cwd);
-    if (!result.ok) {
-      // Fallback: see comment in readGitWorktreeStatus for trade-off
-      result = await tryRunGit(["log", "--oneline", "HEAD", "--not", "--remotes=origin"], cwd);
-    }
+    const result = await tryRunGit(["log", "--oneline", ...UNPUSHED_COMMITS], cwd);
     if (!result.ok || !result.stdout) return [];
     return result.stdout
       .split("\n")
