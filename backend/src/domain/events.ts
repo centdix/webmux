@@ -1,4 +1,4 @@
-export type RuntimeEventType = "agent_stopped" | "agent_status_changed" | "pr_opened" | "runtime_error";
+export type RuntimeEventType = "agent_stopped" | "agent_status_changed" | "pr_urls_printed" | "runtime_error";
 
 interface RuntimeEventBase {
   worktreeId: string;
@@ -14,9 +14,12 @@ export interface AgentStatusChangedEvent extends RuntimeEventBase {
   lifecycle: "starting" | "running" | "idle" | "stopped";
 }
 
-export interface PrOpenedEvent extends RuntimeEventBase {
-  type: "pr_opened";
-  url?: string;
+/** A shell command printed PR URLs. Which of them it opened is for the server to find out. */
+export interface PrUrlsPrintedEvent extends RuntimeEventBase {
+  type: "pr_urls_printed";
+  urls: string[];
+  /** When the command started (epoch ms); hooks don't know. */
+  startedAt?: number;
 }
 
 export interface RuntimeErrorEvent extends RuntimeEventBase {
@@ -24,19 +27,24 @@ export interface RuntimeErrorEvent extends RuntimeEventBase {
   message: string;
 }
 
-export type RuntimeEvent = AgentStoppedEvent | AgentStatusChangedEvent | PrOpenedEvent | RuntimeErrorEvent;
+export type RuntimeEvent = AgentStoppedEvent | AgentStatusChangedEvent | PrUrlsPrintedEvent | RuntimeErrorEvent;
 
 function hasBaseFields(raw: Record<string, unknown>): raw is Record<string, string> & { type: RuntimeEventType } {
   return (
     typeof raw.worktreeId === "string" &&
     raw.worktreeId.length > 0 &&
     typeof raw.type === "string" &&
-    ["agent_stopped", "agent_status_changed", "pr_opened", "runtime_error"].includes(raw.type)
+    ["agent_stopped", "agent_status_changed", "pr_urls_printed", "runtime_error"].includes(raw.type)
   );
 }
 
 export function parseRuntimeEvent(raw: unknown): RuntimeEvent | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  // Hook scripts written before `pr_urls_printed` keep running until their worktree is reopened.
+  if ("type" in raw && raw.type === "pr_opened") {
+    const url = "url" in raw ? raw.url : undefined;
+    return parseRuntimeEvent({ ...raw, type: "pr_urls_printed", urls: url === undefined ? [] : [url] });
+  }
   if (!hasBaseFields(raw as Record<string, unknown>)) return null;
 
   const event = raw as Record<string, unknown> & {
@@ -61,12 +69,12 @@ export function parseRuntimeEvent(raw: unknown): RuntimeEvent | null {
             lifecycle: event.lifecycle,
           }
         : null;
-    case "pr_opened":
-      return typeof event.url === "string" || event.url === undefined
+    case "pr_urls_printed":
+      return Array.isArray(event.urls) && event.urls.every((url) => typeof url === "string")
         ? {
             worktreeId: event.worktreeId,
             type: event.type,
-            ...(typeof event.url === "string" ? { url: event.url } : {}),
+            urls: event.urls,
           }
         : null;
     case "runtime_error":

@@ -62,10 +62,13 @@ describe("buildProjectSnapshot", () => {
     );
 
     const notifications = new NotificationService("webmux");
-    notifications.recordEvent(
-      { worktreeId: "wt_search", type: "pr_opened", url: "https://github.com/org/repo/pull/123" },
-      "feature/search",
-    );
+    notifications.notify({
+      worktreeId: "wt_search",
+      branch: "feature/search",
+      type: "pr_opened",
+      message: "PR opened on feature/search",
+      url: "https://github.com/org/repo/pull/123",
+    });
 
     const snapshot = buildProjectSnapshot({
       projectName: "Project",

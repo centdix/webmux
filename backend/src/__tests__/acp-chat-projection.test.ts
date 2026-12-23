@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import type { AgentChatItem } from "@webmux/api-contract";
-import { AcpChatProjection, convertElicitationFields, findOpenedPr } from "../services/acp-chat-projection";
+import { AcpChatProjection, convertElicitationFields, printedPrUrls } from "../services/acp-chat-projection";
 import { isRecord } from "../lib/type-guards";
 
 interface FixtureMessage {
@@ -536,7 +536,7 @@ describe("convertElicitationFields", () => {
   });
 });
 
-describe("findOpenedPr", () => {
+describe("printedPrUrls", () => {
   function shellCall(command: string, output: string, status: "completed" | "failed" = "completed"): AgentChatItem {
     return {
       id: "tool:1",
@@ -556,15 +556,18 @@ describe("findOpenedPr", () => {
     };
   }
 
-  it("finds the PR url of a completed gh pr create", () => {
-    expect(findOpenedPr(shellCall("gh pr create --fill", "https://github.com/o/r/pull/12\n"))).toEqual({
-      url: "https://github.com/o/r/pull/12",
-    });
+  it("finds every PR url once, whatever the command and even if it failed", () => {
+    const output =
+      "a https://github.com/o/r/pull/12\nb https://github.com/o/r.js/pull/3 https://github.com/o/r/pull/12";
+    const urls = ["https://github.com/o/r/pull/12", "https://github.com/o/r.js/pull/3"];
+    expect(printedPrUrls(shellCall("gh stack submit --auto", output))).toEqual(urls);
+    expect(printedPrUrls(shellCall("gh pr create && false", output, "failed"))).toEqual(urls);
   });
 
-  it("ignores other commands and failed calls", () => {
-    expect(findOpenedPr(shellCall("ls", "https://github.com/o/r/pull/12"))).toBeNull();
-    expect(findOpenedPr(shellCall("gh pr create", "", "failed"))).toBeNull();
+  it("ignores calls without one, and tools other than the shell", () => {
+    expect(printedPrUrls(shellCall("gh pr create", "https://github.com/o/r/issues/1"))).toEqual([]);
+    const read = { ...shellCall("Read", "https://github.com/o/r/pull/12"), kind: "read" } as AgentChatItem;
+    expect(printedPrUrls(read)).toEqual([]);
   });
 });
 

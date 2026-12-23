@@ -6,12 +6,22 @@ import { readWorktreePrs, updateWorktreePrs } from "../adapters/fs";
 import type { PrEntry } from "../domain/model";
 import { hasMergedBranchPr } from "../domain/policies";
 import type { GhRunResult, GhRunner, PrSyncDeps, PrSyncState } from "../services/pr-service";
-import { backoffKey, createPrSyncState, fetchBranchPrStates, linkOpenedPr, syncPrStatus } from "../services/pr-service";
+import {
+  backoffKey,
+  createPrSyncState,
+  fetchBranchPrStates,
+  linkOpenedPrs,
+  syncPrStatus,
+} from "../services/pr-service";
 
 interface FakePr {
   number: number;
   branch: string;
   updatedAt: string;
+  /** Epoch ms, 0 when absent. */
+  createdAt?: number;
+  /** Opened by someone else than the user. */
+  foreign?: boolean;
 }
 
 interface GhCall {
@@ -29,6 +39,8 @@ class FakeGh {
   readonly restRateLimited = new Set<string>();
   /** PRs (`slug#number`) GraphQL cannot resolve; the batch exits 1 with partial data. */
   readonly unresolvable = new Set<string>();
+  /** Slugs GraphQL answers do not exist. */
+  readonly missing = new Set<string>();
   /** Slugs whose calls fail with a non-rate-limit error. */
   readonly failing = new Set<string>();
   /** Final state of PRs that are no longer open, keyed `slug#number`. */
@@ -67,7 +79,12 @@ class FakeGh {
 
   /** Queries re-reading the state of PRs by number. */
   statusCalls(): GhCall[] {
-    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("pullRequest(number: ")));
+    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("{ state isDraft headRefName }")));
+  }
+
+  /** Queries asking where PRs come from. */
+  originCalls(): GhCall[] {
+    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("viewerDidAuthor")));
   }
 
   private graphqlCalls(): GhCall[] {
@@ -79,6 +96,10 @@ class FakeGh {
     const slug = this.slugOf(args, cwd);
     if (this.rateLimited.has(slug)) {
       return { timedOut: false, exitCode: 1, stdout: "", stderr: "GraphQL: API rate limit exceeded for user ID 1." };
+    }
+    if (this.missing.has(slug)) {
+      const stdout = '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"]}]}';
+      return { timedOut: false, exitCode: 1, stdout, stderr: "gh: Could not resolve to a Repository" };
     }
     if (this.failing.has(slug)) {
       return { timedOut: false, exitCode: 1, stdout: "", stderr: "HTTP 502: Bad Gateway" };
@@ -112,7 +133,8 @@ class FakeGh {
     const commentsPath = args[1]?.match(/^repos\/(.+)\/pulls\/\d+\/comments/);
     if (commentsPath) return this.resolveSlug(commentsPath[1], cwd);
     const field = (name: string): string => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
-    if (args[1] === "graphql") return `${field("owner")}/${field("name")}`;
+    // GitHub ignores the case of repo names.
+    if (args[1] === "graphql") return `${field("owner")}/${field("name")}`.toLowerCase();
     return this.resolveSlug(undefined, cwd);
   }
 
@@ -152,9 +174,9 @@ class FakeGh {
   }
 
   private async prStatuses(args: string[], slug: string): Promise<GhRunResult> {
-    await this.onStatusCall?.();
     const query = args.find((a) => a.startsWith("query=")) ?? "";
-    const repository: Record<string, { state: string; isDraft: boolean; headRefName: string } | null> = {};
+    if (!query.includes("viewerDidAuthor")) await this.onStatusCall?.();
+    const repository: Record<string, object | null> = {};
     let unresolved = false;
     for (const [, n] of query.matchAll(/pr(\d+):/g)) {
       if (this.unresolvable.has(`${slug}#${n}`)) {
@@ -167,6 +189,8 @@ class FakeGh {
         state: this.closedStates.get(`${slug}#${n}`) ?? "OPEN",
         isDraft: false,
         headRefName: pr?.branch ?? "gone",
+        createdAt: new Date(pr?.createdAt ?? 0).toISOString(),
+        viewerDidAuthor: pr?.foreign !== true,
       };
     }
     return {
@@ -251,7 +275,14 @@ function sync(project: TestProject, deps: PrSyncDeps, linked: TestProject[] = []
 }
 
 function makeDeps(gh: FakeGh, clock: { now: number } = { now: 0 }): PrSyncDeps {
-  return { runGh: gh.run, now: () => clock.now, readGhStacks: async () => [] };
+  return {
+    runGh: gh.run,
+    now: () => clock.now,
+    sleep: async (ms) => {
+      clock.now += ms;
+    },
+    readGhStacks: async () => [],
+  };
 }
 
 describe("syncPrStatus — review comment caches across projects", () => {
@@ -535,80 +566,156 @@ describe("syncPrStatus — partial GraphQL stale refresh", () => {
   });
 });
 
-describe("linkOpenedPr", () => {
-  const projectRepo = { host: "github.com", owner: "org", name: "a" };
+const prUrl = (slug: string, number: number): string => `https://github.com/${slug}/pull/${number}`;
 
-  it("records the opened PR on the worktree without calling gh", async () => {
-    const gitDir = await makeGitDir();
+describe("linkOpenedPrs", () => {
+  const NOW = 60 * 60_000;
 
-    expect(await linkOpenedPr(gitDir, "https://github.com/org/a/pull/42", [], projectRepo)).toBe(true);
-
-    expect(await readWorktreePrs(gitDir)).toEqual([
+  /** Reports URLs printed by a command run in the worktree of `branch`, started at `startedAt`. */
+  async function link(
+    project: TestProject,
+    deps: PrSyncDeps,
+    urls: string[],
+    { branch = "feat", startedAt, linked = [] }: { branch?: string; startedAt?: number; linked?: TestProject[] } = {},
+  ): Promise<string[]> {
+    return await linkOpenedPrs(
+      { gitDir: project.gitDirs.get(branch) ?? "", urls, startedAt },
       {
-        repo: "",
-        number: 42,
-        state: "open",
-        isDraft: false,
-        reviewDecision: "none",
-        url: "https://github.com/org/a/pull/42",
-        updatedAt: "",
-        ciStatus: "none",
-        ciChecks: [],
-        comments: [],
+        worktreeGitDirs: project.gitDirs,
+        linkedRepos: linked.map((l) => ({ repo: l.slug, alias: l.slug.split("/")[1] })),
+        projectDir: project.dir,
+        state: project.state,
       },
-    ]);
-  });
+      deps,
+    );
+  }
 
-  it("labels a PR in a linked repo with that repo's alias", async () => {
-    const gitDir = await makeGitDir();
+  const stored = (project: TestProject, branch = "feat"): Promise<PrEntry[]> =>
+    readWorktreePrs(project.gitDirs.get(branch) ?? "");
 
-    await linkOpenedPr(gitDir, "https://github.com/Org/Lib/pull/3", [{ repo: "org/lib", alias: "lib" }], projectRepo);
-
-    expect(await readWorktreePrs(gitDir)).toMatchObject([{ repo: "lib", number: 3 }]);
-  });
-
-  it("labels a PR in any other repo with that repo's full name", async () => {
-    const gitDir = await makeGitDir();
-
-    await linkOpenedPr(gitDir, "https://github.com/org/other/pull/3", [], projectRepo);
-
-    expect(await readWorktreePrs(gitDir)).toMatchObject([{ repo: "org/other", number: 3 }]);
-  });
-
-  it("leaves an already recorded PR and non-PR URLs alone", async () => {
-    const gitDir = await makeGitDir();
-    const stored = storedOpenPr("org/a", "", 42);
-    await updateWorktreePrs(gitDir, () => [stored]);
-
-    expect(await linkOpenedPr(gitDir, stored.url, [], projectRepo)).toBe(false);
-    expect(await linkOpenedPr(gitDir, "https://github.com/org/a/issues/1", [], projectRepo)).toBe(false);
-    expect(await readWorktreePrs(gitDir)).toEqual([stored]);
-  });
-
-  it("keeps the PR linked when the next sync does not list it under the worktree branch", async () => {
+  it("links every PR one command opened, in any repo, labelled by where it lives", async () => {
     const gh = new FakeGh();
-    const deps = makeDeps(gh);
-    const a = await makeProject(gh, "a", [{ number: 42, branch: "other-head", updatedAt: "t1" }], ["feat"]);
-    const gitDir = a.gitDirs.get("feat") ?? "";
+    const pr = (number: number): FakePr => ({ number, branch: `tmp-${number}`, updatedAt: "t1", createdAt: NOW });
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.addRepo(a.slug, [pr(1)], a.dir);
+    const lib = await makeProject(gh, "lib", [pr(2)]);
+    gh.addRepo("org/other", [pr(3), pr(4)]);
+    const urls = [prUrl("Org/A", 1), prUrl(lib.slug, 2), prUrl("org/other", 3), prUrl("org/other", 4)];
 
-    await linkOpenedPr(gitDir, `https://github.com/${a.slug}/pull/42`, [], projectRepo);
+    expect(await link(a, makeDeps(gh, { now: NOW }), [...urls, urls[0]], { linked: [lib] })).toEqual(urls);
+
+    expect(await stored(a)).toMatchObject([
+      { repo: "", number: 1, branch: "tmp-1", state: "open" },
+      { repo: "lib", number: 2, branch: "tmp-2" },
+      { repo: "org/other", number: 3, branch: "tmp-3" },
+      { repo: "org/other", number: 4, branch: "tmp-4" },
+    ]);
+    expect(gh.originCalls()).toHaveLength(3);
+  });
+
+  it("ignores PRs opened before the command, by someone else, or that do not exist", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.addRepo("org/other", [
+      { number: 1, branch: "old", updatedAt: "t1", createdAt: NOW - 60_000 },
+      { number: 2, branch: "theirs", updatedAt: "t1", createdAt: NOW, foreign: true },
+    ]);
+    gh.unresolvable.add("org/other#3");
+    const urls = [1, 2, 3].map((n) => prUrl("org/other", n));
+
+    expect(await link(a, makeDeps(gh, { now: NOW }), urls, { startedAt: NOW })).toEqual([]);
+    expect(await stored(a)).toEqual([]);
+  });
+
+  it("accepts PRs from the last ten minutes when the command's start is unknown", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.addRepo("org/other", [
+      { number: 1, branch: "recent", updatedAt: "t1", createdAt: NOW - 9 * 60_000 },
+      { number: 2, branch: "old", updatedAt: "t1", createdAt: NOW - 11 * 60_000 },
+    ]);
+    const urls = [prUrl("org/other", 1), prUrl("org/other", 2)];
+    expect(await link(a, makeDeps(gh, { now: NOW }), urls)).toEqual([urls[0]]);
+  });
+
+  it("leaves the PR of a branch checked out in another worktree to that worktree", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 7, branch: "theirs", updatedAt: "t1", createdAt: NOW }], ["feat"]);
+    const deps = makeDeps(gh, { now: NOW });
+
+    expect(await link(a, deps, [prUrl(a.slug, 7)])).toEqual([]);
+    expect(await stored(a)).toEqual([]);
+    expect(await link(a, deps, [prUrl(a.slug, 7)], { branch: "theirs" })).toEqual([prUrl(a.slug, 7)]);
+  });
+
+  it("reports a PR once, even one the sync stored first, and looks it up once", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 7, branch: "feat", updatedAt: "t1", createdAt: NOW }]);
+    const deps = makeDeps(gh, { now: NOW });
     await sync(a, deps);
 
-    expect(await readWorktreePrs(gitDir)).toMatchObject([{ number: 42, state: "open" }]);
+    expect(await link(a, deps, [prUrl(a.slug, 7)])).toEqual([prUrl(a.slug, 7)]);
+    expect(await link(a, deps, [prUrl(a.slug, 7)])).toEqual([]);
+
+    expect(await stored(a)).toHaveLength(1);
+    expect(gh.originCalls()).toHaveLength(1);
+  });
+
+  it("leaves a linked repo's PR to the worktree of its branch too", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat", "theirs"]);
+    const lib = await makeProject(gh, "lib", [{ number: 7, branch: "theirs", updatedAt: "t1", createdAt: NOW }]);
+    expect(await link(a, makeDeps(gh, { now: NOW }), [prUrl(lib.slug, 7)], { linked: [lib] })).toEqual([]);
+  });
+
+  it("does not wait for a repo that does not exist, and keeps the last PRs of a long list", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.missing.add("o/r");
+    gh.addRepo("org/other", [{ number: 5, branch: "x", updatedAt: "t1", createdAt: NOW }]);
+    const clock = { now: NOW };
+    const urls = Array.from({ length: 30 }, (_, i) => prUrl("o/r", i + 1));
+
+    expect(await link(a, makeDeps(gh, clock), [...urls, prUrl("org/other", 5)])).toEqual([prUrl("org/other", 5)]);
+    expect(clock.now).toBe(NOW);
+  });
+
+  it("asks again when GitHub fails or limits the rate, and gives up after a while", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [], ["feat"]);
+    gh.addRepo(
+      "org/other",
+      [1, 2].map((number) => ({ number, branch: "x", updatedAt: "t1", createdAt: NOW })),
+    );
+    const clock = { now: NOW };
+    const deps = makeDeps(gh, clock);
+    gh.rateLimited.add("org/other");
+    const recovering: PrSyncDeps = {
+      ...deps,
+      sleep: async (ms) => {
+        gh.rateLimited.delete("org/other");
+        await deps.sleep(ms);
+      },
+    };
+    expect(await link(a, recovering, [prUrl("org/other", 1)])).toEqual([prUrl("org/other", 1)]);
+
+    gh.failing.add("org/other");
+    gh.calls.length = 0;
+    expect(await link(a, deps, [prUrl("org/other", 2)], { startedAt: NOW })).toEqual([]);
+    expect(gh.originCalls()).toHaveLength(2);
   });
 });
 
 describe("syncPrStatus — PRs opened from a worktree", () => {
-  const url = (slug: string, number: number): string => `https://github.com/${slug}/pull/${number}`;
+  const add = (gitDir: string, slug: string, number: number): Promise<void> =>
+    updateWorktreePrs(gitDir, (current) => [storedOpenPr(slug, slug, number), ...current]);
 
   it("keeps a PR linked while the stored ones are being refreshed", async () => {
     const gh = new FakeGh();
     const a = await makeProject(gh, "a", [], ["feat"]);
     const gitDir = a.gitDirs.get("feat") ?? "";
-    await linkOpenedPr(gitDir, url("org/other", 199), [], undefined);
-    gh.onStatusCall = async () => {
-      await linkOpenedPr(gitDir, url("org/other", 200), [], undefined);
-    };
+    await add(gitDir, "org/other", 199);
+    gh.onStatusCall = () => add(gitDir, "org/other", 200);
 
     await sync(a, makeDeps(gh));
 
@@ -617,8 +724,8 @@ describe("syncPrStatus — PRs opened from a worktree", () => {
 
   it("keeps every PR when they are linked at the same time", async () => {
     const gitDir = await makeGitDir();
-    await Promise.all([1, 2, 3].map((n) => linkOpenedPr(gitDir, url("org/other", n), [], undefined)));
-    expect((await readWorktreePrs(gitDir)).map((pr) => pr.number).sort()).toEqual([1, 2, 3]);
+    await Promise.all([1, 2, 3].map((n) => add(gitDir, "org/other", n)));
+    expect((await readWorktreePrs(gitDir)).map((pr) => pr.number)).toEqual([3, 2, 1]);
   });
 
   it("keeps and refreshes them next to the branch's own PR, which comes first", async () => {
@@ -627,7 +734,7 @@ describe("syncPrStatus — PRs opened from a worktree", () => {
     gh.addRepo("org/other", [{ number: 198, branch: "elsewhere", updatedAt: "t1" }]);
     gh.closedStates.set("org/other#198", "MERGED");
     const gitDir = a.gitDirs.get("feat") ?? "";
-    await linkOpenedPr(gitDir, url("org/other", 198), [], undefined);
+    await add(gitDir, "org/other", 198);
 
     await sync(a, makeDeps(gh));
 
@@ -693,16 +800,15 @@ describe("syncPrStatus — gh stacks", () => {
       { number: 3, branch: "top", updatedAt: "t1" },
     ]);
     gh.closedStates.set(`${a.slug}#1`, "MERGED");
-    const prUrl = (n: number): string => `https://github.com/${a.slug}/pull/${n}`;
     const deps: PrSyncDeps = {
       ...makeDeps(gh),
       readGhStacks: async () => [
         {
           number: 40,
           branches: [
-            { branch: "base", pr: { number: 1, url: prUrl(1) } },
-            { branch: "mid", pr: { number: 2, url: prUrl(2) } },
-            { branch: "top", pr: { number: 3, url: prUrl(3) } },
+            { branch: "base", pr: { number: 1, url: prUrl(a.slug, 1) } },
+            { branch: "mid", pr: { number: 2, url: prUrl(a.slug, 2) } },
+            { branch: "top", pr: { number: 3, url: prUrl(a.slug, 3) } },
           ],
         },
       ],

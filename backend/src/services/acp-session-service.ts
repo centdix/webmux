@@ -41,7 +41,7 @@ import {
   type AgentChatChange,
   type DistributiveOmit,
   findInvalidElicitationAnswer,
-  findOpenedPr,
+  printedPrUrls,
 } from "./acp-chat-projection";
 import {
   ACP_STEER_METHOD,
@@ -141,6 +141,9 @@ interface AcpWorktreeSession {
   queue: AcpMessageQueue;
   pending: Map<string, PendingRequest>;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  /** When each running tool call was first seen, by id. */
+  toolCallStarts: Map<string, number>;
+  /** Tool calls whose printed PR URLs were reported. */
   reportedPrToolCalls: Set<string>;
   /** The latest state of the subagent messages and thoughts being written, not sent yet, by launch and item id. */
   heldSubagentText: Map<string, SubagentItemChange>;
@@ -628,6 +631,7 @@ export class AcpSessionService {
       queue: new AcpMessageQueue(),
       pending: new Map(),
       idleTimer: null,
+      toolCallStarts: new Map(),
       reportedPrToolCalls: new Set(),
       heldSubagentText: new Map(),
       subagentTextTimer: null,
@@ -919,7 +923,7 @@ export class AcpSessionService {
       }
     }
     this.publish(session, changes);
-    this.reportOpenedPrs(session, changes);
+    this.reportPrintedPrUrls(session, changes);
     // Updates also arrive outside any turn (Claude background tasks); they count as activity.
     if (session.turnId === null) this.scheduleIdle(session);
   }
@@ -1106,14 +1110,21 @@ export class AcpSessionService {
     session.idleTimer = null;
   }
 
-  private reportOpenedPrs(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
+  private reportPrintedPrUrls(session: AcpWorktreeSession, changes: AgentChatChange[]): void {
     for (const change of changes) {
       if ((change.type !== "item" && change.type !== "subagent_item") || change.item.type !== "tool_call") continue;
-      if (session.reportedPrToolCalls.has(change.item.toolCallId)) continue;
-      const opened = findOpenedPr(change.item);
-      if (!opened) continue;
-      session.reportedPrToolCalls.add(change.item.toolCallId);
-      this.emit(session, { type: "pr_opened", ...(opened.url ? { url: opened.url } : {}) });
+      const { toolCallId, status } = change.item;
+      if (status === "pending" || status === "in_progress") {
+        if (!session.toolCallStarts.has(toolCallId)) session.toolCallStarts.set(toolCallId, Date.now());
+        continue;
+      }
+      const startedAt = session.toolCallStarts.get(toolCallId);
+      session.toolCallStarts.delete(toolCallId);
+      if (session.reportedPrToolCalls.has(toolCallId)) continue;
+      const urls = printedPrUrls(change.item);
+      if (urls.length === 0) continue;
+      session.reportedPrToolCalls.add(toolCallId);
+      this.emit(session, { type: "pr_urls_printed", urls, ...(startedAt === undefined ? {} : { startedAt }) });
     }
   }
 

@@ -8,9 +8,10 @@ import {
   nextBackoff,
   buildOpenPrsQuery,
   parseOpenPrs,
-  parsePrStatusBatch,
+  parsePrBatch,
   parseReviewComments,
   prKey,
+  readPrStatus,
   summarizeChecks,
 } from "../services/pr-service";
 
@@ -169,7 +170,7 @@ describe("buildOpenPrsQuery", () => {
   });
 });
 
-describe("parsePrStatusBatch — stale-entry refresh", () => {
+describe("parsePrBatch — stale-entry refresh", () => {
   it("re-reads state and draft flag per PR number", () => {
     // A PR absent from the open-PR list but still open (failed repo fetch or
     // limit truncation) must not keep a stale draft flag.
@@ -182,7 +183,7 @@ describe("parsePrStatusBatch — stale-entry refresh", () => {
         },
       },
     });
-    expect(parsePrStatusBatch(json)).toEqual(
+    expect(parsePrBatch(json, readPrStatus)).toEqual(
       new Map([
         [1, { state: "open", isDraft: true }],
         [2, { state: "open", isDraft: false }],
@@ -193,13 +194,13 @@ describe("parsePrStatusBatch — stale-entry refresh", () => {
 
   it("omits PRs the response could not resolve", () => {
     const json = JSON.stringify({ data: { repository: { pr1: null, pr2: { state: "CLOSED" } } } });
-    expect(parsePrStatusBatch(json)).toEqual(new Map([[2, { state: "closed", isDraft: false }]]));
+    expect(parsePrBatch(json, readPrStatus)).toEqual(new Map([[2, { state: "closed", isDraft: false }]]));
   });
 
   it("returns null for unusable output", () => {
-    expect(parsePrStatusBatch("not json")).toBeNull();
-    expect(parsePrStatusBatch(JSON.stringify({ data: { repository: null } }))).toBeNull();
-    expect(parsePrStatusBatch(JSON.stringify({ errors: [{ type: "RATE_LIMITED" }] }))).toBeNull();
+    expect(parsePrBatch("not json", readPrStatus)).toBeNull();
+    expect(parsePrBatch(JSON.stringify({ data: { repository: null } }), readPrStatus)).toBeNull();
+    expect(parsePrBatch(JSON.stringify({ errors: [{ type: "RATE_LIMITED" }] }), readPrStatus)).toBeNull();
   });
 });
 

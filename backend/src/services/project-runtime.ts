@@ -206,7 +206,7 @@ export class ProjectRuntime {
       case "runtime_error":
         this.applyRuntimeError(state, event, timestamp);
         break;
-      case "pr_opened":
+      case "pr_urls_printed":
         state.agent.lastEventAt = timestamp;
         break;
     }

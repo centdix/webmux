@@ -318,7 +318,7 @@ describe("AcpSessionService", () => {
     expect(answer).toEqual({ action: "accept", content });
   });
 
-  it("reports a PR opened by a gh pr create tool call, once", async () => {
+  it("reports the PR urls a shell command printed, once", async () => {
     const { service, agent, runtimeEvents } = setup();
     agent.onPrompt = async (context) => {
       await context.update({
@@ -340,8 +340,13 @@ describe("AcpSessionService", () => {
     };
     await service.send(WORKTREE, "open a PR");
     await until(() => service.snapshot(WORKTREE)?.session.running === false);
-    expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
-      { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/7" },
+    expect(runtimeEvents.filter((event) => event.type === "pr_urls_printed")).toEqual([
+      {
+        type: "pr_urls_printed",
+        worktreeId: WORKTREE,
+        urls: ["https://github.com/o/r/pull/7"],
+        startedAt: expect.any(Number),
+      },
     ]);
   });
 
@@ -407,8 +412,13 @@ describe("AcpSessionService", () => {
       data: { epoch: expect.any(String), items: [{ id: "tool:c1" }], hasMore: false },
     });
     expect(service.subagent(WORKTREE, "unknown")).toMatchObject({ ok: true, data: { items: [], hasMore: false } });
-    expect(runtimeEvents.filter((event) => event.type === "pr_opened")).toEqual([
-      { type: "pr_opened", worktreeId: WORKTREE, url: "https://github.com/o/r/pull/8" },
+    expect(runtimeEvents.filter((event) => event.type === "pr_urls_printed")).toEqual([
+      {
+        type: "pr_urls_printed",
+        worktreeId: WORKTREE,
+        urls: ["https://github.com/o/r/pull/8"],
+        startedAt: expect.any(Number),
+      },
     ]);
   });
 
