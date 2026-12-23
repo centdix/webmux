@@ -94,9 +94,9 @@ describe("DiffReview", () => {
 
     expect(await sentText()).toBe(
       [
-        "Please address these comments on the uncommitted changes (git diff HEAD):",
-        "src/a.ts [L2-3]\n> -two <b>\n> +TWO <b>\n>  three\nKeep it lowercase",
-        "gone.ts [deleted, was L2]\n> -second\nWhy remove this?",
+        "Comments on the uncommitted changes (git diff HEAD):",
+        "src/a.ts [L2-3]\n```diff\n-two <b>\n+TWO <b>\n three\n```\n\nKeep it lowercase",
+        "gone.ts [deleted, was L2]\n```diff\n-second\n```\n\nWhy remove this?",
       ].join("\n\n"),
     );
     expect(await screen.findByText(/^Click a line number/)).toBeTruthy();
@@ -111,7 +111,7 @@ describe("DiffReview", () => {
     expect(screen.getByText("src/a.ts [L2-3]")).toBeTruthy();
     expect(document.querySelector("blockquote")).toBeNull();
     await saveText("Why?");
-    expect(await sentText()).toContain("src/a.ts [L2-3]\n> -two <b>\n> +TWO <b>\n>  three\nWhy?");
+    expect(await sentText()).toContain("src/a.ts [L2-3]\n```diff\n-two <b>\n+TWO <b>\n three\n```\n\nWhy?");
   });
 
   it("stops a drag at the edge of its hunk", async () => {
@@ -174,7 +174,7 @@ describe("DiffReview", () => {
     await saveText("Explain");
     cleanup();
     renderDiff(`${HEADER}@@ -30,2 +40,3 @@\n twenty\n+added\n last\n`);
-    expect(await sentText()).toContain("src/a.ts [L41]\n> +added\nExplain");
+    expect(await sentText()).toContain("src/a.ts [L41]\n```diff\n+added\n```\n\nExplain");
   });
 
   it("flags a line that changed, even when it only got longer, and reattaches it", async () => {
@@ -192,7 +192,14 @@ describe("DiffReview", () => {
     await clickLine("last", true);
     expect(screen.getByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Explain");
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await sentText()).toContain("src/a.ts [L21-22]\n> +added more\n>  last\nExplain");
+    expect(await sentText()).toContain("src/a.ts [L21-22]\n```diff\n+added more\n last\n```\n\nExplain");
+  });
+
+  it("fences lines that contain a fence themselves", async () => {
+    renderDiff(`${HEADER}@@ -1 +1,2 @@\n same\n+\`\`\`ts\n`);
+    await clickLine("```ts");
+    await saveText("Why?");
+    expect(await sentText()).toContain("````diff\n+```ts\n````\n\nWhy?");
   });
 
   it("tells identical hunks of one file apart", async () => {

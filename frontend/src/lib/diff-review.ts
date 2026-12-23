@@ -1,5 +1,4 @@
-import { quoteLines, type ReviewPromptComment, type TextSpan } from "./markdown-review";
-import { stripTerminalControls } from "./promptUtils";
+import { formatReviewPrompt, type ReviewPromptComment, type TextSpan } from "./markdown-review";
 import type { LineRange, MarkdownAnchor } from "./types";
 
 /** One commentable line of a rendered diff. */
@@ -126,8 +125,6 @@ export function diffLocation(rows: DiffRow[], anchor: MarkdownAnchor): string {
   return deleted ? `${anchor.heading} [deleted, was ${rangeLabel(deleted)}]` : `${anchor.heading}`;
 }
 
-/** The single message a diff review sends to the agent: the request, then each comment as its
- *  location, the quoted diff lines and the reviewer's text. */
 export function formatDiffReviewPrompt(
   rows: DiffRow[],
   /** What the diff shows, e.g. "the uncommitted changes (git diff HEAD)". */
@@ -135,11 +132,10 @@ export function formatDiffReviewPrompt(
   instruction: string,
   comments: Array<Pick<ReviewPromptComment, "anchor" | "text">>,
 ): string {
-  const request = instruction.trim()
-    ? `${instruction.trim()}\n\nComments on ${subject}:`
-    : `Please address these comments on ${subject}:`;
-  const items = comments.map(
-    ({ anchor, text }) => `${diffLocation(rows, anchor)}\n${quoteLines(anchor.quote)}\n${text.trim()}`,
+  return formatReviewPrompt(
+    subject,
+    instruction,
+    comments.map(({ anchor, text }) => ({ location: diffLocation(rows, anchor), quote: anchor.quote, text })),
+    "diff",
   );
-  return stripTerminalControls([request, ...items].join("\n\n"));
 }
