@@ -437,7 +437,7 @@ function restoreBrowserMocks(): void {
 }
 
 async function openCreateDialogAndSubmit(branch: string): Promise<void> {
-  await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+  await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
   await screen.findByText("New Worktree");
   await fireEvent.input(screen.getByLabelText(/Branch name/i), {
     target: { value: branch },
@@ -450,7 +450,7 @@ async function openCreateDialogWithBaseAndSubmit(
   baseBranch: string,
   defaultAgent?: string,
 ): Promise<void> {
-  await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+  await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
   await screen.findByText("New Worktree");
   if (defaultAgent) expect(screen.getByRole("radio", { name: defaultAgent })).toBeChecked();
   await fireEvent.input(screen.getByLabelText(/Branch name/i), {
@@ -461,20 +461,28 @@ async function openCreateDialogWithBaseAndSubmit(
   await fireEvent.click(screen.getByRole("button", { name: "Create" }));
 }
 
-/** The rail button of a project (named by it, then its badges): choosing it
- *  shows that project's list. */
-async function chooseProject(name: string): Promise<void> {
-  const rail = await screen.findByRole("navigation", { name: "Projects" });
-  await fireEvent.click(
-    await within(rail).findByRole("button", { name: (accessibleName) => accessibleName.split(" · ")[0] === name }),
+function sidebarProjectNames(): string[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-project-header]")).map(
+    (header) => header.dataset.projectHeader ?? "",
   );
 }
 
-function railProjectNames(): string[] {
-  const rail = screen.getByRole("navigation", { name: "Projects" });
-  return Array.from(rail.querySelectorAll<HTMLElement>("[data-project-rail-item]")).map(
-    (item) => item.dataset.projectRailItem ?? "",
-  );
+/** A project's header button (named by it, then its badges). */
+async function projectHeader(name: string): Promise<HTMLElement> {
+  return within(await screen.findByRole("region", { name })).getByRole("button", {
+    name: (accessibleName) => accessibleName.split(" · ")[0] === name,
+  });
+}
+
+/** Make a project current with Cmd+Shift+Up/Down, which reselects its last worktree. */
+async function chooseProject(name: string): Promise<void> {
+  await screen.findByRole("region", { name });
+  const names = sidebarProjectNames();
+  const current = window.location.hash.slice(1).split("/")[0] ?? "";
+  const steps = names.indexOf(name) - names.indexOf(current);
+  for (let i = 0; i < Math.abs(steps); i++) {
+    await fireEvent.keyDown(window, { key: steps > 0 ? "ArrowDown" : "ArrowUp", metaKey: true, shiftKey: true });
+  }
 }
 
 function rowButton(branch: string): HTMLElement {
@@ -485,7 +493,7 @@ function queryRowButton(branch: string): HTMLElement | null {
   return screen.queryByRole("button", { name: new RegExp(`^${branch}\\b`, "i") });
 }
 
-/** Right-click a row of the current project's list. */
+/** Right-click a row. */
 async function openRowMenu(branch: string): Promise<HTMLElement> {
   await fireEvent.contextMenu(await screen.findByRole("button", { name: new RegExp(`^${branch}\\b`, "i") }));
   return screen.getByRole("menu");
@@ -825,7 +833,7 @@ describe("App create selection", () => {
     expect(rowButton("feature/done")).toHaveAttribute("aria-current", "true");
   });
 
-  it("reports the rail's project with every poll", async () => {
+  it("reports the current project with every poll", async () => {
     otherProjects.list = [
       {
         prefix: "images",
@@ -856,8 +864,7 @@ describe("App create selection", () => {
 
     expect(await screen.findByText("Couldn't load worktrees")).toBeInTheDocument();
     expect(screen.getByText("git exploded")).toBeInTheDocument();
-    const rail = screen.getByRole("navigation", { name: "Projects" });
-    expect(rail.querySelector('[data-rail-badge="error"]')).not.toBeNull();
+    expect((await projectHeader(PROJECT)).querySelector('[data-project-badge="error"]')).not.toBeNull();
     vi.mocked(fetchAllProjectWorktrees).mockClear();
 
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -1017,27 +1024,69 @@ describe("App create selection", () => {
     vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/web")]);
   }
 
-  it("rails every project in a stable order and lists the chosen one's worktrees only", async () => {
+  it("lists every project's worktrees in one sidebar, whichever is selected", async () => {
     useThreeProjects();
 
     renderApp();
     await screen.findByTitle("main");
-    expect(railProjectNames()).toEqual(["webmux", "images", "docs"]);
-    expect(screen.getByRole("heading", { name: PROJECT })).toBeInTheDocument();
+    expect(sidebarProjectNames()).toEqual(["webmux", "images", "docs"]);
     expect(rowButton("feature/web")).toBeInTheDocument();
+
+    await fireEvent.click(rowButton("feature/img"));
+
+    await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
+    expect(window.location.pathname).toBe("/");
+    expect(sidebarProjectNames()).toEqual(["webmux", "images", "docs"]);
+    expect(rowButton("feature/web")).toBeInTheDocument();
+    expect(rowButton("feature/doc")).toBeInTheDocument();
+  });
+
+  it("collapses a project without changing the selection, and remembers it", async () => {
+    useThreeProjects();
+    renderApp();
+    await screen.findByTitle("main");
+
+    await fireEvent.click(await projectHeader(PROJECT));
+
+    expect(queryRowButton("feature/web")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe(`#${PROJECT}/main`);
+    expect(screen.getByTitle("main")).toBeInTheDocument();
+    expect(await projectHeader(PROJECT)).toHaveAttribute("aria-current", "true");
+
+    cleanup();
+    renderApp();
+    await screen.findByTitle("main");
+    expect(await projectHeader(PROJECT)).toHaveAttribute("aria-expanded", "false");
+    expect(rowButton("feature/img")).toBeInTheDocument();
+  });
+
+  it("opens a collapsed project when a link selects one of its worktrees", async () => {
+    useThreeProjects();
+    renderApp();
+    await screen.findByTitle("main");
+    await fireEvent.click(await projectHeader("images"));
     expect(queryRowButton("feature/img")).not.toBeInTheDocument();
 
-    await chooseProject("images");
+    window.history.replaceState(null, "", "/#images/feature/img");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
 
-    await waitFor(() => expect(window.location.hash).toBe("#images/main"));
-    expect(window.location.pathname).toBe("/");
-    expect(railProjectNames()).toEqual(["webmux", "images", "docs"]);
-    expect(screen.getByRole("heading", { name: "images" })).toBeInTheDocument();
-    const rail = screen.getByRole("navigation", { name: "Projects" });
-    expect(within(rail).getByRole("button", { name: "images" })).toHaveAttribute("aria-current", "page");
-    expect(within(rail).getByRole("button", { name: PROJECT })).not.toHaveAttribute("aria-current");
-    expect(rowButton("feature/img")).toBeInTheDocument();
-    expect(queryRowButton("feature/web")).not.toBeInTheDocument();
+    await waitFor(() => expect(queryRowButton("feature/img")).toHaveAttribute("aria-current", "true"));
+  });
+
+  it("makes a project without worktrees current from its header, then collapses it", async () => {
+    useThreeProjects();
+    otherProjects.list[1] = { ...otherProjects.list[1]!, worktrees: [] };
+    renderApp();
+    await screen.findByTitle("main");
+
+    await fireEvent.click(await projectHeader("docs"));
+    await waitFor(() => expect(window.location.hash).toBe("#docs"));
+    expect(await projectHeader("docs")).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("button", { name: /^Linear \(0\) · docs\b/ })).toBeInTheDocument();
+
+    await fireEvent.click(await projectHeader("docs"));
+    expect(await projectHeader("docs")).toHaveAttribute("aria-expanded", "false");
+    expect(window.location.hash).toBe("#docs");
   });
 
   it("reselects a project's last selected worktree when coming back to it", async () => {
@@ -1074,14 +1123,13 @@ describe("App create selection", () => {
     onNotification?.(
       createAppNotification({ id: 1, project: "images", worktreeId: "wt-feature/img", branch: "feature/img" }),
     );
-    const rail = screen.getByRole("navigation", { name: "Projects" });
-    expect(await within(rail).findByRole("button", { name: "images · 1 needs you" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "images · 1 needs you" })).toBeInTheDocument();
 
     await chooseProject("images");
 
     await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
     expect(rowButton("feature/img")).not.toHaveAttribute("title", expect.stringContaining("Finished, unread"));
-    expect(within(rail).getByRole("button", { name: "images" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "images" })).toBeInTheDocument();
   });
 
   it("falls back to the first row when coming back to a project whose remembered worktree is gone", async () => {
@@ -1137,7 +1185,7 @@ describe("App create selection", () => {
     expect(screen.queryByText("No worktrees in docs yet")).not.toBeInTheDocument();
   });
 
-  it("badges rail projects with what needs you and running agents", async () => {
+  it("badges project headers with what needs you and running agents", async () => {
     useThreeProjects();
     otherProjects.list[0] = {
       ...otherProjects.list[0]!,
@@ -1153,38 +1201,36 @@ describe("App create selection", () => {
 
     renderApp();
     await screen.findByTitle("main");
-    const rail = screen.getByRole("navigation", { name: "Projects" });
-    const images = within(rail).getByRole("button", { name: "images · 2 need you" });
-    const docs = within(rail).getByRole("button", { name: "docs · agents running" });
+    const images = screen.getByRole("button", { name: "images · 2 need you" });
+    const docs = screen.getByRole("button", { name: "docs · agents running" });
 
-    expect(images.querySelector('[data-rail-badge="needs-you"]')).toHaveTextContent("2");
+    expect(images.querySelector('[data-project-badge="needs-you"]')).toHaveTextContent("2");
     expect(images).toHaveAttribute("title", "images · 2 need you");
-    expect(docs.querySelector('[data-rail-badge="running"]')).not.toBeNull();
-    expect(docs.querySelector('[data-rail-badge="needs-you"]')).toBeNull();
+    expect(docs.querySelector('[data-project-badge="running"]')).not.toBeNull();
+    expect(docs.querySelector('[data-project-badge="needs-you"]')).toBeNull();
   });
 
-  it("moves within the project with Cmd+Up/Down and between projects with Cmd+Shift+Up/Down", async () => {
+  it("moves through every project's rows with Cmd+Up/Down and between projects with Cmd+Shift+Up/Down", async () => {
     useThreeProjects();
     localStorage.setItem(`wt-last-selected-worktree:${PROJECT}`, "wt-feature/web");
+    async function press(key: "ArrowUp" | "ArrowDown", hash: string, modifiers: KeyboardEventInit): Promise<void> {
+      await fireEvent.keyDown(window, { key, ...modifiers });
+      await waitFor(() => expect(window.location.hash).toBe(hash));
+    }
 
     renderApp();
     await screen.findByTitle("feature/web");
 
-    await fireEvent.keyDown(window, { key: "ArrowDown", metaKey: true });
-    expect(window.location.hash).toBe(`#${PROJECT}/feature/web`);
-    await fireEvent.keyDown(window, { key: "ArrowUp", metaKey: true });
-    await waitFor(() => expect(window.location.hash).toBe(`#${PROJECT}/main`));
+    await press("ArrowUp", `#${PROJECT}/main`, { metaKey: true });
+    await press("ArrowUp", `#${PROJECT}/main`, { metaKey: true });
+    await press("ArrowDown", `#${PROJECT}/feature/web`, { metaKey: true });
+    await press("ArrowDown", "#images/main", { metaKey: true });
+    await press("ArrowDown", "#images/feature/img", { metaKey: true });
 
-    await fireEvent.keyDown(window, { key: "ArrowDown", metaKey: true, shiftKey: true });
-    await waitFor(() => expect(window.location.hash).toBe("#images/main"));
-    await fireEvent.keyDown(window, { key: "ArrowDown", metaKey: true });
-    await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
-    await fireEvent.keyDown(window, { key: "ArrowDown", metaKey: true, shiftKey: true });
-    await waitFor(() => expect(window.location.hash).toBe("#docs/feature/doc"));
-    await fireEvent.keyDown(window, { key: "ArrowDown", ctrlKey: true, shiftKey: true });
-    expect(window.location.hash).toBe("#docs/feature/doc");
-    await fireEvent.keyDown(window, { key: "ArrowUp", ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(window.location.hash).toBe("#images/feature/img"));
+    await press("ArrowDown", "#docs/feature/doc", { metaKey: true, shiftKey: true });
+    await press("ArrowDown", "#docs/feature/doc", { ctrlKey: true, shiftKey: true });
+    await press("ArrowUp", "#images/feature/img", { ctrlKey: true, shiftKey: true });
+    await press("ArrowUp", `#${PROJECT}/feature/web`, { ctrlKey: true, shiftKey: true });
   });
 
   it("leaves Cmd+Shift+Up/Down to text fields, but not to the terminal's", async () => {
@@ -1206,16 +1252,16 @@ describe("App create selection", () => {
     terminalInput.remove();
   });
 
-  it("searches the chosen project's worktrees", async () => {
+  it("searches every project's worktrees, leaving out projects without a match", async () => {
     useThreeProjects();
 
     renderApp();
     await screen.findByTitle("main");
     await fireEvent.input(screen.getByLabelText("Search worktrees"), { target: { value: "doc" } });
-    expect(screen.getByText('No matches for "doc".')).toBeInTheDocument();
 
-    await chooseProject("docs");
+    expect(sidebarProjectNames()).toEqual(["docs"]);
     expect(rowButton("feature/doc")).toBeInTheDocument();
+    expect(screen.getByTitle("main")).toBeInTheDocument();
   });
 
   it("creates a sub-worktree in the parent row's project", async () => {
@@ -1474,7 +1520,7 @@ describe("App create selection", () => {
     renderApp();
 
     await screen.findByText("Select a worktree");
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
     await fireEvent.input(screen.getByLabelText(/Prompt/i), { target: { value: "Fix the login flow" } });
     await fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -1544,7 +1590,7 @@ describe("App create selection", () => {
 
     await screen.findByText("Select a worktree");
     await fireEvent.click(await screen.findByRole("button", { name: `Actions for ${PROJECT}` }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Pull shared" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Pull shared" }));
     await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Pull" }));
 
     expect(api.pullMain).toHaveBeenCalledWith({ body: { repo: "shared" } });
@@ -1574,7 +1620,7 @@ describe("App create selection", () => {
       vi.mocked(api.createWorktree).mockResolvedValue(createdResult("feature/new"));
     });
 
-    it("creates a worktree in the chosen project from the header's + button", async () => {
+    it("creates a worktree in a project from its header's + button", async () => {
       useImagesProject();
       renderApp();
       await chooseProject("images");
@@ -1584,28 +1630,13 @@ describe("App create selection", () => {
       expect(projectOfLastCall(api.createWorktree)).toBe("images");
     });
 
-    it("keeps a single menu open across the header and row menus", async () => {
-      renderApp();
-
-      await openProjectMenu(PROJECT);
-      expect(screen.getByRole("button", { name: "Remove project" })).toBeInTheDocument();
-
-      await fireEvent.click(await screen.findByRole("button", { name: "Actions for feature/web" }));
-      expect(screen.queryByRole("button", { name: "Remove project" })).not.toBeInTheDocument();
-      expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
-
-      await openProjectMenu(PROJECT);
-      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Remove project" })).toBeInTheDocument();
-    });
-
     it("closes the project menu when a row is right-clicked", async () => {
       renderApp();
 
       await openProjectMenu(PROJECT);
       const menu = await openRowMenu("feature/web");
 
-      expect(screen.queryByRole("button", { name: "Remove project" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
       expect(within(menu).getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
     });
 
@@ -1622,23 +1653,23 @@ describe("App create selection", () => {
       await chooseProject("images");
 
       await openProjectMenu("images");
-      expect(await screen.findByRole("link", { name: "Open in Cursor" })).toHaveAttribute(
+      expect(await screen.findByRole("menuitem", { name: "Open in Cursor" })).toHaveAttribute(
         "href",
         "cursor://file/repos/images",
       );
-      expect(screen.getByRole("link", { name: "Open shared in Cursor" })).toHaveAttribute(
+      expect(screen.getByRole("menuitem", { name: "Open shared in Cursor" })).toHaveAttribute(
         "href",
         "cursor://file/repos/shared",
       );
-      expect(screen.queryByRole("button", { name: "Pull trunk" })).not.toBeInTheDocument();
-      await fireEvent.click(screen.getByRole("button", { name: "Pull shared" }));
+      expect(screen.queryByRole("menuitem", { name: "Pull trunk" })).not.toBeInTheDocument();
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Pull shared" }));
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Pull" }));
 
       await waitFor(() => expect(api.pullMain).toHaveBeenCalledWith({ body: { repo: "shared" } }));
       expect(projectOfLastCall(api.pullMain)).toBe("images");
     });
 
-    it("creates with Cmd+K in the chosen project", async () => {
+    it("creates with Cmd+K in the current project", async () => {
       useImagesProject();
       renderApp();
 
@@ -1649,7 +1680,7 @@ describe("App create selection", () => {
       expect(projectOfLastCall(api.createWorktree)).toBe("images");
     });
 
-    it("creates with Cmd+K in the chosen project when it has no worktree", async () => {
+    it("creates with Cmd+K in the current project when it has no worktree", async () => {
       useImagesProject([]);
       renderApp("images");
 
@@ -1662,20 +1693,20 @@ describe("App create selection", () => {
 
     const imagesSummary = { prefix: "images", name: "images", path: "/repos/images", active: false };
 
-    it("adds a project from the rail, which then shows on it", async () => {
+    it("adds a project from the sidebar, which then lists it", async () => {
       vi.mocked(addProject).mockImplementation(async () => {
         useImagesProject();
         return { project: imagesSummary, createdConfig: false, configPath: "/repos/images/.webmux.yaml" };
       });
       renderApp();
-      await screen.findByRole("heading", { name: PROJECT });
+      await screen.findByRole("region", { name: PROJECT });
 
       await fireEvent.click(screen.getByRole("button", { name: "Add project" }));
       await fireEvent.input(screen.getByLabelText("Path to a git repo"), { target: { value: "/repos/images" } });
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
 
       expect(addProject).toHaveBeenCalledWith("/repos/images");
-      await waitFor(() => expect(railProjectNames()).toEqual([PROJECT, "images"]));
+      await waitFor(() => expect(sidebarProjectNames()).toEqual([PROJECT, "images"]));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(screen.queryByText(DEFAULT_CONFIG_CREATED_TOAST.message)).not.toBeInTheDocument();
     });
@@ -1686,7 +1717,7 @@ describe("App create selection", () => {
         return { project: imagesSummary, createdConfig: true, configPath: "/repos/images/.webmux.yaml" };
       });
       renderApp();
-      await screen.findByRole("heading", { name: PROJECT });
+      await screen.findByRole("region", { name: PROJECT });
 
       await fireEvent.click(screen.getByRole("button", { name: "Add project" }));
       await fireEvent.input(screen.getByLabelText("Path to a git repo"), { target: { value: "/repos/images" } });
@@ -1715,12 +1746,12 @@ describe("App create selection", () => {
       expect(await screen.findByTitle("feature/img")).toBeInTheDocument();
 
       await openProjectMenu("images");
-      await fireEvent.click(screen.getByRole("button", { name: "Remove project" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
       expect(removeProject).not.toHaveBeenCalled();
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
 
       expect(removeProject).toHaveBeenCalledWith("images");
-      await waitFor(() => expect(railProjectNames()).toEqual([PROJECT]));
+      await waitFor(() => expect(sidebarProjectNames()).toEqual([PROJECT]));
       expect(await screen.findByTitle("feature/web")).toBeInTheDocument();
       expect(window.location.hash).toBe(`#${PROJECT}/feature/web`);
       expect(onNoProjects).not.toHaveBeenCalled();
@@ -1732,7 +1763,7 @@ describe("App create selection", () => {
       const { onNoProjects } = renderApp();
 
       await openProjectMenu(PROJECT);
-      await fireEvent.click(screen.getByRole("button", { name: "Remove project" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
 
       await waitFor(() => expect(onNoProjects).toHaveBeenCalledTimes(1));
@@ -1743,7 +1774,7 @@ describe("App create selection", () => {
       const { onNoProjects } = renderApp();
 
       await openProjectMenu(PROJECT);
-      await fireEvent.click(screen.getByRole("button", { name: "Remove project" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
       await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
 
       expect(await within(screen.getByRole("dialog")).findByText("registry locked")).toBeInTheDocument();
@@ -1776,7 +1807,7 @@ describe("App create selection", () => {
 
     await screen.findByText("Select a worktree");
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
     await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
     await fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
@@ -2035,7 +2066,7 @@ describe("App create selection", () => {
     return docs;
   }
 
-  it("ties the Linear panel to the chosen project, from its cache when coming back", async () => {
+  it("ties the Linear panel to the current project, from its cache when coming back", async () => {
     useThreeProjects();
     const docs = useDocsClient();
     vi.mocked(api.fetchLinearIssues).mockResolvedValue(
@@ -2052,11 +2083,12 @@ describe("App create selection", () => {
     expect(await screen.findByText("Docs issue")).toBeInTheDocument();
     expect(screen.queryByText("Webmux issue")).not.toBeInTheDocument();
 
+    const fetches = vi.mocked(api.fetchLinearIssues).mock.calls.length;
     await chooseProject(PROJECT);
 
     // Straight from the cache: no flash and no refetch within the throttle window.
     expect(screen.getByText("Webmux issue")).toBeInTheDocument();
-    expect(api.fetchLinearIssues).toHaveBeenCalledTimes(1);
+    expect(api.fetchLinearIssues).toHaveBeenCalledTimes(fetches);
     expect(docs.fetchLinearIssues).toHaveBeenCalledTimes(1);
   });
 
@@ -2075,7 +2107,7 @@ describe("App create selection", () => {
     // Shortcuts stay off while the details are open, but the selection can still move.
     await fireEvent.keyDown(window, { key: "ArrowUp", metaKey: true });
     expect(screen.getByRole("button", { name: /^Linear \(1\) · docs\b/ })).toBeInTheDocument();
-    await chooseProject(PROJECT);
+    await fireEvent.click(rowButton("feature/web"));
     expect(await screen.findByRole("button", { name: /^Linear \(0\) · webmux\b/ })).toBeInTheDocument();
 
     await fireEvent.click(within(detail).getByRole("button", { name: "Implement" }));
@@ -2227,7 +2259,7 @@ describe("App create selection", () => {
       expect(target()).toBe("Starts in docs");
 
       await fireEvent.input(dialog.getByLabelText(/Prompt/i), { target: { value: "Start with a failing test." } });
-      await chooseProject(PROJECT);
+      await fireEvent.click(rowButton("feature/web"));
       expect(await screen.findByRole("button", { name: /^Jira \(1\) · webmux\b/ })).toBeInTheDocument();
       expect(target()).toBe("Starts in docs");
       expect(dialog.getByLabelText(/Prompt/i)).toHaveValue("Start with a failing test.");
@@ -2311,7 +2343,7 @@ describe("App create selection", () => {
     );
     renderApp();
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
     await fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
     const setDefault = screen.getByRole("checkbox", { name: "Set as project default" });
@@ -2330,7 +2362,7 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
 
     await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
@@ -2350,7 +2382,7 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
 
     await fireEvent.click(screen.getByRole("switch", { name: /enable multiple agent selection/i }));
@@ -2410,7 +2442,7 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
 
     await waitFor(() => {
@@ -2428,7 +2460,7 @@ describe("App create selection", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
 
     await waitFor(() => {
@@ -2455,7 +2487,7 @@ describe("App create selection", () => {
 
     renderApp();
 
-    await fireEvent.click(screen.getByTitle("New worktree (Cmd+K)"));
+    await fireEvent.click(await screen.findByTitle("New worktree (Cmd+K)"));
     await screen.findByText("New Worktree");
     await fireEvent.click(screen.getByRole("button", { name: "Use existing branch" }));
 

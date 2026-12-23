@@ -5,3 +5,5 @@ if (typeof Range !== "undefined") {
   Range.prototype.getClientRects ??= () => document.createElement("div").getClientRects();
   Range.prototype.getBoundingClientRect ??= () => document.createElement("div").getBoundingClientRect();
 }
+
+if (typeof Element !== "undefined") Element.prototype.scrollIntoView ??= () => {};

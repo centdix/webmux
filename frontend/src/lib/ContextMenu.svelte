@@ -50,7 +50,13 @@
     }
     clamp();
     window.addEventListener("resize", clamp);
-    return () => window.removeEventListener("resize", clamp);
+    // Items can load after the menu opens.
+    const observer = new ResizeObserver(clamp);
+    observer.observe(node);
+    return () => {
+      window.removeEventListener("resize", clamp);
+      observer.disconnect();
+    };
   }
 
   function menuItems(node: HTMLElement): HTMLElement[] {

@@ -1,20 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import type {
-    ActiveListRow,
-    PendingCreationInfo,
-    PrEntry,
-    ProjectListRows,
-    WorktreeInfo,
-    WorktreeRef,
-  } from "./types";
+  import { untrack, type Snippet } from "svelte";
+  import type { ActiveListRow, PendingCreationInfo, PrEntry, ProjectSection, WorktreeInfo, WorktreeRef } from "./types";
   import AgentStatusCount from "./AgentStatusCount.svelte";
-  import Btn from "./Btn.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import IconBtn from "./IconBtn.svelte";
+  import LinkBtn from "./LinkBtn.svelte";
   import LoadError from "./LoadError.svelte";
   import MenuItem from "./MenuItem.svelte";
   import PrMark from "./PrMark.svelte";
+  import ProjectSectionHeader from "./ProjectSectionHeader.svelte";
   import WorktreeStatusGlyph from "./WorktreeStatusGlyph.svelte";
   import {
     OVERFLOW_STATUS_BAR_STATUSES,
@@ -22,9 +16,9 @@
     countAgentStatusesIn,
     keysWithAgentStatus,
     listRowKey,
-    worktreeRowsOf,
     type OverflowStatusBarStatus,
   } from "./worktree-list";
+  import { shownRows } from "./project-sections";
   import { attentionLabel, attentionOf, creatingLabel, rowPr, type Attention } from "./worktree-status";
   import { refOf, worktreeKey } from "./worktree-ref";
 
@@ -32,11 +26,9 @@
 
   // Worktree sets hold `worktreeKey`s; every callback gets the row's ref.
   let {
-    rows,
-    showUnmanaged,
-    showArchived,
+    sections,
+    current,
     query,
-    error,
     selected,
     removing,
     initializing,
@@ -44,10 +36,12 @@
     notified,
     favorites,
     onselect,
+    ontoggleproject,
     ontoggleunmanaged,
     ontogglearchived,
     onretry,
     oncreate,
+    projectActions,
     onopen,
     onclose,
     onarchive,
@@ -57,16 +51,12 @@
     oncreatesubworktree,
     ontogglefavorite,
   }: {
-    /** The current project's rows, filtered by the search. */
-    rows: ProjectListRows;
-    /** The group of worktrees created outside webmux, folded at the bottom, is open. */
-    showUnmanaged: boolean;
-    /** The archived group, folded at the bottom, is open. */
-    showArchived: boolean;
-    /** The trimmed search, for the empty message. */
+    /** Every project, its rows filtered by the search. */
+    sections: ProjectSection[];
+    /** Prefix of the current project. */
+    current: string;
+    /** The trimmed search, for the empty messages. */
     query: string;
-    /** The project's last load error. */
-    error: string | null;
     selected: WorktreeRef | null;
     removing: ReadonlySet<string>;
     initializing: ReadonlySet<string>;
@@ -74,11 +64,15 @@
     notified: ReadonlySet<string>;
     favorites: ReadonlySet<string>;
     onselect: (ref: WorktreeRef) => void;
-    ontoggleunmanaged: () => void;
-    ontogglearchived: () => void;
+    /** The toggles and `oncreate` take the project's prefix. */
+    ontoggleproject: (project: string) => void;
+    ontoggleunmanaged: (project: string) => void;
+    ontogglearchived: (project: string) => void;
     onretry: () => void;
-    /** New worktree in this project, offered when it has none. */
-    oncreate: () => void;
+    /** New worktree in a project, offered when it has none. */
+    oncreate: (project: string) => void;
+    /** Rendered in each project's header. */
+    projectActions: Snippet<[ProjectSection]>;
     onopen: (ref: WorktreeRef) => void;
     onclose: (ref: WorktreeRef) => void;
     onarchive: (ref: WorktreeRef) => void;
@@ -91,18 +85,12 @@
 
   let selectedKey = $derived(selected ? worktreeKey(selected) : null);
   /** Worktree rows on screen, top to bottom (creations still naming their branch left out). */
-  let shownRows = $derived([
-    ...worktreeRowsOf(rows.active),
-    ...(showUnmanaged ? rows.unmanaged : []),
-    ...(showArchived ? rows.archived : []),
-  ]);
-  let foldedCount = $derived(rows.unmanaged.length + rows.archived.length);
+  let rows = $derived(shownRows(sections));
+  let selectedShown = $derived(rows.some((row) => worktreeKey(row.worktree) === selectedKey));
 
   let menu = $state<{ key: string; x: number; y: number; trigger: HTMLElement } | null>(null);
-  let menuWorktree = $derived(
-    menu ? shownRows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined,
-  );
-  // A menu whose row left the list (project switch, search) closes for good.
+  let menuWorktree = $derived(menu ? rows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined);
+  // A menu whose row left the list (collapsed project, search) closes for good.
   $effect(() => {
     if (menu && !menuWorktree) menu = null;
   });
@@ -130,16 +118,29 @@
   }
 
   let listEl = $state<HTMLDivElement | null>(null);
+
+  function rowElement(key: string): HTMLElement | undefined {
+    return Array.from(listEl?.querySelectorAll<HTMLElement>("[data-worktree-key]") ?? []).find(
+      (el) => el.dataset.worktreeKey === key,
+    );
+  }
+
   let rowPositions = $state<Map<string, RowPosition>>(new Map());
   let cycleCursor = $state<Record<string, string>>({});
 
-  // Measure the rendered bars (each sits `top-2`/`bottom-2` = 8px off the scroll
-  // edge) so the observer's margins occlude exactly the band they cover.
+  // Measure the sticky project header and the rendered bars (each sits 8px off
+  // the header or the scroll edge) so the observer's margins occlude exactly
+  // the band they cover.
   const BAR_OFFSET = 8;
   let topBarEl = $state<HTMLElement | null>(null);
   let bottomBarEl = $state<HTMLElement | null>(null);
+  let headerHeight = $state(0);
   let topBarHeight = $state(0);
   let bottomBarHeight = $state(0);
+  $effect(() => {
+    sections.length;
+    headerHeight = listEl?.querySelector<HTMLElement>("[data-project-header]")?.offsetHeight ?? 0;
+  });
   $effect(() => {
     topBarHeight = topBarEl?.offsetHeight ?? 0;
   });
@@ -147,12 +148,18 @@
     bottomBarHeight = bottomBarEl?.offsetHeight ?? 0;
   });
   let rootMargin = $derived(
-    `-${topBarHeight ? topBarHeight + BAR_OFFSET : 0}px 0px -${bottomBarHeight ? bottomBarHeight + BAR_OFFSET : 0}px 0px`,
+    `-${headerHeight + (topBarHeight ? topBarHeight + BAR_OFFSET : 0)}px 0px -${bottomBarHeight ? bottomBarHeight + BAR_OFFSET : 0}px 0px`,
   );
 
   // The identity of the rows present, independent of per-row status churn — changes
   // only when rows are added or removed, not on every agent-status poll.
-  let rowsIdentity = $derived(shownRows.map((row) => worktreeKey(row.worktree)).join("\n"));
+  let rowsIdentity = $derived(rows.map((row) => worktreeKey(row.worktree)).join("\n"));
+
+  // Keep the selected row in view when it moves (keyboard, notification) or its project opens.
+  $effect(() => {
+    if (!selectedShown || !selectedKey) return;
+    rowElement(selectedKey)?.scrollIntoView({ block: "nearest" });
+  });
 
   // Track whether each row is scrolled above, into, or below the viewport so the
   // top/bottom floating bars can summarise the agent statuses hidden in each direction.
@@ -165,7 +172,7 @@
     // Drop tracking for rows that have left the list (untracked so scroll
     // updates to rowPositions don't re-run this effect and rebuild the observer).
     untrack(() => {
-      const present = new Set(shownRows.map((row) => worktreeKey(row.worktree)));
+      const present = new Set(rows.map((row) => worktreeKey(row.worktree)));
       const pruned = new Map([...rowPositions].filter(([key]) => present.has(key)));
       if (pruned.size !== rowPositions.size) rowPositions = pruned;
     });
@@ -206,13 +213,13 @@
 
   let aboveKeys = $derived(keysAt("above"));
   let belowKeys = $derived(keysAt("below"));
-  let aboveCounts = $derived(countAgentStatusesIn(shownRows, aboveKeys, notified));
-  let belowCounts = $derived(countAgentStatusesIn(shownRows, belowKeys, notified));
+  let aboveCounts = $derived(countAgentStatusesIn(rows, aboveKeys, notified));
+  let belowCounts = $derived(countAgentStatusesIn(rows, belowKeys, notified));
   let hasAbove = $derived(OVERFLOW_STATUS_BAR_STATUSES.some((s) => aboveCounts[s] > 0));
   let hasBelow = $derived(OVERFLOW_STATUS_BAR_STATUSES.some((s) => belowCounts[s] > 0));
 
   function cycleToStatus(status: OverflowStatusBarStatus, direction: "above" | "below"): void {
-    const keys = keysWithAgentStatus(shownRows, status, direction === "above" ? aboveKeys : belowKeys, notified);
+    const keys = keysWithAgentStatus(rows, status, direction === "above" ? aboveKeys : belowKeys, notified);
     // Cycle nearest-to-the-fold first: below rows are already in that order, above
     // rows need reversing so the first click lands on the row just above the fold.
     if (direction === "above") keys.reverse();
@@ -223,10 +230,7 @@
     const nextIndex = (keys.indexOf(cycleCursor[cursor] ?? "") + 1) % keys.length;
     const nextKey = keys[nextIndex];
     cycleCursor = { ...cycleCursor, [cursor]: nextKey };
-    const target = Array.from(listEl.querySelectorAll<HTMLElement>("[data-worktree-key]")).find(
-      (el) => el.dataset.worktreeKey === nextKey,
-    );
-    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    rowElement(nextKey)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   /** The title's "agent · profile" line, null when both are empty. */
@@ -292,31 +296,67 @@
 
 <div class="relative flex min-h-0 flex-1 flex-col">
   <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-    {#if error !== null}
-      <LoadError title="Couldn't load worktrees" {error} {onretry} class="m-1 mb-2" data-project-error />
+    {#if query && sections.length === 0}
+      <p class="px-3 py-4 text-center text-xs text-muted">No matches for "{query}".</p>
     {/if}
-    {#if rows.active.length === 0 && error === null}
-      <div class="flex flex-col items-center gap-2 px-3 py-4 text-center text-xs text-muted">
-        {#if query}
-          <p>No {foldedCount > 0 ? "active " : ""}matches for "{query}".</p>
-        {:else if rows.archived.length > 0}
-          <p>No active worktrees.</p>
-        {:else}
-          <p>{rows.unmanaged.length > 0 ? "No webmux worktrees yet." : "No worktrees yet."}</p>
-          <Btn small type="button" variant="accent-outline" onclick={oncreate}>New worktree</Btn>
+    {#each sections as section (section.prefix)}
+      {@const { prefix, rows: projectRows } = section}
+      {@const bodyId = `project-worktrees-${prefix}`}
+      <section class="not-first:mt-2" aria-label={section.name}>
+        <ProjectSectionHeader
+          header={section}
+          open={section.open}
+          current={prefix === current && !selectedShown}
+          {bodyId}
+          ontoggle={() => ontoggleproject(prefix)}
+        >
+          {@render projectActions(section)}
+        </ProjectSectionHeader>
+        {#if section.open}
+          <div id={bodyId} class="ml-3.5 border-l border-edge pl-1.5">
+            {#if section.error !== null}
+              <LoadError
+                title="Couldn't load worktrees"
+                error={section.error}
+                {onretry}
+                class="m-1 mb-2"
+                data-project-error
+              />
+            {/if}
+            {#if projectRows.active.length === 0 && section.error === null}
+              <p class="flex flex-wrap items-center gap-x-2 px-1.5 py-1.5 text-xs text-muted">
+                {#if query}
+                  No active matches for "{query}".
+                {:else if projectRows.archived.length > 0}
+                  No active worktrees.
+                {:else}
+                  {projectRows.unmanaged.length > 0 ? "No webmux worktrees yet." : "No worktrees yet."}
+                  <LinkBtn onclick={() => oncreate(prefix)}>New worktree</LinkBtn>
+                {/if}
+              </p>
+            {/if}
+            <ul class="list-none" aria-label="Worktrees">
+              {#each projectRows.active as row (listRowKey(row))}
+                {@render worktreeRow(row)}
+              {/each}
+            </ul>
+            {@render foldedGroup("Unmanaged", projectRows.unmanaged, section.showUnmanaged, () =>
+              ontoggleunmanaged(prefix),
+            )}
+            {@render foldedGroup("Archived", projectRows.archived, section.showArchived, () =>
+              ontogglearchived(prefix),
+            )}
+          </div>
         {/if}
-      </div>
-    {/if}
-    <ul class="list-none" aria-label="Worktrees">
-      {#each rows.active as row (listRowKey(row))}
-        {@render worktreeRow(row)}
-      {/each}
-    </ul>
-    {@render foldedGroup("Unmanaged", "Unmanaged worktrees", rows.unmanaged, showUnmanaged, ontoggleunmanaged)}
-    {@render foldedGroup("Archived", "Archived worktrees", rows.archived, showArchived, ontogglearchived)}
+      </section>
+    {/each}
   </div>
   {#if hasAbove}
-    <div bind:this={topBarEl} class="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
+    <div
+      bind:this={topBarEl}
+      class="pointer-events-none absolute inset-x-0 flex justify-center"
+      style:top="{headerHeight + BAR_OFFSET}px"
+    >
       {@render statusBar(aboveCounts, "above")}
     </div>
   {/if}
@@ -355,17 +395,11 @@
 
 <!-- A creation still naming its branch renders through the same markup, as a
      disabled row, so it keeps its elements once its worktree exists. -->
-{#snippet foldedGroup(
-  title: string,
-  ariaLabel: string,
-  groupRows: ActiveListRow[],
-  open: boolean,
-  ontoggle: () => void,
-)}
+{#snippet foldedGroup(title: string, groupRows: ActiveListRow[], open: boolean, ontoggle: () => void)}
   {#if groupRows.length > 0}
     <button
       type="button"
-      class="mt-2 flex h-7 w-full pointer-coarse:h-10 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 text-left text-[11px] font-semibold tracking-wide text-muted uppercase hover:bg-hover"
+      class="flex h-7 w-full pointer-coarse:h-10 cursor-pointer items-center gap-1.5 rounded-md pl-2 text-left text-[11px] text-muted hover:bg-hover"
       aria-expanded={open}
       onclick={ontoggle}
     >
@@ -384,7 +418,7 @@
       {title} ({groupRows.length})
     </button>
     {#if open}
-      <ul class="list-none" aria-label={ariaLabel}>
+      <ul class="list-none" aria-label="{title} worktrees">
         {#each groupRows as row (listRowKey(row))}
           {@render worktreeRow(row)}
         {/each}
@@ -398,7 +432,7 @@
   {@const isActive = target !== null && target.key === selectedKey}
   <li
     data-worktree-key={target?.key}
-    class="group relative rounded-md {isActive
+    class="group relative scroll-mt-10 rounded-md pointer-coarse:scroll-mt-12 {isActive
       ? 'bg-active shadow-[inset_2px_0_0_var(--color-accent)]'
       : target
         ? 'hover:bg-hover'

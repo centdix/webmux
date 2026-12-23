@@ -37,7 +37,7 @@ describe("ProjectActionsMenu", () => {
     await fireEvent.click(screen.getByRole("button", { name: "New worktree in app" }));
 
     expect(props.oncreate).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "Remove project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
   });
 
   it("mentions Cmd+K on the + button only where there is a keyboard", () => {
@@ -57,14 +57,14 @@ describe("ProjectActionsMenu", () => {
 
     await openMenu();
     expect(props.onopen).toHaveBeenCalledTimes(1);
-    await fireEvent.click(screen.getByRole("button", { name: "Pull shared" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Pull shared" }));
     expect(props.onpull).toHaveBeenCalledWith(linkedRepo);
-    expect(screen.queryByRole("button", { name: "Pull main" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Pull main" })).not.toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: "New worktree" })).not.toBeInTheDocument();
 
     await openMenu();
-    await fireEvent.click(screen.getByRole("button", { name: "Remove project" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
     expect(props.onremove).toHaveBeenCalledTimes(1);
   });
 
@@ -73,8 +73,8 @@ describe("ProjectActionsMenu", () => {
 
     await openMenu();
 
-    expect(screen.getByRole("link", { name: "Open in Cursor" })).toHaveAttribute("href", "cursor://file/repos/app");
-    expect(screen.queryByRole("link", { name: /Open shared/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Open in Cursor" })).toHaveAttribute("href", "cursor://file/repos/app");
+    expect(screen.queryByRole("menuitem", { name: /Open shared/ })).not.toBeInTheDocument();
   });
 
   it("closes on an outside click or Escape", async () => {
@@ -82,10 +82,10 @@ describe("ProjectActionsMenu", () => {
 
     await openMenu();
     await fireEvent.click(document.body);
-    expect(screen.queryByRole("button", { name: "Remove project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
 
     await openMenu();
     await fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("button", { name: "Remove project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
   });
 });

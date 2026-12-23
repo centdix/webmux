@@ -300,7 +300,7 @@ export interface PendingListRow {
 
 export type ActiveListRow = WorktreeListRow | PendingListRow;
 
-/** The current project's sidebar list: active rows, then the archived ones
+/** A project's rows in the sidebar: active ones, then the archived ones
  *  folded at the bottom. Both pass the search, favorites first, sub-worktrees
  *  nested; creations still naming their branch sit at the top of the active
  *  rows, after the favorites. */
@@ -311,8 +311,8 @@ export interface ProjectListRows {
   archived: WorktreeListRow[];
 }
 
-/** A project's avatar on the sidebar rail. */
-export interface ProjectRailItem {
+/** What a project's header in the sidebar shows. */
+export interface ProjectHeader {
   prefix: string;
   name: string;
   initials: string;
@@ -323,6 +323,17 @@ export interface ProjectRailItem {
   /** An agent works or a worktree is being created. */
   running: boolean;
   error: string | null;
+}
+
+/** A project in the sidebar: its header and its rows passing the search. */
+export interface ProjectSection extends ProjectHeader {
+  rows: ProjectListRows;
+  /** Its rows show under the header; a search opens every project. */
+  open: boolean;
+  /** The group of worktrees created outside webmux is unfolded. */
+  showUnmanaged: boolean;
+  /** The archived group is unfolded. */
+  showArchived: boolean;
 }
 
 /** A repo a project header pulls or opens in the IDE: the project's own

@@ -150,7 +150,7 @@ To update, run `webmux update`. It pulls the clone (fast-forward only), runs `bu
 With no projects yet, `webmux serve` prints how to add one, and the dashboard opens on an "Add project" form. Step 4 works three ways:
 
 - **CLI:** `webmux project add <path>` (or `webmux project add .` inside the repo).
-- **Dashboard:** "Add project" on the empty dashboard, or the `+` at the bottom of the project rail.
+- **Dashboard:** "Add project" on the empty dashboard, or at the bottom of the sidebar.
 - **Your agent:** paste this prompt into your coding agent (the dashboard and `webmux serve` show it too, with a copy button in the dashboard):
 
   > Set up webmux for this repo. If the webmux server isn't running, start it with `webmux serve`. Run `webmux project add .`: it writes a default `.webmux.yaml` whose comments document every option. Read those comments and the repo, then tell me what the config lets me set up here, with a concrete suggestion for each. Ask me what I want, wait for my answer, then edit the config accordingly.
@@ -162,7 +162,7 @@ When the repo has no `.webmux.yaml`, adding it writes webmux's default config. E
 You don't run a separate webmux per project. A single `webmux serve` serves **every project you've added, on one dashboard and one port** — each addressed by its own prefix (`/#<prefix>` in the dashboard, `/api/projects/<prefix>/...` in the API). The only per-project requirement is a `.webmux.yaml` in the repo, and `webmux project add` (or "Add project" in the dashboard) is how a repo gets one: it writes the default config when the file is missing, then serves the project.
 
 - The repo you launch `webmux serve` in is served automatically — but only for that session. It isn't written to `~/.webmux/projects.json`, so it isn't remembered across restarts unless you `webmux project add` it.
-- Add a project with "Add project" (the `+`) at the bottom of the project rail, then pick it in the rail to see its worktrees. The `+` next to the project name creates a worktree in it; its actions menu pulls its linked repos, opens it in your IDE, or removes it.
+- Add a project with "Add project" at the bottom of the sidebar, which lists every project's worktrees grouped by project. Click a project's name to collapse it. The `+` next to the name creates a worktree in it; its actions menu pulls its linked repos, opens it in your IDE, or removes it.
 - Or manage them from the CLI:
 
 ```bash
