@@ -333,7 +333,7 @@ describe("Terminal input", () => {
     expect(handler(new KeyboardEvent("keydown", { key: "v", ctrlKey: true }))).toBe(false);
   });
 
-  it("keeps Ctrl+D and Ctrl+K for the shell, and leaves Cmd+K to the app", () => {
+  it("keeps Ctrl+D, Ctrl+K and Ctrl+Up for the shell, and leaves Cmd+K and Ctrl+Shift+Up to the app", () => {
     render(Terminal, {
       props: { project: "myproject", worktreeId: "wt-shell", terminalTheme: getTheme("github-dark").terminal },
     });
@@ -341,7 +341,9 @@ describe("Terminal input", () => {
 
     expect(handler(new KeyboardEvent("keydown", { key: "d", ctrlKey: true }))).toBe(true);
     expect(handler(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))).toBe(true);
+    expect(handler(new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true }))).toBe(true);
     expect(handler(new KeyboardEvent("keydown", { key: "k", metaKey: true }))).toBe(false);
+    expect(handler(new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true, shiftKey: true }))).toBe(false);
   });
 
   it("turns a vertical swipe into a wheel event while the app tracks the mouse", () => {

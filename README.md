@@ -410,6 +410,5 @@ Add `--json` to any command to get one JSON object on stdout; errors are `{"erro
 
 | Shortcut            | Action                     |
 | ------------------- | -------------------------- |
-| `Cmd+Up/Down`       | Navigate between worktrees |
-| `Cmd+Shift+Up/Down` | Navigate between projects  |
+| `Cmd+Shift+Up/Down` | Navigate between worktrees |
 | `Cmd+K`             | Create new worktree        |

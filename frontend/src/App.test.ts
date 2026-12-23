@@ -474,15 +474,11 @@ async function projectHeader(name: string): Promise<HTMLElement> {
   });
 }
 
-/** Make a project current with Cmd+Shift+Up/Down, which reselects its last worktree. */
+/** Make a project current through the hash, which reselects its last worktree. */
 async function chooseProject(name: string): Promise<void> {
   await screen.findByRole("region", { name });
-  const names = sidebarProjectNames();
-  const current = window.location.hash.slice(1).split("/")[0] ?? "";
-  const steps = names.indexOf(name) - names.indexOf(current);
-  for (let i = 0; i < Math.abs(steps); i++) {
-    await fireEvent.keyDown(window, { key: steps > 0 ? "ArrowDown" : "ArrowUp", metaKey: true, shiftKey: true });
-  }
+  window.history.replaceState(null, "", `#${name}`);
+  await fireEvent(window, new HashChangeEvent("hashchange"));
 }
 
 function rowButton(branch: string): HTMLElement {
@@ -1210,48 +1206,34 @@ describe("App create selection", () => {
     expect(docs.querySelector('[data-project-badge="needs-you"]')).toBeNull();
   });
 
-  it("moves through every project's rows with Cmd+Up/Down and between projects with Cmd+Shift+Up/Down", async () => {
-    useThreeProjects();
-    localStorage.setItem(`wt-last-selected-worktree:${PROJECT}`, "wt-feature/web");
-    async function press(key: "ArrowUp" | "ArrowDown", hash: string, modifiers: KeyboardEventInit): Promise<void> {
-      await fireEvent.keyDown(window, { key, ...modifiers });
-      await waitFor(() => expect(window.location.hash).toBe(hash));
-    }
-
-    renderApp();
-    await screen.findByTitle("feature/web");
-
-    await press("ArrowUp", `#${PROJECT}/main`, { metaKey: true });
-    await press("ArrowUp", `#${PROJECT}/main`, { metaKey: true });
-    await press("ArrowDown", `#${PROJECT}/feature/web`, { metaKey: true });
-    await press("ArrowDown", "#images/main", { metaKey: true });
-    await press("ArrowDown", "#images/feature/img", { metaKey: true });
-
-    await press("ArrowDown", "#docs/feature/doc", { metaKey: true, shiftKey: true });
-    await press("ArrowDown", "#docs/feature/doc", { ctrlKey: true, shiftKey: true });
-    await press("ArrowUp", "#images/feature/img", { ctrlKey: true, shiftKey: true });
-    await press("ArrowUp", `#${PROJECT}/feature/web`, { ctrlKey: true, shiftKey: true });
-  });
-
-  it("leaves Cmd+Up/Down, with or without Shift, to text fields, but not to the terminal's", async () => {
+  it("moves through every project's rows with Cmd/Ctrl+Shift+Up/Down, from a text field and the terminal too", async () => {
     useThreeProjects();
     localStorage.setItem(`wt-last-selected-worktree:${PROJECT}`, "wt-feature/web");
 
     renderApp();
     await screen.findByTitle("feature/web");
-
     const search = screen.getByLabelText("Search worktrees");
-    expect(await fireEvent.keyDown(search, { key: "ArrowDown", metaKey: true, shiftKey: true })).toBe(true);
-    expect(await fireEvent.keyDown(search, { key: "ArrowUp", metaKey: true })).toBe(true);
-    expect(window.location.hash).toBe(`#${PROJECT}/feature/web`);
-
     const terminalInput = document.createElement("textarea");
     terminalInput.className = "xterm-helper-textarea";
     document.body.appendChild(terminalInput);
-    expect(await fireEvent.keyDown(terminalInput, { key: "ArrowDown", metaKey: true, shiftKey: true })).toBe(false);
-    await waitFor(() => expect(window.location.hash).toBe("#images/main"));
-    expect(await fireEvent.keyDown(terminalInput, { key: "ArrowUp", metaKey: true })).toBe(false);
-    await waitFor(() => expect(window.location.hash).toBe(`#${PROJECT}/feature/web`));
+    async function press(
+      target: Window | HTMLElement,
+      key: string,
+      hash: string,
+      mod: KeyboardEventInit,
+    ): Promise<void> {
+      expect(await fireEvent.keyDown(target, { key, shiftKey: true, ...mod })).toBe(false);
+      await waitFor(() => expect(window.location.hash).toBe(hash));
+    }
+
+    await press(window, "ArrowUp", `#${PROJECT}/main`, { metaKey: true });
+    await press(window, "ArrowUp", `#${PROJECT}/main`, { metaKey: true });
+    await press(search, "ArrowDown", `#${PROJECT}/feature/web`, { ctrlKey: true });
+    await press(terminalInput, "ArrowDown", "#images/main", { ctrlKey: true });
+    await press(window, "ArrowDown", "#images/feature/img", { metaKey: true });
+
+    expect(await fireEvent.keyDown(window, { key: "ArrowUp", ctrlKey: true })).toBe(true);
+    expect(window.location.hash).toBe("#images/feature/img");
     terminalInput.remove();
   });
 

@@ -56,7 +56,6 @@
     applyTheme,
     loadSavedSidebarWidth,
     saveSidebarWidth,
-    isTextEntryTarget,
     MIN_SIDEBAR_WIDTH,
     MAX_SIDEBAR_WIDTH,
     ARTIFACT_PANEL_WIDTH_STORAGE_KEY,
@@ -757,7 +756,7 @@
     else if (!trimmedWorktreeSearch) toggleProjectCollapsed(prefix);
   }
 
-  /** Make a project current (Cmd+Shift+Up/Down, hash, its header when empty)
+  /** Make a project current (hash, its header when empty)
    *  and reselect its last selected worktree, without remounting anything. */
   function switchToProject(prefix: string): void {
     expandProject(prefix);
@@ -870,15 +869,8 @@
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
 
-    // In a text field these keys move the cursor or select to its start or end.
-    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && isTextEntryTarget(e.target)) return;
-
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey) {
-      e.preventDefault();
-      const prefixes = store.projects.map((entry) => entry.prefix);
-      const next = stepKey(prefixes, activeProject, e.key === "ArrowUp" ? -1 : 1);
-      if (next && next !== activeProject) switchToProject(next);
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      // Text fields included: the chat's message box usually has the focus.
       e.preventDefault();
       const current = selection.selected ? worktreeKey(selection.selected) : null;
       const next = stepKey(navigableKeys, current, e.key === "ArrowUp" ? -1 : 1);
