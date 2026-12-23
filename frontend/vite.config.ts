@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 
 const backendPort = process.env.PORT || "5111";
 const backendUrl = `http://localhost:${backendPort}`;
+// Loopback only: the proxy gives whoever reaches this port full access to the backend.
+const host = "127.0.0.1";
 const port = parseInt(process.env.FRONTEND_PORT || "5112");
 
 // Hub and per-project routes (WebSockets included) all live under `/api`.
@@ -64,13 +66,12 @@ export default defineConfig({
     },
   },
   server: {
-    host: "0.0.0.0",
-    allowedHosts: ["diego-devbox"],
+    host,
     port,
     proxy,
   },
   preview: {
-    host: "0.0.0.0",
+    host,
     port: 4173,
     proxy,
   },
