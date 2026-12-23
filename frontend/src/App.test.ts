@@ -2000,9 +2000,9 @@ describe("App create selection", () => {
     });
 
     it("shows a failed load as an error, and the tickets once a retry works", async () => {
-      vi.mocked(fetchJiraIssues)
-        .mockRejectedValueOnce(new Error("Jira search failed: failed to search work items"))
-        .mockResolvedValue(ready(LOGIN));
+      const failure = new Error("Jira search failed: failed to search work items");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.mocked(fetchJiraIssues).mockRejectedValueOnce(failure).mockResolvedValue(ready(LOGIN));
 
       renderApp();
       const panel = within(await openPanel(/^Jira \(failed\) · webmux\b/));
@@ -2012,6 +2012,8 @@ describe("App create selection", () => {
 
       expect(await panel.findByText("Fix login")).toBeInTheDocument();
       expect(panel.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      expect(warn).toHaveBeenCalledExactlyOnceWith("[jira]", failure);
+      warn.mockRestore();
     });
 
     it("lets the server resolve the ticket, branch and default agent for an untouched Implement", async () => {
