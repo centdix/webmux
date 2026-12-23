@@ -9,6 +9,7 @@ export default mergeConfig(
     },
     test: {
       environment: "happy-dom",
+      silent: "passed-only",
       include: ["src/**/*.test.ts"],
       setupFiles: ["src/test-setup.ts"],
       coverage: {
