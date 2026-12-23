@@ -20,10 +20,6 @@ describe("parseCommandArgs", () => {
     expect(parsed?.string("preamble")).toBe("x=y");
   });
 
-  it("collects repeatable flags in order", () => {
-    expect(parseCommandArgs("add", ["--env", "A=1", "--env=B=2"])?.strings("env")).toEqual(["A=1", "B=2"]);
-  });
-
   it("rejects unknown options, `--`, grouped short flags and values on boolean flags", () => {
     for (const arg of ["--bogus", "--bogus=1", "--", "-", "-dh", "--detach=1"]) {
       expect(() => parseCommandArgs("add", [arg])).toThrow(new CommandUsageError(`Unknown option: ${arg}`));

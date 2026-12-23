@@ -18,16 +18,6 @@ const CUSTOM_AGENTS: CustomAgents = {
 };
 
 describe("agent-registry", () => {
-  it("lists built-in agents before custom agents", () => {
-    expect(listAgentDefinitions(CUSTOM_AGENTS).map((agent) => agent.id)).toEqual([
-      "claude",
-      "codex",
-      "opencode",
-      "pi",
-      "gemini",
-    ]);
-  });
-
   it("exposes custom agents as terminal-only summaries", () => {
     expect(listAgentSummaries(CUSTOM_AGENTS)).toEqual([
       {

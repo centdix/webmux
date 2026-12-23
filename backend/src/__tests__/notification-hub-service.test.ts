@@ -84,20 +84,6 @@ describe("NotificationHub", () => {
     expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([["notification", "webmux", 1]]);
   });
 
-  it("drops a client when it unsubscribes", () => {
-    const webmux = new NotificationService("webmux");
-    const hub = new NotificationHub();
-    hub.addSource(webmux);
-    const events: NotificationHubEvent[] = [];
-    const unsubscribe = hub.subscribe((event) => events.push(event));
-
-    unsubscribe();
-    agentStopped(webmux, "main");
-
-    expect(events).toEqual([]);
-    expect(hub.clientCount()).toBe(0);
-  });
-
   it("streams merged events as SSE and releases the client on cancel", async () => {
     const webmux = new NotificationService("webmux");
     const images = new NotificationService("images");

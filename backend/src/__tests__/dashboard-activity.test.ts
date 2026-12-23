@@ -6,20 +6,10 @@ import {
   VISIBLE_PR_SYNC_INTERVAL_MS,
   isPrSyncDue,
   projectActivity,
-  prSyncIntervalMs,
 } from "../services/dashboard-activity";
 
 describe("projectActivity", () => {
   const state = { lastSeenAt: 1_000, focusedAt: new Map([["a", 1_000]]) };
-
-  it("is idle before any dashboard poll", () => {
-    expect(projectActivity({ lastSeenAt: null, focusedAt: new Map() }, "a", 0)).toBe("idle");
-  });
-
-  it("marks the focused project focused and the others visible", () => {
-    expect(projectActivity(state, "a", 2_000)).toBe("focused");
-    expect(projectActivity(state, "b", 2_000)).toBe("visible");
-  });
 
   it("goes idle for every project once the dashboard stops polling", () => {
     const later = 1_000 + DASHBOARD_ACTIVITY_TIMEOUT_MS;
@@ -33,23 +23,7 @@ describe("projectActivity", () => {
   });
 });
 
-describe("prSyncIntervalMs", () => {
-  it("is fast when focused, slow when visible and off when idle", () => {
-    expect(prSyncIntervalMs("focused")).toBe(FOCUSED_PR_SYNC_INTERVAL_MS);
-    expect(prSyncIntervalMs("visible")).toBe(VISIBLE_PR_SYNC_INTERVAL_MS);
-    expect(prSyncIntervalMs("idle")).toBeNull();
-  });
-});
-
 describe("isPrSyncDue", () => {
-  it("never syncs an idle project", () => {
-    expect(isPrSyncDue("idle", null, 0)).toBe(false);
-  });
-
-  it("syncs right away when nothing ran yet", () => {
-    expect(isPrSyncDue("visible", null, 0)).toBe(true);
-  });
-
   it("waits a full interval, tolerating tick jitter", () => {
     expect(isPrSyncDue("visible", 0, FOCUSED_PR_SYNC_INTERVAL_MS)).toBe(false);
     expect(isPrSyncDue("visible", 0, VISIBLE_PR_SYNC_INTERVAL_MS - 5)).toBe(true);

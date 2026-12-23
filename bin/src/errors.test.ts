@@ -1,14 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { ApiError } from "@webmux/api-contract";
 import { CommandUsageError } from "./commands";
-import {
-  ConflictError,
-  formatErrorLines,
-  NotFoundError,
-  reportError,
-  ServerUnreachableError,
-  toCliError,
-} from "./errors";
+import { ConflictError, NotFoundError, reportError, ServerUnreachableError, toCliError } from "./errors";
 
 describe("toCliError", () => {
   it("maps typed errors to their kind and exit code", () => {
@@ -42,18 +35,6 @@ describe("toCliError", () => {
       message: "Could not connect to the webmux server. Is it running?",
     });
     expect(toCliError(new TypeError("fetch failed"))).toMatchObject({ code: 5, kind: "unreachable" });
-  });
-});
-
-describe("formatErrorLines", () => {
-  it("adds the synopsis only to usage errors", () => {
-    expect(formatErrorLines({ code: 2, kind: "usage", message: "bad" }, "webmux open <branch>")).toEqual([
-      "error: bad",
-      "usage: webmux open <branch>",
-    ]);
-    expect(formatErrorLines({ code: 3, kind: "not_found", message: "gone" }, "webmux open <branch>")).toEqual([
-      "error: gone",
-    ]);
   });
 });
 

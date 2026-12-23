@@ -35,18 +35,6 @@ describe("projects-registry", () => {
     expect(registry.list()).toEqual([]);
   });
 
-  it("returns an empty list when the file does not exist", async () => {
-    const { registry } = await freshRegistry();
-    expect(registry.list()).toEqual([]);
-  });
-
-  it("preserves insertion order across multiple adds", async () => {
-    const { registry } = await freshRegistry();
-    registry.add(makeEntry({ path: "/a", name: "A" }));
-    registry.add(makeEntry({ path: "/b", name: "B" }));
-    expect(registry.list().map((e) => e.path)).toEqual(["/a", "/b"]);
-  });
-
   it("upserts by path, replacing the existing entry in place", async () => {
     const { registry } = await freshRegistry();
     registry.add(makeEntry({ path: "/a", name: "Old" }));

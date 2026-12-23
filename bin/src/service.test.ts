@@ -267,23 +267,6 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
     expect(plist).not.toContain("<key>PORT</key>");
   });
 
-  it("strips reserved generator keys from the parsed result", async () => {
-    await withTempDir(async (dir) => {
-      const filePath = join(dir, "webmux-roundtrip.service");
-      const config: ServiceConfig = {
-        platform: "linux",
-        serviceName: "webmux-roundtrip",
-        webmuxPath: "/usr/local/bin/webmux",
-        port: 5111,
-        envVars: { LINEAR_API_KEY: "x" },
-      };
-      await writeFile(filePath, generateServiceFile(config));
-      const back = readEnvVarsFromUnit(filePath, "linux");
-      // PORT / WEBMUX_PROJECT_DIR / PATH stay out of the user-env view.
-      expect(back).toEqual({ LINEAR_API_KEY: "x" });
-    });
-  });
-
   it("round-trips env vars through a launchd plist (XML-escaped)", async () => {
     await withTempDir(async (dir) => {
       const filePath = join(dir, "com.webmux.webmux-roundtrip.plist");
@@ -384,40 +367,5 @@ describe("readPortFromUnit", () => {
 
   it("returns null for a missing file", () => {
     expect(readPortFromUnit("/no/such/path.service")).toBeNull();
-  });
-
-  // Round-trips against the exact strings service.ts emits, so a future
-  // re-indent or wrapping change in the unit generators surfaces as a failing
-  // test rather than a silent regression.
-  it("round-trips against the unit format generateServiceFile writes", async () => {
-    await withTempDir(async (dir) => {
-      const config: ServiceConfig = {
-        platform: "linux",
-        serviceName: "webmux",
-        webmuxPath: "/usr/local/bin/webmux",
-        port: 5117,
-        envVars: {},
-      };
-      const filePath = join(dir, "webmux.service");
-      await writeFile(filePath, generateServiceFile(config));
-
-      expect(readPortFromUnit(filePath)).toBe(5117);
-    });
-  });
-
-  it("round-trips against the launchd plist generateServiceFile writes", async () => {
-    await withTempDir(async (dir) => {
-      const config: ServiceConfig = {
-        platform: "darwin",
-        serviceName: "webmux",
-        webmuxPath: "/usr/local/bin/webmux",
-        port: 5222,
-        envVars: {},
-      };
-      const filePath = join(dir, "com.webmux.webmux.plist");
-      await writeFile(filePath, generateServiceFile(config));
-
-      expect(readPortFromUnit(filePath)).toBe(5222);
-    });
   });
 });

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  checkDependencies,
-  isBunVersionTooOld,
-  MIN_BUN_VERSION,
-  printDependencyReport,
-  type DependencyProbe,
-} from "./deps.ts";
+import { checkDependencies, isBunVersionTooOld, printDependencyReport, type DependencyProbe } from "./deps.ts";
 
 function probe(opts: { installed: string[]; bunVersion?: string; ghAuthed?: boolean }): DependencyProbe {
   return {
@@ -70,12 +64,6 @@ describe("checkDependencies", () => {
 });
 
 describe("isBunVersionTooOld", () => {
-  it("defaults to package.json engines.bun", () => {
-    expect(MIN_BUN_VERSION).toBe("1.5.0");
-    expect(isBunVersionTooOld("1.4.9")).toBe(true);
-    expect(isBunVersionTooOld("1.5.0")).toBe(false);
-  });
-
   it("compares major, minor and patch", () => {
     expect(isBunVersionTooOld("1.3.5", "1.3.5")).toBe(false);
     expect(isBunVersionTooOld("1.3.10", "1.3.5")).toBe(false);

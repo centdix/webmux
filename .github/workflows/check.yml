@@ -40,8 +40,34 @@ jobs:
       - name: Build distribution
         run: bun run build
 
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - run: bun install --frozen-lockfile
+
       - name: Install tmux
         run: command -v tmux || sudo apt-get install -y tmux
 
-      - name: Tests
+      - name: Backend, CLI and package tests
+        run: bun run test:bun
+
+  test-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - run: bun install --frozen-lockfile
+
+      - name: Frontend tests
         run: bun run test
+        working-directory: frontend

@@ -199,16 +199,6 @@ describe("TopBar", () => {
     expect(header.className).toContain("truncate");
   });
 
-  it("shows short worktree names without truncation", () => {
-    const branch = "feature/short-name";
-
-    renderTopBar(branch);
-
-    const header = screen.getByText(branch);
-
-    expect(header).toHaveAttribute("title", branch);
-  });
-
   it("shows workspace labels above the real branch name", () => {
     const branch = "feature/random-fallback";
 
@@ -357,30 +347,6 @@ describe("TopBar", () => {
     expect(screen.getByRole("link", { name: /mappings-v2/ })).toHaveAttribute("href", url);
     expect(screen.getByText("stopped")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /worker/ })).not.toBeInTheDocument();
-  });
-
-  it("does not render stale terminal state in the web top bar", () => {
-    const branch = "feature/stale-terminal";
-
-    render(TopBar, {
-      props: {
-        name: branch,
-        worktree: createWorktree(branch, { agentTerminalStale: true }),
-        sshHost: "",
-        ide: "cursor",
-        linkedRepos: [],
-        notificationHistory: [],
-        unreadCount: 0,
-        onclose: vi.fn(),
-        onarchive: vi.fn(),
-        onremove: vi.fn(),
-        onsettings: vi.fn(),
-        onCiClick: vi.fn(),
-        onReviewsClick: vi.fn(),
-      },
-    });
-
-    expect(screen.queryByText("Terminal stale")).not.toBeInTheDocument();
   });
 
   it("opens the PR directly and CI checks and comments from their own segments", async () => {

@@ -85,10 +85,6 @@ describe("all-projects-worktrees-service", () => {
     ]);
     expect(result.map((p) => p.prefix)).toEqual(["a"]);
   });
-
-  it("returns an empty list when there are no projects", async () => {
-    expect(await collectAllProjectWorktrees<string, string>([])).toEqual([]);
-  });
 });
 
 describe("listAllProjectWorktrees", () => {

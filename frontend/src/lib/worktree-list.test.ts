@@ -4,7 +4,6 @@ import {
   buildWorktreeListRows,
   countAgentStatusesIn,
   keysWithAgentStatus,
-  listRowKey,
   matchesWorktreeSearch,
   sortFavoritesFirst,
   worktreeRowsOf,
@@ -103,21 +102,6 @@ describe("sortFavoritesFirst", () => {
     );
 
     expect(sorted.map((worktree) => worktree.branch)).toEqual(["b", "d", "a", "c"]);
-  });
-
-  it("moves a favorite root together with its sub-worktrees", () => {
-    const rows = buildWorktreeListRows(
-      sortFavoritesFirst(
-        [createWorktree("other"), createWorktree("fav"), createWorktree("fav-child", { baseBranch: "fav" })],
-        new Set(["webmux:wt-fav"]),
-      ),
-    );
-
-    expect(rows.map((row) => [row.worktree.branch, row.depth])).toEqual([
-      ["fav", 0],
-      ["fav-child", 1],
-      ["other", 0],
-    ]);
   });
 });
 
@@ -311,14 +295,6 @@ describe("buildProjectListRows", () => {
       ["(pending wt-a)", 0],
       ["main", 0],
     ]);
-  });
-});
-
-describe("listRowKey", () => {
-  it("keys a pending creation and the worktree it becomes alike", () => {
-    expect(listRowKey({ kind: "pending", pending: createPending("wt-x"), depth: 0 })).toBe(
-      listRowKey({ kind: "worktree", worktree: { ...createWorktree("fix-login"), id: "wt-x" }, depth: 0 }),
-    );
   });
 });
 

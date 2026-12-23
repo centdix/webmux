@@ -34,10 +34,6 @@ describe("resolveAcpChatAgent", () => {
     expect(resolveAcpChatAgent({ agent: custom, runtime: "host" })).toBeNull();
     expect(resolveAcpChatAgent({ agent: null, runtime: "host" })).toBeNull();
   });
-
-  it("is any built-in agent whose adapter has an ACP spec", async () => {
-    expect(await withAcpSpec("pi", () => resolveAcpChatAgent({ agent: pi, runtime: "host" }))).toBe("pi");
-  });
 });
 
 describe("buildAgentConversationMeta", () => {

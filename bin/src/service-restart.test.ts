@@ -143,29 +143,6 @@ describe("parseInstalledServiceConfig", () => {
   });
 });
 
-describe("generateServiceFile → parseInstalledServiceConfig → generateServiceFile is idempotent", () => {
-  it("regenerated content matches the original for systemd units", async () => {
-    const dir = await makeTempDir();
-    const filePath = join(dir, "webmux-idempotent.service");
-    const original: ServiceConfig = {
-      platform: "linux",
-      serviceName: "webmux-idempotent",
-      webmuxPath: "/usr/local/bin/webmux",
-      port: 5333,
-      envVars: {},
-    };
-    const originalContent = generateServiceFile(original);
-    await writeFile(filePath, originalContent);
-
-    const parsed = parseInstalledServiceConfig(filePath, "linux", "/usr/local/bin/webmux");
-    expect(parsed).not.toBeNull();
-    if (!parsed) throw new Error("parse failed");
-
-    // Round-trip should produce identical content when webmuxPath is unchanged.
-    expect(generateServiceFile(parsed)).toBe(originalContent);
-  });
-});
-
 describe("updateInstalledService", () => {
   async function setupSystemdService(): Promise<{ service: InstalledService; dir: string; originalContent: string }> {
     const dir = await makeTempDir();

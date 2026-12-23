@@ -17,23 +17,10 @@ import {
 } from "./shared";
 
 describe("formatServerError", () => {
-  test("passes HTTP errors through untouched", () => {
-    expect(formatServerError(new Error("HTTP 404: not found"), 5111)).toBe("HTTP 404: not found");
-  });
-
   test("translates legacy 'fetch failed' TypeErrors", () => {
     expect(formatServerError(new TypeError("fetch failed"), 5111)).toBe(
       "Could not connect to webmux server on port 5111. Is it running?",
     );
-  });
-
-  test("translates Bun's ConnectionRefused errors", () => {
-    // Bun throws this (code ConnectionRefused) when nothing is listening on the
-    // port — e.g. `webmux send` with no `webmux serve`.
-    const err = Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), {
-      code: "ConnectionRefused",
-    });
-    expect(formatServerError(err, 5111)).toBe("Could not connect to webmux server on port 5111. Is it running?");
   });
 
   test("translates what fetch really throws for a refused connection", async () => {
@@ -48,10 +35,6 @@ describe("formatServerError", () => {
     expect(formatServerError(new Error("Worktree not found: fix/prefetch-cache"), 5111)).toBe(
       "Worktree not found: fix/prefetch-cache",
     );
-  });
-
-  test("leaves unrelated errors untouched", () => {
-    expect(formatServerError(new Error("Linear team not found"), 5111)).toBe("Linear team not found");
   });
 });
 

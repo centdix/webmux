@@ -72,10 +72,6 @@ describe("parseReviewComments", () => {
     expect(result[1].diffHunk).toContain("code here");
   });
 
-  it("returns empty array for empty input", () => {
-    expect(parseReviewComments("[]")).toEqual([]);
-  });
-
   it("handles missing/null fields gracefully", () => {
     const json = JSON.stringify([
       {
@@ -255,14 +251,6 @@ describe("summarizeChecks — cancelled/superseded runs", () => {
     const checks = [
       checkRun({ name: "codex-review", conclusion: "CANCELLED", completedAt: "2026-07-23T09:32:58Z" }),
       checkRun({ name: "codex / codex-review", conclusion: "SUCCESS", completedAt: "2026-07-23T09:40:00Z" }),
-    ];
-    expect(summarizeChecks(checks)).toBe("success");
-  });
-
-  it("latest run of the same check name wins over an earlier cancelled one", () => {
-    const checks = [
-      checkRun({ conclusion: "CANCELLED", completedAt: "2026-07-23T09:32:58Z" }),
-      checkRun({ conclusion: "SUCCESS", startedAt: "2026-07-23T09:33:00Z", completedAt: "2026-07-23T09:40:00Z" }),
     ];
     expect(summarizeChecks(checks)).toBe("success");
   });

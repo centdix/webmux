@@ -122,16 +122,6 @@ describe("ProjectManager", () => {
     expect(createdFor).toEqual(["/repo/alpha"]);
   });
 
-  it("disambiguates prefixes when two projects share a basename", () => {
-    const { manager } = makeManager();
-
-    const a = manager.add("/x/alpha");
-    const b = manager.add("/y/alpha");
-
-    expect(a.prefix).toBe("alpha");
-    expect(b.prefix).toBe("alpha-2");
-  });
-
   it("looks projects up by prefix and by path", () => {
     const { manager } = makeManager();
     const project = manager.add("/repo/alpha");

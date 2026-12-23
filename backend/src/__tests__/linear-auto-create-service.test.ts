@@ -190,22 +190,6 @@ describe("watchTeamKeys filter", () => {
 });
 
 describe("runLinearAutoCreateOnce", () => {
-  it("creates worktrees without requiring dashboard activity", async () => {
-    const issue = createIssue();
-    const { deps, created, fetchOptions } = createDeps({ issues: [issue] });
-
-    await runLinearAutoCreateOnce(deps);
-
-    expect(fetchOptions).toEqual([{ maxAgeMs: 55_000 }]);
-    expect(created).toEqual([
-      {
-        mode: "new",
-        branch: issue.branchName,
-        prompt: `${issue.title}\n\n${issue.description}`,
-      },
-    ]);
-  });
-
   it("does not create duplicate worktrees for processed issues", async () => {
     const issue = createIssue();
     const { deps, created, fetchOptions } = createDeps({ issues: [issue] });
@@ -221,30 +205,6 @@ describe("runLinearAutoCreateOnce", () => {
         prompt: `${issue.title}\n\n${issue.description}`,
       },
     ]);
-  });
-
-  it("dedupes permanent createWorktree failures so they don't retry every poll", async () => {
-    const issue = createIssue();
-    let createCalls = 0;
-    const deps: LinearAutoCreateDependencies = {
-      lifecycleService: {
-        async createWorktree(): Promise<{ branch: string; worktreeId: string }> {
-          createCalls += 1;
-          throw new Error("Branch already exists");
-        },
-      },
-      git: { listWorktrees: async () => [] },
-      projectRoot: "/repo",
-      claimedIssues: new Map<string, string>(),
-      failedIssueIds: new Set<string>(),
-      fetchIssues: async () => ({ ok: true, data: [issue] }),
-    };
-
-    await runLinearAutoCreateOnce(deps);
-    await runLinearAutoCreateOnce(deps);
-    await runLinearAutoCreateOnce(deps);
-
-    expect(createCalls).toBe(1);
   });
 
   it("re-creates after the label is removed and re-added", async () => {

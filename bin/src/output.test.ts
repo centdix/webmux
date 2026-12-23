@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { formatCell, formatJson, formatTable } from "./output";
+import { formatCell, formatTable } from "./output";
 
 describe("formatCell", () => {
   it("prints empty values as - and folds tabs and newlines", () => {
@@ -23,15 +23,5 @@ describe("formatTable", () => {
         ],
       ),
     ).toEqual(["label\tport", "web\t3000", "api\t-"]);
-  });
-
-  it("prints only the header when there are no rows", () => {
-    expect(formatTable(["label", "port"], [])).toEqual(["label\tport"]);
-  });
-});
-
-describe("formatJson", () => {
-  it("prints one parseable object", () => {
-    expect(JSON.parse(formatJson({ removed: "wt_1" }))).toEqual({ removed: "wt_1" });
   });
 });

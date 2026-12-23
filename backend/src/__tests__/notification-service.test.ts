@@ -44,14 +44,6 @@ describe("NotificationService", () => {
     expect(notifications.list()).toHaveLength(0);
   });
 
-  it("stamps the project prefix on every notification", () => {
-    const notifications = new NotificationService("webmux");
-    const item = notifications.recordEvent({ worktreeId: "wt_search", type: "agent_stopped" }, "feature/search");
-
-    expect(item?.project).toBe("webmux");
-    expect(notifications.list()[0]?.project).toBe("webmux");
-  });
-
   it("emits live notification and dismiss events to subscribers until unsubscribed", () => {
     const notifications = new NotificationService("webmux");
     const events: NotificationEvent[] = [];

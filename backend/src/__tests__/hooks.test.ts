@@ -35,7 +35,7 @@ describe("BunLifecycleHookRunner", () => {
     const fake = join(binDir, "direnv");
     writeFileSync(
       fake,
-      '#!/bin/sh\ncase "$1" in\n  allow) sleep 0.3; touch "$(dirname "$0")/allowed" ;;\n  exec) shift 2; exec "$@" ;;\nesac\n',
+      '#!/bin/sh\ncase "$1" in\n  allow) [ -e "$(dirname "$0")/slow" ] && sleep 0.3; touch "$(dirname "$0")/allowed" ;;\n  exec) shift 2; exec "$@" ;;\nesac\n',
     );
     chmodSync(fake, 0o755);
     writeFileSync(join(dir, ".envrc"), "");
@@ -48,6 +48,7 @@ describe("BunLifecycleHookRunner", () => {
       // A blocking spawnSync runs `direnv allow` to completion before this timer can fire.
       const marker = join(binDir, "allowed");
       rmSync(marker, { force: true });
+      writeFileSync(join(binDir, "slow"), "");
       let allowFinishedBeforeTimer: boolean | undefined;
       setTimeout(() => {
         allowFinishedBeforeTimer = existsSync(marker);

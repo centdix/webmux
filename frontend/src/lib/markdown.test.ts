@@ -6,12 +6,6 @@ import { renderMarkdownBlocks, renderMarkdownBlocksWithLines } from "./markdown"
 const renderMarkdown = (source: string): string => renderMarkdownBlocks(source).join("");
 
 describe("renderMarkdown", () => {
-  it("renders GFM table cells", () => {
-    const html = renderMarkdown("| a | b |\n|---|---|\n| 1 | 2 |\n");
-    expect(html).toContain("<th>a</th>");
-    expect(html).toContain("<td>2</td>");
-  });
-
   it("renders GFM headings and tables", () => {
     const html = renderMarkdown("# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
     expect(html).toContain("<h1>Title</h1>");

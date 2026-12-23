@@ -582,8 +582,7 @@ describe("BunGitGateway async contract", () => {
 
   it("keeps the event loop free for every read and checkout-moving git command", async () => {
     repoRoot = await initRepo("webmux-gitgw-async-all-");
-    run(["git", "config", "protocol.ext.allow", "always"], repoRoot);
-    run(["git", "remote", "add", "origin", "ext::sh -c sleep% 0.3;% exit% 1"], repoRoot);
+    run(["git", "remote", "add", "origin", join(repoRoot, "missing-remote")], repoRoot);
     run(["git", "branch", "feature"], repoRoot);
     run(["git", "branch", "ahead"], repoRoot);
     const subdir = join(repoRoot, "nested");
@@ -638,13 +637,14 @@ describe("BunGitGateway async contract", () => {
     run(["git", "commit", "-m", "ahead"], repoRoot);
     const ahead = read(["git", "rev-parse", "HEAD"], repoRoot);
     run(["git", "checkout", "main"], repoRoot);
-    // The fast-forward holds the queue open for 0.5s inside the post-merge hook.
-    await Bun.write(join(repoRoot, ".git", "hooks", "post-merge"), "#!/bin/sh\nsleep 0.5\n");
+    // The fast-forward holds the queue open inside the post-merge hook, long enough for a reset to interleave.
+    const merging = join(repoRoot, ".git", "merging");
+    await Bun.write(join(repoRoot, ".git", "hooks", "post-merge"), `#!/bin/sh\ntouch "${merging}"\nsleep 0.2\n`);
     run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-merge")], repoRoot);
 
     const gateway = new BunGitGateway();
     const fastForward = gateway.fastForwardMerge(repoRoot, "ahead");
-    await Bun.sleep(200);
+    while (!(await Bun.file(merging).exists())) await Bun.sleep(5);
     const reset = gateway.hardReset(repoRoot, original);
     expect((await fastForward).ok).toBe(true);
     expect((await reset).ok).toBe(true);

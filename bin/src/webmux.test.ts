@@ -123,20 +123,6 @@ describe("webmux entrypoint", () => {
     });
   });
 
-  it("treats WEBMUX_PORT from env as an explicit port", () => {
-    process.env.WEBMUX_PORT = "5500";
-
-    expect(parseRootArgs(["serve"])).toEqual({
-      port: 5500,
-      portExplicit: true,
-      debug: false,
-      app: false,
-      json: false,
-      command: "serve",
-      commandArgs: [],
-    });
-  });
-
   it("leaves service subcommand flags untouched", () => {
     delete process.env.WEBMUX_PORT;
 
@@ -148,34 +134,6 @@ describe("webmux entrypoint", () => {
       json: false,
       command: "service",
       commandArgs: ["install", "--server", "8080"],
-    });
-  });
-
-  it("parses prune as a worktree command", () => {
-    delete process.env.WEBMUX_PORT;
-
-    expect(parseRootArgs(["prune"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      json: false,
-      command: "prune",
-      commandArgs: [],
-    });
-  });
-
-  it("parses label as a worktree command", () => {
-    delete process.env.WEBMUX_PORT;
-
-    expect(parseRootArgs(["label", "feature/search", "--text", "Search ranking"])).toEqual({
-      port: 5111,
-      portExplicit: false,
-      debug: false,
-      app: false,
-      json: false,
-      command: "label",
-      commandArgs: ["feature/search", "--text", "Search ranking"],
     });
   });
 

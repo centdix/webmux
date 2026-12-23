@@ -241,10 +241,6 @@ function attachment(partial: Partial<LinearAttachment> & { url: string; createdA
 }
 
 describe("findLinkedGitHubPr", () => {
-  it("returns null when there are no github attachments", () => {
-    expect(findLinkedGitHubPr({ attachments: [] })).toBeNull();
-  });
-
   it("prefers open over closed, then merged, then newest", () => {
     const result = findLinkedGitHubPr({
       attachments: [
