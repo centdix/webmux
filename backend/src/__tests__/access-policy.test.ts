@@ -1,0 +1,93 @@
+import { describe, expect, it } from "bun:test";
+import { guardRoutes } from "../api-route";
+import { checkAccess, DEFAULT_BIND_HOST, parseAllowedHosts, type AccessHeaders } from "../domain/access-policy";
+
+function allowed(headers: Partial<AccessHeaders>, allowedHosts = ""): boolean {
+  return checkAccess(
+    { host: "localhost:5111", origin: null, forwardedHost: null, ...headers },
+    parseAllowedHosts(allowedHosts),
+  ).ok;
+}
+
+describe("checkAccess", () => {
+  it.each(["localhost:5111", "LOCALHOST", "127.0.0.1:5111", "[::1]:5111", "100.64.0.1:5111", "vps.tail1234.ts.net"])(
+    "accepts a request without an Origin at %s",
+    (host) => {
+      expect(allowed({ host })).toBe(true);
+    },
+  );
+
+  it.each([
+    null,
+    "",
+    "evil.example:5111",
+    "ts.net.evil.example",
+    "evilts.net",
+    "localhost.evil.example",
+    "a@localhost",
+  ])("refuses the host %p", (host) => {
+    expect(allowed({ host })).toBe(false);
+  });
+
+  it("accepts the dashboard's own origin", () => {
+    expect(allowed({ origin: "http://localhost:5111" })).toBe(true);
+    expect(allowed({ host: "vps.tail1234.ts.net", origin: "https://vps.tail1234.ts.net" })).toBe(true);
+    expect(allowed({ host: "vps.tail1234.ts.net:443", origin: "https://vps.tail1234.ts.net" })).toBe(true);
+  });
+
+  it.each(["https://evil.example", "http://localhost:3000", "https://other.tail9999.ts.net", "null", "garbage"])(
+    "refuses the foreign origin %s",
+    (origin) => {
+      expect(allowed({ origin })).toBe(false);
+      expect(allowed({ host: "vps.tail1234.ts.net", origin })).toBe(false);
+    },
+  );
+
+  it("refuses a rebound domain even though its origin matches", () => {
+    expect(allowed({ host: "evil.example:5111", origin: "http://evil.example:5111" })).toBe(false);
+    expect(allowed({ host: "evil.example:5111", forwardedHost: "localhost:5111" })).toBe(false);
+  });
+
+  it("accepts the hosts in WEBMUX_ALLOWED_HOSTS, whatever their port", () => {
+    const hosts = " Webmux.example.com , devbox:5112,";
+    expect(allowed({ host: "webmux.example.com", origin: "https://webmux.example.com" }, hosts)).toBe(true);
+    expect(allowed({ host: "devbox:5111" }, hosts)).toBe(true);
+    expect(allowed({ host: "sub.webmux.example.com" }, hosts)).toBe(false);
+  });
+
+  it("matches the origin against a trusted X-Forwarded-Host when a proxy rewrites Host", () => {
+    const headers = { origin: "https://webmux.example.com", forwardedHost: "webmux.example.com" };
+    expect(allowed(headers, "webmux.example.com")).toBe(true);
+    expect(allowed(headers)).toBe(false);
+  });
+});
+
+describe("guardRoutes", () => {
+  it("guards method handlers and WebSocket upgrades of a live server", async () => {
+    let calls = 0;
+    const handler = (): Response => {
+      calls++;
+      return new Response("ok");
+    };
+    const server = Bun.serve({
+      hostname: DEFAULT_BIND_HOST,
+      port: 0,
+      routes: guardRoutes({ "/api/things": { POST: handler }, "/ws/:id": handler }, new Set()),
+      fetch: () => new Response("Not Found", { status: 404 }),
+      websocket: { message(): void {} },
+    });
+    try {
+      const url = `http://${DEFAULT_BIND_HOST}:${server.port}`;
+      const foreign = { Origin: "https://evil.example" };
+      expect((await fetch(`${url}/api/things`, { method: "POST", headers: foreign })).status).toBe(403);
+      expect((await fetch(`${url}/ws/1`, { headers: foreign })).status).toBe(403);
+      expect(calls).toBe(0);
+
+      expect((await fetch(`${url}/api/things`, { method: "POST" })).status).toBe(200);
+      expect((await fetch(`${url}/ws/1`, { headers: { Origin: url } })).status).toBe(200);
+      expect(calls).toBe(2);
+    } finally {
+      await server.stop(true);
+    }
+  });
+});

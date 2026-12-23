@@ -173,6 +173,24 @@ webmux project rm other           # remove by prefix
 
 Projects added with `webmux project add` are remembered in `~/.webmux/projects.json` and reloaded on the next start. Run webmux as a single service per machine with `webmux service install`.
 
+## Remote access
+
+webmux has no login: anyone who can reach its port gets full access, terminals included. It therefore listens on `127.0.0.1` only. To open the dashboard from another device, put a private tunnel in front of it.
+
+- **Tailscale:** run `tailscale serve --bg 5111` on the machine that runs webmux, then open the `https://<machine>.<tailnet>.ts.net` URL it prints. `.ts.net` names work without further setup. Never use `tailscale funnel`, which is public, and restrict who can reach the machine if you share your tailnet.
+- **SSH:** run `ssh -L 5111:localhost:5111 <machine>`, then open `http://localhost:5111`.
+
+Both cover the dashboard only: [dev server ports](#dev-server-ports-1) need their own `tailscale serve` or `-L` entry.
+
+Two environment variables change the defaults. Set them in `~/.config/webmux/.env`, then run `webmux service restart`:
+
+| Variable               | Purpose                                                                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WEBMUX_ALLOWED_HOSTS` | Comma-separated hostnames the dashboard may be opened at, for a custom domain or a short machine name, such as `webmux.example.com,devbox`. `localhost`, IP addresses and `*.ts.net` always work |
+| `WEBMUX_HOST`          | Address to listen on (default `127.0.0.1`). `0.0.0.0` listens on every interface: only use it behind a firewall                                                                                  |
+
+webmux refuses requests for any other hostname, and requests sent by other websites, with a `403`.
+
 ## Prerequisites
 
 | Tool                      | Purpose                                |
