@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   CreateWorktreeRequestSchema,
   NotificationIdParamsSchema,
-  RunIdParamsSchema,
+  CiLogsParamsSchema,
   WorktreeIdParamsSchema,
 } from "@webmux/api-contract";
 import { z } from "zod";
@@ -17,15 +17,15 @@ describe("parseParams", () => {
 
   it("parses numeric route params through the shared contract schemas", () => {
     const notification = parseParams({ id: "42" }, NotificationIdParamsSchema);
-    const run = parseParams({ runId: "317" }, RunIdParamsSchema);
+    const job = parseParams({ jobId: "317" }, CiLogsParamsSchema);
 
     expect(notification).toEqual({
       ok: true,
       data: { id: 42 },
     });
-    expect(run).toEqual({
+    expect(job).toEqual({
       ok: true,
-      data: { runId: 317 },
+      data: { jobId: 317 },
     });
   });
 

@@ -7,7 +7,7 @@
   import ConfirmDialog from "./lib/ConfirmDialog.svelte";
   import CreateWorktreeDialog from "./lib/CreateWorktreeDialog.svelte";
   import SettingsDialog from "./lib/SettingsDialog.svelte";
-  import CiDetailsDialog from "./lib/CiDetailsDialog.svelte";
+  import CiPanel from "./lib/CiPanel.svelte";
   import CommentReviewDialog from "./lib/CommentReviewDialog.svelte";
   import PaneBar from "./lib/PaneBar.svelte";
   import ToastStack from "./lib/ToastStack.svelte";
@@ -62,6 +62,8 @@
     DEFAULT_ARTIFACT_PANEL_WIDTH,
     DIFF_PANEL_WIDTH_STORAGE_KEY,
     DEFAULT_DIFF_PANEL_WIDTH,
+    CI_PANEL_WIDTH_STORAGE_KEY,
+    DEFAULT_CI_PANEL_WIDTH,
     MIN_SIDE_PANEL_WIDTH,
     MIN_MAIN_CONTENT_WIDTH,
     clampWidth,
@@ -209,17 +211,22 @@
    *  opens only once its project's config has loaded. */
   let createDialogOpen = $derived(showCreateDialog && configs.get(createProject) !== undefined);
   let showSettingsDialog = $state(false);
-  let ciDetailsPr = $state<PrEntry | null>(null);
   let commentReviewPr = $state<PrEntry | null>(null);
   let DiffViewerComponent = $state<Component<DiffViewerProps> | null>(null);
   let ArtifactViewerComponent = $state<Component<ArtifactViewerProps> | null>(null);
   /** It closes when another worktree is selected. */
   let sidePanel = $state.raw<SidePanel | null>(null);
   let shownPanel = $derived(sidePanel && sameWorktree(sidePanel.worktree, selection.selected) ? sidePanel : null);
-  const PANEL_WIDTH_STORAGE_KEYS = { diff: DIFF_PANEL_WIDTH_STORAGE_KEY, artifact: ARTIFACT_PANEL_WIDTH_STORAGE_KEY };
+  const PANEL_WIDTH_STORAGE_KEYS = {
+    diff: DIFF_PANEL_WIDTH_STORAGE_KEY,
+    artifact: ARTIFACT_PANEL_WIDTH_STORAGE_KEY,
+    ci: CI_PANEL_WIDTH_STORAGE_KEY,
+  };
+  const PANEL_LABELS = { diff: "Changes", artifact: "Artifact", ci: "CI checks" };
   let panelWidths = $state({
     diff: loadSavedWidth(DIFF_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_DIFF_PANEL_WIDTH,
     artifact: loadSavedWidth(ARTIFACT_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_ARTIFACT_PANEL_WIDTH,
+    ci: loadSavedWidth(CI_PANEL_WIDTH_STORAGE_KEY) ?? DEFAULT_CI_PANEL_WIDTH,
   });
   let contentRowWidth = $state(0);
   let maxSidePanelWidth = $derived(Math.max(MIN_SIDE_PANEL_WIDTH, contentRowWidth - MIN_MAIN_CONTENT_WIDTH));
@@ -344,6 +351,15 @@
     }
   }
 
+  function isSamePr(a: PrEntry, b: PrEntry): boolean {
+    return a.repo === b.repo && a.number === b.number;
+  }
+
+  function toggleCi(pr: PrEntry): void {
+    if (shownPanel?.view === "ci" && isSamePr(shownPanel.pr, pr)) sidePanel = null;
+    else if (selection.selected) sidePanel = { view: "ci", pr, worktree: refOf(selection.selected) };
+  }
+
   async function openArtifact(artifact: WorktreeArtifact): Promise<void> {
     try {
       ArtifactViewerComponent = await loadArtifactViewer();
@@ -419,6 +435,7 @@
     untrack(() => {
       panelWidths.diff = clampWidth(panelWidths.diff, MIN_SIDE_PANEL_WIDTH, max);
       panelWidths.artifact = clampWidth(panelWidths.artifact, MIN_SIDE_PANEL_WIDTH, max);
+      panelWidths.ci = clampWidth(panelWidths.ci, MIN_SIDE_PANEL_WIDTH, max);
     });
   });
 
@@ -1114,7 +1131,7 @@
       onsettings={() => (showSettingsDialog = true)}
       ondirtyclick={() => void toggleDiff()}
       onartifactselect={(artifact) => void openArtifact(artifact)}
-      onCiClick={(pr) => (ciDetailsPr = pr)}
+      onCiClick={toggleCi}
       onReviewsClick={(pr) => (commentReviewPr = pr)}
       onbellopen={() => notifications.markAllSeen()}
       onnotificationselect={selectNotification}
@@ -1245,7 +1262,7 @@
         <aside
           class="shrink-0 min-h-0 flex flex-col bg-sidebar border-l border-edge p-3"
           style:width="{panelWidths[view]}px"
-          aria-label={view === "diff" ? "Changes" : "Artifact"}
+          aria-label={PANEL_LABELS[view]}
         >
           {@render sidePanelContent(shownPanel)}
         </aside>
@@ -1374,18 +1391,6 @@
   />
 {/if}
 
-{#if ciDetailsPr && selectedWorktree}
-  <CiDetailsDialog
-    project={activeProject}
-    pr={ciDetailsPr}
-    worktreeId={selectedWorktree.id}
-    onclose={() => (ciDetailsPr = null)}
-    onfixsuccess={() => {
-      ciDetailsPr = null;
-    }}
-  />
-{/if}
-
 {#if commentReviewPr && selectedWorktree}
   <CommentReviewDialog
     project={activeProject}
@@ -1418,6 +1423,15 @@
       ideUrl={makeIdeUrl(selectedWorktree.dir, sshHost, config.ide)}
       onclose={() => (sidePanel = null)}
     />
+  {:else if panel.view === "ci"}
+    {#key `${panel.pr.repo}#${panel.pr.number}`}
+      <CiPanel
+        project={panel.worktree.project}
+        pr={selectedWorktree?.prs.find((pr) => isSamePr(pr, panel.pr)) ?? panel.pr}
+        worktreeId={panel.worktree.id}
+        onclose={() => (sidePanel = null)}
+      />
+    {/key}
   {/if}
 {/snippet}
 

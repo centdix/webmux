@@ -119,7 +119,7 @@ describe("createProjectApi", () => {
     });
 
     await api.dismissNotification({ params: { id: 42 } });
-    await api.fetchCiLogs({ params: { runId: 317 } });
+    await api.fetchCiLogs({ params: { jobId: 317 } });
 
     expect(paths).toEqual([
       "https://example.com/api/projects/myproject/notifications/42/dismiss",
@@ -179,7 +179,7 @@ describe("createProjectApi", () => {
       }),
     });
 
-    await expect(api.fetchCiLogs({ params: { runId: 99 } })).rejects.toThrow("Gateway unavailable");
+    await expect(api.fetchCiLogs({ params: { jobId: 99 } })).rejects.toThrow("Gateway unavailable");
   });
 
   it("exposes the HTTP status on the thrown ApiError, declared by the route or not", async () => {

@@ -178,7 +178,8 @@ export interface CiCheck {
   name: string;
   status: "pending" | "success" | "failed" | "skipped";
   url: string | null;
-  runId: number | null;
+  /** The GitHub Actions job behind the check; null for external checks. */
+  jobId: number | null;
 }
 
 export interface PrEntry {

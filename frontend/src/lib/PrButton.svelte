@@ -4,7 +4,7 @@
   import { topBarFrameClass, topBarSegmentClass } from "./TopBarButton.svelte";
   import { ciStatusDotClass, isApprovedPr, isChangesRequestedPr, isDraftPr, prLabel } from "./utils";
 
-  /** One PR as a split button: the number opens it, CI and comments open their dialogs. */
+  /** One PR as a split button: the number opens it, CI opens its panel and comments their dialog. */
   let {
     pr,
     mobile = false,

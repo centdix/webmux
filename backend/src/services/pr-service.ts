@@ -201,10 +201,10 @@ export function summarizeChecks(checks: GhCheckEntry[] | null): PrEntry["ciStatu
   return allPass ? "success" : "failed";
 }
 
-/** Parse a GitHub Actions run ID from a details URL. Returns null when not found. */
-export function parseRunId(detailsUrl: string | null): number | null {
+/** Parse a GitHub Actions job ID from a details URL. Returns null when not found. */
+export function parseJobId(detailsUrl: string | null): number | null {
   if (!detailsUrl) return null;
-  const match = detailsUrl.match(/\/actions\/runs\/(\d+)/);
+  const match = detailsUrl.match(/\/actions\/runs\/\d+\/job\/(\d+)/);
   return match ? parseInt(match[1], 10) : null;
 }
 
@@ -234,7 +234,7 @@ export function mapChecks(checks: GhCheckEntry[] | null): CiCheck[] {
       name,
       status: deriveCheckStatus(c),
       url,
-      runId: parseRunId(url),
+      jobId: parseJobId(url),
     };
   });
 }

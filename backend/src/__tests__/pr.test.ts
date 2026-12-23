@@ -286,6 +286,14 @@ describe("dedupeLatestChecks / mapChecks", () => {
     expect(mapped).toHaveLength(1);
     expect(mapped[0].status).toBe("skipped");
   });
+
+  it("reads the job id of GitHub Actions checks only", () => {
+    const mapped = mapChecks([
+      checkRun({ name: "actions", detailsUrl: "https://github.com/o/r/actions/runs/12/job/34" }),
+      checkRun({ name: "external", detailsUrl: "https://ci.example.com/runs/12" }),
+    ]);
+    expect(mapped.map((check) => check.jobId)).toEqual([34, null]);
+  });
 });
 
 describe("mapWithConcurrency", () => {

@@ -1,20 +1,22 @@
 import { resolve } from "node:path";
 import {
+  CiLogsParamsSchema,
+  CiLogsQuerySchema,
   NotificationIdParamsSchema,
   projectApiPaths,
   PullMainRequestSchema,
-  RunIdParamsSchema,
   ToggleEnabledRequestSchema,
 } from "@webmux/api-contract";
 import { persistLocalGitHubConfig, persistLocalLinearConfig } from "../adapters/config";
 import { hasValidControlToken } from "../adapters/control-token";
 import { paramsRoute, route, type ProjectRoutes } from "../api-route";
-import { parseJsonBody } from "../api-validation";
+import { parseJsonBody, parseQuery } from "../api-validation";
 import { parseRuntimeEvent } from "../domain/events";
 import { errorResponse, jsonResponse } from "../lib/http";
 import { log } from "../lib/log";
 import { resolveWorktreeAcpAgent, runtimeEventPublisher, type ProjectContext } from "../project-context";
 import { forcePullMainBranch, pullMainBranch } from "../services/auto-pull-service";
+import { fetchJobLog } from "../services/ci-logs-service";
 import { readAssignedJiraIssues } from "../services/jira-service";
 import { readAssignedIssues } from "../services/linear-service";
 import type { ProjectBackgroundService } from "../services/project-background-service";
@@ -111,18 +113,15 @@ export function createIntegrationRoutes(
     return jsonResponse(result.data);
   }
 
-  async function apiCiLogs({ runId }: { runId: number }): Promise<Response> {
-    const proc = Bun.spawn(["gh", "run", "view", String(runId), "--log-failed"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const exitCode = await proc.exited;
-    if (exitCode === 0) {
-      const logs = await new Response(proc.stdout).text();
-      return jsonResponse({ logs });
-    }
-    const stderr = (await new Response(proc.stderr).text()).trim();
-    return errorResponse(`Failed to fetch logs: ${stderr || "unknown error"}`, 502);
+  async function apiCiLogs({ jobId }: { jobId: number }, req: Request): Promise<Response> {
+    const query = parseQuery(req, CiLogsQuerySchema);
+    if (!query.ok) return query.response;
+    const { repo } = query.data;
+    const linkedRepo = repo ? config.integrations.github.linkedRepos.find((lr) => lr.alias === repo) : undefined;
+    if (repo && !linkedRepo) return errorResponse(`Unknown linked repo: ${repo}`, 404);
+    const result = await fetchJobLog(jobId, linkedRepo?.repo, projectDir);
+    if (!result.ok) return errorResponse(`Failed to fetch logs: ${result.error}`, 502);
+    return jsonResponse({ logs: result.data });
   }
 
   async function apiDismissNotification({ id }: { id: number }): Promise<Response> {
@@ -168,7 +167,7 @@ export function createIntegrationRoutes(
     },
 
     [projectApiPaths.fetchCiLogs]: {
-      GET: paramsRoute("GET", projectApiPaths.fetchCiLogs, RunIdParamsSchema, apiCiLogs),
+      GET: paramsRoute("GET", projectApiPaths.fetchCiLogs, CiLogsParamsSchema, apiCiLogs),
     },
 
     [projectApiPaths.dismissNotification]: {

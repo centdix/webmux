@@ -3,14 +3,13 @@ import type {
   JiraIssueLink,
   PendingCreationSnapshot,
   PendingWorktreeCreationState,
-  PrEntry,
   ProjectSnapshot,
   WorktreeSnapshot,
 } from "../domain/model";
 import { compareWorktreeOrder, type WorktreeOrderFields } from "../domain/policies";
 import { agentStatusOf } from "../domain/agent-mode";
 import type { RuntimeNotification } from "./notification-service";
-import { ProjectRuntime } from "./project-runtime";
+import { clonePrEntry, ProjectRuntime } from "./project-runtime";
 
 function formatElapsedSince(startedAt: string | null, now: () => Date): string {
   if (!startedAt) return "";
@@ -28,14 +27,6 @@ function formatElapsedSince(startedAt: string | null, now: () => Date): string {
 
   const diffDays = Math.floor(diffHours / 24);
   return `${diffDays}d`;
-}
-
-function clonePrEntry(pr: PrEntry): PrEntry {
-  return {
-    ...pr,
-    ciChecks: pr.ciChecks.map((check) => ({ ...check })),
-    comments: pr.comments.map((comment) => ({ ...comment })),
-  };
 }
 
 /** How a worktree's agent runs, and whether its chat waits for an approval or an answer. */
