@@ -132,6 +132,14 @@ function label(lines: LineRange | null): string {
   return lines.end > lines.start ? `[L${lines.start}-${lines.end}]` : `[L${lines.start}]`;
 }
 
+/** The passage as a Markdown quote. */
+export function quoteLines(quote: string): string {
+  return quote
+    .split("\n")
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
+}
+
 /** The single message a review sends to the agent: the request, then each comment in document
  *  order, as the quoted passage after the lines it is on, then the reviewer's text. */
 export function formatMarkdownReviewPrompt(path: string, instruction: string, comments: ReviewPromptComment[]): string {
@@ -139,12 +147,8 @@ export function formatMarkdownReviewPrompt(path: string, instruction: string, co
   const request = instruction.trim()
     ? `${instruction.trim()}\n\nComments on ${where}:`
     : `Please revise ${where} using these comments:`;
-  const items = comments.map(({ anchor, text, lines }) => {
-    const quote = anchor.quote
-      .split("\n")
-      .map((line, i) => `${i === 0 ? `${label(lines)} ` : ""}>${line ? ` ${line}` : ""}`)
-      .join("\n");
-    return `${quote}\n${text.trim()}`;
-  });
+  const items = comments.map(
+    ({ anchor, text, lines }) => `${label(lines)} ${quoteLines(anchor.quote)}\n${text.trim()}`,
+  );
   return stripTerminalControls([request, ...items].join("\n\n"));
 }
