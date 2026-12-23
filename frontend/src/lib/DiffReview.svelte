@@ -91,7 +91,12 @@
 
   let files = $derived(parse(shownDiff));
   let rendered = $derived(
-    diff2html(files, { outputFormat: "line-by-line", colorScheme: ColorSchemeType.DARK, drawFileList: false }),
+    diff2html(files, {
+      outputFormat: "line-by-line",
+      colorScheme: ColorSchemeType.DARK,
+      drawFileList: false,
+      wrapLines: true,
+    }),
   );
 
   // Effects run once the rendered diff is in the DOM.
@@ -268,14 +273,16 @@
   }
   .diff-container :global(td.d2h-code-linenumber) {
     border-color: var(--color-edge);
-    position: relative;
+    /* Holds the hover "+"; diff2html makes the cells of wrapped lines static. */
+    position: relative !important;
   }
   @media (hover: hover) {
     .can-select :global(tr:hover td.d2h-code-linenumber:not(.d2h-info)::after) {
       content: "+";
       position: absolute;
       z-index: 1;
-      top: 50%;
+      /* Centered on the first line of a wrapped one, over its sign rather than its code. */
+      top: 0.45em;
       right: -20px;
       width: 18px;
       height: 18px;
@@ -305,7 +312,6 @@
     .diff-container :global(.d2h-code-line),
     .diff-container :global(.d2h-code-linenumber) {
       font-size: 10px;
-      padding: 0 4px;
     }
   }
 </style>
