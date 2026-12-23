@@ -10,13 +10,9 @@ vi.mock("./api", () => ({
 vi.mock("./clipboard", () => ({ copyToClipboard: vi.fn() }));
 
 import ArtifactViewer from "./ArtifactViewer.svelte";
-import ArtifactViewerDialog from "./ArtifactViewerDialog.svelte";
 import { copyToClipboard } from "./clipboard";
 import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
 import type { WorktreeArtifact } from "./types";
-
-const originalShowModal = HTMLDialogElement.prototype.showModal;
-const originalClose = HTMLDialogElement.prototype.close;
 
 function artifact(overrides: Partial<WorktreeArtifact> = {}): WorktreeArtifact {
   return {
@@ -52,20 +48,12 @@ describe("ArtifactViewer", () => {
   beforeEach(() => {
     vi.mocked(fetchWorktreeArtifacts).mockReset().mockResolvedValue([]);
     vi.mocked(fetchWorktreeArtifactContent).mockReset();
-    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement): void {
-      this.open = true;
-    });
-    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement): void {
-      this.open = false;
-    });
   });
 
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    HTMLDialogElement.prototype.showModal = originalShowModal;
-    HTMLDialogElement.prototype.close = originalClose;
   });
 
   it("renders sanitized markdown", async () => {
@@ -227,14 +215,5 @@ describe("ArtifactViewer", () => {
     await screen.findByTestId("artifact-markdown");
     await fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onclose).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders inside a modal dialog for mobile", async () => {
-    vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "x", mtimeMs: 100 });
-    render(ArtifactViewerDialog, {
-      props: { project: "p", worktreeId: "wt-1", artifact: artifact(), sshHost: "", ide: "cursor", onclose: vi.fn() },
-    });
-    await screen.findByTestId("artifact-markdown");
-    expect(document.querySelector("dialog")?.open).toBe(true);
   });
 });

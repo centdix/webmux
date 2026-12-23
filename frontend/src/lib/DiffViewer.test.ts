@@ -6,32 +6,23 @@ vi.mock("./api", () => {
   return { projectApi: vi.fn(() => client), sendWorktreePrompt: vi.fn() };
 });
 
-import DiffDialog from "./DiffDialog.svelte";
-import DiffDialogHost from "../test-fixtures/DiffDialogHost.svelte";
+import DiffViewer from "./DiffViewer.svelte";
+import DiffViewerHost from "../test-fixtures/DiffViewerHost.svelte";
 import { projectApi, sendWorktreePrompt } from "./api";
-import { DIFF_REVIEW_ID, saveMarkdownReview } from "./markdown-review-storage";
+import { DIFF_REVIEW_ID, saveMarkdownReview, unsavedDrafts } from "./markdown-review-storage";
 
 const api = projectApi("myproject");
 
-const originalDialogShowModal = HTMLDialogElement.prototype.showModal;
-const originalDialogClose = HTMLDialogElement.prototype.close;
-
-describe("DiffDialog", () => {
+describe("DiffViewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement): void {
-      this.open = true;
-    });
-    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement): void {
-      this.open = false;
-    });
+    unsavedDrafts.clear();
   });
 
   afterEach(() => {
     cleanup();
-    HTMLDialogElement.prototype.showModal = originalDialogShowModal;
-    HTMLDialogElement.prototype.close = originalDialogClose;
+    vi.useRealTimers();
   });
 
   it("shows git status entries and a Cursor link when available", async () => {
@@ -43,7 +34,7 @@ describe("DiffDialog", () => {
       unpushedCommits: [],
     });
 
-    render(DiffDialog, {
+    render(DiffViewer, {
       props: {
         project: "myproject",
         worktreeId: "wt-1",
@@ -74,7 +65,7 @@ describe("DiffDialog", () => {
       unpushedCommits: [],
     });
 
-    render(DiffDialog, {
+    render(DiffViewer, {
       props: {
         project: "myproject",
         worktreeId: "wt-1",
@@ -99,7 +90,7 @@ describe("DiffDialog", () => {
       unpushedCommits: [],
     });
 
-    const { container } = render(DiffDialog, {
+    const { container } = render(DiffViewer, {
       props: {
         project: "myproject",
         worktreeId: "wt-1",
@@ -124,7 +115,7 @@ describe("DiffDialog", () => {
       gitStatus: " M a.ts",
       unpushedCommits: [],
     });
-    const { container } = render(DiffDialog, {
+    const { container } = render(DiffViewer, {
       props: { project: "myproject", worktreeId: "wt-1", branch: "feature/x", onclose: vi.fn() },
     });
 
@@ -171,7 +162,7 @@ describe("DiffDialog", () => {
       unpushedCommits: [],
     });
 
-    render(DiffDialog, {
+    render(DiffViewer, {
       props: { project: "myproject", worktreeId: "wt-1", branch: "feature/done", onclose: vi.fn() },
     });
 
@@ -188,7 +179,7 @@ describe("DiffDialog", () => {
       unpushedCommits: [],
     });
 
-    const { rerender } = render(DiffDialogHost, {
+    const { rerender } = render(DiffViewerHost, {
       props: { worktree: { id: "wt-1", branch: "feature/poll" } },
     });
     await screen.findByRole("button", { name: "Git status (1)" });
@@ -197,5 +188,79 @@ describe("DiffDialog", () => {
 
     expect(api.fetchWorktreeDiff).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Loading diff...")).toBeNull();
+  });
+
+  describe("while open", () => {
+    const diffOf = (line: string): string =>
+      `diff --git a/a.ts b/a.ts\nindex 1111111..2222222 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -0,0 +1 @@\n+${line}\n`;
+    const changesOf = (uncommitted: string): Awaited<ReturnType<typeof api.fetchWorktreeDiff>> => ({
+      branchDiff: null,
+      uncommitted,
+      uncommittedTruncated: false,
+      gitStatus: "",
+      unpushedCommits: [],
+    });
+    const props = { project: "myproject", worktreeId: "wt-1", branch: "feature/x", onclose: vi.fn() };
+
+    async function writeComment(container: HTMLElement, text: string): Promise<void> {
+      const cell = container.querySelector(".d2h-ins.d2h-code-linenumber");
+      if (!cell) throw new Error("no added line");
+      await fireEvent.pointerDown(cell);
+      await fireEvent.pointerUp(cell);
+      await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: text } });
+    }
+
+    it("follows the agent's changes, keeping the comment being written and surviving a failed refresh", async () => {
+      vi.useFakeTimers();
+      vi.mocked(api.fetchWorktreeDiff)
+        .mockResolvedValueOnce(changesOf(diffOf("before")))
+        .mockRejectedValueOnce(new Error("busy"))
+        .mockResolvedValueOnce(changesOf(diffOf("after")))
+        .mockResolvedValue(changesOf(""));
+      const { container } = render(DiffViewer, { props });
+      await vi.advanceTimersByTimeAsync(0);
+      await writeComment(container, "Half typed");
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(screen.getByText("before")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(screen.getByText("after")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(screen.getByText("No changes left")).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Half typed");
+    });
+
+    it("stops refreshing once closed", async () => {
+      vi.useFakeTimers();
+      vi.mocked(api.fetchWorktreeDiff).mockResolvedValue(changesOf(diffOf("x")));
+      const { unmount } = render(DiffViewer, { props });
+      await vi.advanceTimersByTimeAsync(0);
+      unmount();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(api.fetchWorktreeDiff).toHaveBeenCalledTimes(1);
+    });
+
+    it("reopens on the comment being written when it was closed", async () => {
+      vi.mocked(api.fetchWorktreeDiff).mockResolvedValue({
+        ...changesOf(diffOf("pending")),
+        branchDiff: { base: "origin/main", diff: diffOf("committed"), truncated: false },
+      });
+      const first = render(DiffViewer, { props });
+      await fireEvent.click(await screen.findByRole("button", { name: "Current diff" }));
+      const shown = [...first.container.querySelectorAll<HTMLElement>(".diff-container")].at(-1);
+      if (!shown) throw new Error("no diff");
+      await writeComment(shown, "Half typed");
+      first.unmount();
+
+      const second = render(DiffViewer, { props });
+      expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveProperty("value", "Half typed");
+      expect(screen.getByRole("button", { name: "Current diff" })).toHaveClass("active");
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      second.unmount();
+
+      render(DiffViewer, { props });
+      expect(await screen.findByRole("button", { name: "Branch vs origin/main" })).toHaveClass("active");
+      expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    });
   });
 });

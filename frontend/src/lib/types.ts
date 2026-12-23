@@ -91,11 +91,9 @@ export type {
   SetWorktreeArchivedResponse,
   SetWorktreeLabelRequest,
   SetWorktreeLabelResponse,
-  UnpushedCommit,
   WorktreeCreationPhase,
   WorktreeCreationState,
   WorktreeCreateMode,
-  WorktreeBranchDiff,
   WorktreeDiffResponse,
   WorktreeListResponse,
   WorktreeTab,
@@ -123,7 +121,7 @@ export interface AskUserQuestionInput {
   questions: AskUserQuestionItem[];
 }
 
-export interface DiffDialogProps {
+export interface DiffViewerProps {
   project: string;
   worktreeId: string;
   branch: string;
@@ -203,6 +201,11 @@ export interface ArtifactViewerProps {
   ide: IdeKind;
   onclose: () => void;
 }
+
+/** What the panel right of the terminal or chat shows, and for which worktree. */
+export type SidePanel = { worktree: WorktreeRef } & (
+  { view: "diff" } | { view: "artifact"; artifact: WorktreeArtifact }
+);
 
 /** A Linear issue or Jira ticket as the panels and dialogs show it. Both trackers can have an `ENG-123`: only
  *  `provider` tells them apart. */

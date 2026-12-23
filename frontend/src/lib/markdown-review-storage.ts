@@ -1,4 +1,4 @@
-import type { MarkdownAnchor, MarkdownComment, MarkdownReview } from "./types";
+import type { MarkdownAnchor, MarkdownComment, MarkdownReview, ReviewDraft } from "./types";
 
 /** The document a review is about: an artifact, or a worktree's diff. */
 export interface MarkdownReviewTarget {
@@ -16,6 +16,9 @@ const KEY_PREFIX = "wt-markdown-review:v1";
 export function markdownReviewStorageKey(target: MarkdownReviewTarget): string {
   return [KEY_PREFIX, target.project, target.worktreeId, target.documentId].map(encodeURIComponent).join(":");
 }
+
+/** The comments being written when their viewer closed, by storage key: reopening it restores them. */
+export const unsavedDrafts = new Map<string, ReviewDraft>();
 
 export function emptyMarkdownReview(): MarkdownReview {
   return { comments: [], instruction: "" };

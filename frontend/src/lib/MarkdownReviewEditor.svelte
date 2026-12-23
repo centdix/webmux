@@ -6,6 +6,7 @@
     quote,
     initialText = "",
     isNew,
+    ontextchange,
     onsave,
     oncancel,
     ondelete,
@@ -16,6 +17,7 @@
     quote?: string;
     initialText?: string;
     isNew: boolean;
+    ontextchange: (text: string) => void;
     onsave: (text: string) => void;
     oncancel: () => void;
     ondelete?: () => void;
@@ -69,7 +71,9 @@
     class="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent resize-y"
     placeholder="Comment for the agent…"
     aria-label="Comment"
-    bind:value={text}></textarea>
+    bind:value={text}
+    oninput={(event: Event & { currentTarget: HTMLTextAreaElement }) => ontextchange(event.currentTarget.value)}
+  ></textarea>
   <div class="flex items-center gap-2">
     {#if ondelete}
       <Btn small variant="danger-outline" onclick={ondelete}>Delete</Btn>

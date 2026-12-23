@@ -12,6 +12,7 @@ import type {
   LinearIssuesResponse,
   ProjectWorktreeList,
   ToastInput,
+  WorktreeArtifact,
   WorktreeInfo,
 } from "./lib/types";
 
@@ -135,6 +136,7 @@ vi.mock("./lib/api", () => {
     dismissNotification: vi.fn(),
     fetchJiraIssues: vi.fn(),
     fetchWorktreeArtifacts: vi.fn(async () => []),
+    fetchWorktreeArtifactContent: vi.fn(),
     fetchAllProjectWorktrees: vi.fn(async (): Promise<ProjectWorktreeList[]> => [
       {
         prefix: "webmux",
@@ -164,6 +166,8 @@ import {
   fetchAllProjectWorktrees,
   fetchJiraIssues,
   fetchProjects,
+  fetchWorktreeArtifactContent,
+  fetchWorktreeArtifacts,
   projectApi,
   refreshWorktreeAgentTerminal,
   removeProject,
@@ -546,6 +550,62 @@ describe("App create selection", () => {
     await screen.findByTitle("feature/x");
     expect(window.location.hash).toBe(`#${PROJECT}/feature/x`);
     expect(localStorage.getItem(`wt-last-selected-worktree:${PROJECT}`)).toBe("wt-feature/x");
+  });
+
+  describe("side panel", () => {
+    const plan: WorktreeArtifact = {
+      id: "a1",
+      path: "/repo/plan.txt",
+      title: "Plan",
+      kind: "text",
+      url: `http://localhost/?artifact=a1#${PROJECT}/main`,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      exists: true,
+      mtimeMs: 1,
+      size: 1,
+    };
+
+    beforeEach(() => {
+      vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/x")]);
+      vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([plan]);
+      vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "the plan", mtimeMs: 1 });
+    });
+
+    afterEach(() => {
+      vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([]);
+    });
+
+    it("shows the diff or an artifact, one at a time, for the selected worktree", async () => {
+      renderApp();
+      await screen.findByTitle("main");
+      const diffButton = screen.getByTitle("Review the changes of this branch");
+      await fireEvent.click(diffButton);
+      expect(await screen.findByRole("complementary", { name: "Changes" })).toBeInTheDocument();
+      expect(document.querySelector("dialog")).toBeNull();
+      await fireEvent.click(diffButton);
+      expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
+
+      await fireEvent.click(diffButton);
+      await screen.findByRole("complementary", { name: "Changes" });
+      await fireEvent.click(screen.getByTitle("Artifacts"));
+      await fireEvent.click(await screen.findByText("Plan"));
+      expect(await screen.findByRole("complementary", { name: "Artifact" })).toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
+
+      await fireEvent.click(rowButton("feature/x"));
+      await waitFor(() => expect(screen.queryByRole("complementary", { name: "Artifact" })).toBeNull());
+    });
+
+    it("opens in a full-screen dialog on mobile", async () => {
+      vi.mocked(window.matchMedia).mockImplementation(
+        (query) => Object.assign(new EventTarget(), { matches: true, media: query }) as unknown as MediaQueryList,
+      );
+      renderApp();
+      await fireEvent.click(await screen.findByTitle("Review the changes of this branch"));
+      await waitFor(() => expect(document.querySelector("dialog")?.open).toBe(true));
+      await waitFor(() => expect(document.querySelector("dialog")).toHaveTextContent("No changes"));
+    });
   });
 
   it("selects the hash branch over the saved selection at mount", async () => {

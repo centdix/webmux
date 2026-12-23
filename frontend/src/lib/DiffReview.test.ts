@@ -6,6 +6,7 @@ vi.mock("./api", () => ({ sendWorktreePrompt: vi.fn() }));
 
 import DiffReview from "./DiffReview.svelte";
 import { sendWorktreePrompt } from "./api";
+import { unsavedDrafts } from "./markdown-review-storage";
 
 const HEADER = "diff --git a/src/a.ts b/src/a.ts\nindex 1111111..2222222 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n";
 const DIFF = `${HEADER}@@ -1,4 +1,4 @@
@@ -80,6 +81,7 @@ describe("DiffReview", () => {
   beforeEach(() => {
     vi.mocked(sendWorktreePrompt).mockReset().mockResolvedValue({ ok: true, delivery: "typed" });
     localStorage.clear();
+    unsavedDrafts.clear();
     Element.prototype.scrollIntoView = vi.fn();
   });
   afterEach(cleanup);
@@ -218,5 +220,30 @@ describe("DiffReview", () => {
     cleanup();
     renderDiff(`${HEADER}@@ -1 +1,2 @@\n same\n+line\n`.replaceAll("a.ts", "b.ts"));
     expect(screen.getByRole("button", { name: "Send 1 comment to agent" })).toHaveProperty("disabled", true);
+  });
+
+  it("takes a new diff once a drag ends, without scrolling back to the open comment", async () => {
+    const { rerender } = renderDiff();
+    await dragOver("one", "two <b>");
+    await rerender({ diff: DIFF.replace("@@ -1,4 +1,4 @@", "@@ -1,4 +1,5 @@\n+zero") });
+    expect(screen.queryByText("zero")).toBeNull();
+    await fireEvent.pointerUp(window);
+    expect(screen.getByText("zero")).toBeTruthy();
+    expect(screen.getByText("src/a.ts [L2]")).toBeTruthy();
+
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await rerender({ diff: DIFF });
+    expect(screen.getByText("src/a.ts [L1]")).toBeTruthy();
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+
+    await clickLine("four", true);
+    expect(screen.getByText("src/a.ts [L1-4]")).toBeTruthy();
+  });
+
+  it("does not render an unchanged diff again", async () => {
+    const { rerender } = renderDiff();
+    const cell = lineCell("one", ".d2h-code-linenumber");
+    await rerender({ diff: `${DIFF}` });
+    expect(lineCell("one", ".d2h-code-linenumber")).toBe(cell);
   });
 });
