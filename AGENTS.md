@@ -56,6 +56,14 @@ Use Bun for everything; `node`, `npm` and `npx` may not be installed. Run script
 - Frontend tests use Vitest: `cd frontend && bunx vitest run <file>`. Everywhere else: `bun test <file>`
 - Whole backend or CLI suite: always `bash scripts/run-with-isolated-tmux.sh bun test backend/src bin/src`
 
+## Delivering
+
+When you finish a change the user asked for and the checks pass, commit it, push the branch and open a draft PR with the `pr` skill, without asking first. This is a standing request from the user.
+
+- If the branch already has an open PR, push to it. If that PR is merged, start a new branch from `main`.
+- Don't open one for questions, plans or mockups.
+- Never merge or mark a PR ready unless the user asks.
+
 ## Bug fixing
 
 When investigating and fixing a bug, start by reproducing it with a failing test when practical. Write the test against the current broken behavior, confirm it fails, implement the fix, then rerun that test to confirm it passes.
