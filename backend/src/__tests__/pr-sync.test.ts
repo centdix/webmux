@@ -57,7 +57,17 @@ class FakeGh {
     return this.calls.filter((c) => c.args[0] === "api" && c.args[1].includes("/comments"));
   }
 
-  graphqlCalls(): GhCall[] {
+  /** Queries for the open PRs of the worktree branches. */
+  openPrsCalls(): GhCall[] {
+    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("headRefName: ")));
+  }
+
+  /** Queries re-reading the state of PRs by number. */
+  statusCalls(): GhCall[] {
+    return this.graphqlCalls().filter((c) => c.args.some((a) => a.includes("pullRequest(number: ")));
+  }
+
+  private graphqlCalls(): GhCall[] {
     return this.calls.filter((c) => c.args[0] === "api" && c.args[1] === "graphql");
   }
 
@@ -70,7 +80,10 @@ class FakeGh {
     if (this.failing.has(slug)) {
       return { timedOut: false, exitCode: 1, stdout: "", stderr: "HTTP 502: Bad Gateway" };
     }
-    if (args[0] === "pr" && args[1] === "list") return this.prList(args, slug);
+    if (args[0] === "repo" && args[1] === "view") {
+      return { timedOut: false, exitCode: 0, stdout: `{"url":"https://github.com/${slug}"}\n`, stderr: "" };
+    }
+    if (args[0] === "pr" && args[1] === "list") return this.prList(slug);
     if (args[0] === "api" && args[1].includes("/comments")) {
       if (this.restRateLimited.has(slug)) {
         return {
@@ -83,11 +96,14 @@ class FakeGh {
       }
       return this.comments(args, slug);
     }
-    if (args[0] === "api" && args[1] === "graphql") return this.prStatuses(args, slug);
+    if (args[0] === "api" && args[1] === "graphql") {
+      return args.some((a) => a.includes("headRefName: ")) ? this.openPrs(args, slug) : this.prStatuses(args, slug);
+    }
     return { timedOut: false, exitCode: 1, stdout: "", stderr: `unexpected gh call: ${args.join(" ")}` };
   };
 
   private slugOf(args: string[], cwd: string | undefined): string {
+    if (args[0] === "repo" && !args[2].startsWith("--")) return args[2];
     const repoFlag = args.indexOf("--repo");
     if (repoFlag >= 0) return args[repoFlag + 1];
     const commentsPath = args[1]?.match(/^repos\/(.+)\/pulls\/\d+\/comments/);
@@ -102,22 +118,34 @@ class FakeGh {
     return (cwd && this.repoByCwd.get(cwd)) ?? "";
   }
 
-  private prList(args: string[], slug: string): GhRunResult {
-    if (args.includes("all")) {
-      const all = (this.prsBySlug.get(slug) ?? []).map((p) => ({ headRefName: p.branch, state: "OPEN" }));
-      return { timedOut: false, exitCode: 0, stdout: JSON.stringify(all), stderr: "" };
+  private prList(slug: string): GhRunResult {
+    const all = (this.prsBySlug.get(slug) ?? []).map((p) => ({ headRefName: p.branch, state: "OPEN" }));
+    return { timedOut: false, exitCode: 0, stdout: JSON.stringify(all), stderr: "" };
+  }
+
+  private openPrs(args: string[], slug: string): GhRunResult {
+    const query = args.find((a) => a.startsWith("query=")) ?? "";
+    const repository: Record<string, { nodes: unknown[] }> = {};
+    for (const [, alias, branch] of query.matchAll(/(b\d+): pullRequests\(headRefName: "([^"]+)"/g)) {
+      const pr = this.prsBySlug.get(slug)?.find((p) => p.branch === branch);
+      repository[alias] = {
+        nodes: pr
+          ? [
+              {
+                number: pr.number,
+                headRefName: pr.branch,
+                state: "OPEN",
+                isDraft: false,
+                updatedAt: pr.updatedAt,
+                url: `https://github.com/${slug}/pull/${pr.number}`,
+                comments: { nodes: [] },
+                commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+              },
+            ]
+          : [],
+      };
     }
-    const prs = (this.prsBySlug.get(slug) ?? []).map((p) => ({
-      number: p.number,
-      headRefName: p.branch,
-      state: "OPEN",
-      isDraft: false,
-      updatedAt: p.updatedAt,
-      statusCheckRollup: [],
-      url: `https://github.com/${slug}/pull/${p.number}`,
-      comments: [],
-    }));
-    return { timedOut: false, exitCode: 0, stdout: JSON.stringify(prs), stderr: "" };
+    return { timedOut: false, exitCode: 0, stdout: JSON.stringify({ data: { repository } }), stderr: "" };
   }
 
   private prStatuses(args: string[], slug: string): GhRunResult {
@@ -258,8 +286,39 @@ describe("syncPrStatus — review comment caches across projects", () => {
   });
 });
 
-describe("syncPrStatus — failed list calls", () => {
-  it("keeps cached comments when a list call fails", async () => {
+describe("syncPrStatus — open PRs of the worktrees", () => {
+  it("asks each repo for the worktree branches only, resolving where it lives once", async () => {
+    const gh = new FakeGh();
+    const deps = makeDeps(gh);
+    const lib = await makeProject(gh, "lib", [{ number: 3, branch: "feat", updatedAt: "t1" }]);
+    const a = await makeProject(gh, "a", [{ number: 12, branch: "feat", updatedAt: "t1" }], ["no-pr"]);
+
+    await sync(a, deps, [lib]);
+    await sync(a, deps, [lib]);
+
+    expect(gh.calls.filter((c) => c.args[0] === "repo").map((c) => c.args)).toEqual([
+      ["repo", "view", "--json", "url"],
+      ["repo", "view", "org/lib", "--json", "url"],
+    ]);
+    expect(gh.openPrsCalls()).toHaveLength(4);
+    const query = gh.openPrsCalls()[0].args.find((arg) => arg.startsWith("query=")) ?? "";
+    expect([...query.matchAll(/headRefName: "([^"]+)"/g)].map(([, branch]) => branch)).toEqual(["feat", "no-pr"]);
+    expect(await readWorktreePrs(a.gitDirs.get("feat") ?? "")).toMatchObject([
+      { repo: "", number: 12 },
+      { repo: "lib", number: 3 },
+    ]);
+    expect(await readWorktreePrs(a.gitDirs.get("no-pr") ?? "")).toEqual([]);
+  });
+
+  it("calls GitHub for nothing without a worktree", async () => {
+    const gh = new FakeGh();
+    await sync(await makeProject(gh, "a", []), makeDeps(gh));
+    expect(gh.calls).toEqual([]);
+  });
+});
+
+describe("syncPrStatus — failed PR queries", () => {
+  it("keeps cached comments when a PR query fails", async () => {
     const gh = new FakeGh();
     const deps = makeDeps(gh);
     const a = await makeProject(gh, "a", [{ number: 12, branch: "feat", updatedAt: "t1" }]);
@@ -290,7 +349,7 @@ describe("syncPrStatus — stale open PR refresh", () => {
     await sync(a, deps, [lib]);
 
     expect(gh.calls.filter((c) => c.args[0] === "pr" && c.args[1] === "view")).toHaveLength(0);
-    expect(gh.graphqlCalls()).toHaveLength(2);
+    expect(gh.statusCalls()).toHaveLength(2);
     const stored = await Bun.file(join(a.gitDirs.get("w1") ?? "", "webmux", "prs.json")).json();
     expect(stored).toMatchObject([
       { number: 1, state: "merged", isDraft: false },
@@ -300,7 +359,7 @@ describe("syncPrStatus — stale open PR refresh", () => {
 });
 
 describe("syncPrStatus — rate-limit backoff", () => {
-  it("does not fan out per worktree when the list call is rate limited", async () => {
+  it("does not fan out per worktree when the PR query is rate limited", async () => {
     const gh = new FakeGh();
     const deps = makeDeps(gh);
     const branches = ["w1", "w2", "w3"];
@@ -320,7 +379,10 @@ describe("syncPrStatus — rate-limit backoff", () => {
     const clock = { now: 0 };
     const deps = makeDeps(gh, clock);
     const a = await makeProject(gh, "a", [{ number: 12, branch: "feat", updatedAt: "t1" }]);
-    const listCalls = (): number => gh.calls.filter((c) => c.args[0] === "pr").length;
+    const listCalls = (): number => gh.openPrsCalls().length;
+    await sync(a, deps);
+    gh.setUpdatedAt(a.slug, 12, "t2");
+    gh.calls.length = 0;
 
     gh.rateLimited.add(a.slug);
     await sync(a, deps); // rate limited: back off 10s
@@ -404,8 +466,8 @@ describe("syncPrStatus — separate GraphQL and REST backoff", () => {
       await sync(a, deps);
       expect(gh.commentCalls()).toHaveLength(expectedCalls);
       expect(restBackoff()).toBe(expectedFailures);
-      // The GraphQL list still runs and PR state keeps updating.
-      expect(gh.calls.filter((c) => c.args[0] === "pr")).toHaveLength(1);
+      // The GraphQL query still runs and PR state keeps updating.
+      expect(gh.openPrsCalls()).toHaveLength(1);
       expect(await storedUpdatedAt()).toBe(`t${now}`);
     }
     expect(a.state.backoff.has(backoffKey("", "graphql"))).toBe(false);
@@ -431,9 +493,8 @@ describe("syncPrStatus — separate GraphQL and REST backoff", () => {
     gh.calls.length = 0;
     await sync(a, deps, [lib]);
 
-    const listCalls = gh.calls.filter((c) => c.args[0] === "pr");
-    expect(listCalls).toHaveLength(1);
-    expect(listCalls[0].args).not.toContain("--repo");
+    expect(gh.openPrsCalls()).toHaveLength(1);
+    expect(gh.openPrsCalls()[0].args).toContain("name=a");
     expect(a.state.backoff.has(backoffKey("lib", "graphql"))).toBe(true);
     expect(a.state.backoff.has(backoffKey("", "graphql"))).toBe(false);
     const stored = await Bun.file(join(a.gitDirs.get("feat") ?? "", "webmux", "prs.json")).json();
@@ -452,7 +513,7 @@ describe("syncPrStatus — partial GraphQL stale refresh", () => {
 
     await sync(a, deps);
 
-    expect(gh.graphqlCalls()).toHaveLength(1);
+    expect(gh.statusCalls()).toHaveLength(1);
     const stored = await Bun.file(join(a.gitDirs.get("w1") ?? "", "webmux", "prs.json")).json();
     expect(stored).toMatchObject([
       { number: 1, state: "merged", isDraft: false },
@@ -541,7 +602,7 @@ describe("syncPrStatus — gh stacks", () => {
     await sync(a, deps);
     await sync(a, deps);
 
-    expect(gh.graphqlCalls()).toHaveLength(1);
+    expect(gh.statusCalls()).toHaveLength(1);
     const [top] = await readWorktreePrs(a.gitDirs.get("top") ?? "");
     expect(top.stack?.number).toBe(40);
     expect(top.stack?.layers.map((l) => [l.number, l.branch, l.state])).toEqual([
@@ -549,6 +610,36 @@ describe("syncPrStatus — gh stacks", () => {
       [2, "mid", "open"],
       [3, "top", "open"],
     ]);
+  });
+
+  it("shows the state of an open layer that has no worktree", async () => {
+    const gh = new FakeGh();
+    const a = await makeProject(gh, "a", [{ number: 3, branch: "top", updatedAt: "t1" }]);
+    gh.addRepo(
+      a.slug,
+      [
+        { number: 2, branch: "base", updatedAt: "t1" },
+        { number: 3, branch: "top", updatedAt: "t1" },
+      ],
+      a.dir,
+    );
+    const layer = (number: number, branch: string): { branch: string; pr: { number: number; url: string } } => ({
+      branch,
+      pr: { number, url: `https://github.com/${a.slug}/pull/${number}` },
+    });
+    await sync(a, {
+      ...makeDeps(gh),
+      readGhStacks: async () => [
+        { number: 40, branches: [layer(2, "base"), layer(3, "top")] },
+        { number: 41, branches: [layer(8, "unrelated"), layer(9, "unrelated-top")] },
+      ],
+    });
+
+    // The layer came with the open PRs: nothing left to look up, and other stacks were left out.
+    expect(gh.statusCalls()).toHaveLength(0);
+    expect(gh.openPrsCalls()[0].args.join(" ")).not.toContain("unrelated");
+    const [top] = await readWorktreePrs(a.gitDirs.get("top") ?? "");
+    expect(top.stack?.layers.map((l) => l.number)).toEqual([2, 3]);
   });
 
   it("leaves PRs outside any stack without one", async () => {
@@ -559,6 +650,6 @@ describe("syncPrStatus — gh stacks", () => {
 
     const [solo] = await readWorktreePrs(a.gitDirs.get("solo") ?? "");
     expect(solo.stack).toBeUndefined();
-    expect(gh.graphqlCalls()).toHaveLength(0);
+    expect(gh.statusCalls()).toHaveLength(0);
   });
 });
