@@ -9,6 +9,8 @@ import { createInstanceRegistry } from "./adapters/instance-registry";
 import { createProjectsRegistry } from "./adapters/projects-registry";
 import { cleanupStaleSessions } from "./adapters/terminal";
 import { webmuxRuntimeStateDir } from "./adapters/webmux-paths";
+import { guardRoutes, rejectUntrustedRequest } from "./api-route";
+import { parseAllowedHosts, resolveBindHost } from "./domain/access-policy";
 import { assembleServeRoutes } from "./domain/project-routes";
 import { createHubRoutes } from "./hub-routes";
 import { startSerializedInterval } from "./lib/async";
@@ -24,10 +26,19 @@ import { serveUnmatchedRequest } from "./services/static-frontend-service";
 import type { WsData } from "./sockets/protocol";
 
 const PORT = parseInt(Bun.env.PORT || "5111", 10);
+const BIND_HOST = resolveBindHost(Bun.env.WEBMUX_HOST);
+const ALLOWED_HOSTS = parseAllowedHosts(Bun.env.WEBMUX_ALLOWED_HOSTS);
 const STATIC_DIR = Bun.env.WEBMUX_STATIC_DIR || "";
+
+if (!BIND_HOST.ok) {
+  log.error(`[serve] ${BIND_HOST.error}`);
+  process.exit(1);
+}
+const { hostname: HOST, exposed: EXPOSED } = BIND_HOST;
 
 function createFetchHandler(state: ServerState): (req: Request) => Promise<Response> {
   return async (req) =>
+    rejectUntrustedRequest(req, ALLOWED_HOSTS) ??
     serveUnmatchedRequest(req.method, new URL(req.url).pathname, STATIC_DIR, (prefix) => state.apps.has(prefix));
 }
 
@@ -52,13 +63,14 @@ function createWebsocketHandler(state: ServerState, manager: ProjectManager): We
   };
 }
 
-/** Bind the HTTP server to `PORT`. webmux is one server per machine, so a bind
+/** Bind the HTTP server to `HOST:PORT`. webmux is one server per machine, so a bind
  *  conflict almost always means another webmux is already running — fail loudly
  *  rather than silently landing on a different port (which would just create a
  *  duplicate server). */
 function bindServer(fetch: (req: Request) => Promise<Response>): Server<WsData> {
   try {
     return Bun.serve<WsData>({
+      hostname: HOST,
       port: PORT,
       idleTimeout: 255, // seconds; worktree removal can take >10s
       fetch,
@@ -162,7 +174,7 @@ const hubRoutes = createHubRoutes({ state, manager, reloadRoutes });
  *  every project add/remove so the change is served immediately. */
 function reloadRoutes(): void {
   server.reload({
-    routes: assembleServeRoutes(hubRoutes, state.apps.values()),
+    routes: guardRoutes(assembleServeRoutes(hubRoutes, state.apps.values()), ALLOWED_HOSTS),
     fetch: fetchHandler,
     websocket: websocketHandler,
   });
@@ -214,11 +226,13 @@ process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
 
 log.info(`Dev Dashboard API running at http://localhost:${BOUND_PORT}`);
-const nets = networkInterfaces();
-for (const addrs of Object.values(nets)) {
-  for (const a of addrs ?? []) {
-    if (a.family === "IPv4" && !a.internal) {
-      log.info(`  Network: http://${a.address}:${BOUND_PORT}`);
+if (EXPOSED) {
+  log.warn("[serve] listening on every interface: anyone who can reach this port has full access to webmux");
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.family === "IPv4" && !a.internal) {
+        log.info(`  Network: http://${a.address}:${BOUND_PORT}`);
+      }
     }
   }
 }

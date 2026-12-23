@@ -2,6 +2,7 @@ import type { BunRequest, Server } from "bun";
 import type { z } from "zod";
 import { WorktreeIdParamsSchema } from "@webmux/api-contract";
 import { parseParams } from "./api-validation";
+import { checkAccess } from "./domain/access-policy";
 import { errorResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { LifecycleError } from "./services/lifecycle-service";
@@ -39,6 +40,37 @@ export function mergeRoutes(...tables: ProjectRoutes[]): ProjectRoutes {
     }
   }
   return merged;
+}
+
+/** The 403 for a request `checkAccess` refuses, or null when it may proceed. */
+export function rejectUntrustedRequest(req: Request, allowedHosts: ReadonlySet<string>): Response | null {
+  const decision = checkAccess(
+    {
+      host: req.headers.get("host"),
+      origin: req.headers.get("origin"),
+      forwardedHost: req.headers.get("x-forwarded-host"),
+    },
+    allowedHosts,
+  );
+  if (decision.ok) return null;
+  log.warn(`[access] ${req.method} ${new URL(req.url).pathname}: ${decision.error}`);
+  return errorResponse(decision.error, 403);
+}
+
+/** Put `rejectUntrustedRequest` in front of every handler of a route table, WebSocket upgrades included. */
+export function guardRoutes(routes: ProjectRoutes, allowedHosts: ReadonlySet<string>): ProjectRoutes {
+  const guard =
+    (handler: RouteHandler): RouteHandler =>
+    (req, server) =>
+      rejectUntrustedRequest(req, allowedHosts) ?? handler(req, server);
+  return Object.fromEntries(
+    Object.entries(routes).map(([path, entry]) => [
+      path,
+      typeof entry === "function"
+        ? guard(entry)
+        : Object.fromEntries(Object.entries(entry).map(([method, handler]) => [method, guard(handler)])),
+    ]),
+  );
 }
 
 /** Log label for an API route: `METHOD /path` with the given params filled in. */
