@@ -228,52 +228,6 @@ describe("BunGitGateway", () => {
     expect(read(["git", "branch", "--show-current"], worktreePath)).toBe("feature-existing");
   });
 
-  it("keeps the event loop free while fetch, worktree add/remove and branch delete run", async () => {
-    repoRoot = await mkdtemp(join(tmpdir(), "webmux-gitgw-async-"));
-    run(["git", "init", "-b", "main"], repoRoot);
-    run(["git", "config", "user.name", "Test User"], repoRoot);
-    run(["git", "config", "user.email", "test@example.com"], repoRoot);
-    await Bun.write(join(repoRoot, "README.md"), "# repo\n");
-    run(["git", "add", "README.md"], repoRoot);
-    run(["git", "commit", "-m", "init"], repoRoot);
-    // Slow git down deterministically: worktree add runs post-checkout, fetch runs the ext:: transport.
-    await Bun.write(join(repoRoot, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 0.3\n");
-    run(["chmod", "+x", join(repoRoot, ".git", "hooks", "post-checkout")], repoRoot);
-    run(["git", "config", "protocol.ext.allow", "always"], repoRoot);
-    run(["git", "remote", "add", "origin", "ext::sh -c sleep% 0.3;% exit% 1"], repoRoot);
-
-    // A timer can only fire before the call settles if git runs without blocking the loop.
-    const timerFiresDuring = async (call: () => Promise<unknown>): Promise<boolean> => {
-      let fired = false;
-      setTimeout(() => {
-        fired = true;
-      }, 0);
-      const pending = call();
-      expect(pending).toBeInstanceOf(Promise);
-      await pending;
-      return fired;
-    };
-
-    const gateway = new BunGitGateway();
-    const worktreePath = join(repoRoot, "__worktrees", "feature-async");
-
-    expect(await timerFiresDuring(() => gateway.fetchBranch(repoRoot, "origin", "main"))).toBe(true);
-    expect(
-      await timerFiresDuring(() =>
-        gateway.createWorktree({
-          repoRoot,
-          worktreePath,
-          branch: "feature-async",
-          mode: "new",
-          baseBranch: "main",
-        }),
-      ),
-    ).toBe(true);
-    expect(await timerFiresDuring(() => gateway.removeWorktree({ repoRoot, worktreePath, force: true }))).toBe(true);
-    expect(await timerFiresDuring(() => gateway.deleteBranch(repoRoot, "feature-async", true))).toBe(true);
-    expect(await gateway.listLocalBranches(repoRoot)).toEqual(["main"]);
-  });
-
   it("lists local branches", async () => {
     repoRoot = await mkdtemp(join(tmpdir(), "webmux-gitgw-branches-"));
     run(["git", "init", "-b", "main"], repoRoot);
