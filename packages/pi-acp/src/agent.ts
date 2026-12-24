@@ -150,7 +150,8 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         if (!opened) throw new Error("pi did not create a session");
         const { session: created, runtime } = opened;
         await disposeOnFailure(created, () => created.start());
-        if (!runtime.session.model) {
+        // Not `session.model`: without a model to use, pi fills in a placeholder (`unknown/unknown`).
+        if ((await runtime.session.modelRuntime.getAvailable()).length === 0) {
           await created.dispose();
           throw RequestError.authRequired(undefined, "pi has no model it can use.");
         }

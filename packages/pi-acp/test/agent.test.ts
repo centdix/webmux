@@ -252,6 +252,11 @@ describe("config options", () => {
 });
 
 describe("sessions", () => {
+  test("asks for a login instead of opening a session pi has no model for", async () => {
+    const test = await client({ loggedIn: false });
+    await expect(newSession(test)).rejects.toMatchObject({ code: RequestError.authRequired().code });
+  });
+
   test("replays a stored session on load, and lists it", async () => {
     const cwd = tempCwd();
     await Bun.write(join(cwd, "notes.txt"), "a\n");
