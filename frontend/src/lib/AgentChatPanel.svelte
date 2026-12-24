@@ -11,7 +11,7 @@
     buildTimelineRows,
     loosePlace,
     reuseRows,
-    runningToolTitle,
+    runningStepTitle,
     type ItemPlace,
     type TimelineRow,
   } from "./agent-chat-timeline";
@@ -114,13 +114,13 @@
 </script>
 
 {#snippet itemView(item: AgentChatItem, place: ItemPlace = loosePlace)}
-  {#if item.type === "tool_call" && item.subagent}
+  {#if item.type === "subagent"}
     <AgentChatSubagent
       {item}
-      subagent={item.subagent}
-      steps={store.subagentSteps[item.toolCallId]}
-      load={store.subagentLoads.get(item.toolCallId)}
-      onexpand={() => void store.loadSubagent(item.toolCallId)}
+      steps={store.subagentSteps[item.subagentId]}
+      load={store.subagentLoads.get(item.subagentId)}
+      onexpand={() => void store.loadSubagent(item.subagentId)}
+      nested={itemView}
     />
   {:else}
     <AgentChatItemView
@@ -194,7 +194,7 @@
             <AgentChatWorkingRow
               {agentLabel}
               waiting={session?.waiting ?? false}
-              toolTitle={running ? runningToolTitle(chat.items) : null}
+              toolTitle={running ? runningStepTitle(chat.items, liveTurnId) : null}
               startedAt={session?.activeTurnStartedAt ?? null}
             />
           {/if}

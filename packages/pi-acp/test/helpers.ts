@@ -20,7 +20,6 @@ import {
 } from "@agentclientprotocol/sdk";
 import type { FauxProviderHandle } from "@earendil-works/pi-ai";
 import { createPiAcpAgent } from "../src/agent";
-export { chunkText } from "../src/translate";
 export { childBash, childText } from "./fixtures/child-events";
 import type { ScriptedSubagent } from "./fixtures/subagents-extension";
 
@@ -192,6 +191,13 @@ export async function newSession(
 
 export function prompt(test: TestClient, sessionId: string, text: string): Promise<{ stopReason: string }> {
   return test.connection.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+}
+
+/** The text of message chunks, in order. */
+export function chunkText(updates: readonly SessionUpdate[]): string {
+  return updates
+    .map((update) => ("content" in update && update.content && "text" in update.content ? update.content.text : ""))
+    .join("");
 }
 
 /** The scripted subagent the `subagents-extension.ts` fixture started under `name`. */

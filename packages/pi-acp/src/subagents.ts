@@ -1,71 +1,50 @@
 /**
- * The background subagents of a user's extension (`agents.ts`), which tells of them on pi's event bus, shown as
- * claude-agent-acp shows a background `Agent` call: the launch call carries `_meta.webmux.subagent`, the subagent's
- * messages and tool calls carry `_meta.webmux.parentToolCallId`, and its end hands its report back.
+ * The background subagents of a user's extension (`agents.ts`), which tells of them on pi's event bus, each sent as a
+ * session of its own (ACP subagents): the session that launched it announces it and says how it ends, and its messages
+ * and tool calls are updates of its session. Its report is its last message.
  */
-import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { randomUUID } from "node:crypto";
+import { RequestError, type SessionUpdate, type StateUpdate } from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import type { AgentSessionEvent, SubagentChannel } from "./pi-sdk";
 import { AgentStream } from "./stream";
-import { chunkText, isRecord, textContent } from "./translate";
 
 const startSchema = z.object({ toolCallId: z.string(), name: z.string(), model: z.string().optional() });
 const eventSchema = z.object({ toolCallId: z.string(), event: z.object({ type: z.string() }).passthrough() });
 /** `state` is agents.ts's: `done`, or `failed` / `stopped` (a died child is `failed`). */
 const endSchema = z.object({ toolCallId: z.string(), state: z.string(), report: z.string().nullish() });
 
-/** `_meta.webmux.subagent` of a launch call: running in the background until it ends with its report. */
-export interface WebmuxSubagent {
-  agentType: string | null;
-  inBackground: boolean;
-  report: string | null;
-}
-
-function launchUpdate(toolCallId: string, subagent: WebmuxSubagent, title?: string): SessionUpdate {
-  return {
-    sessionUpdate: "tool_call_update",
-    toolCallId,
-    ...(title ? { title } : {}),
-    _meta: { webmux: { subagent } },
-  };
-}
-
-/** A subagent's end: its launch call fails unless it is done, and shows the report, never the launch's own result. */
-function endUpdate(toolCallId: string, agentType: string | null, state: string, report: string | null): SessionUpdate {
-  return {
-    sessionUpdate: "tool_call_update",
-    toolCallId,
-    status: state === "done" ? "completed" : "failed",
-    content: textContent(report ?? ""),
-    _meta: { webmux: { subagent: { agentType, inBackground: false, report } satisfies WebmuxSubagent } },
-  };
-}
-
-/** One of a subagent's updates, marked with the call that launched it. */
-function childUpdate(update: SessionUpdate, parentToolCallId: string): SessionUpdate {
-  const webmux = isRecord(update._meta?.webmux) ? update._meta.webmux : {};
-  return { ...update, _meta: { ...update._meta, webmux: { ...webmux, parentToolCallId } } };
+/** The state a subagent ends in. One that did not end `done` failed for the reason its report gives, unless the user
+ *  stopped it. */
+function endState(state: string, report: string | null): StateUpdate {
+  switch (state) {
+    case "done":
+      return { state: "idle", stopReason: "end_turn" };
+    case "stopped":
+      return { state: "idle", stopReason: "cancelled" };
+    default:
+      return {
+        state: "idle",
+        stopReason: "error",
+        error: { code: RequestError.internalError().code, message: report ?? "The subagent failed" },
+      };
+  }
 }
 
 interface RunningSubagent {
-  agentType: string | null;
+  sessionId: string;
   stream: AgentStream;
-  /** The chunks of the subagent's latest message, held until something follows them: the last one is its report,
-   *  which the end shows, so it is not sent as a step too. */
-  heldText: SessionUpdate[];
 }
 
 export interface SubagentsOptions {
   cwd: string;
-  emit(update: SessionUpdate): void;
-  /** Whether the session's own tool call is still running: a subagent may end before its launch call does. */
-  isToolCallRunning(toolCallId: string): boolean;
+  /** Sends an update of the session `sessionId`: a subagent's, or the one that launched it by default. */
+  emit(update: SessionUpdate, sessionId?: string): void;
 }
 
 export class Subagents {
+  /** By the id of the tool call that launched each. */
   private readonly running = new Map<string, RunningSubagent>();
-  /** The ends of subagents whose launch call has not ended yet, sent once it has. */
-  private readonly endsAfterLaunch = new Map<string, SessionUpdate>();
 
   constructor(private readonly options: SubagentsOptions) {}
 
@@ -97,56 +76,25 @@ export class Subagents {
     }
   }
 
-  /** The session's own tool call `toolCallId` ended: a subagent it launched that ended already reports now. */
-  launchEnded(toolCallId: string): void {
-    const end = this.endsAfterLaunch.get(toolCallId);
-    if (!end) return;
-    this.endsAfterLaunch.delete(toolCallId);
-    this.options.emit(end);
-  }
-
-  private start(toolCallId: string, name: string, agentType: string | null): void {
-    const subagent: RunningSubagent = {
-      agentType,
-      heldText: [],
-      stream: new AgentStream({
-        cwd: this.options.cwd,
-        // The subagent's own ids are only unique within its session.
-        toolCallIdPrefix: `${toolCallId}/`,
-        emit: (update) => this.childUpdate(subagent, childUpdate(update, toolCallId)),
-      }),
-    };
-    this.running.set(toolCallId, subagent);
-    this.options.emit(launchUpdate(toolCallId, { agentType, inBackground: true, report: null }, name));
-  }
-
-  private childUpdate(subagent: RunningSubagent, update: SessionUpdate): void {
-    const isText = update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk";
-    const held = subagent.heldText[0];
-    if (!isText || (held && "messageId" in held && "messageId" in update && held.messageId !== update.messageId)) {
-      this.flushText(subagent);
-    }
-    if (isText) subagent.heldText.push(update);
-    else this.options.emit(update);
-  }
-
-  private flushText(subagent: RunningSubagent, report: string | null = null): void {
-    const text = chunkText(subagent.heldText.filter((update) => update.sessionUpdate === "agent_message_chunk"));
-    const isReport = report !== null && text.trim() === report;
-    for (const update of subagent.heldText) {
-      if (!(isReport && update.sessionUpdate === "agent_message_chunk")) this.options.emit(update);
-    }
-    subagent.heldText = [];
+  private start(toolCallId: string, title: string, model: string | null): void {
+    const { cwd, emit } = this.options;
+    const sessionId = randomUUID();
+    this.running.set(toolCallId, {
+      sessionId,
+      stream: new AgentStream({ cwd, emit: (update) => emit(update, sessionId) }),
+    });
+    emit({ sessionUpdate: "subagent_update", sessionId, title, description: model, state: { state: "running" } });
   }
 
   private end(toolCallId: string, state: string, report: string | null): void {
     const subagent = this.running.get(toolCallId);
     if (!subagent) return;
     this.running.delete(toolCallId);
-    this.flushText(subagent, report);
     subagent.stream.failUnfinishedToolCalls();
-    const end = endUpdate(toolCallId, subagent.agentType, state, report);
-    if (this.options.isToolCallRunning(toolCallId)) this.endsAfterLaunch.set(toolCallId, end);
-    else this.options.emit(end);
+    this.options.emit({
+      sessionUpdate: "subagent_update",
+      sessionId: subagent.sessionId,
+      state: endState(state, report),
+    });
   }
 }

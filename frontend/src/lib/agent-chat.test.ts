@@ -7,7 +7,6 @@ import {
   colourQuestion,
   editPermission,
   editToolCall,
-  subagentToolCall,
   userMessage,
 } from "../test-fixtures/agent-chat";
 import {
@@ -24,93 +23,46 @@ import {
   prependAgentChatHistory,
   splitPermissionOptions,
   subagentPreview,
-  subagentResult,
   webmuxChatCommand,
 } from "./agent-chat";
 
 describe("subagent steps", () => {
-  const PARENT = "agent-1";
+  const SUBAGENT = "sub-1";
 
-  it("keeps subagent items out of the transcript and files them by launching call", () => {
+  it("keeps subagent items out of the transcript and files them by subagent", () => {
     const state = chatSnapshot();
-    const event = { type: "subagent_item", parentToolCallId: PARENT, item: bashToolCall(0, "b1", "ls") } as const;
+    const event = { type: "subagent_item", subagentId: SUBAGENT, item: bashToolCall(0, "b1", "ls") } as const;
     expect(applyAgentChatEvent(state, event)).toBe(state);
     const steps = applySubagentEvent({}, event);
-    expect(steps[PARENT]?.map((item) => item.id)).toEqual(["tool:b1"]);
+    expect(steps[SUBAGENT]?.map((item) => item.id)).toEqual(["tool:b1"]);
     const updated = applySubagentEvent(steps, { ...event, item: { ...bashToolCall(0, "b1", "ls"), status: "failed" } });
-    expect(updated[PARENT]).toMatchObject([{ id: "tool:b1", status: "failed" }]);
+    expect(updated[SUBAGENT]).toMatchObject([{ id: "tool:b1", status: "failed" }]);
   });
 
   it("replaces a subagent's text whole and forgets every step on a snapshot", () => {
     const message = (text: string) =>
-      ({ type: "subagent_item", parentToolCallId: PARENT, item: agentMessage(0, text, "agent_message:m1") }) as const;
+      ({ type: "subagent_item", subagentId: SUBAGENT, item: agentMessage(0, text, "agent_message:m1") }) as const;
     const grown = applySubagentEvent(applySubagentEvent({}, message("Fou")), message("Found"));
-    expect(grown[PARENT]).toMatchObject([{ text: "Found" }]);
+    expect(grown[SUBAGENT]).toMatchObject([{ text: "Found" }]);
     expect(applySubagentEvent(grown, { type: "snapshot", snapshot: chatSnapshot() })).toEqual({});
   });
 
-  it("sets a subagent's new summary on its launch, and ignores one whose launch is not loaded", () => {
-    const launch = subagentToolCall(1);
-    const state = chatSnapshot({ items: [userMessage(0, "go"), launch] });
-    const subagent = { agentType: "Explore", steps: 3, currentStep: "pwd", report: null, inBackground: false };
-    const next = applyAgentChatEvent(state, {
-      type: "subagent_summary",
-      parentToolCallId: launch.toolCallId,
-      subagent,
-    });
-    expect(next?.items[1]).toEqual({ ...launch, subagent });
-    expect(next?.items[0]).toBe(state.items[0]);
-    expect(applyAgentChatEvent(state, { type: "subagent_summary", parentToolCallId: "gone", subagent })).toBe(state);
-  });
-
-  it("merges a fetched page with the streamed steps in seq order, each step at its newest", () => {
-    const page = [
-      bashToolCall(0, "b1", "ls"),
-      { ...bashToolCall(1, "b2", "pwd"), status: "in_progress" as const },
-      agentMessage(2, "Found it", "agent_message:m1"),
-      { ...bashToolCall(3, "b4", "id"), status: "completed" as const },
-    ];
-    const streamed = [
-      { ...bashToolCall(1, "b2", "pwd"), status: "failed" as const },
-      // Streamed before the page was read: older than the page's.
-      agentMessage(2, "Fou", "agent_message:m1"),
-      { ...bashToolCall(3, "b4", "id"), status: "in_progress" as const },
-      bashToolCall(4, "b5", "whoami"),
-    ];
+  it("merges a fetched page with the streamed steps in seq order, the streamed state of a step winning", () => {
+    const page = [bashToolCall(0, "b1", "ls"), { ...bashToolCall(1, "b2", "pwd"), status: "in_progress" as const }];
+    const streamed = [{ ...bashToolCall(1, "b2", "pwd"), status: "failed" as const }, bashToolCall(2, "b3", "whoami")];
     const merged = mergeSubagentPage(streamed, page);
     expect(merged.map((item) => [item.id, item.seq])).toEqual([
       ["tool:b1", 0],
       ["tool:b2", 1],
-      ["agent_message:m1", 2],
-      ["tool:b4", 3],
-      ["tool:b5", 4],
+      ["tool:b3", 2],
     ]);
-    expect(merged).toMatchObject([
-      { status: "completed" },
-      { status: "failed" },
-      { text: "Found it" },
-      { status: "completed" },
-      { status: "completed" },
-    ]);
+    expect(merged[1]).toMatchObject({ status: "failed" });
     expect(mergeSubagentPage(undefined, page)).toEqual(page);
-  });
-
-  it("takes the handed back report, else the call's text result", () => {
-    const call = editToolCall(1, { content: [{ type: "text", text: "From the call" }] });
-    expect(subagentResult(call)).toBe("From the call");
-    expect(
-      subagentResult({
-        ...call,
-        subagent: { agentType: null, steps: 0, currentStep: null, report: "Handed back", inBackground: false },
-      }),
-    ).toBe("Handed back");
-    expect(subagentResult(editToolCall(1))).toBeNull();
   });
 
   it("previews a report by its first line of text", () => {
     expect(subagentPreview("## Summary\n\nAll good")).toBe("Summary");
     expect(subagentPreview("```\nls\n```")).toBe("ls");
-    expect(subagentPreview("<tools-used-before-summary>Bash</tools-used-before-summary>\nAll ran")).toBe("All ran");
     expect(subagentPreview(null)).toBeNull();
     expect(subagentPreview("  \n")).toBeNull();
   });

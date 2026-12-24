@@ -131,13 +131,6 @@ export function bashExitCode(result: unknown, isError: boolean): number {
   return isError ? 1 : 0;
 }
 
-/** The text of message chunks, in order. */
-export function chunkText(updates: readonly SessionUpdate[]): string {
-  return updates
-    .map((update) => ("content" in update && update.content && "text" in update.content ? update.content.text : ""))
-    .join("");
-}
-
 export function textContent(text: string): ToolCallContent[] {
   return text ? [{ type: "content", content: { type: "text", text } }] : [];
 }

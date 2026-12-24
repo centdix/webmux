@@ -28,8 +28,6 @@ function readText(path: string): string | null {
 export interface AgentStreamOptions {
   cwd: string;
   emit(update: SessionUpdate): void;
-  /** Put before each of the agent's tool call ids, so that a subagent's never collide with its parent's. */
-  toolCallIdPrefix?: string;
 }
 
 export class AgentStream {
@@ -54,20 +52,15 @@ export class AgentStream {
         this.handleAssistantEvent(event.assistantMessageEvent);
         break;
       case "tool_execution_start":
-        this.startToolExecution(this.id(event.toolCallId), event.toolName, event.args);
+        this.startToolExecution(event.toolCallId, event.toolName, event.args);
         break;
       case "tool_execution_update":
-        this.updateToolExecution(this.id(event.toolCallId), event.toolName, event.partialResult);
+        this.updateToolExecution(event.toolCallId, event.toolName, event.partialResult);
         break;
       case "tool_execution_end":
-        this.endToolExecution(this.id(event.toolCallId), event.toolName, event.result, event.isError);
+        this.endToolExecution(event.toolCallId, event.toolName, event.result, event.isError);
         break;
     }
-  }
-
-  /** Whether the agent's tool call `toolCallId` was reported and has not finished. */
-  isToolCallRunning(toolCallId: string): boolean {
-    return this.toolCalls.has(this.id(toolCallId));
   }
 
   /** A call whose arguments never finished streaming (an aborted or failed reply) never runs, so pi never ends it. */
@@ -79,10 +72,6 @@ export class AgentStream {
     this.bashOutput.clear();
     this.fileSnapshots.clear();
     this.toolArgs.clear();
-  }
-
-  private id(toolCallId: string): string {
-    return (this.options.toolCallIdPrefix ?? "") + toolCallId;
   }
 
   private handleAssistantEvent(event: AssistantMessageEvent): void {
@@ -104,12 +93,11 @@ export class AgentStream {
         break;
       case "toolcall_start": {
         const block = event.partial.content[event.contentIndex];
-        if (block?.type === "toolCall" && block.id)
-          this.reportToolCall(this.id(block.id), block.name, undefined, "pending");
+        if (block?.type === "toolCall" && block.id) this.reportToolCall(block.id, block.name, undefined, "pending");
         break;
       }
       case "toolcall_end":
-        this.reportToolCall(this.id(event.toolCall.id), event.toolCall.name, event.toolCall.arguments, "pending");
+        this.reportToolCall(event.toolCall.id, event.toolCall.name, event.toolCall.arguments, "pending");
         break;
     }
   }

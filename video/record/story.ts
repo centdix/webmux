@@ -350,7 +350,6 @@ const call = (
   locations: [],
   rawInput: null,
   rawOutput: null,
-  subagent: null,
 });
 
 export const chatItems: AgentChatItem[] = [

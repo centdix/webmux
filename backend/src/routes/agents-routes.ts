@@ -45,11 +45,11 @@ export function createAgentsRoutes(ctx: ProjectContext): ProjectRoutes {
         "GET",
         projectApiPaths.fetchAgentChatSubagent,
         AgentChatSubagentParamsSchema,
-        ({ id, toolCallId }, req) =>
+        ({ id, subagentId }, req) =>
           withAcpWorktree(id, async (worktreeId) => {
             const query = parseQuery(req, AgentChatSubagentQuerySchema);
             if (!query.ok) return query.response;
-            return resultResponse(acpSessions.subagent(worktreeId, toolCallId, query.data.limit));
+            return resultResponse(acpSessions.subagent(worktreeId, subagentId, query.data.limit));
           }),
       ),
     },

@@ -126,7 +126,7 @@ export const projectApiPaths = {
   fetchProject: "/project",
   attachAgentChat: "/agents/worktrees/:id/chat/attach",
   fetchAgentChatHistory: "/agents/worktrees/:id/chat/history",
-  fetchAgentChatSubagent: "/agents/worktrees/:id/chat/subagents/:toolCallId",
+  fetchAgentChatSubagent: "/agents/worktrees/:id/chat/subagents/:subagentId",
   sendAgentChatMessage: "/agents/worktrees/:id/chat/messages",
   cancelAgentChatTurn: "/agents/worktrees/:id/chat/cancel",
   agentChatQueuedMessage: "/agents/worktrees/:id/chat/queue/:queuedId",

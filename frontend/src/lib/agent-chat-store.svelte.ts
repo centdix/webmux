@@ -49,7 +49,7 @@ export class AgentChatStore {
   readonly answering = new SvelteSet<string>();
   /** The steps of the subagents opened in this epoch, or whose steps the stream brought since. */
   subagentSteps = $state.raw<SubagentSteps>({});
-  /** Where the fetch of each subagent's steps stands this epoch, by launching tool call id. */
+  /** Where the fetch of each subagent's steps stands this epoch, by its id. */
   readonly subagentLoads = new SvelteMap<string, SubagentLoad>();
 
   /** Queued message ids whose send-now is in flight: a second click must not send it twice. */
@@ -128,29 +128,29 @@ export class AgentChatStore {
     }
   }
 
-  /** Fetch the steps of the subagent `toolCallId` launched, once per epoch (the stream keeps them current),
+  /** Fetch a subagent's steps, once per epoch (the stream keeps them current),
    *  or again after a failed fetch. */
-  async loadSubagent(toolCallId: string): Promise<void> {
+  async loadSubagent(subagentId: string): Promise<void> {
     const epoch = this.chat?.epoch;
-    const load = this.subagentLoads.get(toolCallId);
+    const load = this.subagentLoads.get(subagentId);
     if (!epoch || (load !== undefined && load !== "failed")) return;
-    this.subagentLoads.set(toolCallId, "loading");
+    this.subagentLoads.set(subagentId, "loading");
     try {
-      const page = await fetchAgentChatSubagent(this.project, this.worktreeId, toolCallId);
+      const page = await fetchAgentChatSubagent(this.project, this.worktreeId, subagentId);
       // A snapshot came meanwhile and started the epoch's loads over.
       if (this.chat?.epoch !== epoch) return;
       // The server is ahead: its snapshot is on the way.
       if (page.epoch !== epoch) {
-        this.subagentLoads.delete(toolCallId);
+        this.subagentLoads.delete(subagentId);
         return;
       }
       this.subagentSteps = {
         ...this.subagentSteps,
-        [toolCallId]: mergeSubagentPage(this.subagentSteps[toolCallId], page.items),
+        [subagentId]: mergeSubagentPage(this.subagentSteps[subagentId], page.items),
       };
-      this.subagentLoads.set(toolCallId, page.hasMore ? "truncated" : "loaded");
+      this.subagentLoads.set(subagentId, page.hasMore ? "truncated" : "loaded");
     } catch {
-      if (this.chat?.epoch === epoch) this.subagentLoads.set(toolCallId, "failed");
+      if (this.chat?.epoch === epoch) this.subagentLoads.set(subagentId, "failed");
     }
   }
 

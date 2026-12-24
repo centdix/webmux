@@ -84,13 +84,9 @@ export class PiAcpSession {
     private readonly canElicit: boolean,
   ) {
     this.session = runtime.session;
-    const emit = (update: SessionUpdate): void => this.emit(update);
+    const emit = (update: SessionUpdate, sessionId?: string): void => this.emit(update, sessionId);
     this.stream = new AgentStream({ cwd, emit });
-    this.subagents = new Subagents({
-      cwd,
-      emit,
-      isToolCallRunning: (toolCallId) => this.stream.isToolCallRunning(toolCallId),
-    });
+    this.subagents = new Subagents({ cwd, emit });
     this.unsubscribe = this.session.subscribe((event) => this.handle(event));
   }
 
@@ -267,11 +263,12 @@ export class PiAcpSession {
     this.emit(noticeUpdate(text, { severity }, randomUUID()));
   }
 
-  private emit(update: SessionUpdate): void {
-    this.notify("session/update", { update });
+  /** Sends an update of this session, or of the subagent whose session is `sessionId`. */
+  private emit(update: SessionUpdate, sessionId: string = this.id): void {
+    this.notify("session/update", { sessionId, update });
   }
 
-  /** Sends the client a notification about this session, after those before it. */
+  /** Sends the client a notification, about this session unless `params` names another, after those before it. */
   private notify(method: string, params: Record<string, unknown>): void {
     this.sent = this.sent
       .then(() => this.client.notify(method, { sessionId: this.id, ...params }))
@@ -300,7 +297,6 @@ export class PiAcpSession {
       }
       default:
         this.stream.handle(event);
-        if (event.type === "tool_execution_end") this.subagents.launchEnded(event.toolCallId);
         this.eventNotice(event);
     }
   }

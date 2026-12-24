@@ -1,7 +1,7 @@
 import type { AgentChatItem, AgentChatToolKind } from "./types";
 
 /** A step of the agent's work: folded away once its turn is over. */
-export type WorkItem = Extract<AgentChatItem, { type: "tool_call" | "thought" }>;
+export type WorkItem = Extract<AgentChatItem, { type: "tool_call" | "subagent" | "thought" }>;
 
 /** Where an item sits among its neighbours, work aside. */
 export interface ItemPlace {
@@ -23,16 +23,12 @@ export type TimelineRow =
   | { kind: "fold"; key: string; seq: number; steps: number };
 
 function isWork(item: AgentChatItem): item is WorkItem {
-  return item.type === "tool_call" || item.type === "thought";
-}
-
-/** A subagent still working after its turn ended (launched in the background): it stays in sight until it reports. */
-function isBackgroundSubagent(item: WorkItem): boolean {
-  return item.type === "tool_call" && item.subagent?.inBackground === true;
+  return isStep(item) || item.type === "thought";
 }
 
 /** Groups consecutive work items, and folds each group in place unless its turn is `liveTurnId` (the running one).
- *  A background subagent is never folded: it stands unfolded between the folds of its turn's other work. */
+ *  A subagent still working after its turn ended is not folded: it stands between the folds of its turn's other work
+ *  until it reports. */
 export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | null): TimelineRow[] {
   const messages = items.filter((item) => !isWork(item));
   const rows: TimelineRow[] = [];
@@ -57,8 +53,7 @@ export function buildTimelineRows(items: AgentChatItem[], liveTurnId: string | n
       rows.push({ kind: "item", key: item.id, seq: item.seq, item, place });
       continue;
     }
-    const foldTurn =
-      item.turnId !== null && item.turnId !== liveTurnId && !isBackgroundSubagent(item) ? item.turnId : null;
+    const foldTurn = item.turnId === liveTurnId || (item.type === "subagent" && isLive(item)) ? null : item.turnId;
     // A fold is keyed by its group's last item: loading older history only grows a finished group at its front,
     // so a fold the user opened stays open.
     const foldKey = `fold:${foldTurn}:${item.id}`;
@@ -138,14 +133,20 @@ export function toolIcon(kind: AgentChatToolKind): ToolIconName {
   return toolIcons[kind];
 }
 
-export function isLiveTool(item: AgentChatItem): boolean {
-  return item.type === "tool_call" && (item.status === "pending" || item.status === "in_progress");
+type Step = Extract<AgentChatItem, { type: "tool_call" | "subagent" }>;
+
+export function isStep(item: AgentChatItem): item is Step {
+  return item.type === "tool_call" || item.type === "subagent";
 }
 
-/** The title of the tool call the agent is running right now, if any: the last one still in flight. */
-export function runningToolTitle(items: AgentChatItem[]): string | null {
-  const tool = items.findLast(isLiveTool);
-  return tool?.type === "tool_call" ? tool.title : null;
+/** A tool call or a subagent still running. */
+export function isLive(item: AgentChatItem): item is Step {
+  return isStep(item) && (item.status === "pending" || item.status === "in_progress");
+}
+
+/** The title of what the agent is running right now in the turn `turnId`, if any: its last step still in flight. */
+export function runningStepTitle(items: AgentChatItem[], turnId: string | null): string | null {
+  return items.filter(isLive).findLast((step) => step.turnId === turnId)?.title ?? null;
 }
 
 /** `0:42`, `12:05`, `1:02:03`. */

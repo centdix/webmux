@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { RequestError } from "@agentclientprotocol/sdk";
-import type { AgentChatEvent, AgentChatItem, AgentChatSubagent } from "@webmux/api-contract";
+import { RequestError, type SessionUpdate, type StateUpdate } from "@agentclientprotocol/sdk";
+import type { AgentChatEvent, AgentChatItem } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 import type { AcpConfigChoice } from "../domain/model";
 import {
@@ -15,6 +15,12 @@ import { MAX_QUEUED_MESSAGES } from "../services/acp-message-queue";
 import { FakeAcpAgent, type FakePromptContext } from "./fake-acp-agent";
 
 const WORKTREE = "wt-1";
+const SUBAGENT = "sub-1";
+
+/** What announces a subagent, then says how it goes. */
+function subagentUpdate(state: StateUpdate, title?: string): SessionUpdate {
+  return { sessionUpdate: "subagent_update", sessionId: SUBAGENT, title, state };
+}
 
 function makeTarget(overrides: Partial<AcpWorktreeTarget> = {}): AcpWorktreeTarget {
   return {
@@ -357,39 +363,34 @@ describe("AcpSessionService", () => {
 
   it("streams a subagent's steps apart from the transcript, keeps its permission pending in view, and reports its PR", async () => {
     const { service, agent, runtimeEvents, events } = setup();
-    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
     agent.onPrompt = async (context) => {
-      await context.update({
-        sessionUpdate: "tool_call",
-        toolCallId: "agent-1",
-        title: "Open the PR",
-        kind: "think",
-        status: "in_progress",
-        rawInput: { description: "Open the PR", subagent_type: "general-purpose" },
-        _meta: { claudeCode: { toolName: "Agent" } },
-      });
-      await context.update({
-        sessionUpdate: "tool_call",
-        toolCallId: "c1",
-        title: "gh pr create --fill",
-        kind: "execute",
-        status: "pending",
-        rawInput: { command: "gh pr create --fill" },
-        ...sub,
-      });
+      await context.update(subagentUpdate({ state: "running" }, "Open the PR"));
+      await context.update(
+        {
+          sessionUpdate: "tool_call",
+          toolCallId: "c1",
+          title: "gh pr create --fill",
+          kind: "execute",
+          status: "pending",
+          rawInput: { command: "gh pr create --fill" },
+        },
+        SUBAGENT,
+      );
       await context.client.request("session/request_permission", {
-        sessionId: context.sessionId,
+        sessionId: SUBAGENT,
         toolCall: { toolCallId: "c1", title: "gh pr create --fill", kind: "execute" },
         options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
       });
-      await context.update({
-        sessionUpdate: "tool_call_update",
-        toolCallId: "c1",
-        status: "completed",
-        content: [{ type: "content", content: { type: "text", text: "https://github.com/o/r/pull/8" } }],
-        ...sub,
-      });
-      await context.update({ sessionUpdate: "tool_call_update", toolCallId: "agent-1", status: "completed" });
+      await context.update(
+        {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "c1",
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: "https://github.com/o/r/pull/8" } }],
+        },
+        SUBAGENT,
+      );
+      await context.update(subagentUpdate({ state: "idle", stopReason: "end_turn" }));
       return "end_turn";
     };
     await service.send(WORKTREE, "open a PR with a subagent");
@@ -397,11 +398,11 @@ describe("AcpSessionService", () => {
     const waiting = service.snapshot(WORKTREE);
     expect(waiting?.items.map((item) => item.id)).toEqual([
       expect.stringMatching(/^user:/),
-      "tool:agent-1",
+      `subagent:${SUBAGENT}`,
       expect.any(String),
     ]);
     expect(waiting?.pending).toMatchObject([{ type: "permission_request", toolCallId: "c1", status: "pending" }]);
-    expect(waiting?.items[1]).toMatchObject({ subagent: { steps: 1, currentStep: "gh pr create --fill" } });
+    expect(waiting?.items[1]).toMatchObject({ steps: 1, currentStep: "gh pr create --fill" });
 
     const requestId = waiting?.pending[0]?.id ?? "";
     expect(service.answerPermission(WORKTREE, requestId, "allow").ok).toBe(true);
@@ -409,10 +410,10 @@ describe("AcpSessionService", () => {
 
     expect(events.some((event) => event.type === "item" && event.item.id === "tool:c1")).toBe(false);
     expect(events.filter((event) => event.type === "subagent_item").at(-1)).toMatchObject({
-      parentToolCallId: "agent-1",
+      subagentId: SUBAGENT,
       item: { id: "tool:c1", status: "completed" },
     });
-    expect(service.subagent(WORKTREE, "agent-1")).toMatchObject({
+    expect(service.subagent(WORKTREE, SUBAGENT)).toMatchObject({
       ok: true,
       data: { epoch: expect.any(String), items: [{ id: "tool:c1" }], hasMore: false },
     });
@@ -429,34 +430,20 @@ describe("AcpSessionService", () => {
 
   it("sends a subagent's text whole and coalesced, before its next step and at the turn's end", async () => {
     const { service, agent, events } = setup();
-    const sub = { _meta: { claudeCode: { parentToolUseId: "agent-1" } } };
     agent.onPrompt = async (context) => {
       const say = (text: string): Promise<void> =>
-        context.update({
-          sessionUpdate: "agent_message_chunk",
-          content: { type: "text", text },
-          messageId: "m1",
-          ...sub,
-        });
-      await context.update({
-        sessionUpdate: "tool_call",
-        toolCallId: "agent-1",
-        title: "Look",
-        kind: "think",
-        status: "in_progress",
-        _meta: { claudeCode: { toolName: "Agent" } },
-      });
+        context.update(
+          { sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId: "m1" },
+          SUBAGENT,
+        );
+      await context.update(subagentUpdate({ state: "running" }, "Look"));
       await say("a");
       await say("b");
       await say("c");
-      await context.update({
-        sessionUpdate: "tool_call",
-        toolCallId: "c1",
-        title: "ls",
-        kind: "execute",
-        status: "in_progress",
-        ...sub,
-      });
+      await context.update(
+        { sessionUpdate: "tool_call", toolCallId: "c1", title: "ls", kind: "execute", status: "in_progress" },
+        SUBAGENT,
+      );
       await say("d");
       await say("e");
       return "end_turn";
@@ -466,22 +453,20 @@ describe("AcpSessionService", () => {
     const subagentEvents = events.flatMap((event) =>
       event.type === "subagent_item"
         ? [event.item.type === "agent_message" ? `text:${event.item.text}` : event.item.id]
-        : event.type === "subagent_summary"
-          ? [`summary:${event.subagent.steps}`]
-          : [],
+        : [],
     );
-    expect(subagentEvents).toEqual(["text:abc", "tool:c1", "summary:1", "text:abcde"]);
+    expect(subagentEvents).toEqual(["text:abc", "tool:c1", "text:abcde"]);
   });
 
   it("flushes a subagent's held text after the throttle window", async () => {
     const { service, agent, events } = setup();
     let release: () => void = () => {};
     agent.onPrompt = async (context) => {
-      await context.update({
-        sessionUpdate: "agent_thought_chunk",
-        content: { type: "text", text: "thinking" },
-        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
-      });
+      await context.update(subagentUpdate({ state: "running" }, "Look"));
+      await context.update(
+        { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } },
+        SUBAGENT,
+      );
       await new Promise<void>((resolve) => (release = resolve));
       return "end_turn";
     };
@@ -917,59 +902,43 @@ describe("AcpSessionService", () => {
   });
 
   describe("a subagent left working in the background", () => {
-    /** A turn that launches a background subagent, now on its first step, and ends; `report` hands it back. */
-    function launchBackgroundSubagent(agent: FakeAcpAgent): { report: () => Promise<void> } {
+    /** A turn that launches a subagent, now on its first step, and ends; `finish` ends the subagent. */
+    function launchBackgroundSubagent(agent: FakeAcpAgent): { finish: () => Promise<void> } {
       let update: FakePromptContext["update"] | null = null;
       agent.onPrompt = async (context) => {
         update = context.update;
-        await context.update({
-          sessionUpdate: "tool_call",
-          toolCallId: "agent-bg",
-          title: "Explore",
-          kind: "think",
-          status: "completed",
-          rawInput: { description: "Explore", run_in_background: true },
-          _meta: { claudeCode: { toolName: "Agent" } },
-        });
-        await context.update({
-          sessionUpdate: "tool_call",
-          toolCallId: "step-1",
-          title: "sleep 8",
-          kind: "execute",
-          status: "in_progress",
-          _meta: { claudeCode: { toolName: "Bash", parentToolUseId: "agent-bg" } },
-        });
+        await context.update(subagentUpdate({ state: "running" }, "Explore"));
+        await context.update(
+          { sessionUpdate: "tool_call", toolCallId: "step-1", title: "sleep 8", kind: "execute", status: "pending" },
+          SUBAGENT,
+        );
         return "end_turn";
       };
       return {
-        report: async () => {
-          await update?.({
-            sessionUpdate: "tool_call_update",
-            toolCallId: "agent-bg",
-            _meta: { webmux: { subagent: { agentType: null, inBackground: false, report: "done" } } },
-          });
+        finish: async () => {
+          await update?.({ sessionUpdate: "tool_call_update", toolCallId: "step-1", status: "completed" }, SUBAGENT);
+          await update?.(subagentUpdate({ state: "idle", stopReason: "end_turn" }));
         },
       };
     }
 
-    function launch(service: AcpSessionService): AgentChatSubagent | null {
-      const item = service.snapshot(WORKTREE)?.items.find((entry) => entry.type === "tool_call");
-      return item?.type === "tool_call" ? item.subagent : null;
+    function subagentStatus(service: AcpSessionService): string | undefined {
+      return service.snapshot(WORKTREE)?.items.find((item) => item.type === "subagent")?.status;
     }
 
-    it("keeps the adapter up until the subagent reports, then stops it once idle", async () => {
+    it("keeps the adapter up until the subagent ends, then stops it once idle", async () => {
       const { service, agent } = setup({ idleTimeoutMs: 20 });
-      const { report } = launchBackgroundSubagent(agent);
+      const { finish } = launchBackgroundSubagent(agent);
       await service.send(WORKTREE, "go");
       await until(() => service.snapshot(WORKTREE)?.session.running === false);
       await Bun.sleep(80);
       expect(agent.stops).toBe(0);
-      expect(launch(service)).toMatchObject({ inBackground: true, currentStep: "sleep 8" });
+      expect(subagentStatus(service)).toBe("in_progress");
 
-      await report();
+      await finish();
       await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
       expect(agent.stops).toBe(1);
-      expect(launch(service)).toMatchObject({ inBackground: false, report: "done" });
+      expect(subagentStatus(service)).toBe("completed");
     });
 
     it("stops running when the adapter is stopped under it", async () => {
@@ -981,9 +950,7 @@ describe("AcpSessionService", () => {
       await service.shutdown();
 
       expect(agent.stops).toBe(1);
-      expect(launch(service)).toMatchObject({ inBackground: false, currentStep: null, report: null });
-      const stopped = lastItem(events, "tool_call");
-      expect(stopped?.type === "tool_call" && stopped.subagent?.inBackground).toBe(false);
+      expect(lastItem(events, "subagent")).toMatchObject({ status: "interrupted" });
     });
   });
 
@@ -1034,12 +1001,19 @@ describe("AcpSessionService", () => {
       await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
     });
 
-    it("keeps the adapter up while a command outlives its turn, but not for a call that never started", async () => {
+    it("keeps the adapter up while a command outlives its turn, but not for the other calls the turn left", async () => {
       const { service, agent } = setup({ idleTimeoutMs: 20 });
       let endCommand = async (): Promise<void> => {};
       agent.onPrompt = async ({ update }) => {
-        await update({ sessionUpdate: "tool_call", toolCallId: "cut", title: "ls", status: "pending" });
-        await update({ sessionUpdate: "tool_call", toolCallId: "build", title: "make", status: "in_progress" });
+        await update({
+          sessionUpdate: "tool_call",
+          toolCallId: "build",
+          title: "make",
+          kind: "execute",
+          status: "in_progress",
+        });
+        // Codex never ends its wait for a subagent when the turn is cancelled.
+        await update({ sessionUpdate: "tool_call", toolCallId: "wait", title: "Wait", status: "in_progress" });
         endCommand = () => update({ sessionUpdate: "tool_call_update", toolCallId: "build", status: "completed" });
         return "end_turn";
       };
@@ -1594,20 +1568,11 @@ describe("AcpSessionService steer and queue", () => {
     let release: () => void = () => {};
     agent.onPrompt = async (context) => {
       if (agent.prompts.length > 1) return "end_turn";
-      await context.update({
-        sessionUpdate: "tool_call",
-        toolCallId: "agent-1",
-        title: "Look",
-        kind: "think",
-        status: "in_progress",
-        _meta: { claudeCode: { toolName: "Agent" } },
-      });
-      await context.update({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "found it" },
-        messageId: "m1",
-        _meta: { claudeCode: { parentToolUseId: "agent-1" } },
-      });
+      await context.update(subagentUpdate({ state: "running" }, "Look"));
+      await context.update(
+        { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "found it" }, messageId: "m1" },
+        SUBAGENT,
+      );
       return await new Promise<"end_turn">((resolve) => {
         release = () => resolve("end_turn");
       });

@@ -1,20 +1,22 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentMessage, bashToolCall, subagentToolCall } from "../test-fixtures/agent-chat";
+import { agentMessage, bashToolCall, subagent } from "../test-fixtures/agent-chat";
 import AgentChatSubagent from "./AgentChatSubagent.svelte";
 import type { SubagentLoad } from "./agent-chat";
 import type { AgentChatItem } from "./types";
 
 afterEach(() => cleanup());
 
+const nested = createRawSnippet<[AgentChatItem]>((step) => ({ render: () => `<div>nested ${step().id}</div>` }));
+
 function renderRow(
-  item = subagentToolCall(1),
+  item = subagent(1),
   steps: AgentChatItem[] | undefined = undefined,
   onexpand = vi.fn(),
   load: SubagentLoad | undefined = undefined,
 ): ReturnType<typeof render> {
-  if (!item.subagent) throw new Error("not a subagent");
-  return render(AgentChatSubagent, { props: { item, subagent: item.subagent, steps, load, onexpand } });
+  return render(AgentChatSubagent, { props: { item, steps, load, onexpand, nested } });
 }
 
 function row(): HTMLElement {
@@ -31,40 +33,24 @@ describe("AgentChatSubagent", () => {
     expect(row()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows a background subagent as running on its current step, not on its launch's result", () => {
-    renderRow(
-      subagentToolCall(1, {
-        status: "completed",
-        content: [{ type: "text", text: "Async agent launched successfully." }],
-        subagent: { agentType: null, steps: 2, currentStep: "sleep 8", report: null, inBackground: true },
-      }),
-    );
-    expect(screen.getByText("sleep 8")).toBeInTheDocument();
-    expect(screen.queryByText("Async agent launched successfully.")).not.toBeInTheDocument();
-  });
-
   it("asks for its steps when opened without them", async () => {
     const onexpand = vi.fn();
-    renderRow(subagentToolCall(1), undefined, onexpand);
+    renderRow(subagent(1), undefined, onexpand);
     expect(onexpand).not.toHaveBeenCalled();
     await fireEvent.click(row());
     expect(onexpand).toHaveBeenCalledTimes(1);
     expect(screen.getByText("No steps yet.")).toBeInTheDocument();
   });
 
-  it("opens on its steps, rendered as tool calls, and on the report it handed back", async () => {
+  it("opens on its steps, rendered as tool calls, and on its report", async () => {
     const onexpand = vi.fn();
-    const done = subagentToolCall(1, {
-      status: "completed",
-      subagent: {
-        agentType: "Explore",
-        steps: 2,
-        currentStep: null,
-        report: "## Found it\n\nThe answer is 42.",
-        inBackground: false,
-      },
-    });
-    renderRow(done, [bashToolCall(0, "b1", "ls"), agentMessage(1, "Looking around")], onexpand);
+    const report = "## Found it\n\nThe answer is 42.";
+    const done = subagent(1, { status: "completed", report });
+    renderRow(
+      done,
+      [bashToolCall(0, "b1", "ls"), agentMessage(1, "Looking around"), agentMessage(2, report)],
+      onexpand,
+    );
     expect(screen.getByText("Found it")).toBeInTheDocument();
 
     await fireEvent.click(row());
@@ -72,12 +58,13 @@ describe("AgentChatSubagent", () => {
     expect(screen.getByText("ls")).toBeInTheDocument();
     expect(screen.getByText("Looking around")).toBeInTheDocument();
     expect(screen.getByText("Result")).toBeInTheDocument();
-    expect(screen.getByText("The answer is 42.")).toBeInTheDocument();
+    // Its last message is its report: shown once.
+    expect(screen.getAllByText("The answer is 42.")).toHaveLength(1);
   });
 
   it("asks for its steps on every open even when the stream brought some, and not on close", async () => {
     const onexpand = vi.fn();
-    renderRow(subagentToolCall(1), [bashToolCall(5, "b6", "pwd")], onexpand);
+    renderRow(subagent(1), [bashToolCall(5, "b6", "pwd")], onexpand);
     await fireEvent.click(row());
     expect(onexpand).toHaveBeenCalledTimes(1);
     await fireEvent.click(row());
@@ -87,29 +74,26 @@ describe("AgentChatSubagent", () => {
   });
 
   it("announces the loading of its steps politely", async () => {
-    renderRow(subagentToolCall(1), undefined, vi.fn(), "loading");
+    renderRow(subagent(1), undefined, vi.fn(), "loading");
     await fireEvent.click(row());
     expect(screen.getByText("Loading steps...")).toHaveAttribute("aria-live", "polite");
   });
 
   it("offers a retry after a failed fetch, without fetching again on its own", async () => {
     const onexpand = vi.fn();
-    const { rerender } = renderRow(subagentToolCall(1), undefined, onexpand, "loading");
+    const { rerender } = renderRow(subagent(1), undefined, onexpand, "loading");
     await fireEvent.click(row());
     expect(onexpand).toHaveBeenCalledTimes(1);
     await rerender({ load: "failed" });
     await rerender({ steps: [bashToolCall(0, "b1", "ls")] });
     expect(onexpand).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Couldn't load steps")).toBeInTheDocument();
-    expect(screen.queryByText(/reloaded session/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onexpand).toHaveBeenCalledTimes(2);
   });
 
   it("says how many steps a truncated list leaves out", async () => {
-    const item = subagentToolCall(1, {
-      subagent: { agentType: null, steps: 250, currentStep: null, report: null, inBackground: false },
-    });
+    const item = subagent(1, { steps: 250 });
     renderRow(
       item,
       [bashToolCall(50, "b51", "ls"), agentMessage(51, "hm"), bashToolCall(52, "b52", "pwd")],
@@ -122,7 +106,7 @@ describe("AgentChatSubagent", () => {
 
   it("keeps the step list at its end as steps come, unless scrolled up", async () => {
     const first = [bashToolCall(0, "b1", "ls")];
-    const { rerender } = renderRow(subagentToolCall(1), first, vi.fn(), "loaded");
+    const { rerender } = renderRow(subagent(1), first, vi.fn(), "loaded");
     await fireEvent.click(row());
     const list = screen.getByTestId("agent-chat-subagent-steps");
     let scrollTop = 0;
@@ -147,20 +131,12 @@ describe("AgentChatSubagent", () => {
     expect(scrollTop).toBe(1000);
   });
 
-  it("falls back to the call's result when the subagent handed back no report", async () => {
-    renderRow(
-      subagentToolCall(1, {
-        status: "failed",
-        content: [{ type: "text", text: "Subagent crashed" }],
-        subagent: { agentType: null, steps: 0, currentStep: null, report: null, inBackground: false },
-      }),
-      [],
-    );
+  it("shows why it failed, and a subagent of its own among its steps", async () => {
+    const item = subagent(1, { status: "failed", steps: 1, report: "Subagent crashed" });
+    renderRow(item, [subagent(0, { id: "subagent:inner" })]);
     expect(screen.getByText("Subagent crashed")).toBeInTheDocument();
-    expect(screen.queryByText(/steps?$/)).not.toBeInTheDocument();
     await fireEvent.click(row());
-    expect(screen.getByText("Result")).toBeInTheDocument();
+    expect(screen.getByText("nested subagent:inner")).toBeInTheDocument();
     expect(screen.getAllByText("Subagent crashed")).toHaveLength(1);
-    expect(screen.getByText(/a reloaded session does not bring back/)).toBeInTheDocument();
   });
 });

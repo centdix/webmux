@@ -2,7 +2,7 @@
   import AgentChatToolContent from "./AgentChatToolContent.svelte";
   import AgentChatWorkRow from "./AgentChatWorkRow.svelte";
   import { formatRawValue } from "./agent-chat";
-  import { isLiveTool, toolIcon } from "./agent-chat-timeline";
+  import { isLive, toolIcon } from "./agent-chat-timeline";
   import type { AgentChatItem } from "./types";
 
   /** A tool call as one work-log line. With no content to show (an unknown tool, most often), its
@@ -28,7 +28,7 @@
   icon={toolIcon(item.kind)}
   label={item.title}
   mono={item.kind === "execute"}
-  live={isLiveTool(item)}
+  live={isLive(item)}
   failed={item.status === "failed" || item.status === "interrupted"}
 >
   {#if item.locations.length > 0}
