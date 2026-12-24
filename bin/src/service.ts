@@ -1,6 +1,6 @@
 import * as p from "@clack/prompts";
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, unlinkSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { run, getGitRoot, detectProjectName } from "./shared.ts";
 import type { RunResult } from "./shared.ts";
@@ -111,6 +111,24 @@ function serviceFilePath(config: ServiceConfig): string {
 
 // ── Service file content ────────────────────────────────────────────────────
 
+const FNM_SHELL_LINK_RE = /^(.*\/fnm_multishells\/[^/]+)(\/.*)?$/;
+
+/** fnm puts a per-shell symlink on PATH that is gone after a reboot, which would leave the service, and every
+ *  agent it starts, without node. Swap it for its target; only one level, so fnm's `default` alias still applies. */
+export function stableServicePath(path: string): string {
+  const entries = path.split(":").flatMap((entry) => {
+    const match = FNM_SHELL_LINK_RE.exec(entry);
+    if (!match) return [entry];
+    const [, link, rest = ""] = match;
+    try {
+      return [resolve(dirname(link), readlinkSync(link)) + rest];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set(entries)].join(":");
+}
+
 function generateSystemdUnit(config: ServiceConfig): string {
   // Sort by key so reinstalls / regenerations produce stable output regardless
   // of which order the user passed --env flags or which order Object.keys
@@ -130,7 +148,7 @@ ExecStart=${config.webmuxPath} serve --server ${config.port}
 WorkingDirectory=${homedir()}
 Restart=on-failure
 RestartSec=5
-Environment=PATH=${process.env.PATH}${extra ? "\n" + extra : ""}
+Environment=PATH=${stableServicePath(process.env.PATH ?? "")}${extra ? "\n" + extra : ""}
 
 [Install]
 WantedBy=default.target
@@ -178,7 +196,7 @@ function generateLaunchdPlist(config: ServiceConfig): string {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>${process.env.PATH}</string>${extra ? "\n" + extra : ""}
+    <string>${stableServicePath(process.env.PATH ?? "")}</string>${extra ? "\n" + extra : ""}
   </dict>
 </dict>
 </plist>

@@ -11,9 +11,10 @@ import {
   resolveConfirmDecision,
   resolveEnvVars,
   shouldPersistProject,
+  stableServicePath,
   type ServiceConfig,
 } from "./service.ts";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -300,6 +301,28 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
       expect(parsed?.envVars).toEqual({ LINEAR_API_KEY: "lin_xyz" });
       // Idempotent regeneration: generate(parse(generate(x))) === generate(x)
       expect(generateServiceFile(parsed!)).toBe(generateServiceFile(original));
+    });
+  });
+});
+
+describe("stableServicePath", () => {
+  it("replaces fnm's per-shell links with the install they point to, and drops dead ones", async () => {
+    await withTempDir(async (dir) => {
+      const defaultAlias = join(dir, "fnm", "aliases", "default");
+      const multishells = join(dir, "run", "fnm_multishells");
+      await mkdir(join(defaultAlias, "bin"), { recursive: true });
+      await mkdir(multishells, { recursive: true });
+      await symlink(defaultAlias, join(multishells, "1_1"));
+      await symlink(defaultAlias, join(multishells, "2_2"));
+
+      const path = [
+        "/a/bin",
+        join(multishells, "1_1", "bin"),
+        join(multishells, "2_2", "bin"),
+        join(multishells, "3_3", "bin"),
+        "/usr/bin",
+      ].join(":");
+      expect(stableServicePath(path)).toBe(["/a/bin", join(defaultAlias, "bin"), "/usr/bin"].join(":"));
     });
   });
 });
