@@ -22,8 +22,6 @@
     isMobile = false,
     notificationHistory = [],
     unreadCount = 0,
-    notificationPermission = "unsupported",
-    onenablenotifications,
     ontogglesidebar,
     onclose,
     onarchive,
@@ -47,8 +45,6 @@
     isMobile?: boolean;
     notificationHistory?: AppNotification[];
     unreadCount?: number;
-    notificationPermission?: NotificationPermission | "unsupported";
-    onenablenotifications?: () => void;
     ontogglesidebar?: () => void;
     onclose: () => void;
     onarchive: () => void;
@@ -253,15 +249,6 @@
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
           </svg>
         {/snippet}
-        {#if notificationPermission === "default"}
-          <div class="p-1 border-b border-edge">
-            <MenuItem onclick={() => onenablenotifications?.()}>Enable desktop notifications</MenuItem>
-          </div>
-        {:else if notificationPermission === "denied"}
-          <p class="px-3 py-2 text-[11px] text-muted border-b border-edge">
-            Desktop notifications are blocked. Allow them in your browser's site settings.
-          </p>
-        {/if}
         {#if notificationHistory.length === 0}
           <div class="px-3 py-4 text-xs text-muted text-center">No notifications yet</div>
         {:else}

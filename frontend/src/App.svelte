@@ -928,7 +928,7 @@
       (dismissal) => notifications.removeDismissed(dismissal),
       (n) => notifications.receiveInitial(n),
     );
-    // For browsers that prompt on load. The bell offers it to the others.
+    // Request notification permission (no-op if already granted/denied)
     void notifications.requestPermission();
 
     const mq = window.matchMedia("(max-width: 768px)");
@@ -1112,8 +1112,6 @@
       {isMobile}
       notificationHistory={notifications.history}
       unreadCount={notifications.unreadCount}
-      notificationPermission={notifications.permission}
-      onenablenotifications={() => notifications.requestPermission()}
       ontogglesidebar={() => (sidebarOpen = !sidebarOpen)}
       onclose={() => {
         if (selection.selected) void actions.close(selection.selected);

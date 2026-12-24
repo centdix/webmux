@@ -57,19 +57,15 @@ export class NotificationCenter {
   /** `worktreeKey`s with a notification the user hasn't looked at yet. */
   readonly unreadWorktrees = new SvelteSet<string>();
   uiToasts = $state<UiToastItem[]>([]);
-  /** Of the browser's system notifications. */
-  permission = $state(readPermission());
   readonly toasts: ToastItem[] = $derived([...this.active.map(notificationToast), ...this.uiToasts]);
   #nextToastId = 0;
   /** `notificationKey`s received this session, so a replay on stream
    *  reconnect leaves the bell as it is. */
   readonly #seen = new Set<string>();
 
-  /** Firefox and Safari only prompt when this is called from a click. */
   async requestPermission(): Promise<void> {
-    if (this.permission !== "default") return;
+    if (readPermission() !== "default") return;
     await Notification.requestPermission().catch(() => {});
-    this.permission = readPermission();
   }
 
   /** `viewing`: the user is looking at that worktree right now, so it doesn't

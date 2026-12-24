@@ -137,7 +137,6 @@ describe("NotificationCenter", () => {
     await center.requestPermission();
     center.receive(notification("alpha", 1), false);
 
-    expect(center.permission).toBe("unsupported");
     expect(center.history).toHaveLength(1);
   });
 
