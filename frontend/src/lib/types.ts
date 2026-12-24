@@ -33,7 +33,6 @@ export type {
   AgentChatSession,
   AgentChatSessionListResponse,
   AgentChatSnapshot,
-  AgentChatSubagent,
   AgentChatToolContent,
   AgentChatToolKind,
   AgentChatUsage,

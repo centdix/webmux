@@ -18,7 +18,8 @@ export interface FakePromptContext {
   client: AgentContext;
   /** Resolves when the client sends `session/cancel` for this session. */
   cancelled: Promise<void>;
-  update(update: SessionUpdate): Promise<void>;
+  /** Sends an update of the session, or of the subagent whose session is `sessionId`. */
+  update(update: SessionUpdate, sessionId?: string): Promise<void>;
 }
 
 /** A session's config, as an adapter holds it: in the process, so a fresh adapter starts from the defaults. */
@@ -250,7 +251,7 @@ export class FakeAcpAgent {
             text,
             client,
             cancelled,
-            update: (update) => client.notify("session/update", { sessionId: params.sessionId, update }),
+            update: (update, sessionId = params.sessionId) => client.notify("session/update", { sessionId, update }),
           });
           return { stopReason };
         } finally {

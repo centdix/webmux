@@ -238,13 +238,13 @@ export function fetchAgentChatHistory(
   });
 }
 
-/** The newest steps of the subagent the tool call `toolCallId` launched. */
+/** The newest steps of a subagent. */
 export function fetchAgentChatSubagent(
   project: string,
   worktreeId: string,
-  toolCallId: string,
+  subagentId: string,
 ): Promise<AgentChatHistoryResponse> {
-  return projectApi(project).fetchAgentChatSubagent({ params: { id: worktreeId, toolCallId }, query: {} });
+  return projectApi(project).fetchAgentChatSubagent({ params: { id: worktreeId, subagentId }, query: {} });
 }
 
 /** `mode` only matters while a turn runs (see `composerSendMode`); without it the server picks. */

@@ -89,7 +89,12 @@ void (async () => {
 
 await request("initialize", {
   protocolVersion: 1,
-  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
+  clientCapabilities: {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+    elicitation: { form: {} },
+    subagents: {},
+  },
   clientInfo: { name: "webmux", version: "0.0.0" },
 });
 const created = await request("session/new", {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
+import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { AgentChatItem } from "@webmux/api-contract";
 import { AcpChatProjection, convertElicitationFields, printedPrUrls } from "../services/acp-chat-projection";
 import { isRecord } from "../lib/type-guards";
@@ -73,7 +74,7 @@ async function project(
       continue;
     }
     if (msg.method === "session/update" && isRecord(params.update)) {
-      projection.applyUpdate(params.update as Parameters<AcpChatProjection["applyUpdate"]>[0]);
+      projection.applyUpdate(String(params.sessionId), params.update as SessionUpdate);
     } else if (msg.method === "session/request_permission") {
       const requestId = `perm-${pendingRequests.size}-${String(msg.id)}`;
       pendingRequests.set(msg.id, { kind: "permission", requestId });
@@ -308,7 +309,7 @@ describe("AcpChatProjection on recorded opencode streams", () => {
     const projection = new AcpChatProjection("epoch");
     projection.beginTurn("turn-1", "edit");
     const rawInput = { filePath: "/repo/a.ts", oldString: "a", newString: "b" };
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "tool_call",
       toolCallId: "call-1",
       title: "edit",
@@ -383,19 +384,19 @@ describe("AcpChatProjection paging and pending requests", () => {
     const projection = new AcpChatProjection("epoch");
     projection.startReplay();
     const text = (value: string) => ({ type: "text" as const, text: value });
-    projection.applyUpdate({ sessionUpdate: "user_message_chunk", content: text("run it"), messageId: "u1" });
-    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("Running"), messageId: "a1" });
-    projection.applyUpdate({
+    projection.applyUpdate("root", { sessionUpdate: "user_message_chunk", content: text("run it"), messageId: "u1" });
+    projection.applyUpdate("root", { sessionUpdate: "agent_message_chunk", content: text("Running"), messageId: "a1" });
+    projection.applyUpdate("root", {
       sessionUpdate: "user_message_chunk",
       content: text("[Request interrupted by user for tool use]"),
       messageId: "u2",
     });
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "agent_message_chunk",
       content: text("No response requested."),
       messageId: "a2",
     });
-    projection.applyUpdate({ sessionUpdate: "user_message_chunk", content: text("go on"), messageId: "u3" });
+    projection.applyUpdate("root", { sessionUpdate: "user_message_chunk", content: text("go on"), messageId: "u3" });
     projection.endReplay();
 
     expect(projection.page(null, 10).items.map((item) => [item.type, "text" in item ? item.text : null])).toEqual([
@@ -410,20 +411,20 @@ describe("AcpChatProjection paging and pending requests", () => {
     const projection = new AcpChatProjection("epoch");
     projection.beginTurn("t", "/ask");
     const text = (value: string) => ({ type: "text" as const, text: value });
-    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text("Asking."), messageId: "a1" });
-    projection.applyUpdate({
+    projection.applyUpdate("root", { sessionUpdate: "agent_message_chunk", content: text("Asking."), messageId: "a1" });
+    projection.applyUpdate("root", {
       sessionUpdate: "agent_message_chunk",
       content: text("Agent reviewer finished."),
       messageId: "n1",
       _meta: { webmux: { notice: { severity: "info", customType: "agent-done" } } },
     });
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "agent_message_chunk",
       content: text("Picked Blue"),
       messageId: "n2",
       _meta: { webmux: { notice: { severity: "warning" } } },
     });
-    projection.applyUpdate({ sessionUpdate: "agent_message_chunk", content: text(" Done."), messageId: "a1" });
+    projection.applyUpdate("root", { sessionUpdate: "agent_message_chunk", content: text(" Done."), messageId: "a1" });
 
     expect(projection.page(null, 10).items.map((item) => [item.type, "text" in item ? item.text : null])).toEqual([
       ["user_message", "/ask"],
@@ -437,7 +438,7 @@ describe("AcpChatProjection paging and pending requests", () => {
 
   it("starts a generic block for an update about an unknown tool call", () => {
     const projection = new AcpChatProjection("epoch");
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "tool_call_update",
       toolCallId: "x",
       rawInput: { a: 1 },
@@ -458,7 +459,7 @@ describe("AcpChatProjection usage", () => {
   it("keeps the last usage the adapter reported, with its cost in USD", () => {
     const projection = new AcpChatProjection("epoch");
     expect(projection.usage).toBeNull();
-    const changes = projection.applyUpdate({
+    const changes = projection.applyUpdate("root", {
       sessionUpdate: "usage_update",
       used: 1200,
       size: 200_000,
@@ -470,27 +471,27 @@ describe("AcpChatProjection usage", () => {
 
   it("keeps the last cost through updates that report none", () => {
     const projection = new AcpChatProjection("epoch");
-    projection.applyUpdate({ sessionUpdate: "usage_update", used: 10, size: 100 });
+    projection.applyUpdate("root", { sessionUpdate: "usage_update", used: 10, size: 100 });
     expect(projection.usage).toEqual({ used: 10, size: 100, costUsd: null });
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "usage_update",
       used: 20,
       size: 100,
       cost: { amount: 1, currency: "USD" },
     });
-    projection.applyUpdate({ sessionUpdate: "usage_update", used: 30, size: 100 });
+    projection.applyUpdate("root", { sessionUpdate: "usage_update", used: 30, size: 100 });
     expect(projection.usage).toEqual({ used: 30, size: 100, costUsd: 1 });
   });
 
   it("has no cost for a zero amount or another currency", () => {
     const projection = new AcpChatProjection("epoch");
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "usage_update",
       used: 10,
       size: 100,
       cost: { amount: 0, currency: "USD" },
     });
-    projection.applyUpdate({
+    projection.applyUpdate("root", {
       sessionUpdate: "usage_update",
       used: 20,
       size: 100,
@@ -552,7 +553,6 @@ describe("printedPrUrls", () => {
       locations: [],
       rawInput: { command },
       rawOutput: undefined,
-      subagent: null,
     };
   }
 
@@ -572,443 +572,173 @@ describe("printedPrUrls", () => {
 });
 
 describe("AcpChatProjection subagents", () => {
-  const LAUNCH = "toolu_014Wv3X63LShzB8PzmgNZ7Xp";
-
-  it("nests a recorded Claude subagent's tool calls under its Agent call", async () => {
-    const projection = await project("claude-subagent-load", { stopBeforeLoad: true });
-    expect(items(projection).map((item) => item.type)).toEqual([
-      "user_message",
-      "tool_call",
-      "thought",
-      "agent_message",
-    ]);
-    const [launch] = toolCalls(projection);
-    expect(launch).toMatchObject({ name: "Agent", title: "Inspect repo", status: "completed" });
-    expect(launch?.subagent).toMatchObject({ agentType: "general-purpose", steps: 3, currentStep: null });
-    expect(launch?.subagent?.report).toContain("6034474 init");
-
-    const steps = projection.subagentPage(LAUNCH, 200);
-    expect(steps.hasMore).toBe(false);
-    expect(steps.items.map((item) => item.type === "tool_call" && [item.name, item.title, item.status])).toEqual([
-      ["Bash", "ls", "completed"],
-      ["Bash", "wc -l README.md", "completed"],
-      ["Bash", "git log --oneline", "completed"],
-    ]);
-  });
-
-  it("keeps the Agent call as a subagent on a replay, which has none of its steps", async () => {
-    const projection = await project("claude-subagent-load", { onlyLoad: true });
-    expect(items(projection).map((item) => item.type)).toEqual([
-      "user_message",
-      "tool_call",
-      "thought",
-      "agent_message",
-    ]);
-    expect(toolCalls(projection)[0]).toMatchObject({
-      status: "completed",
-      subagent: { agentType: "general-purpose", steps: 0, currentStep: null, report: null, inBackground: false },
-    });
-    expect(projection.subagentPage(LAUNCH, 200)).toEqual({ items: [], hasMore: false });
-  });
-
-  describe("a subagent launched in the background", () => {
-    const BACKGROUND_LAUNCH = "toolu_01RWgTYgFif6wF6bbcQZ4E31";
-
-    it("keeps running after its launch call completes, on the step it runs", async () => {
-      // 10 s in: the launch call completed at 2.9 s, the subagent runs `sleep 8`.
-      const projection = await project("claude-background-subagent", { untilMs: 10_000 });
-      const [launch] = toolCalls(projection);
-      expect(launch).toMatchObject({ name: "Agent", status: "completed" });
-      expect(launch?.subagent).toMatchObject({ inBackground: true, steps: 2, currentStep: "sleep 8", report: null });
-    });
-
-    it("stops running when it hands its report back", async () => {
-      const projection = await project("claude-background-subagent");
-      const subagent = toolCalls(projection)[0]?.subagent;
-      expect(subagent).toMatchObject({ inBackground: false, steps: 3, currentStep: null });
-      expect(subagent?.report).toContain("finished");
-      const steps = projection.subagentPage(BACKGROUND_LAUNCH, 200).items;
-      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual([
-        "completed",
-        "completed",
-        "completed",
-      ]);
-    });
-
-    it("is no longer running once a reload replays the session", () => {
-      const projection = new AcpChatProjection("epoch");
-      projection.startReplay();
-      projection.applyUpdate({
-        sessionUpdate: "tool_call",
-        toolCallId: "agent-bg",
-        title: "Explore",
-        kind: "think",
-        status: "completed",
-        rawInput: { description: "Explore", run_in_background: true },
-        _meta: { claudeCode: { toolName: "Agent" } },
-      });
-      expect(toolCalls(projection)[0]?.subagent?.inBackground).toBe(true);
-      projection.endReplay();
-      expect(toolCalls(projection)[0]?.subagent?.inBackground).toBe(false);
-    });
-  });
-
-  describe("a pi subagent launched in the background", () => {
-    const PI_LAUNCH = "call_agent_start_1";
-
-    it("keeps running after agent_start completes, on the step it runs", async () => {
-      // 3 s in: agent_start completed at 0.8 s, the subagent runs `sleep 8`.
-      const projection = await project("pi-background-subagent", { untilMs: 3_000 });
-      const [launch] = toolCalls(projection);
-      expect(launch).toMatchObject({ name: "agent_start", title: "explore", status: "completed" });
-      expect(launch?.subagent).toEqual({
-        agentType: "haiku",
-        steps: 2,
-        currentStep: "sleep 8",
-        report: null,
-        inBackground: true,
-      });
-      expect(
-        projection.subagentPage(PI_LAUNCH, 200).items.map((item) => item.type === "tool_call" && item.status),
-      ).toEqual(["completed", "in_progress"]);
-    });
-
-    it("completes with its report when it ends, before the turn its notification starts", async () => {
-      const projection = await project("pi-background-subagent");
-      expect(toolCalls(projection)[0]?.subagent).toEqual({
-        agentType: "haiku",
-        steps: 2,
-        currentStep: null,
-        report: "Found one file, a.txt.",
-        inBackground: false,
-      });
-      const steps = projection.subagentPage(PI_LAUNCH, 200).items;
-      // The subagent's last answer is its report, not a step too.
-      expect(steps.map((item) => item.type === "tool_call" && item.status)).toEqual(["completed", "completed"]);
-      expect(items(projection).map((item) => item.type)).toEqual([
-        "user_message",
-        "tool_call",
-        "agent_message",
-        "notice",
-        "agent_message",
-      ]);
-      expect(items(projection).at(-1)).toMatchObject({ text: "The agent reported back." });
-    });
-
-    it("fails with its launch call when it does not end done, without the launch's own result", () => {
-      const projection = new AcpChatProjection("epoch");
-      projection.applyUpdate({
-        sessionUpdate: "tool_call",
-        toolCallId: "pi-bg",
-        name: "agent_start",
-        title: "agent_start",
-        kind: "other",
-        status: "completed",
-        content: [{ type: "content", content: { type: "text", text: 'Started a1 "explore". Log: /tmp/a1.log' } }],
-      });
-      projection.applyUpdate({
-        sessionUpdate: "tool_call_update",
-        toolCallId: "pi-bg",
-        title: "explore",
-        _meta: { webmux: { subagent: { agentType: null, inBackground: true, report: null } } },
-      });
-      projection.applyUpdate({
-        sessionUpdate: "tool_call_update",
-        toolCallId: "pi-bg",
-        status: "failed",
-        content: [],
-        _meta: { webmux: { subagent: { agentType: null, inBackground: false, report: null } } },
-      });
-      expect(toolCalls(projection)[0]).toMatchObject({
-        title: "explore",
-        status: "failed",
-        content: [],
-        subagent: { inBackground: false, report: null, currentStep: null },
-      });
-    });
-  });
-
-  function child(parentToolUseId: string): { _meta: { claudeCode: { parentToolUseId: string } } } {
-    return { _meta: { claudeCode: { parentToolUseId } } };
-  }
-
-  function launch(projection: AcpChatProjection, toolCallId = "agent-1"): void {
-    projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId,
-      title: "Explore",
-      kind: "think",
-      status: "in_progress",
-      rawInput: { description: "Explore", subagent_type: "Explore" },
-      _meta: { claudeCode: { toolName: "Agent" } },
+  /** An agent's items, each as its text or as the title and status of its step. */
+  function outline(entries: AgentChatItem[]): string[] {
+    return entries.map((item) => {
+      if (item.type === "agent_message") return item.text;
+      return item.type === "tool_call" || item.type === "subagent" ? `${item.title}: ${item.status}` : item.type;
     });
   }
 
-  it("reports each step as a subagent change and the launch only when its summary changes", () => {
+  function subagents(entries: AgentChatItem[]): Extract<AgentChatItem, { type: "subagent" }>[] {
+    return entries.filter((item) => item.type === "subagent");
+  }
+
+  function subagentItems(projection: AcpChatProjection, subagentId: string | undefined): AgentChatItem[] {
+    return projection.subagentPage(subagentId ?? "", 200).items;
+  }
+
+  it("shows a Claude subagent and the one it launched, live and after a reload", async () => {
+    for (const only of [{ stopBeforeLoad: true }, { onlyLoad: true }]) {
+      const projection = await project("claude-nested-subagent", only);
+      expect(items(projection).map((item) => item.type)).toEqual(["user_message", "subagent", "agent_message"]);
+      const [outer] = subagents(items(projection));
+      expect(outer).toMatchObject({
+        title: "Outer",
+        description: "general-purpose",
+        status: "completed",
+        steps: 1,
+        report: expect.stringContaining("The nested launch worked"),
+      });
+
+      // The report is its last message.
+      expect(outline(subagentItems(projection, outer?.subagentId))).toEqual(["Inner: completed", outer?.report ?? ""]);
+      const [inner] = subagents(subagentItems(projection, outer?.subagentId));
+      expect(outline(subagentItems(projection, inner?.subagentId))).toEqual([
+        'ls; echo "exit=$?"; pwd: completed',
+        inner?.report ?? "",
+      ]);
+    }
+  });
+
+  it("shows a Codex subagent working on after the turn that launched it, then its last message as its report", async () => {
+    // 15 s in: the turn ended at 8 s, the subagent runs `sleep 6`.
+    const running = await project("codex-background-subagent", { untilMs: 15_000 });
+    expect(running.currentTurnId).toBeNull();
+    expect(running.hasRunningWork).toBe(true);
+    expect(subagents(items(running))).toMatchObject([
+      { title: "List files", status: "in_progress", steps: 2, currentStep: "sleep 6", report: null },
+    ]);
+
+    for (const only of [{ stopBeforeLoad: true }, { onlyLoad: true }]) {
+      const projection = await project("codex-background-subagent", only);
+      expect(projection.hasRunningWork).toBe(false);
+      const [subagent] = subagents(items(projection));
+      expect(subagent).toMatchObject({ status: "completed", steps: 2, currentStep: null });
+      expect(outline(subagentItems(projection, subagent?.subagentId))).toEqual([
+        "I’ll list the workspace entries and wait six seconds before reporting them.",
+        "List files: completed",
+        "sleep 6: completed",
+        "The workspace contains one visible file, `a.txt`.",
+      ]);
+      expect(subagent?.report).toBe("The workspace contains one visible file, `a.txt`.");
+    }
+  });
+
+  it("interrupts a subagent killed with the adapter, and the call it was cut in", async () => {
+    const projection = await project("claude-kill-mid-subagent-load", { onlyLoad: true });
+    const [subagent] = subagents(items(projection));
+    expect(subagent?.status).toBe("interrupted");
+    expect(outline(subagentItems(projection, subagent?.subagentId))).toEqual([
+      "ls: completed",
+      "sleep 30: interrupted",
+    ]);
+  });
+
+  it("shows a pi subagent next to the call that launched it, until it reports", async () => {
+    // 3 s in: the subagent runs `sleep 8`.
+    const running = await project("pi-background-subagent", { untilMs: 3_000 });
+    expect(subagents(items(running))).toMatchObject([
+      { title: "explore", description: "haiku", status: "in_progress", currentStep: "sleep 8" },
+    ]);
+
+    const projection = await project("pi-background-subagent");
+    expect(items(projection).map((item) => item.type)).toEqual([
+      "user_message",
+      "tool_call",
+      "subagent",
+      "agent_message",
+      "notice",
+      "agent_message",
+    ]);
+    expect(subagents(items(projection))).toMatchObject([{ status: "completed", report: "Found one file, a.txt." }]);
+  });
+
+  const SUBAGENT = "sub-1";
+
+  function launched(): AcpChatProjection {
     const projection = new AcpChatProjection("epoch");
     projection.beginTurn("t1", "go");
-    launch(projection);
-
-    const started = projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "bash-1",
-      title: "ls",
-      kind: "execute",
-      status: "in_progress",
-      ...child("agent-1"),
+    projection.applyUpdate("root", {
+      sessionUpdate: "subagent_update",
+      sessionId: SUBAGENT,
+      title: "Explore",
+      state: { state: "running" },
     });
-    expect(started.map((change) => change.type)).toEqual(["subagent_item", "subagent_summary"]);
-    expect(started[0]).toMatchObject({ parentToolCallId: "agent-1", item: { id: "tool:bash-1", seq: 0 } });
-    expect(started[1]).toEqual({
-      type: "subagent_summary",
-      parentToolCallId: "agent-1",
-      subagent: { agentType: "Explore", steps: 1, currentStep: "ls", report: null, inBackground: false },
-    });
-    // The transcript's launch holds the summary too, for snapshots and history pages.
-    expect(projection.page(null, 50).items.at(-1)).toMatchObject({ subagent: { steps: 1, currentStep: "ls" } });
+    return projection;
+  }
 
-    // Same summary: only the step changes. A later update without parentToolUseId still goes to the subagent.
-    const output = projection.applyUpdate({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "bash-1",
-      content: [{ type: "content", content: { type: "text", text: "README.md" } }],
-    });
-    expect(output.map((change) => change.type)).toEqual(["subagent_item"]);
-
-    const done = projection.applyUpdate({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "bash-1",
-      status: "completed",
-    });
-    expect(done[1]).toMatchObject({ type: "subagent_summary", subagent: { steps: 1, currentStep: null } });
-
+  it("sends each step as a subagent change, and the subagent itself only when its summary changes", () => {
+    const projection = launched();
     expect(
-      projection.applyUpdate({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "Found " },
-        messageId: "m1",
-        ...child("agent-1"),
-      }),
-    ).toMatchObject([{ type: "subagent_item", parentToolCallId: "agent-1", item: { type: "agent_message" } }]);
-    expect(
-      projection.applyUpdate({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "it" },
-        messageId: "m1",
-        ...child("agent-1"),
+      projection.applyUpdate(SUBAGENT, {
+        sessionUpdate: "tool_call",
+        toolCallId: "bash-1",
+        title: "ls",
+        kind: "execute",
+        status: "in_progress",
       }),
     ).toMatchObject([
-      { type: "subagent_item", parentToolCallId: "agent-1", item: { id: "agent_message:m1", text: "Found it" } },
+      { type: "subagent_item", subagentId: SUBAGENT, item: { id: "tool:bash-1", seq: 0 } },
+      { type: "item", item: { type: "subagent", steps: 1, currentStep: "ls" } },
     ]);
-
-    // The subagent's prompt echo and its plan stay out of the transcript.
     expect(
-      projection.applyUpdate({
-        sessionUpdate: "user_message_chunk",
-        content: { type: "text", text: "prompt" },
-        ...child("agent-1"),
+      projection.applyUpdate(SUBAGENT, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "bash-1",
+        content: [{ type: "content", content: { type: "text", text: "README.md" } }],
       }),
-    ).toEqual([]);
-    expect(
-      projection.applyUpdate({
-        sessionUpdate: "plan",
-        entries: [{ content: "x", priority: "low", status: "pending" }],
-        ...child("agent-1"),
-      }),
-    ).toEqual([]);
+    ).toMatchObject([{ type: "subagent_item" }]);
 
-    expect(items(projection).map((item) => item.id)).toEqual(["user:t1", "tool:agent-1"]);
-    expect(projection.subagentPage("agent-1", 200).items.map((item) => item.id)).toEqual([
-      "tool:bash-1",
-      "agent_message:m1",
-    ]);
-    expect(projection.subagentPage("agent-1", 1)).toMatchObject({ items: [{ id: "agent_message:m1" }], hasMore: true });
+    const say = (text: string) =>
+      projection.applyUpdate(SUBAGENT, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text },
+        messageId: "m1",
+      });
+    say("Found ");
+    // The whole message, never a delta.
+    expect(say("it")).toMatchObject([{ type: "subagent_item", item: { text: "Found it" } }]);
+    expect(projection.subagentPage(SUBAGENT, 1)).toMatchObject({ items: [{ text: "Found it" }], hasMore: true });
   });
 
-  it("takes the handed back report as the subagent's, not as a step", () => {
-    const projection = new AcpChatProjection("epoch");
-    launch(projection);
-    const changes = projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "handback",
-      title: "SubagentHandback",
-      kind: "other",
-      status: "pending",
-      rawInput: { message: "All done" },
-      _meta: { claudeCode: { toolName: "SubagentHandback", parentToolUseId: "agent-1" } },
-    });
-    expect(changes).toMatchObject([{ type: "subagent_summary", subagent: { report: "All done", steps: 0 } }]);
-    // A later update that lost its tool name is still the handback, not a step.
-    expect(
-      projection.applyUpdate({ sessionUpdate: "tool_call_update", toolCallId: "handback", status: "completed" }),
-    ).toEqual([]);
-    expect(projection.subagentPage("agent-1", 200).items).toEqual([]);
+  it("keeps a subagent's prompt, plan, usage and settings out of the session's", () => {
+    const projection = launched();
+    const updates: SessionUpdate[] = [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "prompt" } },
+      { sessionUpdate: "plan", entries: [{ content: "x", priority: "low", status: "pending" }] },
+      { sessionUpdate: "usage_update", used: 10, size: 100 },
+      { sessionUpdate: "config_option_update", configOptions: [] },
+    ];
+    expect(updates.flatMap((update) => projection.applyUpdate(SUBAGENT, update))).toEqual([]);
   });
 
-  it("puts a nested subagent's steps under the outermost launch", () => {
-    const projection = new AcpChatProjection("epoch");
-    launch(projection);
-    projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "agent-2",
-      title: "Nested",
-      kind: "think",
-      status: "in_progress",
-      _meta: { claudeCode: { toolName: "Agent", parentToolUseId: "agent-1" } },
-    });
-    projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "read-1",
-      title: "Read a.ts",
-      kind: "read",
-      status: "in_progress",
-      ...child("agent-2"),
-    });
-    expect(items(projection).map((item) => item.id)).toEqual(["tool:agent-1"]);
-    expect(projection.subagentPage("agent-1", 200).items.map((item) => item.id)).toEqual([
-      "tool:agent-2",
-      "tool:read-1",
-    ]);
-    expect(toolCalls(projection)[0]?.subagent).toMatchObject({ steps: 2, currentStep: "Read a.ts" });
-  });
-
-  it("starts a generic launch for a step whose launch it never saw", () => {
-    const projection = new AcpChatProjection("epoch");
-    const changes = projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "bash-1",
-      title: "ls",
-      kind: "execute",
-      status: "in_progress",
-      ...child("agent-x"),
-    });
-    expect(changes.map((change) => change.type)).toEqual(["subagent_item", "item"]);
-    expect(changes[1]).toMatchObject({ item: { id: "tool:agent-x", subagent: { steps: 1 } } });
-    expect(toolCalls(projection)).toMatchObject([
-      { id: "tool:agent-x", title: "Tool call", subagent: { agentType: null, steps: 1, currentStep: "ls" } },
-    ]);
-  });
-
-  it("interrupts the subagent steps a replay left running", () => {
-    const projection = new AcpChatProjection("epoch");
-    projection.startReplay();
-    launch(projection);
-    projection.applyUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "bash-1",
-      title: "ls",
-      kind: "execute",
-      status: "in_progress",
-      ...child("agent-1"),
-    });
-    projection.endReplay();
-    expect(toolCalls(projection)[0]).toMatchObject({ status: "interrupted", subagent: { currentStep: null } });
-    expect(projection.subagentPage("agent-1", 200).items).toMatchObject([{ status: "interrupted" }]);
-  });
-
-  it("interrupts the steps still running when the launch settles, and clears its current step", () => {
-    const projection = new AcpChatProjection("epoch");
-    launch(projection);
-    projection.applyUpdate({
+  it("fails a subagent with its error, interrupting the call it was cut in", () => {
+    const projection = launched();
+    projection.applyUpdate(SUBAGENT, {
       sessionUpdate: "tool_call",
       toolCallId: "bash-1",
       title: "sleep 60",
       kind: "execute",
       status: "in_progress",
-      ...child("agent-1"),
     });
-    const settled = projection.applyUpdate({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "agent-1",
-      status: "failed",
+    projection.applyUpdate("root", {
+      sessionUpdate: "subagent_update",
+      sessionId: SUBAGENT,
+      state: { state: "idle", stopReason: "error", error: { code: -32603, message: "died (exit 1)" } },
     });
-    expect(settled).toMatchObject([
-      { type: "item", item: { id: "tool:agent-1", status: "failed", subagent: { steps: 1, currentStep: null } } },
-      { type: "subagent_item", parentToolCallId: "agent-1", item: { id: "tool:bash-1", status: "interrupted" } },
-    ]);
-    expect(toolCalls(projection)[0]?.subagent?.currentStep).toBeNull();
-    // A launch update that changes nothing of its subagent stays one item.
-    expect(
-      projection.applyUpdate({ sessionUpdate: "tool_call_update", toolCallId: "agent-1", title: "Explored" }),
-    ).toMatchObject([{ type: "item", item: { title: "Explored" } }]);
-  });
-
-  it("keeps a subagent's text and thought chunks as whole steps, apart from the transcript", () => {
-    const projection = new AcpChatProjection("epoch");
-    projection.beginTurn("t1", "go");
-    launch(projection);
-    const chunk = (sessionUpdate: "agent_message_chunk" | "agent_thought_chunk", text: string, messageId?: string) =>
-      projection.applyUpdate({ sessionUpdate, content: { type: "text", text }, messageId, ...child("agent-1") });
-    expect(chunk("agent_thought_chunk", "Hmm")).toMatchObject([{ type: "subagent_item", item: { type: "thought" } }]);
-    expect(chunk("agent_thought_chunk", ", ls")).toMatchObject([
-      { type: "subagent_item", item: { type: "thought", text: "Hmm, ls" } },
-    ]);
-    expect(chunk("agent_message_chunk", "Done")).toMatchObject([
-      { type: "subagent_item", item: { type: "agent_message", text: "Done" } },
-    ]);
-    expect(chunk("agent_message_chunk", ".")).toMatchObject([{ item: { type: "agent_message", text: "Done." } }]);
-    expect(items(projection).map((item) => item.id)).toEqual(["user:t1", "tool:agent-1"]);
-    expect(toolCalls(projection)[0]?.subagent?.steps).toBe(0);
-    expect(projection.subagentPage("agent-1", 200).items).toMatchObject([
-      { type: "thought", text: "Hmm, ls" },
-      { type: "agent_message", text: "Done." },
-    ]);
-  });
-
-  it("keeps two parallel subagents' steps apart", () => {
-    const projection = new AcpChatProjection("epoch");
-    launch(projection, "agent-1");
-    launch(projection, "agent-2");
-    const step = (toolCallId: string, title: string, parent: string) =>
-      projection.applyUpdate({
-        sessionUpdate: "tool_call",
-        toolCallId,
-        title,
-        kind: "execute",
-        status: "in_progress",
-        ...child(parent),
-      });
-    step("a1", "ls", "agent-1");
-    step("b1", "pwd", "agent-2");
-    step("a2", "id", "agent-1");
-    const done = projection.applyUpdate({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "completed" });
-    expect(done).toMatchObject([
-      { type: "subagent_item", parentToolCallId: "agent-2", item: { id: "tool:b1" } },
-      { type: "subagent_summary", parentToolCallId: "agent-2", subagent: { steps: 1, currentStep: null } },
-    ]);
-    expect(projection.subagentPage("agent-1", 200).items.map((item) => [item.id, item.seq])).toEqual([
-      ["tool:a1", 0],
-      ["tool:a2", 1],
-    ]);
-    expect(projection.subagentPage("agent-2", 200).items.map((item) => item.id)).toEqual(["tool:b1"]);
-    expect(toolCalls(projection).map((call) => call.subagent)).toMatchObject([
-      { steps: 2, currentStep: "id" },
-      { steps: 1, currentStep: null },
-    ]);
-  });
-
-  it("drops a subagent's plan updates, leaving the main plan alone", () => {
-    const projection = new AcpChatProjection("epoch");
-    projection.applyUpdate({
-      sessionUpdate: "plan",
-      entries: [{ content: "main", priority: "high", status: "pending" }],
-    });
-    launch(projection);
-    expect(
-      projection.applyUpdate({
-        sessionUpdate: "plan_update",
-        plan: { type: "items", planId: "p1", entries: [{ content: "sub", priority: "low", status: "pending" }] },
-        ...child("agent-1"),
-      }),
-    ).toEqual([]);
-    expect(items(projection).filter((item) => item.type === "plan")).toMatchObject([
-      { entries: [{ content: "main" }] },
-    ]);
-    expect(projection.subagentPage("agent-1", 200).items).toEqual([]);
-  });
-
-  it("leaves other agents' tool calls without a subagent", async () => {
-    const projection = await project("codex-tool-call-diff");
-    expect(toolCalls(projection).every((call) => call.subagent === null)).toBe(true);
+    expect(subagents(items(projection))).toMatchObject([{ status: "failed", report: "died (exit 1)" }]);
+    expect(outline(subagentItems(projection, SUBAGENT))).toEqual(["sleep 60: interrupted"]);
+    expect(projection.hasRunningWork).toBe(false);
   });
 });

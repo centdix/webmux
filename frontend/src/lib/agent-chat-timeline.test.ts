@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agentMessage, editToolCall, userMessage } from "../test-fixtures/agent-chat";
-import { buildTimelineRows, formatElapsed, reuseRows, runningToolTitle } from "./agent-chat-timeline";
+import { agentMessage, editToolCall, subagent, userMessage } from "../test-fixtures/agent-chat";
+import { buildTimelineRows, formatElapsed, reuseRows, runningStepTitle } from "./agent-chat-timeline";
 import type { AgentChatItem } from "./types";
 
 function tool(seq: number, turnId: string, status: "completed" | "in_progress" = "completed"): AgentChatItem {
@@ -64,30 +64,26 @@ describe("buildTimelineRows", () => {
   });
 
   it("keeps a subagent working in the background out of its finished turn's fold until it reports", () => {
-    const launch = (inBackground: boolean): AgentChatItem => ({
-      ...editToolCall(2, { id: "tool:2", turnId: "t1", status: "completed", title: "Explore" }),
-      subagent: { agentType: null, steps: 1, currentStep: inBackground ? "sleep 8" : null, report: null, inBackground },
-    });
-    const items = (inBackground: boolean): AgentChatItem[] => [
+    const items = (status: "completed" | "in_progress"): AgentChatItem[] => [
       userMessage(0, "go", "t1"),
       tool(1, "t1"),
-      launch(inBackground),
+      subagent(2, { turnId: "t1", status }),
       tool(3, "t1"),
       message(4, "t1"),
     ];
-    expect(shape(items(true), null)).toEqual([
+    expect(shape(items("in_progress"), null)).toEqual([
       "user:t1",
       "fold:t1:tool:1(1)",
       "[tool:1]@fold:t1:tool:1",
-      "[tool:2]",
+      "[subagent:sub-1]",
       "fold:t1:tool:3(1)",
       "[tool:3]@fold:t1:tool:3",
       "agent:4",
     ]);
-    expect(shape(items(false), null)).toEqual([
+    expect(shape(items("completed"), null)).toEqual([
       "user:t1",
       "fold:t1:tool:3(3)",
-      "[tool:1 tool:2 tool:3]@fold:t1:tool:3",
+      "[tool:1 subagent:sub-1 tool:3]@fold:t1:tool:3",
       "agent:4",
     ]);
   });
@@ -150,10 +146,10 @@ describe("reuseRows", () => {
   });
 });
 
-describe("runningToolTitle", () => {
-  it("is the last tool call still in flight", () => {
-    expect(runningToolTitle([tool(1, "t1", "in_progress"), tool(2, "t1")])).toBe("Edit 1");
-    expect(runningToolTitle([tool(1, "t1"), message(2, "t1")])).toBeNull();
+describe("runningStepTitle", () => {
+  it("is the turn's last step still in flight, not a subagent an earlier turn left working", () => {
+    expect(runningStepTitle([tool(1, "t1", "in_progress"), tool(2, "t1")], "t1")).toBe("Edit 1");
+    expect(runningStepTitle([subagent(1, { turnId: "t1" }), message(2, "t2")], "t2")).toBeNull();
   });
 });
 

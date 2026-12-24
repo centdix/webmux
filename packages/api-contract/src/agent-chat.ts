@@ -26,7 +26,8 @@ export const AgentChatToolKindSchema = z.enum([
   "other",
 ]);
 
-/** ACP tool statuses plus `interrupted`: the call was cut by a server restart or an adapter crash. */
+/** ACP tool statuses plus `interrupted`: the call was cut by a server restart or an adapter crash, or the subagent
+ *  was stopped. */
 export const AgentChatToolStatusSchema = z.enum(["pending", "in_progress", "completed", "failed", "interrupted"]);
 
 export const AgentChatToolContentSchema = z.discriminatedUnion("type", [
@@ -84,23 +85,6 @@ export const AgentChatElicitationFieldSchema = z.object({
 export const AgentChatElicitationValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 export const AgentChatElicitationContentSchema = z.record(AgentChatElicitationValueSchema);
 
-/** A tool call that launched a subagent (Claude's Agent/Task). Its own steps are not transcript items:
- *  they arrive as `subagent_item` events and load with the subagent route. The call's `title` is the
- *  subagent's description and its `status` the subagent's. */
-export const AgentChatSubagentSchema = z.object({
-  /** The kind of subagent the agent asked for (Claude's `subagent_type`). */
-  agentType: z.string().nullable(),
-  /** The subagent's tool calls so far. */
-  steps: z.number().int().nonnegative(),
-  /** The title of the subagent's latest tool call while it runs; null when none runs. */
-  currentStep: z.string().nullable(),
-  /** The report the subagent handed back (Claude's SubagentHandback), when its call's result does not hold it. */
-  report: z.string().nullable(),
-  /** Launched to run in the background (Claude's `run_in_background`) and not handed back yet: it runs on
-   *  after its launch call settled. */
-  inBackground: z.boolean(),
-});
-
 const itemBase = {
   /** Stable within an epoch: `user:…`, `agent:…`, `tool:<toolCallId>`, a request id, … */
   id: z.string(),
@@ -132,8 +116,23 @@ export const AgentChatItemSchema = z.discriminatedUnion("type", [
     locations: z.array(AgentChatToolLocationSchema),
     rawInput: z.unknown(),
     rawOutput: z.unknown(),
-    /** Set when the call launched a subagent. */
-    subagent: AgentChatSubagentSchema.nullable(),
+  }),
+  /** A subagent, which may run on after the turn that launched it. Its own items are not in the transcript: they
+   *  arrive as `subagent_item` events and load with the subagent route. One of them may be a subagent too. */
+  z.object({
+    ...itemBase,
+    type: z.literal("subagent"),
+    subagentId: z.string(),
+    title: z.string(),
+    /** Its role (Claude: the subagent type). */
+    description: z.string().nullable(),
+    status: AgentChatToolStatusSchema,
+    /** Its tool calls and own subagents so far. */
+    steps: z.number().int().nonnegative(),
+    /** The title of its latest running step, while it runs. */
+    currentStep: z.string().nullable(),
+    /** What it came back with once ended: its last message, or why it failed. */
+    report: z.string().nullable(),
   }),
   /** The agent's current plan for the turn; replaced in place on every update. */
   z.object({
@@ -299,7 +298,7 @@ export const AgentChatSubagentQuerySchema = z.object({
 
 export const AgentChatSubagentParamsSchema = z.object({
   id: z.string().min(1),
-  toolCallId: z.string().min(1),
+  subagentId: z.string().min(1),
 });
 
 /** The longest chat message accepted, sent or queued. */
@@ -382,11 +381,9 @@ export const AgentChatEventSchema = z.discriminatedUnion("type", [
   /** Text appended to an `agent_message` or `thought` already sent. */
   z.object({ type: z.literal("text_delta"), itemId: z.string(), delta: z.string() }),
   z.object({ type: z.literal("session"), session: AgentChatSessionSchema }),
-  /** A new item of the subagent launched by the tool call `parentToolCallId`, or its new full state (its
-   *  messages and thoughts come whole, at most every few hundred ms, never as deltas). */
-  z.object({ type: z.literal("subagent_item"), parentToolCallId: z.string(), item: AgentChatItemSchema }),
-  /** The new summary of the subagent launched by the tool call `parentToolCallId`: set it on that call. */
-  z.object({ type: z.literal("subagent_summary"), parentToolCallId: z.string(), subagent: AgentChatSubagentSchema }),
+  /** A new item of the subagent `subagentId`, or its new full state (its messages and thoughts come whole, at
+   *  most every few hundred ms, never as deltas). */
+  z.object({ type: z.literal("subagent_item"), subagentId: z.string(), item: AgentChatItemSchema }),
 ]);
 
 export type AgentChatAgent = z.infer<typeof AgentChatAgentSchema>;
@@ -401,7 +398,6 @@ export type AgentChatElicitationOption = z.infer<typeof AgentChatElicitationOpti
 export type AgentChatElicitationField = z.infer<typeof AgentChatElicitationFieldSchema>;
 export type AgentChatElicitationValue = z.infer<typeof AgentChatElicitationValueSchema>;
 export type AgentChatElicitationContent = z.infer<typeof AgentChatElicitationContentSchema>;
-export type AgentChatSubagent = z.infer<typeof AgentChatSubagentSchema>;
 export type AgentChatSubagentQuery = z.infer<typeof AgentChatSubagentQuerySchema>;
 export type AgentChatItem = z.infer<typeof AgentChatItemSchema>;
 export type AgentChatConfigSelectOption = z.infer<typeof AgentChatConfigSelectOptionSchema>;
