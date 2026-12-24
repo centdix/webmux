@@ -191,6 +191,19 @@ describe("AgentChatWorkspace", () => {
     expect(screen.queryByTestId("agent-chat-working")).not.toBeInTheDocument();
   });
 
+  it("times the running turn from its start, not from when the chat was opened", async () => {
+    renderWorkspace();
+    const activeTurnStartedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    emit({
+      type: "snapshot",
+      snapshot: chatSnapshot({
+        items: [userMessage(0, "Add mul", "turn-1")],
+        session: chatSession({ running: true, activeTurnId: "turn-1", activeTurnStartedAt }),
+      }),
+    });
+    expect(await screen.findByTestId("agent-chat-working")).toHaveTextContent(/Working for 5:0\d/);
+  });
+
   it("copies a whole reply, its text around the tool calls", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

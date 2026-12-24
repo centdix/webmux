@@ -12,6 +12,7 @@ export function chatSession(overrides: Partial<AgentChatSession> = {}): AgentCha
     error: null,
     running: false,
     activeTurnId: null,
+    activeTurnStartedAt: null,
     lastStopReason: "end_turn",
     waiting: false,
     canSteer: true,

@@ -138,6 +138,8 @@ interface AcpWorktreeSession {
    *  without a replay. */
   stoppedIdle: boolean;
   turnId: string | null;
+  /** When the last turn started: the running one's start while `turnId` is set. */
+  turnStartedAt: string | null;
   lastStopReason: AgentChatStopReason | null;
   /** The adapter advertised the steering extension at `initialize`. */
   canSteer: boolean;
@@ -430,12 +432,14 @@ export class AcpSessionService {
     text: string,
   ): Promise<AgentChatSendResponse> {
     const turnId = randomUUID();
+    const startedAt = new Date().toISOString();
     session.turnId = turnId;
+    session.turnStartedAt = startedAt;
     this.clearIdleTimer(session);
     this.publish(session, session.projection.beginTurn(turnId, text));
     this.publishSession(session);
     this.emit(session, { type: "agent_status_changed", lifecycle: "running" });
-    const marker = { sessionId, turnId, startedAt: new Date().toISOString() };
+    const marker = { sessionId, turnId, startedAt };
     await this.serializeMarker(session.target.gitDir, () => this.deps.turnMarkers.write(session.target.gitDir, marker));
 
     adapter.agent.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }).then(
@@ -658,6 +662,7 @@ export class AcpSessionService {
       opening: null,
       stoppedIdle: false,
       turnId: null,
+      turnStartedAt: null,
       lastStopReason: null,
       canSteer: false,
       canList: false,
@@ -1216,6 +1221,7 @@ export class AcpSessionService {
       error: session.error,
       running: session.turnId !== null,
       activeTurnId: session.turnId,
+      activeTurnStartedAt: session.turnId === null ? null : session.turnStartedAt,
       lastStopReason: session.lastStopReason,
       waiting: session.pending.size > 0,
       canSteer: session.canSteer,

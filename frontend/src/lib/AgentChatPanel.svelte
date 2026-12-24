@@ -195,6 +195,7 @@
               {agentLabel}
               waiting={session?.waiting ?? false}
               toolTitle={running ? runningToolTitle(chat.items) : null}
+              startedAt={session?.activeTurnStartedAt ?? null}
             />
           {/if}
         {/if}

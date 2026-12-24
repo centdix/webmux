@@ -168,8 +168,13 @@ describe("AcpSessionService", () => {
     expect(sent.ok && sent.data.delivery).toBe("started");
     const turnId = turnIdOf(sent);
     await until(() => lastItem(events, "agent_message") !== null);
-    expect(markers.markers.get("/repo/.git/worktrees/wt-1")).toMatchObject({ sessionId: "session-1", turnId });
-    expect(service.snapshot(WORKTREE)?.session).toMatchObject({ running: true, activeTurnId: turnId });
+    const marker = markers.markers.get("/repo/.git/worktrees/wt-1");
+    expect(marker).toMatchObject({ sessionId: "session-1", turnId });
+    expect(service.snapshot(WORKTREE)?.session).toMatchObject({
+      running: true,
+      activeTurnId: turnId,
+      activeTurnStartedAt: marker?.startedAt,
+    });
 
     gate.resolve();
     await until(() => service.snapshot(WORKTREE)?.session.running === false);

@@ -1,21 +1,25 @@
 <script lang="ts">
   import { formatElapsed } from "./agent-chat-timeline";
 
-  /** "Working for 0:42" under the transcript while a turn runs, timed from when this page saw it
-   *  start (it mounts then); "X is waiting for you" while the agent waits on an answer. */
+  /** "Working for 0:42" under the transcript while a turn runs; "X is waiting for you" while
+   *  the agent waits on an answer. */
   let {
     agentLabel,
     waiting,
     toolTitle,
+    startedAt,
   }: {
     agentLabel: string;
     waiting: boolean;
     /** The tool call running now, if any. */
     toolTitle: string | null;
+    /** When the turn started; null while its message is still being sent. */
+    startedAt: string | null;
   } = $props();
 
-  const since = Date.now();
-  let now = $state(since);
+  const mountedAt = Date.now();
+  let now = $state(mountedAt);
+  let since = $derived(startedAt === null ? mountedAt : Date.parse(startedAt));
 
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 1000);
