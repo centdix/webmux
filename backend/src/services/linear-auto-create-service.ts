@@ -104,7 +104,7 @@ export async function runLinearAutoCreateOnce(
   // Evict dedup entries for issues that are no longer eligible (label removed,
   // state moved out of Todo, or issue disappeared). Without this the dedup set
   // would grow forever and removing+re-adding a label couldn't retrigger,
-  // which the README promises.
+  // which docs/integrations.md promises.
   const eligibleIssueIds = new Set(
     result.data
       .filter((issue) => issue.state.name === "Todo" && hasLabel(issue, AUTO_CREATE_LABEL))
