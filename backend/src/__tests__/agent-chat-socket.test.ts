@@ -14,6 +14,7 @@ function snapshot(epoch: string): AgentChatSnapshot {
       error: null,
       running: false,
       activeTurnId: null,
+      activeTurnStartedAt: null,
       lastStopReason: null,
       waiting: false,
       canSteer: false,

@@ -250,6 +250,8 @@ export const AgentChatSessionSchema = z.object({
   error: z.string().nullable(),
   running: z.boolean(),
   activeTurnId: z.string().nullable(),
+  /** When the running turn started, by the server clock. */
+  activeTurnStartedAt: z.string().nullable(),
   /** How the last finished turn ended; null before any turn of this epoch ends. */
   lastStopReason: AgentChatStopReasonSchema.nullable(),
   /** A permission or a question is waiting for the user. */
