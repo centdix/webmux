@@ -70,18 +70,25 @@ function runningClaudeTasks(params: unknown): number | null {
   return message.tasks.filter((task) => isRecord(task) && task.ambient !== true).length;
 }
 
+/** The count of a `_webmux/background_tasks`, which webmux's pi adapter sends each time it changes. */
+function runningPiTasks(params: unknown): number | null {
+  return isRecord(params) && typeof params.running === "number" ? params.running : null;
+}
+
 /** The client side the server runs against every adapter. Unknown notifications
  *  (`_auth/status_update`, `quota/status_update`, …) are ignored. */
 export function createAcpClientApp(handlers: AcpClientHandlers): ClientApp {
+  const onBackgroundTasks = ({ params: running }: { params: number | null }): void => {
+    if (running !== null) handlers.onBackgroundTasks(running);
+  };
   return client({ name: "webmux" })
     .onNotification("session/update", ({ params }) => {
       handlers.onSessionUpdate(params);
     })
     .onRequest("session/request_permission", ({ params, signal }) => handlers.onPermissionRequest(params, signal))
     .onRequest("elicitation/create", ({ params, signal }) => handlers.onElicitation(params, signal))
-    .onNotification("_claude/sdkMessage", runningClaudeTasks, ({ params: running }) => {
-      if (running !== null) handlers.onBackgroundTasks(running);
-    })
+    .onNotification("_claude/sdkMessage", runningClaudeTasks, onBackgroundTasks)
+    .onNotification("_webmux/background_tasks", runningPiTasks, onBackgroundTasks)
     .onNotification("*", () => {});
 }
 

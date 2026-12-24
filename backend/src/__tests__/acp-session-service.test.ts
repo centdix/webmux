@@ -1017,6 +1017,23 @@ describe("AcpSessionService", () => {
       expect(agent.sessionMetas).toEqual([sessionMeta, sessionMeta]);
     });
 
+    it("keeps the adapter up while pi says it runs background tasks, then stops it once idle", async () => {
+      const { service, agent } = setup({ idleTimeoutMs: 20 });
+      let tellRunning = async (_running: number): Promise<void> => {};
+      agent.onPrompt = async ({ client, sessionId }) => {
+        tellRunning = (running) => client.notify("_webmux/background_tasks", { sessionId, running });
+        await tellRunning(1);
+        return "end_turn";
+      };
+      await service.send(WORKTREE, "go");
+      await until(() => service.snapshot(WORKTREE)?.session.running === false);
+      await Bun.sleep(80);
+      expect(agent.stops).toBe(0);
+
+      await tellRunning(0);
+      await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    });
+
     it("keeps the adapter up while a command outlives its turn, but not for a call that never started", async () => {
       const { service, agent } = setup({ idleTimeoutMs: 20 });
       let endCommand = async (): Promise<void> => {};

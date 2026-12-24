@@ -95,6 +95,7 @@ export function createPiAcpAgent(options: PiAcpOptions): PiAcpAgent {
         extensionPaths: options.extensionPaths,
         appendSystemPrompt: appendedSystemPrompt(params.systemPrompt),
         onSubagent: (channel, data) => opened?.subagent(channel, data),
+        onTasks: (data) => opened?.tasks(data),
       },
       sessionId,
     );

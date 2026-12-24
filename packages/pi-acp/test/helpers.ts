@@ -63,6 +63,8 @@ export function faux(): FauxProviderHandle {
 export interface TestClient {
   connection: ClientConnection;
   updates: SessionNotification[];
+  /** The params of each `_webmux/background_tasks`, in order. */
+  backgroundTasks: unknown[];
   permissions: RequestPermissionRequest[];
   elicitations: CreateElicitationRequest[];
   /** How the client answers permission requests; by default it cancels them. `signal` aborts when the adapter
@@ -82,6 +84,8 @@ export interface TestClient {
     kind: K,
   ): Extract<SessionUpdate, { sessionUpdate: K }>[];
   waitFor(predicate: (update: SessionUpdate) => boolean, timeoutMs?: number): Promise<SessionUpdate>;
+  /** Waits until `count` `_webmux/background_tasks` have come. */
+  waitForBackgroundTasks(count: number): Promise<void>;
   close(): void;
 }
 
@@ -98,6 +102,13 @@ export async function connect(options: ConnectOptions = {}): Promise<TestClient>
     .onNotification("session/update", ({ params }) => {
       updates.push(params);
     })
+    .onNotification(
+      "_webmux/background_tasks",
+      (params) => params,
+      ({ params }) => {
+        test.backgroundTasks.push(params);
+      },
+    )
     .onRequest("session/request_permission", ({ params, signal }) => {
       test.permissions.push(params);
       return test.answerPermission(params, signal);
@@ -116,6 +127,7 @@ export async function connect(options: ConnectOptions = {}): Promise<TestClient>
   const test: TestClient = {
     connection,
     updates,
+    backgroundTasks: [],
     permissions: [],
     elicitations: [],
     answerPermission: () => ({ outcome: { outcome: "cancelled" } }),
@@ -136,6 +148,13 @@ export async function connect(options: ConnectOptions = {}): Promise<TestClient>
         await Bun.sleep(10);
       }
       throw new Error("timed out waiting for an update");
+    },
+    async waitForBackgroundTasks(count) {
+      const deadline = Date.now() + 5_000;
+      while (test.backgroundTasks.length < count) {
+        if (Date.now() > deadline) throw new Error("timed out waiting for the background tasks");
+        await Bun.sleep(10);
+      }
     },
     close() {
       connection.close();
