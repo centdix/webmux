@@ -133,19 +133,23 @@ describe("makeIdeUrl", () => {
   });
 
   it("builds a local cursor:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", null, "cursor")).toBe("cursor://file/tmp/repo");
+    expect(makeIdeUrl("/tmp/repo", null, "cursor")).toBe("cursor://file/tmp/repo?windowId=_blank");
   });
 
   it("builds an ssh cursor:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", "devbox", "cursor")).toBe("cursor://vscode-remote/ssh-remote+devbox/tmp/repo");
+    expect(makeIdeUrl("/tmp/repo", "devbox", "cursor")).toBe(
+      "cursor://vscode-remote/ssh-remote+devbox/tmp/repo?windowId=_blank",
+    );
   });
 
   it("builds a local vscode:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", null, "vscode")).toBe("vscode://file/tmp/repo");
+    expect(makeIdeUrl("/tmp/repo", null, "vscode")).toBe("vscode://file/tmp/repo?windowId=_blank");
   });
 
   it("builds an ssh vscode:// URL", () => {
-    expect(makeIdeUrl("/tmp/repo", "devbox", "vscode")).toBe("vscode://vscode-remote/ssh-remote+devbox/tmp/repo");
+    expect(makeIdeUrl("/tmp/repo", "devbox", "vscode")).toBe(
+      "vscode://vscode-remote/ssh-remote+devbox/tmp/repo?windowId=_blank",
+    );
   });
 });
 
@@ -169,8 +173,8 @@ describe("projectRepos", () => {
 
   it("lists the project's own repo, then its linked repos with a directory", () => {
     expect(projectRepos(config, "")).toEqual([
-      { repo: null, label: "trunk", ideUrl: "vscode://file/repos/app" },
-      { repo: "shared", label: "shared", ideUrl: "vscode://file/repos/shared" },
+      { repo: null, label: "trunk", ideUrl: "vscode://file/repos/app?windowId=_blank" },
+      { repo: "shared", label: "shared", ideUrl: "vscode://file/repos/shared?windowId=_blank" },
     ]);
   });
 

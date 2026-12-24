@@ -90,7 +90,7 @@ describe("NotificationCenter", () => {
       }
     }
     Object.defineProperty(globalThis, "Notification", { configurable: true, writable: true, value: MockNotification });
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     const center = new NotificationCenter();
 
     center.receive(notification("alpha", 3), false);
@@ -100,7 +100,45 @@ describe("NotificationCenter", () => {
 
     expect(center.toasts).toHaveLength(0);
     expect(shown).toEqual([{ title: "alpha #3", tag: "wm-alpha:3" }]);
-    Reflect.deleteProperty(document, "hidden");
+    hasFocus.mockRestore();
+  });
+
+  it("opens the worktree from a system notification, shown only while unfocused", () => {
+    const shown: MockNotification[] = [];
+    class MockNotification {
+      static permission = "granted";
+      onclick: (() => void) | null = null;
+      close = vi.fn();
+      constructor() {
+        shown.push(this);
+      }
+    }
+    Object.defineProperty(globalThis, "Notification", { configurable: true, writable: true, value: MockNotification });
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const onopen = vi.fn();
+    const center = new NotificationCenter();
+
+    center.receive(notification("alpha", 1), false, onopen);
+    expect(shown).toEqual([]);
+    hasFocus.mockReturnValue(false);
+    center.receive(notification("alpha", 2), false, onopen);
+    shown[0].onclick?.();
+
+    expect(onopen).toHaveBeenCalledOnce();
+    expect(shown[0].close).toHaveBeenCalled();
+    expect(center.active.map((n) => n.id)).toEqual([1]);
+    hasFocus.mockRestore();
+  });
+
+  it("still takes notifications in a browser without the Notification API", async () => {
+    Reflect.deleteProperty(globalThis, "Notification");
+    const center = new NotificationCenter();
+
+    await center.requestPermission();
+    center.receive(notification("alpha", 1), false);
+
+    expect(center.permission).toBe("unsupported");
+    expect(center.history).toHaveLength(1);
   });
 
   it("keeps an auto-dismissed toast's notification on the server and in the bell", () => {

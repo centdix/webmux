@@ -75,11 +75,17 @@ export function ideLabel(ide: IdeKind): string {
   return IDES[ide].label;
 }
 
-export function makeIdeUrl(dir: string | null | undefined, sshHost: string | null, ide: IdeKind): string | null {
-  if (!dir) return null;
+export function makeIdeFileUrl(path: string | null | undefined, sshHost: string | null, ide: IdeKind): string | null {
+  if (!path) return null;
   const scheme = IDES[ide].scheme;
-  if (sshHost) return `${scheme}://vscode-remote/ssh-remote+${sshHost}${dir}`;
-  return `${scheme}://file${dir}`;
+  if (sshHost) return `${scheme}://vscode-remote/ssh-remote+${sshHost}${path}`;
+  return `${scheme}://file${path}`;
+}
+
+/** A folder opens in a window of its own, so it doesn't replace the one in use. */
+export function makeIdeUrl(dir: string | null | undefined, sshHost: string | null, ide: IdeKind): string | null {
+  const url = makeIdeFileUrl(dir, sshHost, ide);
+  return url && `${url}?windowId=_blank`;
 }
 
 /** Repos a project header acts on: the project's own first, then each linked

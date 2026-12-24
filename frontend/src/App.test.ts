@@ -1461,11 +1461,11 @@ describe("App create selection", () => {
       await openProjectMenu("images");
       expect(await screen.findByRole("menuitem", { name: "Open in Cursor" })).toHaveAttribute(
         "href",
-        "cursor://file/repos/images",
+        "cursor://file/repos/images?windowId=_blank",
       );
       expect(screen.getByRole("menuitem", { name: "Open shared in Cursor" })).toHaveAttribute(
         "href",
-        "cursor://file/repos/shared",
+        "cursor://file/repos/shared?windowId=_blank",
       );
       expect(screen.queryByRole("menuitem", { name: "Pull trunk" })).not.toBeInTheDocument();
       await fireEvent.click(screen.getByRole("menuitem", { name: "Pull shared" }));
