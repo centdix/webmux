@@ -56,6 +56,8 @@ export class FakeAcpAgent {
   readonly loads: string[] = [];
   /** The system prompt each `session/load` carried, in order. */
   readonly loadSystemPrompts: (string | null)[] = [];
+  /** The `_meta` each `session/new`, `session/load` and `session/resume` carried, in order. */
+  readonly sessionMetas: unknown[] = [];
   /** With the session's config when the prompt arrived. */
   readonly prompts: { sessionId: string; text: string; mode: string | null; model: string | null }[] = [];
   readonly configCalls: { configId: string; value: string | boolean }[] = [];
@@ -189,6 +191,7 @@ export class FakeAcpAgent {
         },
       )
       .onRequest("session/new", ({ params }) => {
+        this.sessionMetas.push(params._meta);
         if (this.newSessionError) throw this.newSessionError;
         this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPromptText(params.systemPrompt) });
         const sessionId = `session-${this.nextSession++}`;
@@ -202,6 +205,7 @@ export class FakeAcpAgent {
         return { sessions: all.slice(start, end), ...(end < all.length ? { nextCursor: String(end) } : {}) };
       })
       .onRequest("session/load", async ({ params, client }) => {
+        this.sessionMetas.push(params._meta);
         this.loads.push(params.sessionId);
         this.loadSystemPrompts.push(systemPromptText(params.systemPrompt));
         const history = this.history.get(params.sessionId);
@@ -211,6 +215,7 @@ export class FakeAcpAgent {
         return { configOptions: this.configOptions(openConfig(params.sessionId)) };
       })
       .onRequest("session/resume", ({ params }) => {
+        this.sessionMetas.push(params._meta);
         this.resumes.push(params.sessionId);
         if (this.resumeError) throw this.resumeError;
         return { configOptions: this.configOptions(openConfig(params.sessionId)) };

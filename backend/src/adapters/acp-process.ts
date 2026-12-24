@@ -25,6 +25,8 @@ export type AcpResult<T> = { ok: true; data: T } | { ok: false; error: string };
 /** What the server answers when the adapter calls it. */
 export interface AcpClientHandlers {
   onSessionUpdate(notification: SessionNotification): void;
+  /** How many background tasks the agent runs now, each time that changes. */
+  onBackgroundTasks(running: number): void;
   onPermissionRequest(request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse>;
   onElicitation(request: CreateElicitationRequest, signal: AbortSignal): Promise<CreateElicitationResponse>;
 }
@@ -59,6 +61,15 @@ export type AcpAdapterLauncher = (
   app: ClientApp,
 ) => Promise<AcpResult<AcpAdapterConnection>>;
 
+/** How many tasks a `_claude/sdkMessage` lists as running, or null when it is not Claude's `background_tasks_changed`,
+ *  which always lists them all. Claude marks `ambient` those that are not work, such as file watchers. */
+function runningClaudeTasks(params: unknown): number | null {
+  const message = isRecord(params) ? params.message : null;
+  if (!isRecord(message) || message.subtype !== "background_tasks_changed" || !Array.isArray(message.tasks))
+    return null;
+  return message.tasks.filter((task) => isRecord(task) && task.ambient !== true).length;
+}
+
 /** The client side the server runs against every adapter. Unknown notifications
  *  (`_auth/status_update`, `quota/status_update`, …) are ignored. */
 export function createAcpClientApp(handlers: AcpClientHandlers): ClientApp {
@@ -68,6 +79,9 @@ export function createAcpClientApp(handlers: AcpClientHandlers): ClientApp {
     })
     .onRequest("session/request_permission", ({ params, signal }) => handlers.onPermissionRequest(params, signal))
     .onRequest("elicitation/create", ({ params, signal }) => handlers.onElicitation(params, signal))
+    .onNotification("_claude/sdkMessage", runningClaudeTasks, ({ params: running }) => {
+      if (running !== null) handlers.onBackgroundTasks(running);
+    })
     .onNotification("*", () => {});
 }
 

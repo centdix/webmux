@@ -91,6 +91,8 @@ export type AgentAcpSpec = {
   yoloMode: string | null;
   /** Adapter env defaults; the server's and the worktree's env override them. */
   env: Readonly<Record<string, string>>;
+  /** `_meta` sent with every `session/new`, `session/load` and `session/resume`. */
+  sessionMeta?: Record<string, unknown>;
 } & ({ systemPrompt: "session"; launchEnv?: AcpLaunchEnv } | { systemPrompt: "launchEnv"; launchEnv: AcpLaunchEnv });
 
 /** Extra env for the adapter process. */
