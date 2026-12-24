@@ -257,13 +257,13 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
     expect(systemd).toContain("\nKillMode=process\n");
   });
 
-  it("passes the port to serve with --server and no PORT env", () => {
+  it("passes the port with --server and no PORT env, and reads PATH from the shell", () => {
     const base = { webmuxPath: "/usr/local/bin/webmux", serviceName: "webmux", port: 5119, envVars: {} };
     const systemd = generateServiceFile({ ...base, platform: "linux" });
-    expect(systemd).toContain("ExecStart=/usr/local/bin/webmux serve --server 5119");
+    expect(systemd).toContain("ExecStart=/usr/local/bin/webmux serve --server 5119 --shell-path\n");
     expect(systemd).not.toContain("PORT=");
     const plist = generateServiceFile({ ...base, platform: "darwin" });
-    expect(plist).toContain("<string>--server</string>\n    <string>5119</string>");
+    expect(plist).toContain("<string>--server</string>\n    <string>5119</string>\n    <string>--shell-path</string>");
     expect(plist).not.toContain("<key>PORT</key>");
   });
 

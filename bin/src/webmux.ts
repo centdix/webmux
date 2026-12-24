@@ -38,6 +38,8 @@ interface ParsedRootArgs {
   portExplicit: boolean;
   debug: boolean;
   app: boolean;
+  /** Take PATH from the user's shell startup files instead of the inherited one (serve only). */
+  shellPath: boolean;
   /** The global `--json`, given before the command. */
   json: boolean;
   command: RootCommand;
@@ -51,6 +53,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
   let portExplicit = process.env.WEBMUX_PORT !== undefined;
   let debug = false;
   let app = false;
+  let shellPath = false;
   let json = false;
   let deprecatedPort = false;
   let command: RootCommand = null;
@@ -90,6 +93,9 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
       case "app":
         app = true;
         break;
+      case "shell-path":
+        shellPath = true;
+        break;
       case "json":
         json = true;
         break;
@@ -113,6 +119,10 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     );
   }
 
+  if (shellPath && command !== "serve") {
+    throw new CommandUsageError("Unknown command or option: --shell-path");
+  }
+
   const commandArgs =
     command === "serve" ? args.filter((_, index) => serveArgIndexes.has(index)) : args.slice(commandIndex + 1);
 
@@ -121,6 +131,7 @@ export function parseRootArgs(args: string[]): ParsedRootArgs {
     portExplicit,
     debug,
     app,
+    shellPath,
     json,
     command,
     commandArgs,
@@ -372,6 +383,13 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     const [extra] = parsed.commandArgs;
     const message = extra.startsWith("-") ? `Unknown option: ${extra}` : `Unexpected argument: ${extra}`;
     process.exit(reportError(new CommandUsageError(message), { command: "serve" }));
+  }
+
+  if (parsed.shellPath) {
+    const { readShellPath } = await import("./shell-path.ts");
+    const path = readShellPath();
+    if (path) process.env.PATH = path;
+    else console.error("warning: could not read PATH from your shell, using the one saved by `webmux service install`");
   }
 
   const { checkDependencies, printDependencyReport } = await import("./deps.ts");

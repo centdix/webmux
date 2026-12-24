@@ -126,7 +126,7 @@ Description=webmux dashboard
 Type=simple
 # webmux starts the tmux server, which lands in this unit's cgroup: only stop webmux itself on restart, so agent sessions survive.
 KillMode=process
-ExecStart=${config.webmuxPath} serve --server ${config.port}
+ExecStart=${config.webmuxPath} serve --server ${config.port} --shell-path
 WorkingDirectory=${homedir()}
 Restart=on-failure
 RestartSec=5
@@ -161,6 +161,7 @@ function generateLaunchdPlist(config: ServiceConfig): string {
     <string>serve</string>
     <string>--server</string>
     <string>${config.port}</string>
+    <string>--shell-path</string>
   </array>
   <key>WorkingDirectory</key>
   <string>${homedir()}</string>
