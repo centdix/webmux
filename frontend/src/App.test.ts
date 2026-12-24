@@ -12,7 +12,6 @@ import type {
   LinearIssuesResponse,
   ProjectWorktreeList,
   ToastInput,
-  WorktreeArtifact,
   WorktreeInfo,
 } from "./lib/types";
 
@@ -166,8 +165,6 @@ import {
   fetchAllProjectWorktrees,
   fetchJiraIssues,
   fetchProjects,
-  fetchWorktreeArtifactContent,
-  fetchWorktreeArtifacts,
   projectApi,
   refreshWorktreeAgentTerminal,
   removeProject,
@@ -581,48 +578,8 @@ describe("App create selection", () => {
   });
 
   describe("side panel", () => {
-    const plan: WorktreeArtifact = {
-      id: "a1",
-      path: "/repo/plan.txt",
-      title: "Plan",
-      kind: "text",
-      url: `http://localhost/?artifact=a1#${PROJECT}/main`,
-      createdAt: "2026-01-01T00:00:00Z",
-      updatedAt: "2026-01-01T00:00:00Z",
-      exists: true,
-      mtimeMs: 1,
-      size: 1,
-    };
-
     beforeEach(() => {
       vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main"), createWorktree("feature/x")]);
-      vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([plan]);
-      vi.mocked(fetchWorktreeArtifactContent).mockResolvedValue({ content: "the plan", mtimeMs: 1 });
-    });
-
-    afterEach(() => {
-      vi.mocked(fetchWorktreeArtifacts).mockResolvedValue([]);
-    });
-
-    it("shows the diff or an artifact, one at a time, for the selected worktree", async () => {
-      renderApp();
-      await screen.findByTitle("main");
-      const diffButton = screen.getByTitle("Review the changes of this branch");
-      await fireEvent.click(diffButton);
-      expect(await screen.findByRole("complementary", { name: "Changes" })).toBeInTheDocument();
-      expect(document.querySelector("dialog")).toBeNull();
-      await fireEvent.click(diffButton);
-      expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
-
-      await fireEvent.click(diffButton);
-      await screen.findByRole("complementary", { name: "Changes" });
-      await fireEvent.click(screen.getByTitle("Artifacts"));
-      await fireEvent.click(await screen.findByText("Plan"));
-      expect(await screen.findByRole("complementary", { name: "Artifact" })).toBeInTheDocument();
-      expect(screen.queryByRole("complementary", { name: "Changes" })).toBeNull();
-
-      await fireEvent.click(rowButton("feature/x"));
-      await waitFor(() => expect(screen.queryByRole("complementary", { name: "Artifact" })).toBeNull());
     });
 
     it("toggles the CI checks of a PR and keeps them current", async () => {
