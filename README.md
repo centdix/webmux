@@ -2,7 +2,7 @@
 
 A web dashboard for running coding agents in parallel, each in its own git worktree.
 
-![webmux demo](https://github.com/windmill-labs/webmux/raw/main/site/static/videos/demo.gif)
+https://github.com/user-attachments/assets/eeaefbde-9956-4ca7-8c66-3e32247e0416
 
 ## Features
 
