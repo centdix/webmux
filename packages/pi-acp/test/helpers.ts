@@ -44,10 +44,13 @@ writeFileSync(
 );
 Bun.env.PI_CODING_AGENT_DIR = PI_AGENT_DIR;
 delete Bun.env.PI_CODING_AGENT_SESSION_DIR;
+// pi takes these for logins too.
+for (const name of Object.keys(Bun.env)) if (/_(API_KEY|TOKEN)$/.test(name)) delete Bun.env[name];
 
 export const PI_CLI = join(import.meta.dir, "..", "node_modules", ".bin", "pi");
 export const FIXTURES = join(import.meta.dir, "fixtures");
-const EXTENSIONS = ["faux-provider.ts", "ui-extension.ts"].map((name) => join(FIXTURES, name));
+const FAUX_PROVIDER = join(FIXTURES, "faux-provider.ts");
+const UI_EXTENSION = join(FIXTURES, "ui-extension.ts");
 
 export function tempCwd(): string {
   return mkdtempSync(join(tmpdir(), "pi-acp-cwd-"));
@@ -90,6 +93,8 @@ export interface ConnectOptions {
   extensionPaths?: readonly string[];
   /** The client answers form elicitations, as webmux does; true by default. */
   elicitation?: boolean;
+  /** pi has the faux provider's models; without it pi is not logged in to any provider. True by default. */
+  loggedIn?: boolean;
 }
 
 export async function connect(options: ConnectOptions = {}): Promise<TestClient> {
@@ -107,7 +112,14 @@ export async function connect(options: ConnectOptions = {}): Promise<TestClient>
       return test.answerElicitation(params, signal);
     })
     .connect(
-      createPiAcpAgent({ cliPath: PI_CLI, extensionPaths: [...EXTENSIONS, ...(options.extensionPaths ?? [])] }).app,
+      createPiAcpAgent({
+        cliPath: PI_CLI,
+        extensionPaths: [
+          ...(options.loggedIn === false ? [] : [FAUX_PROVIDER]),
+          UI_EXTENSION,
+          ...(options.extensionPaths ?? []),
+        ],
+      }).app,
     );
   await connection.agent.request("initialize", {
     protocolVersion: 1,
