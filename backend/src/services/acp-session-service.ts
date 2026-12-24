@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentCapabilities,
-  type ClientCapabilities,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
-  PROTOCOL_VERSION,
   type InitializeResponse,
   type ListSessionsResponse,
-  RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -31,7 +28,13 @@ import type {
   AgentChatSnapshot,
   AgentChatStopReason,
 } from "@webmux/api-contract";
-import { type AcpAdapterConnection, type AcpAdapterLauncher, createAcpClientApp } from "../adapters/acp-process";
+import {
+  type AcpAdapterConnection,
+  type AcpAdapterLauncher,
+  acpStartErrorMessage,
+  createAcpClientApp,
+  initializeAcpAdapter,
+} from "../adapters/acp-process";
 import type { AgentAcpSpec } from "../agents/types";
 import type { RuntimeEvent } from "../domain/events";
 import type { AcpConfigChoice } from "../domain/model";
@@ -167,27 +170,8 @@ const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 /** How many past sessions `listSessions` collects at most, over every page. */
 export const MAX_LISTED_SESSIONS = 100;
 
-const CLIENT_CAPABILITIES: ClientCapabilities = {
-  fs: { readTextFile: false, writeTextFile: false },
-  terminal: false,
-  // Without it Claude disables AskUserQuestion.
-  elicitation: { form: {} },
-};
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** ACP's "Authentication required" error code. */
-const AUTH_REQUIRED_CODE = -32000;
-
-/** Why a session could not start. The adapters use the agent's existing login, so an agent that is
- *  not logged in gets pointed at its own CLI, where the login happens. */
-function startErrorMessage(error: unknown, agentBinary: string): string {
-  const message = errorMessage(error);
-  return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
-    ? `${message} Log in by running \`${agentBinary}\` in a terminal, then reopen the chat.`
-    : message;
 }
 
 function canListSessions(initialized: InitializeResponse): boolean {
@@ -783,14 +767,7 @@ export class AcpSessionService {
     let resumed: boolean;
     let notices: AgentChatChange[];
     try {
-      const initialized = await adapter.agent.request("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: CLIENT_CAPABILITIES,
-        clientInfo: { name: "webmux", version: "0.0.0" },
-      });
-      if (initialized.protocolVersion !== PROTOCOL_VERSION) {
-        throw new Error(`The adapter speaks ACP v${initialized.protocolVersion}, webmux needs v${PROTOCOL_VERSION}`);
-      }
+      const initialized = await initializeAcpAdapter(adapter);
       session.canSteer = readSteeringSupport(initialized._meta);
       session.canList = canListSessions(initialized);
       const opened = await this.openSession(session, adapter, initialized.agentCapabilities, intent);
@@ -815,7 +792,7 @@ export class AcpSessionService {
         session.generation += 1;
       }
       await adapter.stop();
-      this.fail(session, startErrorMessage(error, target.agentBinary));
+      this.fail(session, acpStartErrorMessage(error, target.agentBinary, "reopen the chat"));
       return false;
     }
     // The clients of a resumed chat keep it as they have it: a snapshot would drop the older pages they loaded.
@@ -954,14 +931,21 @@ export class AcpSessionService {
     return [session.projection.addNotice("warning", `Some chat settings were not restored: ${unrestored.join("; ")}`)];
   }
 
-  /** Read the worktree's choices. Without any, a session about to be created starts from the last ones made for
-   *  its agent, saved as the worktree's own so that a later choice elsewhere does not change them. */
+  /** Read the worktree's choices. Its first session, or a new one without any choice, starts from the last ones
+   *  made for its agent too, saved as the worktree's own so that a later choice elsewhere does not change them.
+   *  The model picked when the worktree was created is its own already, and wins. */
   private async readConfigChoices(session: AcpWorktreeSession, loads: boolean): Promise<void> {
-    const { gitDir, agent } = session.target;
-    session.configChoices = await this.deps.configChoices.read(gitDir);
-    if (loads || session.configChoices.length > 0) return;
-    session.configChoices = await this.deps.agentConfigChoices.read(agent);
-    if (session.configChoices.length > 0) await this.saveConfigChoices(session);
+    const { gitDir, agent, sessionId } = session.target;
+    const own = await this.deps.configChoices.read(gitDir);
+    session.configChoices = own;
+    const isFirst = session.sessionId === null && sessionId === null;
+    if (loads || (own.length > 0 && !isFirst)) return;
+    const inherited = (await this.deps.agentConfigChoices.read(agent)).filter(
+      (choice) => !own.some((entry) => entry.configId === choice.configId),
+    );
+    if (inherited.length === 0) return;
+    session.configChoices = [...own, ...inherited];
+    await this.saveConfigChoices(session);
   }
 
   private async saveAgentConfigChoices(session: AcpWorktreeSession): Promise<void> {

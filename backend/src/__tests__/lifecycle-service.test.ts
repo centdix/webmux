@@ -3328,6 +3328,42 @@ describe("LifecycleService", () => {
       expect(runtime.getWorktree(worktreeId)?.agentMode).toBe("chat");
     });
 
+    it("runs each agent on the model picked for it, in chat, in terminal, and when reopened", async () => {
+      const repoRoot = await initRepo();
+      const tmux = new FakeTmuxGateway();
+      const { lifecycle } = makeChatLifecycle(repoRoot, tmux, new ProjectRuntime());
+      const launches = (binary: string) =>
+        tmux.commands.map(({ command }) => command).filter((command) => command.includes(`${binary} --`));
+
+      const { worktrees } = await lifecycle.createWorktrees({
+        branch: "pick",
+        agents: ["claude", "codex"],
+        models: { claude: "opus", codex: "gpt-x" },
+      });
+      // Only Claude can chat here: its model waits for the chat, or for a switch to the terminal.
+      expect(launches("claude")).toEqual([]);
+      expect(launches("codex")).toEqual([expect.stringContaining("--model 'gpt-x'")]);
+
+      const [claude, codex] = worktrees;
+      if (!claude || !codex) throw new Error("both worktrees should be created");
+      await lifecycle.setAgentMode(claude.worktreeId, "terminal");
+      expect(launches("claude")).toEqual([expect.stringContaining("--model 'opus'")]);
+      await lifecycle.openWorktree(codex.worktreeId);
+      expect(launches("codex").at(-1)).toMatch(/--model 'gpt-x'.* resume/);
+      expect(launches("codex")).toHaveLength(2);
+    });
+
+    it("refuses a model for no agent in particular, or for one that is not selected", async () => {
+      const { lifecycle } = makeChatLifecycle(await initRepo(), new FakeTmuxGateway(), new ProjectRuntime());
+      const agents = ["claude", "codex"];
+      await expect(lifecycle.createWorktrees({ branch: "a", agents, model: "opus" })).rejects.toMatchObject({
+        status: 400,
+      });
+      await expect(lifecycle.createWorktrees({ branch: "a", agents, models: { pi: "x" } })).rejects.toMatchObject({
+        status: 400,
+      });
+    });
+
     it("creates in terminal when the default mode is terminal, without checking the chat", async () => {
       const repoRoot = await initRepo();
       const tmux = new FakeTmuxGateway();

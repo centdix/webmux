@@ -184,6 +184,11 @@ export const AgentChatConfigSelectOptionSchema = z.object({
   group: z.string().nullable(),
 });
 
+/** The models a built-in agent offers, as its adapter advertises them outside any worktree. */
+export const AgentModelsResponseSchema = z.object({
+  models: z.array(AgentChatConfigSelectOptionSchema),
+});
+
 /** A session setting the adapter advertises (`configOptions`): mode, model, effort,
  *  Codex `collaboration_mode`, … Only advertised options can be set. */
 export const AgentChatConfigOptionSchema = z.discriminatedUnion("type", [
@@ -402,6 +407,7 @@ export type AgentChatElicitationContent = z.infer<typeof AgentChatElicitationCon
 export type AgentChatSubagent = z.infer<typeof AgentChatSubagentSchema>;
 export type AgentChatSubagentQuery = z.infer<typeof AgentChatSubagentQuerySchema>;
 export type AgentChatItem = z.infer<typeof AgentChatItemSchema>;
+export type AgentModelsResponse = z.infer<typeof AgentModelsResponseSchema>;
 export type AgentChatConfigSelectOption = z.infer<typeof AgentChatConfigSelectOptionSchema>;
 export type AgentChatConfigOption = z.infer<typeof AgentChatConfigOptionSchema>;
 export type AgentChatCommand = z.infer<typeof AgentChatCommandSchema>;

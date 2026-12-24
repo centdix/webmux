@@ -23,7 +23,9 @@ export function splitPendingRequests(state: AgentChatSnapshot): {
 }
 
 /** A select option's choices in their groups, in the order the adapter lists them. */
-export function groupConfigChoices(option: SelectOption): Array<{ group: string | null; choices: ConfigChoice[] }> {
+export function groupConfigChoices(
+  option: Pick<SelectOption, "options">,
+): Array<{ group: string | null; choices: ConfigChoice[] }> {
   const groups: Array<{ group: string | null; choices: ConfigChoice[] }> = [];
   for (const choice of option.options) {
     const last = groups.at(-1);

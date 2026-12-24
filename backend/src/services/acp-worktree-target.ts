@@ -9,7 +9,12 @@ import {
 } from "../adapters/fs";
 import { getAgentAdapter } from "../agents";
 import type { ProfileConfig, RuntimeKind } from "../domain/config";
-import { type AcpConfigChoice, conversationSessionId, type WorktreeConversationMeta } from "../domain/model";
+import {
+  type AcpConfigChoice,
+  chosenModel,
+  conversationSessionId,
+  type WorktreeConversationMeta,
+} from "../domain/model";
 import { writeFileAtomic } from "../lib/file-atomic";
 import { isRecord } from "../lib/type-guards";
 import type { AcpConfigChoiceStore, AcpTurnMarker, AcpTurnMarkerStore, AcpWorktreeTarget } from "./acp-session-service";
@@ -157,6 +162,11 @@ export const fileConfigChoices: AcpConfigChoiceStore = {
     await Bun.write(acpConfigPath, JSON.stringify(choices) + "\n");
   },
 };
+
+/** The worktree's chosen model, which its terminal launches run on too. */
+export async function readChosenModel(gitDir: string): Promise<string | undefined> {
+  return chosenModel(await fileConfigChoices.read(gitDir));
+}
 
 /** The chat settings last chosen for each agent, shared by every project (`<dir>/last-config-<agent>.json`). */
 export function createAgentConfigChoices(dir: string): AcpConfigChoiceStore<AgentChatAgent> {

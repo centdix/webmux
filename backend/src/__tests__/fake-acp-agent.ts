@@ -99,6 +99,8 @@ export class FakeAcpAgent {
   readonly listCalls: { cwd: string | null; cursor: string | null }[] = [];
   /** Thrown by `session/new` while set, like an adapter whose agent is not logged in. */
   newSessionError: Error | null = null;
+  /** While set, `session/new` waits for it before answering. */
+  newSessionGate: Promise<void> | null = null;
   onPrompt: (context: FakePromptContext) => Promise<StopReason> = async (context) => {
     await context.update({
       sessionUpdate: "agent_message_chunk",
@@ -188,7 +190,8 @@ export class FakeAcpAgent {
           return { outcome: "injected" };
         },
       )
-      .onRequest("session/new", ({ params }) => {
+      .onRequest("session/new", async ({ params }) => {
+        if (this.newSessionGate) await this.newSessionGate;
         if (this.newSessionError) throw this.newSessionError;
         this.newSessions.push({ cwd: params.cwd, systemPrompt: systemPromptText(params.systemPrompt) });
         const sessionId = `session-${this.nextSession++}`;

@@ -354,6 +354,20 @@ describe("parseAddCommandArgs", () => {
     expect(() => parseAddCommandArgs(["feature/search", "--mode", "tui"])).toThrow("Invalid mode: tui");
   });
 
+  it("parses --model for the one agent or per agent, and rejects an ambiguous one", () => {
+    expect(parseAddCommandArgs(["--model", "opus"])?.input).toEqual({ model: "opus" });
+    expect(parseAddCommandArgs(["--model", "claude=opus", "--model=pi=openai/gpt:high"])?.input).toEqual({
+      models: { claude: "opus", pi: "openai/gpt:high" },
+    });
+    for (const args of [
+      ["--model", "opus", "--model", "codex=gpt"],
+      ["--model", "claude="],
+      ["--model", "=opus"],
+    ]) {
+      expect(() => parseAddCommandArgs(args)).toThrow("--model takes <model>, or <agent>=<model> once per agent");
+    }
+  });
+
   it("rejects empty agent ids", () => {
     expect(() => parseAddCommandArgs(["feature/search", "--agent", "   "])).toThrow("Agent id cannot be empty");
   });

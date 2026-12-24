@@ -13,6 +13,8 @@ export type AgentLaunchMode = "fresh" | "resume" | "fork";
 
 export interface BuiltInLaunchInput {
   yolo?: boolean;
+  /** Model to run on, as the CLI's `--model` takes it; the CLI's own default without one. */
+  model?: string;
   /** File holding the system prompt, read by the launch command rather than inlined in it. */
   systemPromptPath?: string;
   prompt?: string;

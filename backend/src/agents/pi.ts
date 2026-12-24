@@ -2,7 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
 import { PI_ACP_ENV } from "@webmux/pi-acp/src/launch-env";
 import { isRecord } from "../lib/type-guards";
-import { home, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
+import { home, modelFlag, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
 import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 const PI_EXTENSION_FILENAME = "webmux-pi-extension.js";
@@ -42,7 +42,7 @@ function buildPiInvocation(input: BuiltInLaunchInput): string {
   } else if (input.launchMode === "resume") {
     session = input.resumeConversationId ? ` --session ${quoteShell(input.resumeConversationId)}` : " --continue";
   }
-  return `pi${flags}${session}${promptArg}`;
+  return `pi${flags}${modelFlag(input.model)}${session}${promptArg}`;
 }
 
 /** Our adapter (`packages/pi-acp`) runs pi in its process with the TUI's extensions; the system prompt goes on

@@ -209,13 +209,22 @@ export const COMMANDS = [
     name: "add",
     summary: "Create a worktree using the dashboard lifecycle",
     usage: [
-      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--mode chat|terminal] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id> | --from-jira <key>] [--focus | --no-focus]",
+      "webmux add [<branch>] [--existing] [--base <branch>] [--profile <name>] [--agent <id>] [--model <model>] [--mode chat|terminal] [--prompt <text|->] [--env KEY=VALUE] [--from-linear <issue-id> | --from-jira <key>] [--focus | --no-focus]",
     ],
     flags: [
       { name: "existing", help: "Use an existing local or remote branch instead of creating a new one" },
       { name: "base", value: "<branch>", help: "Base branch for a new worktree (defaults to config)" },
       { name: "profile", value: "<name>", help: "Worktree profile from .webmux.yaml" },
       { name: "agent", value: "<id>", help: "Agent id to launch (repeatable)" },
+      {
+        name: "model",
+        value: "<model>",
+        help: [
+          "Model the agent runs on, as its own --model takes it (e.g.",
+          "opus). With several agents: <agent>=<model>, repeatable.",
+          "Built-in agents only",
+        ],
+      },
       {
         name: "mode",
         value: "chat|terminal",

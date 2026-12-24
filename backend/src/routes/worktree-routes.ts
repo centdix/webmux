@@ -179,6 +179,8 @@ export function createWorktreeRoutes(ctx: ProjectContext): ProjectRoutes {
       envOverrides,
       ...(body.worktreeId ? { worktreeId: body.worktreeId } : {}),
       ...(body.agentMode ? { agentMode: body.agentMode } : {}),
+      ...(body.model ? { model: body.model } : {}),
+      ...(body.models ? { models: body.models } : {}),
       ...(jiraIssue ? { jiraIssue } : {}),
     });
     log.info(

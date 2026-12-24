@@ -107,6 +107,14 @@ export interface AcpConfigChoice {
   value: string | boolean;
 }
 
+/** The id every adapter gives its model option. */
+export const MODEL_CONFIG_ID = "model";
+
+export function chosenModel(choices: readonly AcpConfigChoice[]): string | undefined {
+  const value = choices.find((choice) => choice.configId === MODEL_CONFIG_ID)?.value;
+  return typeof value === "string" ? value : undefined;
+}
+
 export interface WorktreeStoragePaths {
   gitDir: string;
   webmuxDir: string;

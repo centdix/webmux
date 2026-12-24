@@ -3,10 +3,14 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   type ClientApp,
+  type ClientCapabilities,
   type ClientConnection,
   type ClientContext,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
+  type InitializeResponse,
+  PROTOCOL_VERSION,
+  RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionNotification,
@@ -69,6 +73,38 @@ export function createAcpClientApp(handlers: AcpClientHandlers): ClientApp {
     .onRequest("session/request_permission", ({ params, signal }) => handlers.onPermissionRequest(params, signal))
     .onRequest("elicitation/create", ({ params, signal }) => handlers.onElicitation(params, signal))
     .onNotification("*", () => {});
+}
+
+const CLIENT_CAPABILITIES: ClientCapabilities = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+  // Without it Claude disables AskUserQuestion.
+  elicitation: { form: {} },
+};
+
+/** The first request to any adapter; throws when it speaks another protocol version. */
+export async function initializeAcpAdapter(adapter: AcpAdapterConnection): Promise<InitializeResponse> {
+  const initialized = await adapter.agent.request("initialize", {
+    protocolVersion: PROTOCOL_VERSION,
+    clientCapabilities: CLIENT_CAPABILITIES,
+    clientInfo: { name: "webmux", version: "0.0.0" },
+  });
+  if (initialized.protocolVersion !== PROTOCOL_VERSION) {
+    throw new Error(`The adapter speaks ACP v${initialized.protocolVersion}, webmux needs v${PROTOCOL_VERSION}`);
+  }
+  return initialized;
+}
+
+/** ACP's "Authentication required" error code. */
+const AUTH_REQUIRED_CODE = -32000;
+
+/** Why a session could not start. The adapters use the agent's existing login, so an agent that is
+ *  not logged in gets pointed at its own CLI, where the login happens. */
+export function acpStartErrorMessage(error: unknown, agentBinary: string, afterLogin: string): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
+    ? `${message} Log in by running \`${agentBinary}\` in a terminal, then ${afterLogin}.`
+    : message;
 }
 
 /** -1, 0 or 1. Only the numeric `major.minor.patch` prefix counts. */

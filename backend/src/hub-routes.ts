@@ -2,6 +2,7 @@ import type { BunRequest } from "bun";
 import {
   AgentIdParamsSchema,
   AllProjectWorktreesQuerySchema,
+  BuiltInAgentIdParamsSchema,
   GlobalSettingsSchema,
   hubApiPaths,
   UpsertCustomAgentRequestSchema,
@@ -15,6 +16,7 @@ import { errorResponse, jsonResponse, requestOrigin, resultResponse } from "./li
 import { log } from "./lib/log";
 import { isRecord } from "./lib/type-guards";
 import { closeProjectSockets, type ServerState } from "./server-state";
+import type { AgentModelsService } from "./services/agent-models-service";
 import { validateCustomAgentInput } from "./services/agent-validation-service";
 import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-projects-worktrees-service";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
@@ -28,6 +30,7 @@ export interface HubRoutesDeps {
     ServerState,
     "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore" | "globalSettingsStore"
   >;
+  agentModels: Pick<AgentModelsService, "list">;
   manager: Pick<ProjectManager<RuntimeLike>, "list" | "getByPath" | "add" | "remove">;
   reloadRoutes: () => void;
 }
@@ -163,6 +166,12 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
     [hubApiPaths.fetchAgents]: {
       GET: () => jsonResponse({ agents: deps.state.customAgentsStore.details() }),
       POST: route("POST", hubApiPaths.createAgent, (req) => apiCreateAgent(deps, req)),
+    },
+    [hubApiPaths.fetchAgentModels]: {
+      GET: paramsRoute("GET", hubApiPaths.fetchAgentModels, BuiltInAgentIdParamsSchema, async ({ id }) => {
+        const models = await deps.agentModels.list(id);
+        return models.ok ? jsonResponse({ models: models.data }) : errorResponse(models.error, 503);
+      }),
     },
     [hubApiPaths.fetchSettings]: {
       GET: () => jsonResponse(deps.state.globalSettingsStore.get()),

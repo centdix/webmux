@@ -122,6 +122,24 @@ function parseAgentMode(value: string): AgentMode {
   throw new CommandUsageError(`Invalid mode: ${value} (use chat or terminal)`);
 }
 
+/** `--model <model>` for the one agent, or `--model <agent>=<model>` once per agent. */
+function parseModels(values: string[]): Pick<CreateWorktreeRequest, "model" | "models"> {
+  if (values.length === 0) return {};
+  const [first] = values;
+  if (values.length === 1 && first && !first.includes("=")) return { model: first };
+  const models: Record<AgentId, string> = {};
+  for (const value of values) {
+    const separatorIndex = value.indexOf("=");
+    const agent = value.slice(0, separatorIndex).trim();
+    const model = value.slice(separatorIndex + 1).trim();
+    if (separatorIndex <= 0 || !agent || !model) {
+      throw new CommandUsageError("--model takes <model>, or <agent>=<model> once per agent");
+    }
+    models[agent] = model;
+  }
+  return { models };
+}
+
 export interface ParsedAddCommand {
   input: CreateWorktreeRequest;
   focus: boolean;
@@ -146,6 +164,7 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
 
   const agents = parsed.strings("agent").map(parseAgent);
   if (agents.length > 0) input.agents = agents;
+  Object.assign(input, parseModels(parsed.strings("model")));
   const agentMode = parsed.string("mode");
   if (agentMode !== undefined) input.agentMode = parseAgentMode(agentMode);
 

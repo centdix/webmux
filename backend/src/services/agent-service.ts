@@ -120,6 +120,7 @@ function buildAgentInvocation(input: {
   agent: AgentDefinition;
   runtimeEnvPath: string;
   yolo?: boolean;
+  model?: string;
   systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
@@ -134,6 +135,7 @@ function buildAgentInvocation(input: {
   if (input.agent.kind === "builtin") {
     return getAgentAdapter(input.agent.implementation.agent).buildCommand({
       yolo: input.yolo,
+      model: input.model,
       systemPromptPath: input.systemPromptPath,
       prompt: input.prompt,
       worktreePath: input.worktreePath,
@@ -165,6 +167,7 @@ function buildAgentCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
+  model?: string;
   systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
@@ -213,6 +216,7 @@ export function buildAgentPaneCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
+  model?: string;
   systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;
@@ -264,6 +268,7 @@ export function buildDockerAgentPaneCommand(input: {
   branch: string;
   profileName: string;
   yolo?: boolean;
+  model?: string;
   systemPromptPath?: string;
   prompt?: string;
   launchMode?: AgentLaunchMode;

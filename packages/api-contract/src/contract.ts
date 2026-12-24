@@ -17,6 +17,7 @@ import {
   AgentChatSnapshotSchema,
   AgentChatSubagentParamsSchema,
   AgentChatSubagentQuerySchema,
+  AgentModelsResponseSchema,
 } from "./agent-chat";
 import {
   ActiveChatTurnsResponseSchema,
@@ -26,6 +27,7 @@ import {
 } from "./agent-mode";
 import {
   AgentIdParamsSchema,
+  BuiltInAgentIdParamsSchema,
   AgentListResponseSchema,
   AgentResponseSchema,
   AppConfigSchema,
@@ -103,6 +105,7 @@ export const hubApiPaths = {
   createAgent: "/api/agents",
   updateAgent: "/api/agents/:id",
   deleteAgent: "/api/agents/:id",
+  fetchAgentModels: "/api/agents/:id/models",
   validateAgent: "/api/agents/validate",
   fetchActiveChatTurns: "/api/chat/turns",
   fetchSettings: "/api/settings",
@@ -744,6 +747,18 @@ export const hubContract = c.router(
       responses: {
         200: AgentListResponseSchema,
         500: ErrorResponseSchema,
+      },
+    },
+    fetchAgentModels: {
+      method: "GET",
+      path: hubApiPaths.fetchAgentModels,
+      pathParams: BuiltInAgentIdParamsSchema,
+      responses: {
+        200: AgentModelsResponseSchema,
+        400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+        /** The agent could not say: not installed, not logged in, or too slow. */
+        503: ErrorResponseSchema,
       },
     },
     createAgent: {

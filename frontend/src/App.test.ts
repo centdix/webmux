@@ -134,6 +134,7 @@ vi.mock("./lib/api", () => {
   return {
     projectApi: vi.fn(() => client),
     dismissNotification: vi.fn(),
+    fetchAgentModels: vi.fn(),
     fetchJiraIssues: vi.fn(),
     fetchWorktreeArtifacts: vi.fn(async () => []),
     fetchWorktreeArtifactContent: vi.fn(),
@@ -163,6 +164,7 @@ import App from "./App.svelte";
 import {
   addProject,
   dismissNotification,
+  fetchAgentModels,
   fetchAllProjectWorktrees,
   fetchJiraIssues,
   fetchProjects,
@@ -2142,6 +2144,31 @@ describe("App create selection", () => {
 
     await waitFor(() => expect(api.updateDefaultAgent).toHaveBeenCalledWith({ body: { agent: "codex" } }));
     expect(api.createWorktree).toHaveBeenCalledWith({ body: expect.objectContaining({ agents: ["codex"] }) });
+  });
+
+  it("creates with the model picked for each agent, and still creates when an agent cannot list its models", async () => {
+    vi.mocked(api.createWorktree).mockResolvedValue(createdResult("claude-pick"));
+    vi.mocked(fetchAgentModels).mockImplementation(async (id) => {
+      if (id === "codex") throw new Error("codex is not installed");
+      return [{ value: "opus", name: "Opus 5.6", description: null, group: null }];
+    });
+    renderApp();
+    await openCreateDialog();
+    await openCreateSetting("Agent");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Also run Codex" }));
+    await fireEvent.keyDown(window, { key: "Escape" });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Claude model Default" }));
+    await fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus 5.6" }));
+    expect(screen.getByRole("button", { name: "Claude model Opus 5.6" })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Codex model Default" }));
+    expect(await screen.findByText("Failed to load models: codex is not installed")).toBeInTheDocument();
+    await submitCreateDialog();
+
+    await waitFor(() => expect(api.createWorktree).toHaveBeenCalledTimes(1));
+    expect(api.createWorktree).toHaveBeenCalledWith({
+      body: expect.objectContaining({ agents: ["claude", "codex"], models: { claude: "opus" } }),
+    });
   });
 
   it("shows prefixed branch previews when multiple agents are selected", async () => {
