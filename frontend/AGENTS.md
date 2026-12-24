@@ -31,11 +31,12 @@
 
 ### Screenshots
 
-Use `playwright-core@1.65.2`; don't search the machine for another browser or copy.
+Run from `frontend/`. Don't search the machine for another browser or copy.
 
-- Install the browser (no-op if present): `bunx --bun playwright-core@1.65.2 install chromium-headless-shell`
-- Static page: `bunx --bun playwright-core@1.65.2 screenshot --viewport-size=1440,900 <url> out.png`
-- With interactions: in a temp dir, `bun add playwright-core@1.65.2`, then run a script with `bun shot.ts`
+- Install the browser (no-op if present): `bunx --bun playwright-core install chromium-headless-shell`
+- Dashboard on mock data, no backend needed: `bun scripts/screenshot.ts [--mobile] out.png`
+- With interactions or other data: in a temp script, call `openDashboard({ mobile })` from `scripts/screenshot.ts`, drive its `page`, then `close()`
+- With your own Playwright script, launch Chromium with `args: ["--disable-3d-apis"]`: with WebGL, the terminal is blank on a mobile page
 
 ### Planning new features
 
