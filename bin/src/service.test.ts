@@ -11,10 +11,9 @@ import {
   resolveConfirmDecision,
   resolveEnvVars,
   shouldPersistProject,
-  stableServicePath,
   type ServiceConfig,
 } from "./service.ts";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -258,13 +257,13 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
     expect(systemd).toContain("\nKillMode=process\n");
   });
 
-  it("passes the port to serve with --server and no PORT env", () => {
+  it("passes the port with --server and no PORT env, and reads PATH from the shell", () => {
     const base = { webmuxPath: "/usr/local/bin/webmux", serviceName: "webmux", port: 5119, envVars: {} };
     const systemd = generateServiceFile({ ...base, platform: "linux" });
-    expect(systemd).toContain("ExecStart=/usr/local/bin/webmux serve --server 5119");
+    expect(systemd).toContain("ExecStart=/usr/local/bin/webmux serve --server 5119 --shell-path\n");
     expect(systemd).not.toContain("PORT=");
     const plist = generateServiceFile({ ...base, platform: "darwin" });
-    expect(plist).toContain("<string>--server</string>\n    <string>5119</string>");
+    expect(plist).toContain("<string>--server</string>\n    <string>5119</string>\n    <string>--shell-path</string>");
     expect(plist).not.toContain("<key>PORT</key>");
   });
 
@@ -301,28 +300,6 @@ describe("generateServiceFile + readEnvVarsFromUnit (round-trip)", () => {
       expect(parsed?.envVars).toEqual({ LINEAR_API_KEY: "lin_xyz" });
       // Idempotent regeneration: generate(parse(generate(x))) === generate(x)
       expect(generateServiceFile(parsed!)).toBe(generateServiceFile(original));
-    });
-  });
-});
-
-describe("stableServicePath", () => {
-  it("replaces fnm's per-shell links with the install they point to, and drops dead ones", async () => {
-    await withTempDir(async (dir) => {
-      const defaultAlias = join(dir, "fnm", "aliases", "default");
-      const multishells = join(dir, "run", "fnm_multishells");
-      await mkdir(join(defaultAlias, "bin"), { recursive: true });
-      await mkdir(multishells, { recursive: true });
-      await symlink(defaultAlias, join(multishells, "1_1"));
-      await symlink(defaultAlias, join(multishells, "2_2"));
-
-      const path = [
-        "/a/bin",
-        join(multishells, "1_1", "bin"),
-        join(multishells, "2_2", "bin"),
-        join(multishells, "3_3", "bin"),
-        "/usr/bin",
-      ].join(":");
-      expect(stableServicePath(path)).toBe(["/a/bin", join(defaultAlias, "bin"), "/usr/bin"].join(":"));
     });
   });
 });

@@ -576,6 +576,8 @@ export const ROOT_FLAGS: FlagSpec[] = [
   },
   // Deprecated alias of --server, only honored for `serve` (installed service units still run `serve --port N`).
   { name: "port", value: "N", hidden: true, help: "Deprecated alias of --server (serve only)" },
+  // Passed by the installed service unit, whose own PATH is a copy saved at install time.
+  { name: "shell-path", hidden: true, help: "Use the PATH from the user's shell startup files (serve only)" },
   { name: "json", help: ["Print one JSON object on stdout, errors included.", "Also accepted after the command."] },
   appFlag,
   debugFlag,

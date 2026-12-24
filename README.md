@@ -147,6 +147,8 @@ To update, run `webmux update`. It pulls the clone (fast-forward only), runs `bu
 
 `webmux serve` and `webmux service install` check your toolchain first. They stop if git, bun, python3 or tmux is missing, or if Bun is older than the `engines.bun` version in `package.json` (currently 1.5.0). They warn, and keep going, when `gh` is missing or not logged in (PR and CI status are then unavailable) or when no agent CLI (`claude`, `codex`, `opencode`, `pi`) is installed.
 
+The service reads `PATH` from your shell's startup files each time it starts, so agents find the same tools as your terminal. After changing `PATH`, run `webmux service restart`.
+
 With no projects yet, `webmux serve` prints how to add one, and the dashboard opens on an "Add project" form. Step 4 works three ways:
 
 - **CLI:** `webmux project add <path>` (or `webmux project add .` inside the repo).
