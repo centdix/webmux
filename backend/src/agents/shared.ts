@@ -33,6 +33,11 @@ export function quoteShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+/** The `--model` flag every built-in agent's CLI takes, or nothing to leave the CLI on its default. */
+export function modelFlag(model: string | undefined): string {
+  return model ? ` --model ${quoteShell(model)}` : "";
+}
+
 /** A shell word that expands to a file's contents when the command runs, so the text itself
  *  is never typed into the pane and never lands in the shell history. */
 export function shellFileContents(path: string): string {

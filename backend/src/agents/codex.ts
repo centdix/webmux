@@ -1,7 +1,16 @@
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { chosenModel } from "../domain/model";
 import { isRecord } from "../lib/type-guards";
-import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
+import {
+  home,
+  type HookConfigFile,
+  modelFlag,
+  newestFirst,
+  quoteShell,
+  shellFileContents,
+  type StampedSession,
+} from "./shared";
 import type { AcpLaunchEnvInput, AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 function buildCodexInvocation(input: BuiltInLaunchInput): string {
@@ -11,7 +20,7 @@ function buildCodexInvocation(input: BuiltInLaunchInput): string {
   const instructionsFlag = input.systemPromptPath
     ? ` -c developer_instructions=${shellFileContents(input.systemPromptPath)}`
     : "";
-  const base = `codex${hooksFlag}${yoloFlag}${instructionsFlag}`;
+  const base = `codex${hooksFlag}${yoloFlag}${modelFlag(input.model)}${instructionsFlag}`;
   if (input.launchMode === "fork" && input.forkFromSessionId) {
     // `codex fork <id>` branches the session into a fresh one with inherited history.
     return `${base} fork ${quoteShell(input.forkFromSessionId)}${promptSuffix}`;
@@ -193,8 +202,8 @@ async function writeCodexRuntimeArtifacts(ctx: RuntimeArtifactsContext): Promise
 /** Codex resumes a thread on its configured model, and warns when the thread was recorded with another one. The
  *  model chosen in the chat is only set once the thread is open, so it has to be the configured one by then. */
 async function codexAcpLaunchEnv({ configChoices, env }: AcpLaunchEnvInput): Promise<Record<string, string>> {
-  const model = configChoices.find((choice) => choice.configId === "model")?.value;
-  if (typeof model !== "string") return {};
+  const model = chosenModel(configChoices);
+  if (model === undefined) return {};
   try {
     const configured: unknown = JSON.parse(env.CODEX_CONFIG || "{}");
     return isRecord(configured) ? { CODEX_CONFIG: JSON.stringify({ ...configured, model }) } : {};

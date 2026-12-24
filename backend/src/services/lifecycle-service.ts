@@ -50,6 +50,7 @@ import {
 import { findRootAgentPane } from "../domain/worktree-panes";
 import {
   conversationSessionId,
+  MODEL_CONFIG_ID,
   ROOT_TAB_ID,
   type JiraIssueLink,
   type WorktreeConversationMeta,
@@ -78,7 +79,13 @@ import {
   buildDockerShellCommand,
   buildManagedShellCommand,
 } from "./agent-service";
-import { acpAgentOf, buildAgentConversationMeta, conversationProvider } from "./acp-worktree-target";
+import {
+  acpAgentOf,
+  buildAgentConversationMeta,
+  conversationProvider,
+  fileConfigChoices,
+  readChosenModel,
+} from "./acp-worktree-target";
 import { getAgentDefinition, type AgentDefinition } from "./agent-registry";
 import type { CustomAgentsStore } from "./custom-agents-store";
 import type { GlobalSettingsStore } from "./global-settings-store";
@@ -268,6 +275,8 @@ export interface CreateLifecycleWorktreeInput {
   envOverrides?: Record<string, string>;
   /** How the agent runs; see `resolveCreateAgentMode` for the default. */
   agentMode?: AgentMode;
+  /** The model a built-in agent runs on, as its CLI's `--model` takes it; its default without one. */
+  model?: string;
   /** The Jira ticket the worktree is created from, saved in its metadata. */
   jiraIssue?: JiraIssueLink;
 }
@@ -275,6 +284,8 @@ export interface CreateLifecycleWorktreeInput {
 interface CreateLifecycleWorktreesInput extends Omit<CreateLifecycleWorktreeInput, "agent"> {
   agents?: AgentId[];
   agent?: AgentId;
+  /** `model` for each of several agents. */
+  models?: Record<AgentId, string>;
   /** Id of the primary worktree; generated when absent. */
   worktreeId?: string;
 }
@@ -381,6 +392,8 @@ export class LifecycleService {
       throw new LifecycleError("Creating multiple agents is only supported for new worktrees", 400);
     }
 
+    const models = this.resolveModels(input, agentIds);
+
     const pendingTargets = agentIds.map((agent, index) => ({
       agent,
       worktreeId: index === 0 && input.worktreeId ? input.worktreeId : randomUUID(),
@@ -395,6 +408,7 @@ export class LifecycleService {
         mode,
         branch: target.branch,
         agent: target.agent,
+        model: models[target.agent],
         worktreeId: target.worktreeId,
       }));
       const created: Array<{ branch: string; worktreeId: string }> = [];
@@ -648,6 +662,7 @@ export class LifecycleService {
         branch: ctx.branch,
         profileName: ctx.profileName,
         yolo: ctx.profile.yolo === true,
+        model: await readChosenModel(ctx.resolved.gitDir),
         systemPromptPath: await this.writeLaunchSystemPrompt({
           profile: ctx.profile,
           initialized: ctx.initialized,
@@ -847,6 +862,7 @@ export class LifecycleService {
     // if a fork is restored on top, the swap target. Two reads could diverge.
     const visibleSlotPaneId = await this.deps.tmux.getPaneId(visibleSlot);
 
+    const model = await readChosenModel(input.gitDir);
     const restored: WorktreeTab[] = [{ ...root, paneId: visibleSlotPaneId }];
     for (const fork of listTabs(meta).filter((tab) => tab.kind === "fork")) {
       if (!fork.sessionId) continue; // cannot resume an unknown session — drop it
@@ -858,6 +874,7 @@ export class LifecycleService {
         branch: input.branch,
         profileName: input.profileName,
         yolo: input.profile.yolo === true,
+        model,
         systemPromptPath: input.systemPromptPath,
         launchMode: "resume",
         resumeConversationId: fork.sessionId,
@@ -1153,6 +1170,7 @@ export class LifecycleService {
       branch,
       profileName,
       yolo: profile.yolo === true,
+      model: await readChosenModel(gitDir),
       systemPromptPath,
       launchMode,
       resumeConversationId,
@@ -1342,6 +1360,26 @@ export class LifecycleService {
 
   private resolveSelectedAgents(input: CreateLifecycleWorktreesInput): AgentId[] {
     return this.selectAgentIds(input).map((agentId) => this.resolveAgentDefinition(agentId).id);
+  }
+
+  /** The model asked for each agent. Each must go to a selected agent whose command webmux builds. */
+  private resolveModels(
+    input: Pick<CreateLifecycleWorktreesInput, "model" | "models">,
+    agentIds: AgentId[],
+  ): Record<AgentId, string> {
+    if (input.model && agentIds.length > 1) {
+      throw new LifecycleError("With several agents, name the agent each model is for", 400);
+    }
+    const models = input.model ? { [agentIds[0]]: input.model } : (input.models ?? {});
+    for (const agentId of Object.keys(models)) {
+      if (!agentIds.includes(agentId)) {
+        throw new LifecycleError(`A model was given for ${agentId}, which is not a selected agent`, 400);
+      }
+      if (this.resolveAgentDefinition(agentId).kind !== "builtin") {
+        throw new LifecycleError(`${agentId} is a custom agent: set its model in its start command`, 400);
+      }
+    }
+    return models;
   }
 
   selectAgentIds(input: Pick<CreateLifecycleWorktreesInput, "agent" | "agents">): AgentId[] {
@@ -1552,6 +1590,7 @@ export class LifecycleService {
   }): Promise<string> {
     this.deps.resetAgentLifecycle(input.initialized.meta.worktreeId);
     const systemPromptPath = await this.writeLaunchSystemPrompt(input);
+    const model = await readChosenModel(input.initialized.paths.gitDir);
     if (isDockerProfile(input.profile)) {
       const containerName = await this.deps.docker.launchContainer({
         branch: input.branch,
@@ -1573,6 +1612,7 @@ export class LifecycleService {
           followUpPrompt: input.followUpPrompt,
           launchMode: input.launchMode,
           resumeConversationId: input.resumeConversationId,
+          model,
           systemPromptPath,
           containerName,
           templates: input.profile.panes,
@@ -1599,6 +1639,7 @@ export class LifecycleService {
         followUpPrompt: input.followUpPrompt,
         launchMode: input.launchMode,
         resumeConversationId: input.resumeConversationId,
+        model,
         systemPromptPath,
       }),
       input.initialized.paths.webmuxDir,
@@ -1633,6 +1674,7 @@ export class LifecycleService {
     followUpPrompt?: string;
     launchMode: AgentLaunchMode;
     resumeConversationId?: string;
+    model?: string;
     systemPromptPath?: string;
     containerName?: string;
     templates: PaneTemplate[];
@@ -1655,6 +1697,7 @@ export class LifecycleService {
               branch: input.branch,
               profileName: input.profileName,
               yolo: input.profile.yolo === true,
+              model: input.model,
               systemPromptPath: input.systemPromptPath,
               prompt,
               launchMode: input.launchMode,
@@ -1676,6 +1719,7 @@ export class LifecycleService {
               branch: input.branch,
               profileName: input.profileName,
               yolo: input.profile.yolo === true,
+              model: input.model,
               systemPromptPath: input.systemPromptPath,
               prompt,
               launchMode: input.launchMode,
@@ -1948,6 +1992,11 @@ export class LifecycleService {
           git: this.deps.git,
         },
       );
+
+      // Read back by every launch, in either mode.
+      if (input.model) {
+        await fileConfigChoices.write(initialized.paths.gitDir, [{ configId: MODEL_CONFIG_ID, value: input.model }]);
+      }
 
       await this.reportCreateProgress({
         ...createProgressBase,

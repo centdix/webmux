@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
-import { AcpAdapterRegistry, acpPidFilePath } from "./adapters/acp-process";
+import { AcpAdapterRegistry, acpPidFilePath, createAcpAdapterLauncher } from "./adapters/acp-process";
 import { createInstanceRegistry } from "./adapters/instance-registry";
 import { createProjectsRegistry } from "./adapters/projects-registry";
 import { cleanupStaleSessions } from "./adapters/terminal";
@@ -20,6 +20,7 @@ import { createWebmuxRuntime } from "./runtime";
 import { createServerState, trackSocket, untrackSocket, type ServerState } from "./server-state";
 import { buildNoProjectsMessage } from "./services/no-projects-message";
 import { ProjectManager, type ProjectLoopController } from "./services/project-manager";
+import { AgentModelsService } from "./services/agent-models-service";
 import { createAgentConfigChoices } from "./services/acp-worktree-target";
 import { startSessionSnapshotLoop } from "./services/session-restore-service";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
@@ -130,6 +131,10 @@ const server = bindServer(fetchHandler);
 const BOUND_PORT = server.port ?? PORT;
 const acpAdapters = new AcpAdapterRegistry(acpPidFilePath(webmuxRuntimeStateDir(), BOUND_PORT));
 const agentConfigChoices = createAgentConfigChoices(join(webmuxRuntimeStateDir(), "acp"));
+const agentModels = new AgentModelsService({
+  launch: createAcpAdapterLauncher(acpAdapters),
+  cwd: join(webmuxRuntimeStateDir(), "acp", "models"),
+});
 
 const manager = new ProjectManager({
   registry: createProjectsRegistry(),
@@ -169,7 +174,7 @@ const manager = new ProjectManager({
 });
 
 const websocketHandler = createWebsocketHandler(state, manager);
-const hubRoutes = createHubRoutes({ state, manager, reloadRoutes });
+const hubRoutes = createHubRoutes({ state, agentModels, manager, reloadRoutes });
 /** Publish the hub routes plus every served project's routes. Called again on
  *  every project add/remove so the change is served immediately. */
 function reloadRoutes(): void {

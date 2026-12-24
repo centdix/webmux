@@ -679,6 +679,23 @@ describe("AcpSessionService", () => {
     expect(otherAttached.ok && otherAttached.data.session.configOptions[1]?.currentValue).toBe("sonnet");
   });
 
+  it("starts the first session on the model picked at creation, with the effort last chosen for the agent", async () => {
+    const agentChoices = new MemoryConfigChoices();
+    await agentChoices.write("claude", [
+      { configId: "model", value: "sonnet" },
+      { configId: "effort", value: "high" },
+    ]);
+    const choices = new MemoryConfigChoices();
+    await choices.write(makeTarget().gitDir, [{ configId: "model", value: "haiku" }]);
+    const agent = Object.assign(new FakeAcpAgent(), { efforts: ["low", "high"] });
+    const { service } = setup({ agent, agentChoices, choices });
+    await service.attach(WORKTREE);
+    expect(agent.configCalls).toEqual([
+      { configId: "model", value: "haiku" },
+      { configId: "effort", value: "high" },
+    ]);
+  });
+
   it("keeps a worktree's own choices, and a loaded session without any, over the agent's last ones", async () => {
     const agentChoices = new MemoryConfigChoices();
     await agentChoices.write("claude", [{ configId: "model", value: "haiku" }]);

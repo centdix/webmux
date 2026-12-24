@@ -462,6 +462,25 @@ describe("agent-service command builders", () => {
     expect(shell).toContain("elif [ -x /bin/sh ]; then exec /bin/sh -i;");
   });
 
+  it("launches every built-in agent on the chosen model, before any subcommand, on a resume too", () => {
+    const commandOf = (id: "claude" | "codex" | "opencode" | "pi"): string =>
+      buildAgentPaneCommand({
+        agent: builtInAgent(id),
+        runtimeEnvPath: "/r/runtime.env",
+        repoRoot: "/repo",
+        worktreePath: "/repo/wt",
+        branch: "feature",
+        profileName: "default",
+        model: "vendor/big one",
+        launchMode: "resume",
+      });
+
+    expect(commandOf("claude")).toContain("claude --model 'vendor/big one' --continue");
+    expect(commandOf("codex")).toContain("codex --enable hooks --model 'vendor/big one' resume --last");
+    expect(commandOf("opencode")).toContain("opencode --model 'vendor/big one' --continue");
+    expect(commandOf("pi")).toContain(" --model 'vendor/big one' --continue");
+  });
+
   it("uses codex resume --last and re-passes developer_instructions; no prompt = no replay", () => {
     const command = buildAgentPaneCommand({
       agent: builtInAgent("codex"),

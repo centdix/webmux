@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import { newestFirst, quoteShell, type StampedSession } from "./shared";
+import { modelFlag, newestFirst, quoteShell, type StampedSession } from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 /** Session ids the generated opencode plugin records, newest last. opencode keeps its
@@ -34,22 +34,22 @@ function buildOpencodeInvocation(input: BuiltInLaunchInput): string {
   });
   const prefix = configContent ? `OPENCODE_CONFIG_CONTENT=${quoteShell(configContent)} ` : "";
   // `--auto` approves every permission that isn't explicitly denied by the user's config.
-  const autoFlag = input.yolo ? " --auto" : "";
+  const flags = `${input.yolo ? " --auto" : ""}${modelFlag(input.model)}`;
   // `--prompt` is submitted as the first turn while the TUI boots, so there is no
   // paste/Enter race — the same reason claude and codex take the prompt on the CLI.
   const promptFlag = input.prompt ? ` --prompt ${quoteShell(input.prompt)}` : "";
 
   if (input.launchMode === "fork" && input.forkFromSessionId) {
     // `--fork` copies the session's history into a brand new session.
-    return `${prefix}opencode${autoFlag} --session ${quoteShell(input.forkFromSessionId)} --fork${promptFlag}`;
+    return `${prefix}opencode${flags} --session ${quoteShell(input.forkFromSessionId)} --fork${promptFlag}`;
   }
   if (input.launchMode === "resume") {
     const resumeTarget = input.resumeConversationId
       ? ` --session ${quoteShell(input.resumeConversationId)}`
       : " --continue";
-    return `${prefix}opencode${autoFlag}${resumeTarget}${promptFlag}`;
+    return `${prefix}opencode${flags}${resumeTarget}${promptFlag}`;
   }
-  return `${prefix}opencode${autoFlag}${promptFlag}`;
+  return `${prefix}opencode${flags}${promptFlag}`;
 }
 
 async function listOpencodeSessionIds(cwd: string): Promise<string[]> {

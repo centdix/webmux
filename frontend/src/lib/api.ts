@@ -13,6 +13,7 @@ import { pickInitialProject, readLocationHash } from "./project-location";
 import { errorMessage, loadLastProject } from "./utils";
 import type {
   AddProjectResponse,
+  AgentChatConfigSelectOption,
   AgentChatElicitationAnswerRequest,
   AgentChatEvent,
   AgentChatHistoryResponse,
@@ -25,6 +26,7 @@ import type {
   AgentResponse,
   AppNotification,
   ArtifactContent,
+  BuiltInAgentId,
   FileUploadResult,
   GlobalSettings,
   InitialProject,
@@ -383,6 +385,11 @@ export function connectAgentChatStream(
 
 export function fetchAgents(): Promise<AgentDetails[]> {
   return hubApi.fetchAgents().then((response) => response.agents);
+}
+
+/** The models a built-in agent offers. The first call takes the seconds its adapter needs to start. */
+export function fetchAgentModels(id: BuiltInAgentId): Promise<AgentChatConfigSelectOption[]> {
+  return hubApi.fetchAgentModels({ params: { id } }).then((response) => response.models);
 }
 
 export function createAgent(body: UpsertCustomAgentRequest): Promise<AgentResponse> {

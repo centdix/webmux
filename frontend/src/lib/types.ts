@@ -18,6 +18,7 @@ export type {
   AddProjectResponse,
   AgentChatCommand,
   AgentChatConfigOption,
+  AgentChatConfigSelectOption,
   AgentChatElicitationAnswerRequest,
   AgentChatElicitationContent,
   AgentChatElicitationField,

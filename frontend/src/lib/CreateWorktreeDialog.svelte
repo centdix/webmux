@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { BuiltInAgentIdSchema } from "@webmux/api-contract";
   import type {
+    AgentChatConfigSelectOption,
     AgentId,
     AgentSummary,
     AvailableBranch,
+    BuiltInAgentId,
     CreateWorktreeRequest,
     ProfileConfig,
     TrackerIssue,
@@ -15,6 +18,7 @@
   import ContextMenu from "./ContextMenu.svelte";
   import MenuChoice from "./MenuChoice.svelte";
   import MenuItem from "./MenuItem.svelte";
+  import ModelMenu from "./ModelMenu.svelte";
   import StartupEnvFields from "./StartupEnvFields.svelte";
   import { agentBranches, creationSummary, joinNames } from "./create-worktree";
 
@@ -80,7 +84,7 @@
     node.focus();
   }
 
-  type MenuId = "agent" | "profile" | "env" | "base" | "branch";
+  type MenuId = "agent" | `model:${BuiltInAgentId}` | "profile" | "env" | "base" | "branch";
 
   const MENU_GAP_PX = 6;
 
@@ -94,6 +98,15 @@
   let chosenAgentIds = $state<AgentId[]>([]);
   let validChosenAgentIds = $derived(chosenAgentIds.filter((id) => agents.some((agent) => agent.id === id)));
   let selectedAgentIds = $derived(validChosenAgentIds.length > 0 ? validChosenAgentIds : [defaultAgentId]);
+  /** The models picked, by agent; an agent without one starts on its default. */
+  let chosenModels = $state<Partial<Record<BuiltInAgentId, AgentChatConfigSelectOption>>>({});
+  /** The selected agents webmux can launch on a given model: not the custom ones. */
+  let modelAgentIds = $derived(
+    selectedAgentIds.flatMap((id) => {
+      const parsed = BuiltInAgentIdSchema.safeParse(id);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
   let profile = $state(savedProfile ?? "");
   let rememberProfileAndEnv = $state(savedProfile != null || savedEnvs != null);
   let setAgentAsDefault = $state(false);
@@ -101,6 +114,7 @@
   let envValues = $state<Record<string, string | boolean>>(loadSavedEnvs());
   let menu = $state<{ id: MenuId; x: number; y: number; trigger: HTMLElement } | null>(null);
 
+  let modelMenuAgentId = $derived(modelAgentIds.find((id) => menu?.id === `model:${id}`));
   let creatingMultipleAgents = $derived(selectedAgentIds.length > 1);
   let agentLabels = $derived(selectedAgentIds.map(agentLabel));
   let baseBranch = $derived(selectedBaseBranch || mainBranch);
@@ -179,6 +193,12 @@
         filteredEnvs[k] = v;
       }
     }
+    const models = Object.fromEntries(
+      modelAgentIds.flatMap((id) => {
+        const model = chosenModels[id];
+        return model ? [[id, model.value]] : [];
+      }),
+    );
     const trimmedPrompt = prompt.trim();
     const requestedBranch = mode === "existing" ? selectedExistingBranch : newBranchName;
     const projectDefaultAgent = canSetDefaultAgent && setAgentAsDefault ? selectedAgentIds[0] : undefined;
@@ -188,6 +208,7 @@
       ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
       profile,
       ...(validChosenAgentIds.length > 0 ? { agents: [...selectedAgentIds] } : {}),
+      ...(Object.keys(models).length > 0 ? { models } : {}),
       ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
       ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
     };
@@ -238,6 +259,16 @@
           >
             <span class="max-w-60 truncate">{joinNames(agentLabels)}</span>
           </ChipButton>
+          {#each modelAgentIds as agentId (agentId)}
+            <ChipButton
+              popup="menu"
+              open={menu?.id === `model:${agentId}`}
+              onclick={(event) => toggleMenu(event, `model:${agentId}`)}
+            >
+              <span class="text-muted">{creatingMultipleAgents ? `${agentLabel(agentId)} model` : "Model"}</span>
+              <span class="max-w-40 truncate">{chosenModels[agentId]?.name ?? "Default"}</span>
+            </ChipButton>
+          {/each}
         {/if}
         {#if profiles.length > 1}
           <ChipButton popup="menu" open={menu?.id === "profile"} onclick={(event) => toggleMenu(event, "profile")}>
@@ -376,6 +407,21 @@
           : "“Also run” gives each agent its own worktree on the same task."}
       </p>
     </ContextMenu>
+  {:else if menu && modelMenuAgentId}
+    {@const agentId = modelMenuAgentId}
+    <ModelMenu
+      x={menu.x}
+      y={menu.y}
+      trigger={menu.trigger}
+      {agentId}
+      agentLabel={agentLabel(agentId)}
+      selected={chosenModels[agentId]?.value ?? null}
+      onselect={(model) => {
+        chosenModels[agentId] = model ?? undefined;
+        closeMenu();
+      }}
+      onclose={closeMenu}
+    />
   {:else if menu?.id === "profile"}
     <ContextMenu x={menu.x} y={menu.y} label="Profile" trigger={menu.trigger} onclose={closeMenu}>
       {#each profiles as p (p.name)}

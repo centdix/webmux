@@ -1,7 +1,15 @@
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "../lib/type-guards";
-import { home, type HookConfigFile, newestFirst, quoteShell, shellFileContents, type StampedSession } from "./shared";
+import {
+  home,
+  type HookConfigFile,
+  modelFlag,
+  newestFirst,
+  quoteShell,
+  shellFileContents,
+  type StampedSession,
+} from "./shared";
 import type { AgentAdapter, BuiltInLaunchInput, RuntimeArtifactsContext } from "./types";
 
 /** The directory name Claude gives a cwd under `~/.claude/projects`. */
@@ -11,7 +19,7 @@ export function encodeClaudeProjectDir(cwd: string): string {
 
 function buildClaudeInvocation(input: BuiltInLaunchInput): string {
   const promptSuffix = input.prompt ? ` -- ${quoteShell(input.prompt)}` : "";
-  const yoloFlag = input.yolo ? " --dangerously-skip-permissions" : "";
+  const flags = `${input.yolo ? " --dangerously-skip-permissions" : ""}${modelFlag(input.model)}`;
   const systemPromptFlag = input.systemPromptPath
     ? ` --append-system-prompt ${shellFileContents(input.systemPromptPath)}`
     : "";
@@ -19,7 +27,7 @@ function buildClaudeInvocation(input: BuiltInLaunchInput): string {
     // Fork the parent into a NEW session, pinning the child id when provided so
     // the tab service can track it deterministically.
     const pin = input.pinSessionId ? ` --session-id ${quoteShell(input.pinSessionId)}` : "";
-    return `claude${yoloFlag} --resume ${quoteShell(input.forkFromSessionId)} --fork-session${pin}${systemPromptFlag}${promptSuffix}`;
+    return `claude${flags} --resume ${quoteShell(input.forkFromSessionId)} --fork-session${pin}${systemPromptFlag}${promptSuffix}`;
   }
   if (input.launchMode === "resume") {
     // `--resume <id>` restores a specific session (e.g. a fork on reopen); `--continue`
@@ -28,9 +36,9 @@ function buildClaudeInvocation(input: BuiltInLaunchInput): string {
     const resumeTarget = input.resumeConversationId
       ? ` --resume ${quoteShell(input.resumeConversationId)}`
       : " --continue";
-    return `claude${yoloFlag}${resumeTarget}${systemPromptFlag}${promptSuffix}`;
+    return `claude${flags}${resumeTarget}${systemPromptFlag}${promptSuffix}`;
   }
-  return `claude${yoloFlag}${systemPromptFlag}${promptSuffix}`;
+  return `claude${flags}${systemPromptFlag}${promptSuffix}`;
 }
 
 async function listClaudeSessionIds(cwd: string): Promise<string[]> {

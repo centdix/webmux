@@ -111,6 +111,8 @@ export const BranchListResponseSchema = z.object({
   branches: z.array(AvailableBranchSchema),
 });
 
+const ModelNameSchema = z.string().trim().min(1);
+
 export const CreateWorktreeRequestSchema = z
   .object({
     mode: WorktreeCreateModeSchema.optional(),
@@ -127,10 +129,18 @@ export const CreateWorktreeRequestSchema = z
     worktreeId: z.string().uuid().optional(),
     /** How the agent runs; defaults to the profile's `defaultAgentMode`, else the global setting (terminal unless set). */
     agentMode: AgentModeSchema.optional(),
+    /** The model of the one selected agent, named as its CLI's `--model` takes it. Without one, the agent picks. */
+    model: ModelNameSchema.optional(),
+    /** The same for each of several agents, by agent id. Built-in agents only. */
+    models: z.record(AgentIdSchema, ModelNameSchema).optional(),
   })
   .refine((request) => !(request.fromJira && request.fromLinear), {
     path: ["fromJira"],
     message: "Cannot be combined with fromLinear",
+  })
+  .refine((request) => !(request.model && request.models), {
+    path: ["model"],
+    message: "Cannot be combined with models",
   });
 
 export const OpenWorktreeRequestSchema = z.object({
@@ -645,6 +655,10 @@ export const NotificationIdParamsSchema = z.object({
 
 export const AgentIdParamsSchema = z.object({
   id: AgentIdSchema,
+});
+
+export const BuiltInAgentIdParamsSchema = z.object({
+  id: BuiltInAgentIdSchema,
 });
 
 export const CiLogsParamsSchema = z.object({

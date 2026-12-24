@@ -88,7 +88,12 @@ beforeEach(() => {
   });
   server = Bun.serve<WsData>({
     port: 0,
-    routes: createHubRoutes({ state, manager, reloadRoutes: () => reloads++ }),
+    routes: createHubRoutes({
+      state,
+      agentModels: { list: async () => ({ ok: true, data: [] }) },
+      manager,
+      reloadRoutes: () => reloads++,
+    }),
     fetch: () => new Response("not found", { status: 404 }),
   });
 });
