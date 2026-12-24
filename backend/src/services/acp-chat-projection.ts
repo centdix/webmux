@@ -510,9 +510,12 @@ export class AcpChatProjection {
     return [this.log, ...this.subagentLogs.values()].flatMap((log) => log.interruptRunning());
   }
 
-  /** A subagent still works in the background: it reports through the adapter, which must stay up. */
-  get hasBackgroundSubagent(): boolean {
-    return this.items.some((item) => item.type === "tool_call" && item.subagent?.inBackground === true);
+  /** A subagent or a command still runs: both end with the adapter. A Codex command left running in the background
+   *  keeps its call `in_progress` after the turn. A call left `pending` never started. */
+  get hasRunningWork(): boolean {
+    return this.items.some(
+      (item) => item.type === "tool_call" && (item.status === "in_progress" || item.subagent?.inBackground === true),
+    );
   }
 
   beginTurn(turnId: string, text: string, attachments: AgentChatAttachment[] = []): AgentChatChange[] {

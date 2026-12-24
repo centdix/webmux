@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   type InitializeResponse,
   type ListSessionsResponse,
+  type NewSessionRequest,
   RequestError,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -147,6 +148,8 @@ interface AcpWorktreeSession {
   canList: boolean;
   queue: AcpMessageQueue;
   pending: Map<string, PendingRequest>;
+  /** How many background tasks the adapter last said it runs. */
+  backgroundTasks: number;
   idleTimer: ReturnType<typeof setTimeout> | null;
   /** When each running tool call was first seen, by id. */
   toolCallStarts: Map<string, number>;
@@ -668,6 +671,7 @@ export class AcpSessionService {
       canList: false,
       queue: new AcpMessageQueue(),
       pending: new Map(),
+      backgroundTasks: 0,
       idleTimer: null,
       toolCallStarts: new Map(),
       reportedPrToolCalls: new Set(),
@@ -760,6 +764,7 @@ export class AcpSessionService {
 
     const app = createAcpClientApp({
       onSessionUpdate: (notification) => this.handleUpdate(session, generation, notification),
+      onBackgroundTasks: (running) => this.handleBackgroundTasks(session, generation, running),
       onPermissionRequest: (request, signal) => this.handlePermissionRequest(session, generation, request, signal),
       onElicitation: (request, signal) => this.handleElicitation(session, generation, request, signal),
     });
@@ -851,6 +856,7 @@ export class AcpSessionService {
       target.systemPrompt && target.spec.systemPrompt === "session"
         ? { mode: "append", content: [{ type: "text", text: target.systemPrompt }] }
         : undefined;
+    const setup: NewSessionRequest = { cwd: target.cwd, mcpServers: [], systemPrompt, _meta: target.spec.sessionMeta };
     if (intent.kind === "load" && !canLoad) throw new Error("The agent cannot load past sessions");
     const knownSessionId = sessionToLoad(session, intent);
     if (
@@ -860,12 +866,7 @@ export class AcpSessionService {
       capabilities?.sessionCapabilities?.resume != null
     ) {
       try {
-        const response = await adapter.agent.request("session/resume", {
-          sessionId: knownSessionId,
-          cwd: target.cwd,
-          mcpServers: [],
-          systemPrompt,
-        });
+        const response = await adapter.agent.request("session/resume", { sessionId: knownSessionId, ...setup });
         return { sessionId: knownSessionId, configOptions: response.configOptions ?? [], resumed: true };
       } catch (error) {
         log.warn(
@@ -878,12 +879,7 @@ export class AcpSessionService {
       replay.startReplay();
       session.opening = replay;
       try {
-        const loaded = await adapter.agent.request("session/load", {
-          sessionId: knownSessionId,
-          cwd: target.cwd,
-          mcpServers: [],
-          systemPrompt,
-        });
+        const loaded = await adapter.agent.request("session/load", { sessionId: knownSessionId, ...setup });
         replay.endReplay();
         session.projection = replay;
         return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [], resumed: false };
@@ -897,11 +893,7 @@ export class AcpSessionService {
     const fresh = new AcpChatProjection();
     session.opening = fresh;
     try {
-      const created = await adapter.agent.request("session/new", {
-        cwd: target.cwd,
-        mcpServers: [],
-        systemPrompt,
-      });
+      const created = await adapter.agent.request("session/new", setup);
       session.projection = fresh;
       return { sessionId: created.sessionId, configOptions: created.configOptions ?? [], resumed: false };
     } finally {
@@ -1004,6 +996,12 @@ export class AcpSessionService {
     this.publish(session, changes);
     this.reportPrintedPrUrls(session, changes);
     // Updates also arrive outside any turn (Claude background tasks); they count as activity.
+    if (session.turnId === null) this.scheduleIdle(session);
+  }
+
+  private handleBackgroundTasks(session: AcpWorktreeSession, generation: number, running: number): void {
+    if (generation !== session.generation) return;
+    session.backgroundTasks = running;
     if (session.turnId === null) this.scheduleIdle(session);
   }
 
@@ -1145,6 +1143,7 @@ export class AcpSessionService {
     const adapter = session.adapter;
     session.generation += 1;
     session.adapter = null;
+    session.backgroundTasks = 0;
     session.state = state;
     session.error = error;
     this.cancelPending(session);
@@ -1180,9 +1179,14 @@ export class AcpSessionService {
     }, this.idleTimeoutMs);
   }
 
-  /** Nothing waits on the adapter: no turn, no question, no subagent still working in the background. */
+  /** Nothing needs the adapter: no turn, no question, nothing left running in the background. */
   private mayStopIdle(session: AcpWorktreeSession): boolean {
-    return session.turnId === null && session.pending.size === 0 && !session.projection.hasBackgroundSubagent;
+    return (
+      session.turnId === null &&
+      session.pending.size === 0 &&
+      session.backgroundTasks === 0 &&
+      !session.projection.hasRunningWork
+    );
   }
 
   private clearIdleTimer(session: AcpWorktreeSession): void {

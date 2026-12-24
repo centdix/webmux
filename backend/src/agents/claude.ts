@@ -175,6 +175,10 @@ export const claudeAdapter: AgentAdapter = {
     yoloMode: "bypassPermissions",
     // Without it recent models stream empty thinking blocks, so chat shows no thinking text.
     env: { CLAUDE_CODE_THINKING_DISPLAY: "summarized" },
+    // Tells which background commands and monitors still run (see `runningClaudeTasks`).
+    sessionMeta: {
+      claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "background_tasks_changed" }] },
+    },
     systemPrompt: "session",
   },
   supportsPinnedSessionId: true,

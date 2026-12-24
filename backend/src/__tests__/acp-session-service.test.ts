@@ -987,6 +987,55 @@ describe("AcpSessionService", () => {
     });
   });
 
+  describe("work left running in the background", () => {
+    it("keeps the adapter up while Claude lists a background task, then stops it once idle", async () => {
+      const { spec } = makeTarget();
+      const sessionMeta = { claudeCode: { emitRawSDKMessages: [{ type: "system" }] } };
+      const { service, agent } = setup({ idleTimeoutMs: 20, target: { spec: { ...spec, sessionMeta } } });
+      agent.canResume = true;
+      let listTasks = async (_tasks: { task_id: string; ambient?: boolean }[]): Promise<void> => {};
+      agent.onPrompt = async ({ client, sessionId }) => {
+        listTasks = (tasks) =>
+          client.notify("_claude/sdkMessage", {
+            sessionId,
+            message: { type: "system", subtype: "background_tasks_changed", tasks },
+          });
+        await listTasks([{ task_id: "build" }, { task_id: "watcher", ambient: true }]);
+        return "end_turn";
+      };
+      await service.send(WORKTREE, "go");
+      await until(() => service.snapshot(WORKTREE)?.session.running === false);
+      await Bun.sleep(80);
+      expect(agent.stops).toBe(0);
+
+      await listTasks([{ task_id: "watcher", ambient: true }]);
+      await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+
+      // The restarted adapter is asked for its tasks too.
+      await service.attach(WORKTREE);
+      expect(agent.resumes).toHaveLength(1);
+      expect(agent.sessionMetas).toEqual([sessionMeta, sessionMeta]);
+    });
+
+    it("keeps the adapter up while a command outlives its turn, but not for a call that never started", async () => {
+      const { service, agent } = setup({ idleTimeoutMs: 20 });
+      let endCommand = async (): Promise<void> => {};
+      agent.onPrompt = async ({ update }) => {
+        await update({ sessionUpdate: "tool_call", toolCallId: "cut", title: "ls", status: "pending" });
+        await update({ sessionUpdate: "tool_call", toolCallId: "build", title: "make", status: "in_progress" });
+        endCommand = () => update({ sessionUpdate: "tool_call_update", toolCallId: "build", status: "completed" });
+        return "end_turn";
+      };
+      await service.send(WORKTREE, "go");
+      await until(() => service.snapshot(WORKTREE)?.session.running === false);
+      await Bun.sleep(80);
+      expect(agent.stops).toBe(0);
+
+      await endCommand();
+      await until(() => service.snapshot(WORKTREE)?.session.adapter === "stopped");
+    });
+  });
+
   it("does not stop an adapter while a permission is pending", async () => {
     const { service, agent } = setup({ idleTimeoutMs: 20 });
     const gate = deferred();
