@@ -56,6 +56,10 @@ function expandHome(path: string): string {
 export const SUBAGENT_CHANNELS = ["subagent:start", "subagent:event", "subagent:end"] as const;
 export type SubagentChannel = (typeof SUBAGENT_CHANNELS)[number];
 
+/** Where a user's extension (`tasks.ts`) emits `{ running }`, how many background tasks it runs, each time that
+ *  changes. */
+const TASKS_CHANNEL = "tasks:running";
+
 export interface PiSessionOptions {
   cwd: string;
   /** Extension files loaded on top of the user's, like `pi -e`. */
@@ -64,14 +68,17 @@ export interface PiSessionOptions {
   appendSystemPrompt: string | null;
   /** Gets what the user's extensions tell of their subagents on pi's event bus. */
   onSubagent(channel: SubagentChannel, data: unknown): void;
+  /** Gets what they tell of their background tasks there. */
+  onTasks(data: unknown): void;
 }
 
-/** Listens on pi's event bus, which extensions share, for what they tell of their subagents. */
-function subagentListener(onSubagent: PiSessionOptions["onSubagent"]): InlineExtension {
+/** Listens on pi's event bus, which extensions share, for what they tell of their subagents and background tasks. */
+function backgroundListener({ onSubagent, onTasks }: PiSessionOptions): InlineExtension {
   return {
-    name: "webmux-subagents",
+    name: "webmux-background",
     factory: (pi) => {
       for (const channel of SUBAGENT_CHANNELS) pi.events.on(channel, (data) => onSubagent(channel, data));
+      pi.events.on(TASKS_CHANNEL, onTasks);
     },
   };
 }
@@ -145,7 +152,7 @@ function createPi(sdk: typeof PiModule, builtInExtensions: readonly InlineExtens
             resourceLoaderOptions: {
               additionalExtensionPaths: [...options.extensionPaths],
               appendSystemPrompt: options.appendSystemPrompt ? [options.appendSystemPrompt] : undefined,
-              extensionFactories: [...builtInExtensions, subagentListener(options.onSubagent)],
+              extensionFactories: [...builtInExtensions, backgroundListener(options)],
             },
           });
           // webmux's own extensions must load; the user's are theirs to fix, and the session runs without them.

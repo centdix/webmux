@@ -8,6 +8,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from "@agentclientprotocol/sdk";
+import { z } from "zod";
 import { createDialogs } from "./dialogs";
 import {
   type AgentMessage,
@@ -38,6 +39,8 @@ import {
   THOUGHT_LEVEL_CONFIG_ID,
   usageUpdate,
 } from "./translate";
+
+const tasksSchema = z.object({ running: z.number() });
 
 type AssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
 
@@ -133,6 +136,13 @@ export class PiAcpSession {
   subagent(channel: SubagentChannel, data: unknown): void {
     // A subagent of a closed session works on without a client to tell.
     if (!this.disposed) this.subagents.handle(channel, data);
+  }
+
+  /** What an extension told of its background tasks on pi's event bus: the client must not stop the adapter while
+   *  some run. */
+  tasks(data: unknown): void {
+    const parsed = tasksSchema.safeParse(data);
+    if (parsed.success && !this.disposed) this.notify("_webmux/background_tasks", { running: parsed.data.running });
   }
 
   /** Shows the stored history again, as `session/load` does before it answers. */
@@ -258,8 +268,13 @@ export class PiAcpSession {
   }
 
   private emit(update: SessionUpdate): void {
+    this.notify("session/update", { update });
+  }
+
+  /** Sends the client a notification about this session, after those before it. */
+  private notify(method: string, params: Record<string, unknown>): void {
     this.sent = this.sent
-      .then(() => this.client.notify("session/update", { sessionId: this.id, update }))
+      .then(() => this.client.notify(method, { sessionId: this.id, ...params }))
       .catch(() => undefined);
   }
 
