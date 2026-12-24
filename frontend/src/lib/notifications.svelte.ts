@@ -41,6 +41,11 @@ function withoutNotification(
   return list.filter((notification) => notificationKey(notification) !== key);
 }
 
+/** "unsupported": the browser has no Notification API, as iOS Safari outside an installed web app. */
+function readPermission(): NotificationPermission | "unsupported" {
+  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+}
+
 /** Notifications of every project (toasts, bell history, unread worktrees) and
  *  UI toasts. Notification ids are only unique per project, so everything is
  *  keyed by project + id. */
@@ -58,9 +63,14 @@ export class NotificationCenter {
    *  reconnect leaves the bell as it is. */
   readonly #seen = new Set<string>();
 
+  async requestPermission(): Promise<void> {
+    if (readPermission() !== "default") return;
+    await Notification.requestPermission().catch(() => {});
+  }
+
   /** `viewing`: the user is looking at that worktree right now, so it doesn't
-   *  get an unread mark. */
-  receive(notification: AppNotification, viewing: boolean): void {
+   *  get an unread mark. `onopen`: its system notification was clicked. */
+  receive(notification: AppNotification, viewing: boolean, onopen: () => void = () => {}): void {
     this.#seen.add(notificationKey(notification));
     this.active = [...this.active, notification];
     if (!viewing) this.unreadWorktrees.add(worktreeKey(notificationWorktree(notification)));
@@ -69,11 +79,18 @@ export class NotificationCenter {
     setTimeout(() => {
       this.active = withoutNotification(this.active, notification);
     }, AUTO_DISMISS_MS);
-    if (document.hidden && Notification.permission === "granted") {
-      new Notification(notification.message, {
+    // A visible dashboard still goes unseen while another app has the focus.
+    if (!document.hasFocus() && readPermission() === "granted") {
+      const system = new Notification(notification.message, {
         body: notification.url ?? notification.branch,
         tag: `wm-${notificationKey(notification)}`,
       });
+      system.onclick = () => {
+        window.focus();
+        system.close();
+        this.dismiss(notification);
+        onopen();
+      };
     }
   }
 

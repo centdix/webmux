@@ -328,7 +328,7 @@
     // Only suppress the unread dot when the user is actually looking at this
     // worktree (selected and tab visible); otherwise a finished run should still surface.
     const viewing = sameWorktree(notificationWorktree(n), selection.selected) && !document.hidden;
-    notifications.receive(n, viewing);
+    notifications.receive(n, viewing, () => selectNotification(n));
   }
 
   const loadDiffViewer = lazyDefault(() => import("./lib/DiffViewer.svelte"));
@@ -929,9 +929,7 @@
       (n) => notifications.receiveInitial(n),
     );
     // Request notification permission (no-op if already granted/denied)
-    if (Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
+    void notifications.requestPermission();
 
     const mq = window.matchMedia("(max-width: 768px)");
     isMobile = mq.matches;

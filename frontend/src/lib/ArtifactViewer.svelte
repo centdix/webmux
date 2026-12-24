@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import type { ArtifactViewerProps, WorktreeArtifact } from "./types";
   import { fetchWorktreeArtifactContent, fetchWorktreeArtifacts } from "./api";
-  import { errorMessage, makeIdeUrl } from "./utils";
+  import { errorMessage, makeIdeFileUrl } from "./utils";
   import Btn from "./Btn.svelte";
   import IdeButton from "./IdeButton.svelte";
   import MarkdownReview from "./MarkdownReview.svelte";
@@ -61,7 +61,7 @@
     return () => URL.revokeObjectURL(url);
   });
 
-  let ideUrl = $derived(makeIdeUrl(current.path, sshHost, ide));
+  let ideUrl = $derived(makeIdeFileUrl(current.path, sshHost, ide));
 </script>
 
 <div class="flex flex-col h-full min-h-0 gap-3">
