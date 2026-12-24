@@ -935,7 +935,6 @@
 
     const mq = window.matchMedia("(max-width: 768px)");
     isMobile = mq.matches;
-    if (isMobile) sidebarOpen = true;
     function onMqChange(e: MediaQueryListEvent): void {
       isMobile = e.matches;
     }
@@ -1243,7 +1242,7 @@
             {#if hasLoadedWorktrees && store.worktreesOf(activeProject).length === 0 && store.pendingCreationsOf(activeProject).length === 0 && store.errorOf(activeProject) === null}
               <p>No worktrees in {activeProjectName} yet</p>
               <Btn variant="accent-outline" onclick={() => openCreateDialog(activeProject)}>New worktree</Btn>
-            {:else}
+            {:else if hasLoadedWorktrees || store.errorOf(activeProject) !== null}
               <p>Select a worktree from the sidebar to connect</p>
             {/if}
           </div>

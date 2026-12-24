@@ -485,6 +485,12 @@ async function openCreateDialogWithBaseAndSubmit(
   await submitCreateDialog();
 }
 
+function mockMobileViewport(): void {
+  vi.mocked(window.matchMedia).mockImplementation(
+    (query) => Object.assign(new EventTarget(), { matches: true, media: query }) as unknown as MediaQueryList,
+  );
+}
+
 function sidebarProjectNames(): string[] {
   return Array.from(document.querySelectorAll<HTMLElement>("[data-project-header]")).map(
     (header) => header.dataset.projectHeader ?? "",
@@ -659,14 +665,24 @@ describe("App create selection", () => {
     }, 10_000);
 
     it("opens in a full-screen dialog on mobile", async () => {
-      vi.mocked(window.matchMedia).mockImplementation(
-        (query) => Object.assign(new EventTarget(), { matches: true, media: query }) as unknown as MediaQueryList,
-      );
+      mockMobileViewport();
       renderApp();
       await fireEvent.click(await screen.findByTitle("Review the changes of this branch"));
       await waitFor(() => expect(document.querySelector("dialog")?.open).toBe(true));
       await waitFor(() => expect(document.querySelector("dialog")).toHaveTextContent("No changes"));
     });
+  });
+
+  it("opens on the active worktree on mobile, with the worktree list behind the toggle", async () => {
+    mockMobileViewport();
+    vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("main")]);
+    renderApp();
+
+    expect(await screen.findByTitle("main")).toBeInTheDocument();
+    expect(sidebarProjectNames()).toEqual([]);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    expect(sidebarProjectNames()).toEqual([PROJECT]);
   });
 
   it("selects the worktree a changed hash names, and puts back a hash naming an unknown one", async () => {
