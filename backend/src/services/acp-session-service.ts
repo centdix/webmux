@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentCapabilities,
   type ClientCapabilities,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
@@ -130,8 +131,12 @@ interface AcpWorktreeSession {
   sessionId: string | null;
   configChoices: AcpConfigChoice[];
   starting: Promise<void> | null;
-  /** A `session/load` replay is running: updates build the projection without being streamed. */
-  replaying: boolean;
+  /** The projection of the session being created or loaded: updates build it without being streamed, while
+   *  `projection` still shows the chat as it was. */
+  opening: AcpChatProjection | null;
+  /** The adapter was stopped idle: `projection` holds the whole session, so the next start can resume it
+   *  without a replay. */
+  stoppedIdle: boolean;
   turnId: string | null;
   lastStopReason: AgentChatStopReason | null;
   /** The adapter advertised the steering extension at `initialize`. */
@@ -253,8 +258,8 @@ async function setConfigOption(
 
 /**
  * One ACP session per worktree whose chat runs over ACP: adapter started on demand and stopped
- * when idle, a projection rebuilt by `session/load`, permissions and questions held server-side,
- * and the worktree's status derived from the ACP stream.
+ * when idle, a projection rebuilt by `session/load` (or kept, when the session resumes after an idle stop),
+ * permissions and questions held server-side, and the worktree's status derived from the ACP stream.
  */
 export class AcpSessionService {
   private readonly sessions = new Map<string, AcpWorktreeSession>();
@@ -650,7 +655,8 @@ export class AcpSessionService {
       sessionId: target.data.sessionId,
       configChoices: [],
       starting: null,
-      replaying: false,
+      opening: null,
+      stoppedIdle: false,
       turnId: null,
       lastStopReason: null,
       canSteer: false,
@@ -774,6 +780,8 @@ export class AcpSessionService {
     session.adapter = adapter;
     void adapter.closed.then(() => this.handleAdapterClosed(session, adapter));
 
+    let resumed: boolean;
+    let notices: AgentChatChange[];
     try {
       const initialized = await adapter.agent.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
@@ -785,22 +793,21 @@ export class AcpSessionService {
       }
       session.canSteer = readSteeringSupport(initialized._meta);
       session.canList = canListSessions(initialized);
-      const { sessionId, configOptions } = await this.openSession(
-        session,
-        adapter,
-        initialized.agentCapabilities?.loadSession === true,
-        intent,
-      );
+      const opened = await this.openSession(session, adapter, initialized.agentCapabilities, intent);
+      const { sessionId, configOptions } = opened;
+      resumed = opened.resumed;
       session.sessionId = sessionId;
       session.projection.setConfigOptions(configOptions);
       await this.deps.saveSessionId(target, sessionId);
-      const marker = await this.deps.turnMarkers.read(target.gitDir);
+      // A resumed chat already shows the turn a marker is about.
+      const marker = resumed ? null : await this.deps.turnMarkers.read(target.gitDir);
       if (marker?.sessionId === sessionId) session.projection.markInterrupted();
       // Precedence: the user's choice, then the profile's yolo, then the adapter's default.
       if (target.yolo) await this.applyYoloMode(session, adapter, sessionId);
-      await this.restoreConfigChoices(session, adapter, sessionId);
+      notices = await this.restoreConfigChoices(session, adapter, sessionId);
       session.state = "ready";
       session.error = null;
+      session.stoppedIdle = false;
     } catch (error) {
       log.warn(`[acp] worktreeId=${target.worktreeId} session start failed: ${errorMessage(error)}`);
       if (session.adapter === adapter) {
@@ -811,21 +818,29 @@ export class AcpSessionService {
       this.fail(session, startErrorMessage(error, target.agentBinary));
       return false;
     }
-    this.publishSnapshot(session);
+    // The clients of a resumed chat keep it as they have it: a snapshot would drop the older pages they loaded.
+    if (resumed) {
+      this.publish(session, notices);
+      this.publishSession(session);
+    } else {
+      this.publishSnapshot(session);
+    }
     this.scheduleIdle(session);
     return true;
   }
 
-  /** `session/load` the session `intent` names into a fresh projection, or `session/new`: for the known
-   *  session when there is none (or it no longer loads); a session asked for by id must load. */
+  /** `session/resume` the known session when its chat is held whole, else `session/load` the session `intent`
+   *  names into a fresh projection, or `session/new`: for the known session when there is none (or it no
+   *  longer loads); a session asked for by id must load. */
   private async openSession(
     session: AcpWorktreeSession,
     adapter: AcpAdapterConnection,
-    canLoad: boolean,
+    capabilities: AgentCapabilities | undefined,
     intent: AcpOpenIntent,
-  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[]; resumed: boolean }> {
     const { target } = session;
-    // Both `session/new` and `session/load` take it: a loaded session gets it again, as a resumed TUI does.
+    const canLoad = capabilities?.loadSession === true;
+    // Every way to open a session takes it: a stored session gets it again, as a resumed TUI does.
     // An agent that takes it at launch gets it from its launch env on every start instead.
     const systemPrompt: SystemPrompt | undefined =
       target.systemPrompt && target.spec.systemPrompt === "session"
@@ -833,10 +848,30 @@ export class AcpSessionService {
         : undefined;
     if (intent.kind === "load" && !canLoad) throw new Error("The agent cannot load past sessions");
     const knownSessionId = sessionToLoad(session, intent);
+    if (
+      knownSessionId &&
+      intent.kind === "known" &&
+      session.stoppedIdle &&
+      capabilities?.sessionCapabilities?.resume != null
+    ) {
+      try {
+        const response = await adapter.agent.request("session/resume", {
+          sessionId: knownSessionId,
+          cwd: target.cwd,
+          mcpServers: [],
+          systemPrompt,
+        });
+        return { sessionId: knownSessionId, configOptions: response.configOptions ?? [], resumed: true };
+      } catch (error) {
+        log.warn(
+          `[acp] worktreeId=${target.worktreeId} session/resume ${knownSessionId} failed: ${errorMessage(error)}`,
+        );
+      }
+    }
     if (knownSessionId && canLoad) {
-      session.projection = new AcpChatProjection();
-      session.projection.startReplay();
-      session.replaying = true;
+      const replay = new AcpChatProjection();
+      replay.startReplay();
+      session.opening = replay;
       try {
         const loaded = await adapter.agent.request("session/load", {
           sessionId: knownSessionId,
@@ -844,22 +879,29 @@ export class AcpSessionService {
           mcpServers: [],
           systemPrompt,
         });
-        return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [] };
+        replay.endReplay();
+        session.projection = replay;
+        return { sessionId: knownSessionId, configOptions: loaded.configOptions ?? [], resumed: false };
       } catch (error) {
         log.warn(`[acp] worktreeId=${target.worktreeId} session/load ${knownSessionId} failed: ${errorMessage(error)}`);
         if (intent.kind === "load") throw error;
       } finally {
-        session.replaying = false;
-        session.projection.endReplay();
+        session.opening = null;
       }
     }
-    session.projection = new AcpChatProjection();
-    const created = await adapter.agent.request("session/new", {
-      cwd: target.cwd,
-      mcpServers: [],
-      systemPrompt,
-    });
-    return { sessionId: created.sessionId, configOptions: created.configOptions ?? [] };
+    const fresh = new AcpChatProjection();
+    session.opening = fresh;
+    try {
+      const created = await adapter.agent.request("session/new", {
+        cwd: target.cwd,
+        mcpServers: [],
+        systemPrompt,
+      });
+      session.projection = fresh;
+      return { sessionId: created.sessionId, configOptions: created.configOptions ?? [], resumed: false };
+    } finally {
+      session.opening = null;
+    }
   }
 
   /** A yolo profile starts each session in the adapter's bypass mode, when it is advertised. */
@@ -879,12 +921,13 @@ export class AcpSessionService {
   }
 
   /** Re-apply the user's choices, in the order they were made, before the first prompt. A choice the adapter
-   *  no longer offers is dropped, one it refuses is kept for the next start; either is reported in a notice. */
+   *  no longer offers is dropped, one it refuses is kept for the next start; either is reported in the
+   *  returned notice. */
   private async restoreConfigChoices(
     session: AcpWorktreeSession,
     adapter: AcpAdapterConnection,
     sessionId: string,
-  ): Promise<void> {
+  ): Promise<AgentChatChange[]> {
     const kept: AcpConfigChoice[] = [];
     const unrestored: string[] = [];
     for (const choice of session.configChoices) {
@@ -907,9 +950,8 @@ export class AcpSessionService {
       session.configChoices = kept;
       await this.saveConfigChoices(session);
     }
-    if (unrestored.length > 0) {
-      session.projection.addNotice("warning", `Some chat settings were not restored: ${unrestored.join("; ")}`);
-    }
+    if (unrestored.length === 0) return [];
+    return [session.projection.addNotice("warning", `Some chat settings were not restored: ${unrestored.join("; ")}`)];
   }
 
   /** Read the worktree's choices. Without any, a session about to be created starts from the last ones made for
@@ -942,8 +984,11 @@ export class AcpSessionService {
 
   private handleUpdate(session: AcpWorktreeSession, generation: number, notification: SessionNotification): void {
     if (generation !== session.generation) return;
+    if (session.opening) {
+      session.opening.applyUpdate(notification.update);
+      return;
+    }
     const changes = session.projection.applyUpdate(notification.update);
-    if (session.replaying) return;
     if (notification.update.sessionUpdate === "config_option_update" && session.state === "ready") {
       const followed = followConfigChoices(session.configChoices, session.projection.configOptions);
       if (followed.some((choice, index) => choice !== session.configChoices[index])) {
@@ -1125,6 +1170,7 @@ export class AcpSessionService {
       session.idleTimer = null;
       if (!this.mayStopIdle(session)) return;
       log.info(`[acp] worktreeId=${session.target.worktreeId} stopping idle adapter`);
+      session.stoppedIdle = true;
       void this.stopAdapter(session, "stopped", null);
     }, this.idleTimeoutMs);
   }

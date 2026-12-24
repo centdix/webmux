@@ -17,7 +17,7 @@ describe("initialize", () => {
     expect(response.agentCapabilities).toEqual({
       loadSession: true,
       promptCapabilities: { image: true },
-      sessionCapabilities: { list: {}, close: {}, systemPrompt: {} },
+      sessionCapabilities: { list: {}, resume: {}, close: {}, systemPrompt: {} },
     });
   });
 });
@@ -317,6 +317,31 @@ describe("sessions", () => {
 
     faux().setResponses([fauxAssistantMessage("Still here.")]);
     expect(await prompt(second, sessionId, "again")).toEqual({ stopReason: "end_turn" });
+    await second.connection.agent.request("session/close", { sessionId });
+  });
+
+  test("resumes a stored session without its history, which the model still has", async () => {
+    const cwd = tempCwd();
+    const first = await client();
+    const { sessionId } = await newSession(first, cwd);
+    faux().setResponses([fauxAssistantMessage("Hello.")]);
+    await prompt(first, sessionId, "remember this");
+    await first.connection.agent.request("session/close", { sessionId });
+
+    const second = await client();
+    const resumed = await second.connection.agent.request("session/resume", { sessionId, cwd, mcpServers: [] });
+    expect(resumed.configOptions?.map((option) => option.id)).toEqual(["model", "thought_level"]);
+    let sent = "";
+    faux().setResponses([
+      (context) => {
+        sent = JSON.stringify(context.messages);
+        return fauxAssistantMessage("Still here.");
+      },
+    ]);
+    expect(await prompt(second, sessionId, "again")).toEqual({ stopReason: "end_turn" });
+    expect(sent).toContain("remember this");
+    expect(second.updatesOf(sessionId, "user_message_chunk")).toEqual([]);
+    expect(chunkText(second.updatesOf(sessionId, "agent_message_chunk"))).toBe("Still here.");
     await second.connection.agent.request("session/close", { sessionId });
   });
 

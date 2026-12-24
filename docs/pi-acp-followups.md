@@ -17,12 +17,12 @@ Points left out of a layer on purpose, to pick up later.
 
 ## From layer 2 (`pi-acp-2-commands-ui`)
 
-- **Notice meta.** `agent_message_chunk` with `_meta.webmux.notice = { severity, customType? }` (severity `info` | `warning` | `error`; `customType` for an extension's custom message). The projection turns it into a `notice` item. Custom messages replay on `session/load`; notifications, extension errors (and the user's extensions that failed to load, sent once the session is announced), retries and compaction notices are live only. A failed compaction fails its turn (layer 1) rather than adding a notice. ACP's own `notice` update would need the `session.notices` client capability and is live-only, so it does not fit custom messages.
+- **Notice meta.** `agent_message_chunk` with `_meta.webmux.notice = { severity, customType? }` (severity `info` | `warning` | `error`; `customType` for an extension's custom message). The projection turns it into a `notice` item. Custom messages replay on `session/load`; notifications, extension errors (and the user's extensions that failed to load, sent once a new or loaded session is announced, not a resumed one, whose chat already shows them), retries and compaction notices are live only. A failed compaction fails its turn (layer 1) rather than adding a notice. ACP's own `notice` update would need the `session.notices` client capability and is live-only, so it does not fit custom messages.
 - **Editor prefill is not shown.** `ctx.ui.editor(title, prefill)` sends the prefill as the field's JSON Schema `default`; webmux's elicitation form ignores `default`, and it has no multi-line field.
 - **Usage after `/compact`.** pi does not know the context size right after a compaction, so the composer keeps the old usage until the next reply.
 - **Skill commands are always offered**, even when pi's `enableSkillCommands` hides them in the TUI: a prompt expands `/skill:name` either way.
 - **Built-in commands.** Only `/compact` is the adapter's own. pi-acp also had `/session`, `/name`, `/export`, `/steering`, `/follow-up`, `/autocompact` and `/changelog`.
-- **Commands are sent once**, after `session/new` / `session/load`: commands an extension registers later (or after a reload) are not advertised.
+- **Commands are sent once**, after `session/new` / `session/load` / `session/resume`: commands an extension registers later (or after a reload) are not advertised.
 - **Extension commands cannot change sessions.** `ctx.waitForIdle`, `ctx.navigateTree` and `ctx.reload` work as in `pi --mode rpc`; `ctx.newSession`, `ctx.fork` and `ctx.switchSession` answer `{ cancelled: true }`, since the ACP session is the one webmux opened.
 - **Tool calls held by a dialog.** pi-acp showed the running tool calls as `pending` while an extension dialog was open (a `tool_call` hook asking for approval). The adapter does not.
 - **A cancel dismisses dialogs until the next turn**, including those an extension opens outside a turn (from a timer or an event) in between.
@@ -35,7 +35,7 @@ Points left out of a layer on purpose, to pick up later.
 ## From layer 4 (`pi-acp-4-subagents`)
 
 - **Contract with `agents.ts`** (pi-config, branch `personal`): `subagent:start { toolCallId, id, name, model? }`, `subagent:event { toolCallId, id, event }` (the child's parsed RPC event), `subagent:end { toolCallId, id, state, report }` on `pi.events`. `test/fixtures/subagents-extension.ts` copies it. The launch call takes the agent's `name` as its title and its `model` pattern as `agentType` (null without one). A subagent that does not end `done` fails its launch call; its last answer is its report, not a step too. `test/record/background-subagent.ts` re-records `pi-background-subagent.jsonl`.
-- **No card after a reload.** A replayed `agent_start` is a plain tool call: its steps and its `_meta.webmux.subagent` are live only. The report stays visible in the "agent-done" notice (layer 5).
+- **No card after a reload** (a resume after an idle stop keeps the chat, card included). A replayed `agent_start` is a plain tool call: its steps and its `_meta.webmux.subagent` are live only. The report stays visible in the "agent-done" notice (layer 5).
 - **Only the child's text, thinking and tool calls** are shown; its retries, compactions and custom messages are dropped.
 - **Child edit diffs** come from a snapshot the adapter takes when the child's `tool_execution_start` reaches it, which may be after the child wrote the file; the stored patch is the fallback.
 - **A subagent stopped by the session's shutdown** sends no `subagent:end` (the session is gone).

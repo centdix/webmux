@@ -67,6 +67,13 @@ export class FakeAcpAgent {
   stopDelay: Promise<void> | null = null;
   /** Replayed by `session/load`, per session id. */
   readonly history = new Map<string, SessionUpdate[]>();
+  /** While set, a `session/load` waits for it once its history is sent, before answering. */
+  loadGate: Promise<void> | null = null;
+  /** Advertise `session/resume` at `initialize`. */
+  canResume = false;
+  readonly resumes: string[] = [];
+  /** Thrown by `session/resume` while set. */
+  resumeError: Error | null = null;
   /** What a session starts with, and what the adapter advertises. */
   defaultMode = "default";
   defaultModel = "sonnet";
@@ -101,6 +108,7 @@ export class FakeAcpAgent {
     return "end_turn";
   };
   private nextSession = 1;
+  private closeConnection: () => void = () => {};
   private readonly cancelWaiters = new Map<string, () => void>();
   private readonly activePrompts = new Set<string>();
 
@@ -110,8 +118,14 @@ export class FakeAcpAgent {
     return { ok: true, data: this.connect(app) };
   };
 
+  /** The adapter process dies on its own. */
+  crash(): void {
+    this.closeConnection();
+  }
+
   private connect(app: ClientApp): AcpAdapterConnection {
     const connection = app.connect(this.build());
+    this.closeConnection = () => connection.close();
     return {
       agent: connection.agent,
       closed: connection.closed,
@@ -147,7 +161,10 @@ export class FakeAcpAgent {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession: true,
-          ...(this.listedSessions ? { sessionCapabilities: { list: {} } } : {}),
+          sessionCapabilities: {
+            ...(this.listedSessions ? { list: {} } : {}),
+            ...(this.canResume ? { resume: {} } : {}),
+          },
         },
         ...(this.steering ? { _meta: { steering: { supported: true } } } : {}),
       }))
@@ -190,6 +207,12 @@ export class FakeAcpAgent {
         const history = this.history.get(params.sessionId);
         if (!history) throw new Error(`unknown session ${params.sessionId}`);
         for (const update of history) await client.notify("session/update", { sessionId: params.sessionId, update });
+        if (this.loadGate) await this.loadGate;
+        return { configOptions: this.configOptions(openConfig(params.sessionId)) };
+      })
+      .onRequest("session/resume", ({ params }) => {
+        this.resumes.push(params.sessionId);
+        if (this.resumeError) throw this.resumeError;
         return { configOptions: this.configOptions(openConfig(params.sessionId)) };
       })
       .onRequest("session/set_config_option", ({ params }) => {
