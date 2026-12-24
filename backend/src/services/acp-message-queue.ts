@@ -66,6 +66,11 @@ export class AcpMessageQueue {
     return message;
   }
 
+  /** Keep a message that could not be sent, with the reason. */
+  addUnsent(text: string, sendError: string): void {
+    this.messages = [...this.messages, { id: randomUUID(), text, sendError }];
+  }
+
   edit(id: string, text: string): boolean {
     if (!this.messages.some((message) => message.id === id)) return false;
     this.messages = this.messages.map((message) => (message.id === id ? { ...message, text } : message));

@@ -265,6 +265,8 @@ export class AcpSessionService {
    *  turn's write. */
   private readonly serializeMarker = createKeyedSerializer();
   private readonly serializeConfigChoices = createKeyedSerializer();
+  /** Messages that failed before their worktree had a session, for its next one to take. */
+  private readonly unsent = new Map<string, { text: string; error: string }[]>();
 
   constructor(private readonly deps: AcpSessionServiceDependencies) {
     this.idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
@@ -338,6 +340,28 @@ export class AcpSessionService {
     return await this.steer(session, adapter, sessionId, session.turnId, text);
   }
 
+  /** Send a message no one is there to retry (the prompt a worktree is created or opened with): one that
+   *  cannot be sent waits in the chat's queue, with the reason, until the user sends it again. */
+  async sendOrKeep(worktreeId: string, text: string): Promise<WorktreeConversationResult<AgentChatSendResponse>> {
+    const sent = await this.send(worktreeId, text).catch(
+      (error: unknown): WorktreeConversationResult<AgentChatSendResponse> => err(500, errorMessage(error)),
+    );
+    if (sent.ok) return sent;
+    const session = this.sessions.get(worktreeId);
+    if (session) {
+      this.keepUnsent(session, text, sent.error);
+      this.publishSession(session);
+    } else {
+      this.unsent.set(worktreeId, [...(this.unsent.get(worktreeId) ?? []), { text, error: sent.error }]);
+    }
+    return sent;
+  }
+
+  private keepUnsent(session: AcpWorktreeSession, text: string, error: string): void {
+    session.queue.addUnsent(text, error);
+    if (session.turnId === null) session.queue.hold();
+  }
+
   /** Change the text of a queued message. */
   editQueued(worktreeId: string, queuedId: string, text: string): WorktreeConversationResult<null> {
     const session = this.sessions.get(worktreeId);
@@ -369,7 +393,9 @@ export class AcpSessionService {
     // Out of the queue first: a turn ending meanwhile must not drain it as well.
     session.queue.remove(queuedId);
     const sent = await this.send(worktreeId, message.text, "steer");
-    if (!sent.ok) session.queue.restore(message, index);
+    if (!sent.ok) {
+      session.queue.restore(message.sendError === undefined ? message : { ...message, sendError: sent.error }, index);
+    }
     this.publishSession(session);
     return sent;
   }
@@ -578,6 +604,7 @@ export class AcpSessionService {
    *  adapter's process group and wait for it to exit, then forget the session. The turn was stopped on
    *  purpose, so it is not shown as interrupted on the next load. */
   async stop(worktreeId: string): Promise<void> {
+    this.unsent.delete(worktreeId);
     const session = this.sessions.get(worktreeId);
     if (!session) return;
     // A start in progress would otherwise attach a new adapter to the forgotten session.
@@ -637,6 +664,8 @@ export class AcpSessionService {
       subagentTextTimer: null,
     };
     this.sessions.set(worktreeId, created);
+    for (const { text, error } of this.unsent.get(worktreeId) ?? []) this.keepUnsent(created, text, error);
+    this.unsent.delete(worktreeId);
     return ok(created);
   }
 

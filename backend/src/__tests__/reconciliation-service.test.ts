@@ -58,7 +58,7 @@ class FakeGitGateway implements GitGateway {
   }
 
   async listLiveWorktrees(): Promise<GitWorktreeEntry[]> {
-    return this.liveWorktrees ?? this.worktrees;
+    return [...(this.liveWorktrees ?? this.worktrees)];
   }
 
   async listLocalBranches(): Promise<string[]> {
@@ -784,6 +784,61 @@ describe("ReconciliationService", () => {
     secondProbeRelease.resolve();
     await third;
   });
+
+  it("runs a forced reconcile again when a pass started before it, so it sees a worktree created meanwhile", async () => {
+    const repoRoot = "/repo/project";
+    const createdPath = "/repo/project/__worktrees/created";
+    const createdGitDir = await mkdtemp(join(tmpdir(), "webmux-reconcile-forced-"));
+    tempDirs.push(createdGitDir);
+    const worktrees: GitWorktreeEntry[] = [
+      { path: repoRoot, branch: "main", head: "aaa111", detached: false, bare: false },
+    ];
+    const pollListed = deferred();
+    const pollRelease = deferred();
+    let passes = 0;
+    class SlowFirstPassTmux extends FakeTmuxGateway {
+      override async listWindows(): Promise<TmuxWindowSummary[]> {
+        passes += 1;
+        if (passes === 1) {
+          pollListed.resolve();
+          await pollRelease.promise;
+        }
+        return await super.listWindows();
+      }
+    }
+    const runtime = new ProjectRuntime();
+    const service = new ReconciliationService({
+      git: new FakeGitGateway(worktrees, new Map([[createdPath, createdGitDir]]), new Map()),
+      tmux: new SlowFirstPassTmux([]),
+      portProbe: new FakePortProbe(),
+      runtime,
+      portRegistrations: { list: () => [] },
+    });
+
+    const poll = service.reconcile(repoRoot);
+    await pollListed.promise;
+    await writeWorktreeMeta(createdGitDir, {
+      schemaVersion: 1,
+      worktreeId: "wt_created",
+      branch: "created",
+      createdAt: "2026-03-06T00:00:00.000Z",
+      profile: "default",
+      agent: "claude",
+      runtime: "host",
+      startupEnvValues: {},
+      agentMode: "chat",
+    });
+    worktrees.push({ path: createdPath, branch: "created", head: "bbb222", detached: false, bare: false });
+    const forced = [service.reconcile(repoRoot, { force: true }), service.reconcile(repoRoot, { force: true })];
+    pollRelease.resolve();
+    await poll;
+    await Promise.all(forced);
+
+    expect(runtime.getWorktree("wt_created")?.agentMode).toBe("chat");
+    // The two forced calls waited for the poll and then shared one pass.
+    expect(passes).toBe(2);
+  });
+
   it("honors a per-call freshness override", async () => {
     const repoRoot = "/repo/project";
     let nowMs = 10_000;

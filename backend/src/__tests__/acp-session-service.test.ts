@@ -1022,6 +1022,70 @@ describe("AcpSessionService", () => {
   });
 });
 
+describe("AcpSessionService sendOrKeep", () => {
+  function setupFailing(): {
+    service: AcpSessionService;
+    agent: FakeAcpAgent;
+    failure: { target?: string; launch?: string };
+  } {
+    const agent = new FakeAcpAgent();
+    const failure: { target?: string; launch?: string } = {};
+    const service = new AcpSessionService({
+      launch: async (input, app) =>
+        failure.launch ? { ok: false, error: failure.launch } : await agent.launcher(input, app),
+      resolveTarget: async () =>
+        failure.target ? { ok: false, status: 409, error: failure.target } : { ok: true, data: makeTarget() },
+      saveSessionId: async () => {},
+      turnMarkers: new MemoryTurnMarkers(),
+      configChoices: new MemoryConfigChoices(),
+      agentConfigChoices: new MemoryConfigChoices(),
+      emitRuntimeEvent: () => {},
+    });
+    return { service, agent, failure };
+  }
+
+  it("sends the message as a turn, keeping nothing", async () => {
+    const { service, agent } = setupFailing();
+    expect((await service.sendOrKeep(WORKTREE, "fix it")).ok).toBe(true);
+    await until(() => agent.prompts.length === 1);
+    expect(service.snapshot(WORKTREE)?.session.queued).toEqual([]);
+  });
+
+  it("keeps a message the agent could not start for, with the reason, until it is sent again", async () => {
+    const { service, agent, failure } = setupFailing();
+    failure.launch = "claude is not installed";
+    expect((await service.sendOrKeep(WORKTREE, "fix it")).ok).toBe(false);
+    const [kept] = service.snapshot(WORKTREE)?.session.queued ?? [];
+    expect(kept).toMatchObject({ text: "fix it", sendError: "claude is not installed" });
+
+    failure.launch = "claude is too old";
+    expect((await service.sendQueuedNow(WORKTREE, kept?.id ?? "")).ok).toBe(false);
+    expect(service.snapshot(WORKTREE)?.session.queued).toEqual([
+      { id: kept?.id ?? "", text: "fix it", sendError: "claude is too old" },
+    ]);
+
+    failure.launch = undefined;
+    expect((await service.sendQueuedNow(WORKTREE, kept?.id ?? "")).ok).toBe(true);
+    await until(() => agent.prompts.length === 1);
+    expect(agent.prompts[0]?.text).toBe("fix it");
+    expect(service.snapshot(WORKTREE)?.session.queued).toEqual([]);
+  });
+
+  it("keeps a message sent before the worktree could chat, and shows it once the chat opens", async () => {
+    const { service, agent, failure } = setupFailing();
+    failure.target = "Profile is missing: default";
+    expect((await service.sendOrKeep(WORKTREE, "fix it")).ok).toBe(false);
+    expect(service.snapshot(WORKTREE)).toBeNull();
+
+    failure.target = undefined;
+    const attached = await service.attach(WORKTREE);
+    expect(attached.ok && attached.data.session.queued).toMatchObject([
+      { text: "fix it", sendError: "Profile is missing: default" },
+    ]);
+    expect(agent.prompts).toEqual([]);
+  });
+});
+
 describe("AcpSessionService steer and queue", () => {
   /** An agent whose prompts each run until released (in order) or cancelled. */
   function gatedAgent(steering: boolean): { agent: FakeAcpAgent; release: () => void } {

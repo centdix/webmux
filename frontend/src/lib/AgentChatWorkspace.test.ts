@@ -337,6 +337,18 @@ describe("AgentChatWorkspace", () => {
     expect(composer).toHaveValue("my draft");
   });
 
+  it("shows why a message was not sent, and sends it again on Retry", async () => {
+    vi.mocked(sendAgentChatQueuedMessage).mockResolvedValue({ delivery: "started", sessionId: "s", turnId: "t" });
+    renderWorkspace();
+    const queued = [{ id: "q1", text: "fix it", sendError: "claude is not installed" }];
+    emit({ type: "snapshot", snapshot: chatSnapshot({ session: chatSession({ queued, queuePaused: true }) }) });
+
+    expect(await screen.findByText("Not sent: claude is not installed")).toBeInTheDocument();
+    expect(screen.queryByText(/Queue paused/)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(sendAgentChatQueuedMessage).toHaveBeenCalledWith("webmux", "wt-1", "q1");
+  });
+
   it("drops an edit whose message left the queue, back to the draft, without stopping the turn", async () => {
     vi.mocked(cancelAgentChatTurn).mockResolvedValue(true);
     renderWorkspace();

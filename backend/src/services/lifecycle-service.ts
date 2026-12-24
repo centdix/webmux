@@ -246,7 +246,7 @@ export interface LifecycleAgentChat {
   isRunning(worktreeId: string): boolean;
   /** Cancel the turn in flight, kill the adapter's process group and wait for it to exit. */
   stop(worktreeId: string): Promise<void>;
-  /** Send `text` as a chat turn, starting the session if needed; failures are logged. */
+  /** Send `text` as a chat turn, starting the session if needed; one that cannot be sent stays in the chat. */
   startTurn(worktreeId: string, text: string): void;
 }
 

@@ -122,16 +122,9 @@ export function createProjectContext(runtime: WebmuxRuntime, prefix: string, dep
     isRunning: (worktreeId) => acpSessions.activity(worktreeId)?.running === true,
     stop: (worktreeId) => acpSessions.stop(worktreeId),
     startTurn: (worktreeId, text) => {
-      void acpSessions.send(worktreeId, text).then(
-        (sent) => {
-          if (!sent.ok) log.warn(`[acp] worktreeId=${worktreeId} first turn not sent: ${sent.error}`);
-        },
-        (error: unknown) => {
-          log.error(
-            `[acp] worktreeId=${worktreeId} first turn failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        },
-      );
+      void acpSessions.sendOrKeep(worktreeId, text).then((sent) => {
+        if (!sent.ok) log.warn(`[acp] worktreeId=${worktreeId} first turn not sent, kept in the chat: ${sent.error}`);
+      });
     },
   });
   return ctx;
@@ -161,8 +154,9 @@ async function resolveContextAcpTarget(
   ctx: ProjectContext,
   worktreeId: string,
 ): ReturnType<typeof resolveAcpWorktreeTarget> {
-  const agent = resolveWorktreeAcpAgent(ctx, worktreeId);
   const state = ctx.projectRuntime.getWorktree(worktreeId);
+  // Not the runtime's `agentMode`, a copy that can lag: `resolveAcpWorktreeTarget` reads the stored one.
+  const agent = state ? resolveCapableAcpAgent(ctx, state) : null;
   if (!agent || !state) return err(409, ACP_CHAT_OFF_MESSAGE);
   return await resolveAcpWorktreeTarget({
     worktreeId,

@@ -53,6 +53,7 @@ export interface ReconciliationServiceOptions {
 }
 
 export interface ReconcileOptions {
+  /** Run a pass that starts after this call, so it sees whatever the caller just changed. */
   force?: boolean;
   /** Overrides the service's default freshness window for this call. */
   freshnessMs?: number;
@@ -97,6 +98,8 @@ export class ReconciliationService {
   private readonly now: () => number;
   private readonly concurrency: number;
   private inFlight: Promise<void> | null = null;
+  /** The forced pass waiting for the one in flight, shared by every forced call made meanwhile. */
+  private queued: Promise<void> | null = null;
   private lastReconciledAt = 0;
 
   constructor(
@@ -110,7 +113,14 @@ export class ReconciliationService {
 
   async reconcile(repoRoot: string, options: ReconcileOptions = {}): Promise<void> {
     if (this.inFlight) {
-      return await this.inFlight;
+      if (!options.force) return await this.inFlight;
+      this.queued ??= this.inFlight
+        .catch(() => {})
+        .then(() => {
+          this.queued = null;
+          return this.reconcile(repoRoot, { force: true });
+        });
+      return await this.queued;
     }
 
     if (!options.force && this.now() - this.lastReconciledAt < (options.freshnessMs ?? this.freshnessMs)) {

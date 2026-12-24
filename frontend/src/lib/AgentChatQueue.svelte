@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { AgentChatQueuedMessage } from "./types";
 
-  /** The messages waiting for the running turn to end, above the composer: send now, edit, or remove. */
+  /** The messages waiting for the running turn to end, above the composer: send now, edit, or remove. One
+   *  that could not be sent says why, and offers to retry. */
   let {
     queued,
     paused,
@@ -29,22 +30,35 @@
 </script>
 
 <div class="mb-2 flex flex-col gap-1" data-testid="agent-chat-queue">
-  {#if paused}
+  {#if paused && !queued.some((message) => message.sendError)}
     <p class="text-[11px] text-muted">Queue paused after the turn stopped: it resumes after your next message.</p>
   {/if}
   <ul class="flex max-h-32 flex-col gap-1 overflow-y-auto" aria-label="Queued messages">
     {#each queued as message (message.id)}
       <li
-        class="flex items-center gap-1 rounded-lg border border-dashed border-edge px-2.5 py-1 text-xs text-primary {editingId ===
+        class="flex items-center gap-1 rounded-lg border border-dashed px-2.5 py-1 text-xs text-primary {editingId ===
         message.id
           ? 'border-accent'
-          : ''}"
+          : message.sendError
+            ? 'border-danger/40 bg-danger/10'
+            : 'border-edge'}"
       >
-        <span class="min-w-0 flex-1 truncate" title={message.text}>{message.text}</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate" title={message.text}>{message.text}</p>
+          {#if message.sendError}
+            <p class="text-[11px] text-muted" role="alert">Not sent: {message.sendError}</p>
+          {/if}
+        </div>
         {#if editingId === message.id}
           <span class="shrink-0 text-[11px] text-muted">editing</span>
         {/if}
-        {#if canSendNow}
+        {#if canSendNow && message.sendError}
+          <button
+            type="button"
+            class="shrink-0 rounded px-2 py-1 text-xs text-accent transition hover:bg-hover"
+            onclick={() => onsendnow(message.id)}>Retry</button
+          >
+        {:else if canSendNow}
           <button
             type="button"
             class={iconButton}
