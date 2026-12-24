@@ -1,6 +1,14 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import type { ActiveListRow, PendingCreationInfo, PrEntry, ProjectSection, WorktreeInfo, WorktreeRef } from "./types";
+  import type {
+    ActiveListRow,
+    DropLine,
+    PendingCreationInfo,
+    PrEntry,
+    ProjectSection,
+    WorktreeInfo,
+    WorktreeRef,
+  } from "./types";
   import AgentStatusCount from "./AgentStatusCount.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import IconBtn from "./IconBtn.svelte";
@@ -16,9 +24,11 @@
     countAgentStatusesIn,
     keysWithAgentStatus,
     listRowKey,
+    reorderBlocks,
     type OverflowStatusBarStatus,
   } from "./worktree-list";
   import { shownRows } from "./project-sections";
+  import { ReorderDrag } from "./reorder-drag.svelte";
   import { attentionLabel, attentionOf, creatingLabel, rowPr, type Attention } from "./worktree-status";
   import { refOf, worktreeKey } from "./worktree-ref";
 
@@ -35,6 +45,7 @@
     archiving,
     notified,
     favorites,
+    canReorder,
     onselect,
     ontoggleproject,
     ontoggleunmanaged,
@@ -50,6 +61,8 @@
     oneditprofile,
     oncreatesubworktree,
     ontogglefavorite,
+    onmoveproject,
+    onmoveworktree,
   }: {
     /** Every project, its rows filtered by the search. */
     sections: ProjectSection[];
@@ -63,6 +76,8 @@
     archiving: ReadonlySet<string>;
     notified: ReadonlySet<string>;
     favorites: ReadonlySet<string>;
+    /** Projects and worktrees can be dragged, unless a search hides some. */
+    canReorder: boolean;
     onselect: (ref: WorktreeRef) => void;
     /** The toggles and `oncreate` take the project's prefix. */
     ontoggleproject: (project: string) => void;
@@ -81,12 +96,32 @@
     oneditprofile: (ref: WorktreeRef) => void;
     oncreatesubworktree: (ref: WorktreeRef) => void;
     ontogglefavorite: (ref: WorktreeRef) => void;
+    /** Both get the new order of the siblings, then the one that was dragged. */
+    onmoveproject: (order: string[], prefix: string) => void;
+    onmoveworktree: (order: string[], key: string) => void;
   } = $props();
 
   let selectedKey = $derived(selected ? worktreeKey(selected) : null);
   /** Worktree rows on screen, top to bottom (creations still naming their branch left out). */
   let rows = $derived(shownRows(sections));
   let selectedShown = $derived(rows.some((row) => worktreeKey(row.worktree) === selectedKey));
+
+  let reorderable = $derived(canReorder && !query);
+  const projectDrag = new ReorderDrag({
+    source: "[data-reorder-project]",
+    keyAttribute: "data-project-section",
+    blocksOf: () => sections.map(({ prefix }) => ({ key: prefix, rowKeys: [prefix] })),
+    onmove: (order, prefix) => onmoveproject(order, prefix),
+  });
+  const worktreeDrag = new ReorderDrag({
+    source: "[data-worktree-key]",
+    keyAttribute: "data-worktree-key",
+    blocksOf: (key) =>
+      sections
+        .flatMap(({ rows: { active, unmanaged, archived } }) => [active, unmanaged, archived])
+        .flatMap((group) => reorderBlocks(group, key, favorites)),
+    onmove: (order, key) => onmoveworktree(order, key),
+  });
 
   let menu = $state<{ key: string; x: number; y: number; trigger: HTMLElement } | null>(null);
   let menuWorktree = $derived(menu ? rows.find((row) => worktreeKey(row.worktree) === menu?.key)?.worktree : undefined);
@@ -295,19 +330,30 @@
 </script>
 
 <div class="relative flex min-h-0 flex-1 flex-col">
-  <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+  <div
+    bind:this={listEl}
+    class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
+    {@attach projectDrag.listen}
+    {@attach worktreeDrag.listen}
+  >
     {#if query && sections.length === 0}
       <p class="px-3 py-4 text-center text-xs text-muted">No matches for "{query}".</p>
     {/if}
     {#each sections as section (section.prefix)}
       {@const { prefix, rows: projectRows } = section}
       {@const bodyId = `project-worktrees-${prefix}`}
-      <section class="not-first:mt-2" aria-label={section.name}>
+      <section
+        class="relative not-first:mt-2 {projectDrag.dragged === prefix ? 'opacity-50' : ''}"
+        aria-label={section.name}
+        data-project-section={prefix}
+      >
+        {@render dropLine(projectDrag.edgeOf(prefix))}
         <ProjectSectionHeader
           header={section}
           open={section.open}
           current={prefix === current && !selectedShown}
           {bodyId}
+          {reorderable}
           ontoggle={() => ontoggleproject(prefix)}
         >
           {@render projectActions(section)}
@@ -427,17 +473,32 @@
   {/if}
 {/snippet}
 
+{#snippet dropLine(edge: DropLine["edge"] | null)}
+  {#if edge}
+    <div
+      class="pointer-events-none absolute inset-x-0 z-[2] h-0.5 rounded-full bg-accent {edge === 'top'
+        ? '-top-px'
+        : '-bottom-px'}"
+      data-drop-line={edge}
+    ></div>
+  {/if}
+{/snippet}
+
 {#snippet worktreeRow(row: ActiveListRow)}
   {@const { target, isBusy, attention, dim, pr, name, title } = rowView(row)}
   {@const isActive = target !== null && target.key === selectedKey}
   <li
     data-worktree-key={target?.key}
+    draggable={reorderable && target !== null}
     class="group relative scroll-mt-10 rounded-md pointer-coarse:scroll-mt-12 {isActive
       ? 'bg-active shadow-[inset_2px_0_0_var(--color-accent)]'
       : target
         ? 'hover:bg-hover'
-        : ''} {isBusy ? 'pointer-events-none opacity-40' : ''}"
+        : ''} {isBusy ? 'pointer-events-none opacity-40' : ''} {target && worktreeDrag.dragged === target.key
+      ? 'opacity-50'
+      : ''}"
   >
+    {#if target}{@render dropLine(worktreeDrag.edgeOf(target.key))}{/if}
     <div class="flex min-h-8 items-center pointer-coarse:min-h-11">
       <button
         type="button"

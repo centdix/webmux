@@ -174,6 +174,8 @@ describe("project sections", () => {
       collapsed: none,
       unmanagedShown: none,
       archivedShown: none,
+      movedProjects: new Map(),
+      movedWorktrees: new Map(),
       ...overrides,
     });
   }
@@ -205,6 +207,15 @@ describe("project sections", () => {
     const sections = build({ query: "old" }, [...projects, createProject("broken", [], "git exploded")]);
 
     expect(sections.map(({ prefix }) => prefix)).toEqual(["webmux", "broken"]);
+  });
+
+  it("puts a moved project in its place without changing any project's tint or initials", () => {
+    const look = (sections: ReturnType<typeof build>) =>
+      new Map(sections.map(({ prefix, tint, initials }) => [prefix, { tint, initials }]));
+    const sections = build({ movedProjects: new Map([["docs", []]]) });
+
+    expect(sections.map(({ prefix }) => prefix)).toEqual(["docs", "webmux", "images"]);
+    expect(look(sections)).toEqual(look(build()));
   });
 
   it("steps from the selected row's place when its project is collapsed", () => {

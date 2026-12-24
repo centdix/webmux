@@ -1,4 +1,13 @@
-import type { ActiveListRow, PendingCreationInfo, ProjectListRows, WorktreeInfo, WorktreeListRow } from "./types";
+import { applyManualOrder } from "./reorder";
+import type {
+  ActiveListRow,
+  ManualOrder,
+  PendingCreationInfo,
+  ProjectListRows,
+  ReorderBlock,
+  WorktreeInfo,
+  WorktreeListRow,
+} from "./types";
 import { searchMatch } from "./utils";
 import { worktreeKey } from "./worktree-ref";
 
@@ -82,11 +91,18 @@ export function keysWithAgentStatus(
     .map(({ key }) => key);
 }
 
-export function sortFavoritesFirst(worktrees: WorktreeInfo[], favorites: ReadonlySet<string>): WorktreeInfo[] {
-  return [
-    ...worktrees.filter((worktree) => favorites.has(worktreeKey(worktree))),
-    ...worktrees.filter((worktree) => !favorites.has(worktreeKey(worktree))),
-  ];
+/** Worktrees under the same parent: favorites first, each half with those moved by hand in their place. */
+function orderSiblings(
+  siblings: WorktreeInfo[],
+  { favorites, movedWorktrees }: { favorites: ReadonlySet<string>; movedWorktrees: ManualOrder },
+): WorktreeInfo[] {
+  return [true, false].flatMap((favorite) =>
+    applyManualOrder(
+      siblings.filter((worktree) => favorites.has(worktreeKey(worktree)) === favorite),
+      worktreeKey,
+      movedWorktrees,
+    ),
+  );
 }
 
 export function belongsInUnmanagedGroup(worktree: WorktreeInfo): boolean {
@@ -102,14 +118,15 @@ export function belongsInUnmanagedGroup(worktree: WorktreeInfo): boolean {
 export function buildProjectListRows(
   worktrees: WorktreeInfo[],
   pendingCreations: PendingCreationInfo[],
-  options: { query: string; favorites: ReadonlySet<string> },
+  options: { query: string; favorites: ReadonlySet<string>; movedWorktrees: ManualOrder },
 ): ProjectListRows {
-  const matching = sortFavoritesFirst(
-    worktrees.filter((worktree) => matchesWorktreeSearch(worktree, options.query)),
-    options.favorites,
-  );
+  const matching = worktrees.filter((worktree) => matchesWorktreeSearch(worktree, options.query));
+  const order = (siblings: WorktreeInfo[]): WorktreeInfo[] => orderSiblings(siblings, options);
   const unarchived = matching.filter((worktree) => !worktree.archived);
-  const active = buildWorktreeListRows(unarchived.filter((worktree) => !belongsInUnmanagedGroup(worktree)));
+  const active = buildWorktreeListRows(
+    unarchived.filter((worktree) => !belongsInUnmanagedGroup(worktree)),
+    order,
+  );
   const firstNonFavorite = active.findIndex(
     (row) => row.depth === 0 && !options.favorites.has(worktreeKey(row.worktree)),
   );
@@ -120,8 +137,11 @@ export function buildProjectListRows(
       ...pendingCreations.map((pending): ActiveListRow => ({ kind: "pending", pending, depth: 0 })),
       ...active.slice(pendingAt),
     ],
-    unmanaged: buildWorktreeListRows(unarchived.filter(belongsInUnmanagedGroup)),
-    archived: buildWorktreeListRows(matching.filter((worktree) => worktree.archived)),
+    unmanaged: buildWorktreeListRows(unarchived.filter(belongsInUnmanagedGroup), order),
+    archived: buildWorktreeListRows(
+      matching.filter((worktree) => worktree.archived),
+      order,
+    ),
   };
 }
 
@@ -136,7 +156,29 @@ export function worktreeRowsOf(rows: ActiveListRow[]): WorktreeListRow[] {
   return rows.filter((row): row is WorktreeListRow => row.kind === "worktree");
 }
 
-export function buildWorktreeListRows(worktrees: WorktreeInfo[]): WorktreeListRow[] {
+/** The worktree `key` and those it can be reordered with in its group's rows:
+ *  under the same parent, and favorites like it or not. */
+export function reorderBlocks(rows: ActiveListRow[], key: string, favorites: ReadonlySet<string>): ReorderBlock[] {
+  const at = rows.findIndex((row) => listRowKey(row) === key);
+  if (at === -1) return [];
+  const { depth } = rows[at];
+  const parentAt = rows.findLastIndex((row, index) => index < at && row.depth < depth);
+  const endAt = rows.findIndex((row, index) => index > at && row.depth < depth);
+  const blocks: ReorderBlock[] = [];
+  for (const row of rows.slice(parentAt + 1, endAt === -1 ? rows.length : endAt)) {
+    const rowKey = listRowKey(row);
+    if (row.depth === depth) blocks.push({ key: rowKey, rowKeys: [rowKey] });
+    else blocks[blocks.length - 1].rowKeys.push(rowKey);
+  }
+  const pending = new Set(rows.filter((row) => row.kind === "pending").map(listRowKey));
+  return blocks.filter((block) => !pending.has(block.key) && favorites.has(block.key) === favorites.has(key));
+}
+
+/** `order` sorts worktrees under the same parent. */
+export function buildWorktreeListRows(
+  worktrees: WorktreeInfo[],
+  order: (siblings: WorktreeInfo[]) => WorktreeInfo[] = (siblings) => siblings,
+): WorktreeListRow[] {
   const worktreesByBranch = new Map(worktrees.map((worktree) => [worktree.branch, worktree]));
   const childrenByParent = new Map<string, WorktreeInfo[]>();
   const roots: WorktreeInfo[] = [];
@@ -161,12 +203,12 @@ export function buildWorktreeListRows(worktrees: WorktreeInfo[]): WorktreeListRo
     visited.add(worktree.branch);
     rows.push({ kind: "worktree", worktree, depth });
 
-    for (const child of childrenByParent.get(worktree.branch) ?? []) {
+    for (const child of order(childrenByParent.get(worktree.branch) ?? [])) {
       append(child, depth + 1);
     }
   }
 
-  for (const root of roots) {
+  for (const root of order(roots)) {
     append(root, 0);
   }
 

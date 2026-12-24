@@ -2,6 +2,7 @@ import { DEFAULT_CONFIG_CREATED_NOTICE } from "@webmux/api-contract";
 import type {
   AppConfig,
   IdeKind,
+  ManualOrder,
   PrEntry,
   ProjectRepo,
   ToastInput,
@@ -21,6 +22,8 @@ export const LEGACY_SIDEBAR_WIDTH_STORAGE_KEY = "wt-sidebar-width";
 export const FAVORITE_WORKTREE_KEYS_STORAGE_KEY = "wt-favorite-worktree-keys";
 export const LAST_PROJECT_STORAGE_KEY = "wt-last-project";
 export const COLLAPSED_PROJECTS_STORAGE_KEY = "wt-collapsed-projects";
+export const MOVED_WORKTREES_STORAGE_KEY = "wt-moved-worktrees";
+export const MOVED_PROJECTS_STORAGE_KEY = "wt-moved-projects";
 const LEGACY_SIDEBAR_WIDTH_OFFSET = 48;
 const DEFAULT_SIDEBAR_WIDTH = 268;
 export const MIN_SIDEBAR_WIDTH = 188;
@@ -178,14 +181,22 @@ export function saveSelectedWorktree(projectPrefix: string, worktreeId: string |
   saveStoredString(projectStorageKey(LAST_SELECTED_WORKTREE_STORAGE_KEY, projectPrefix), worktreeId);
 }
 
-function parseStringArray(stored: string | null): string[] {
+function parseArray(stored: string | null): unknown[] {
   if (!stored) return [];
   try {
     const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
+}
+
+function stringsIn(values: unknown[]): string[] {
+  return values.filter((item): item is string => typeof item === "string");
+}
+
+function parseStringArray(stored: string | null): string[] {
+  return stringsIn(parseArray(stored));
 }
 
 /** Favorites of every project, as `worktreeKey`s. */
@@ -212,6 +223,21 @@ export function loadCollapsedProjects(): Set<string> {
 
 export function saveCollapsedProjects(prefixes: ReadonlySet<string>): void {
   saveStringSet(COLLAPSED_PROJECTS_STORAGE_KEY, prefixes);
+}
+
+/** The sidebar items moved by hand, saved under `key`. */
+export function loadManualOrder(key: string): ManualOrder {
+  return new Map(
+    parseArray(localStorage.getItem(key)).flatMap((entry): [string, string[]][] =>
+      Array.isArray(entry) && typeof entry[0] === "string" && Array.isArray(entry[1])
+        ? [[entry[0], stringsIn(entry[1])]]
+        : [],
+    ),
+  );
+}
+
+export function saveManualOrder(key: string, moved: ManualOrder): void {
+  localStorage.setItem(key, JSON.stringify([...moved]));
 }
 
 /** A copy of `values` with `value` added, or removed when it was there. */

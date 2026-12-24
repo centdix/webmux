@@ -73,11 +73,16 @@
     saveFavoriteWorktreeKeys,
     loadCollapsedProjects,
     saveCollapsedProjects,
+    loadManualOrder,
+    saveManualOrder,
+    MOVED_PROJECTS_STORAGE_KEY,
+    MOVED_WORKTREES_STORAGE_KEY,
     toggled,
     projectRepos,
     DEFAULT_CONFIG_CREATED_TOAST,
   } from "./lib/utils";
   import { belongsInUnmanagedGroup, matchesWorktreeSearch } from "./lib/worktree-list";
+  import { recordMove } from "./lib/reorder";
   import { buildProjectSections, navigationKeys, unfoldedRows } from "./lib/project-sections";
   import { supportsWorktreeChat, supportsWorktreeTabs } from "./lib/agent-capabilities";
   import { paneTabs, resolveWorktreeMainView } from "./lib/agent-chat-layout";
@@ -185,6 +190,10 @@
   let hasLoadedWorktrees = $derived(store.hasLoaded(activeProject));
   let favoriteKeys = $state(loadFavoriteWorktreeKeys());
   let collapsedProjects = $state.raw<ReadonlySet<string>>(loadCollapsedProjects());
+  let movedProjects = $state.raw(loadManualOrder(MOVED_PROJECTS_STORAGE_KEY));
+  let movedWorktrees = $state.raw(loadManualOrder(MOVED_WORKTREES_STORAGE_KEY));
+  /** A long press opens a row's menu on touch screens, where it would also start a drag. */
+  const canReorder = window.matchMedia("(pointer: fine)").matches;
 
   function worktreeSupportsChat(worktree: WorktreeInfo | undefined): boolean {
     return supportsWorktreeChat(config.agents, worktree);
@@ -459,6 +468,8 @@
       collapsed: collapsedProjects,
       unmanagedShown,
       archivedShown,
+      movedProjects,
+      movedWorktrees,
     }),
   );
   /** The current project's worktrees that can stay or become selected. It can
@@ -756,6 +767,16 @@
     saveFavoriteWorktreeKeys(favoriteKeys);
   }
 
+  function moveProject(order: string[], prefix: string): void {
+    movedProjects = recordMove(movedProjects, order, prefix);
+    saveManualOrder(MOVED_PROJECTS_STORAGE_KEY, movedProjects);
+  }
+
+  function moveWorktree(order: string[], key: string): void {
+    movedWorktrees = recordMove(movedWorktrees, order, key);
+    saveManualOrder(MOVED_WORKTREES_STORAGE_KEY, movedWorktrees);
+  }
+
   function toggleProjectCollapsed(prefix: string): void {
     collapsedProjects = toggled(collapsedProjects, prefix);
     saveCollapsedProjects(collapsedProjects);
@@ -1015,6 +1036,7 @@
           archiving={store.archiving.keys}
           notified={notifications.unreadWorktrees}
           favorites={favoriteKeys}
+          {canReorder}
           onselect={selectWorktree}
           ontoggleproject={handleProjectHeaderClick}
           ontoggleunmanaged={(prefix) => (unmanagedShown = toggled(unmanagedShown, prefix))}
@@ -1029,6 +1051,8 @@
           oneditprofile={openProfileDialog}
           oncreatesubworktree={openSubworktreeDialog}
           ontogglefavorite={toggleFavoriteWorktree}
+          onmoveproject={moveProject}
+          onmoveworktree={moveWorktree}
         >
           {#snippet projectActions({ prefix, name })}
             <ProjectActionsMenu

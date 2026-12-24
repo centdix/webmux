@@ -5,7 +5,7 @@ import {
   countAgentStatusesIn,
   keysWithAgentStatus,
   matchesWorktreeSearch,
-  sortFavoritesFirst,
+  reorderBlocks,
   worktreeRowsOf,
 } from "./worktree-list";
 import type { ActiveListRow, PendingCreationInfo, WorktreeInfo, WorktreeListRow } from "./types";
@@ -93,17 +93,6 @@ describe("buildWorktreeListRows", () => {
 function createRow(branch: string, overrides: Partial<WorktreeInfo> = {}): WorktreeListRow {
   return { kind: "worktree", worktree: createWorktree(branch, { mux: "✓", ...overrides }), depth: 0 };
 }
-
-describe("sortFavoritesFirst", () => {
-  it("moves favorites to the top while keeping relative order", () => {
-    const sorted = sortFavoritesFirst(
-      [createWorktree("a"), createWorktree("b"), createWorktree("c"), createWorktree("d")],
-      new Set(["webmux:wt-d", "webmux:wt-b"]),
-    );
-
-    expect(sorted.map((worktree) => worktree.branch)).toEqual(["b", "d", "a", "c"]);
-  });
-});
 
 describe("countAgentStatusesIn", () => {
   const rows = [
@@ -212,7 +201,7 @@ describe("buildProjectListRows", () => {
   ];
 
   it("splits active and archived rows, each nesting its own sub-worktrees", () => {
-    const rows = buildProjectListRows(worktrees, [], { query: "", favorites: new Set() });
+    const rows = buildProjectListRows(worktrees, [], { query: "", favorites: new Set(), movedWorktrees: new Map() });
 
     expect(branchesOf(rows.active)).toEqual([
       ["main", 0],
@@ -235,7 +224,7 @@ describe("buildProjectListRows", () => {
         createWorktree("new", { managed: false, creating: true }),
       ],
       [],
-      { query: "", favorites: new Set() },
+      { query: "", favorites: new Set(), movedWorktrees: new Map() },
     );
 
     expect(branchesOf(rows.active)).toEqual([
@@ -248,7 +237,7 @@ describe("buildProjectListRows", () => {
   });
 
   it("filters both groups by the search", () => {
-    const rows = buildProjectListRows(worktrees, [], { query: "old", favorites: new Set() });
+    const rows = buildProjectListRows(worktrees, [], { query: "old", favorites: new Set(), movedWorktrees: new Map() });
 
     expect(rows.active).toEqual([]);
     expect(branchesOf(rows.archived)).toEqual([
@@ -261,6 +250,7 @@ describe("buildProjectListRows", () => {
     const rows = buildProjectListRows(worktrees, [], {
       query: "",
       favorites: new Set(["webmux:wt-feat/search", "other:main"]),
+      movedWorktrees: new Map(),
     });
 
     expect(branchesOf(rows.active)).toEqual([
@@ -274,6 +264,7 @@ describe("buildProjectListRows", () => {
     const rows = buildProjectListRows(worktrees, [createPending("wt-a"), createPending("wt-b")], {
       query: "zzz",
       favorites: new Set(),
+      movedWorktrees: new Map(),
     });
 
     expect(branchesOf(rows.active)).toEqual([
@@ -287,6 +278,7 @@ describe("buildProjectListRows", () => {
     const rows = buildProjectListRows(worktrees, [createPending("wt-a")], {
       query: "",
       favorites: new Set(["webmux:wt-feat/search"]),
+      movedWorktrees: new Map(),
     });
 
     expect(branchesOf(rows.active)).toEqual([
@@ -294,6 +286,57 @@ describe("buildProjectListRows", () => {
       ["feat/search-child", 1],
       ["(pending wt-a)", 0],
       ["main", 0],
+    ]);
+  });
+});
+
+describe("reordering worktrees", () => {
+  const worktrees = [
+    createWorktree("main"),
+    createWorktree("feat"),
+    createWorktree("feat-1", { baseBranch: "feat" }),
+    createWorktree("feat-2", { baseBranch: "feat" }),
+    createWorktree("fix"),
+    createWorktree("star"),
+  ];
+  const favorites = new Set(["webmux:wt-star"]);
+
+  it("offers the worktrees under the same parent that are favorites alike, with their sub-worktrees", () => {
+    const { active } = buildProjectListRows(worktrees, [createPending("wt-new")], {
+      query: "",
+      favorites,
+      movedWorktrees: new Map(),
+    });
+
+    expect(reorderBlocks(active, "webmux:wt-fix", favorites)).toEqual([
+      { key: "webmux:wt-main", rowKeys: ["webmux:wt-main"] },
+      { key: "webmux:wt-feat", rowKeys: ["webmux:wt-feat", "webmux:wt-feat-1", "webmux:wt-feat-2"] },
+      { key: "webmux:wt-fix", rowKeys: ["webmux:wt-fix"] },
+    ]);
+    expect(reorderBlocks(active, "webmux:wt-feat-2", favorites).map(({ key }) => key)).toEqual([
+      "webmux:wt-feat-1",
+      "webmux:wt-feat-2",
+    ]);
+    expect(reorderBlocks(active, "webmux:wt-star", favorites).map(({ key }) => key)).toEqual(["webmux:wt-star"]);
+  });
+
+  it("places moved worktrees among their siblings, below the favorites", () => {
+    const { active } = buildProjectListRows(worktrees, [], {
+      query: "",
+      favorites,
+      movedWorktrees: new Map([
+        ["webmux:wt-fix", []],
+        ["webmux:wt-feat-2", []],
+      ]),
+    });
+
+    expect(branchesOf(active)).toEqual([
+      ["star", 0],
+      ["fix", 0],
+      ["main", 0],
+      ["feat", 0],
+      ["feat-2", 1],
+      ["feat-1", 1],
     ]);
   });
 });

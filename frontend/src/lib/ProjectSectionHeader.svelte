@@ -8,6 +8,7 @@
     open,
     current,
     bodyId,
+    reorderable,
     ontoggle,
     children,
   }: {
@@ -17,6 +18,8 @@
     current: boolean;
     /** Id of what the header opens. */
     bodyId: string;
+    /** The header can be dragged to move its project. */
+    reorderable: boolean;
     ontoggle: () => void;
     /** The project's actions, after its name. */
     children: Snippet;
@@ -31,6 +34,8 @@
 >
   <button
     type="button"
+    draggable={reorderable}
+    data-reorder-project
     class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-[13px] font-semibold text-primary pointer-coarse:h-11 {current
       ? 'bg-active'
       : 'hover:bg-hover'}"

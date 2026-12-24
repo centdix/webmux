@@ -135,6 +135,7 @@ function listProps({ rows, error, open, showUnmanaged, showArchived, ...override
     archiving: new Set<string>(),
     notified: new Set<string>(),
     favorites: new Set<string>(),
+    canReorder: true,
     onselect: vi.fn(),
     ontoggleproject: vi.fn(),
     ontoggleunmanaged: vi.fn(),
@@ -149,6 +150,8 @@ function listProps({ rows, error, open, showUnmanaged, showArchived, ...override
     oneditlabel: vi.fn(),
     oneditprofile: vi.fn(),
     ontogglefavorite: vi.fn(),
+    onmoveproject: vi.fn(),
+    onmoveworktree: vi.fn(),
     projectActions: createRawSnippet(() => ({ render: () => "<span></span>" })),
     ...overrides,
   };
@@ -185,6 +188,38 @@ describe("WorktreeList", () => {
     expect(screen.getByRole("button", { name: "Actions for feature/b" })).toBeInTheDocument();
     expect(row("feature/b")).toHaveAttribute("aria-current", "true");
     expect(row("feature/a")).not.toHaveAttribute("aria-current");
+  });
+
+  it("reports a row's new place when dropped on another, and a project's on another project", async () => {
+    const onmoveworktree = vi.fn();
+    const onmoveproject = vi.fn();
+    render(WorktreeList, {
+      props: {
+        ...listProps({ onmoveworktree, onmoveproject }),
+        sections: [
+          createSection({ rows: rowsOf([createWorktree("a"), createWorktree("b"), createWorktree("c")]) }),
+          createSection({ prefix: "docs", name: "docs", rows: rowsOf([createWorktree("d", "docs")]) }),
+        ],
+      },
+    });
+    const item = (name: string) => row(name).closest("li")!;
+
+    await fireEvent.dragStart(item("a"));
+    await fireEvent.dragOver(row("d"));
+    await fireEvent.drop(row("d"));
+    expect(onmoveworktree).not.toHaveBeenCalled();
+
+    await fireEvent.dragStart(item("a"));
+    await fireEvent.dragOver(row("b"));
+    await fireEvent.drop(row("b"));
+    expect(onmoveworktree.mock.calls).toEqual([[["webmux:wt-b", "webmux:wt-a", "webmux:wt-c"], "webmux:wt-a"]]);
+    expect(onmoveproject).not.toHaveBeenCalled();
+
+    await fireEvent.dragStart(row("docs"));
+    await fireEvent.dragOver(row("b"));
+    await fireEvent.drop(row("b"));
+    expect(onmoveproject.mock.calls).toEqual([[["docs", "webmux"], "docs"]]);
+    expect(onmoveworktree).toHaveBeenCalledTimes(1);
   });
 
   it("removes from the ⋯ menu without selecting the row", async () => {
