@@ -69,29 +69,28 @@ export function hasMergedBranchPr(prs: readonly PrEntry[], branch: string): bool
   return own.some((pr) => pr.number === last && pr.state === "merged");
 }
 
-/** The fields worktree list ordering depends on, normalized across the surfaces
- *  that render a list (snapshot for the UI, `wt list` for the CLI). */
+/** The fields worktree list ordering depends on. */
 export interface WorktreeOrderFields {
   branch: string;
-  /** Still being created: listed first so it does not move when it gets its name. */
+  /** Still being created: listed first so it does not move once created. */
   creating: boolean;
   /** Has a live session. */
   open: boolean;
-  prStates: readonly PrEntry["state"][];
+  /** ISO date, null when unknown. */
+  createdAt: string | null;
 }
 
-/** Worktrees being created first, then open ones, then closed ones ranked by how
- *  much attention their PR still needs: an open PR, then a closed/merged one, then
- *  no PR at all. */
 function worktreeOrderRank(worktree: WorktreeOrderFields): number {
   if (worktree.creating) return 0;
-  if (worktree.open) return 1;
-  if (worktree.prStates.includes("open")) return 2;
-  if (worktree.prStates.length > 0) return 3;
-  return 4;
+  return worktree.open ? 1 : 2;
 }
 
+/** Worktrees being created first, then open ones, then closed ones, each newest
+ *  first. Those without a creation date come last, by branch. */
 export function compareWorktreeOrder(left: WorktreeOrderFields, right: WorktreeOrderFields): number {
-  const byRank = worktreeOrderRank(left) - worktreeOrderRank(right);
-  return byRank !== 0 ? byRank : left.branch.localeCompare(right.branch);
+  return (
+    worktreeOrderRank(left) - worktreeOrderRank(right) ||
+    (right.createdAt ?? "").localeCompare(left.createdAt ?? "") ||
+    left.branch.localeCompare(right.branch)
+  );
 }

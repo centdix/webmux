@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { CreatingWorktreeState, PendingWorktreeCreationState, PrEntry } from "../domain/model";
+import type { CreatingWorktreeState, PendingWorktreeCreationState } from "../domain/model";
 import { NotificationService } from "../services/notification-service";
 import { ProjectRuntime } from "../services/project-runtime";
 import { buildProjectSnapshot } from "../services/snapshot-service";
@@ -444,48 +444,16 @@ describe("buildProjectSnapshot", () => {
     expect(snapshot.worktrees[1]?.mux).toBe(true);
   });
 
-  it("orders open worktrees first, then closed ones by pr state", () => {
+  it("lists open worktrees before closed ones, each newest first", () => {
     const runtime = new ProjectRuntime();
-    const addWorktree = (worktreeId: string, branch: string): void => {
-      runtime.upsertWorktree({
-        worktreeId,
-        managed: true,
-        branch,
-        path: `/repo/__worktrees/${worktreeId}`,
-        runtime: "host",
-      });
+    const addWorktree = (branch: string, createdAt: string, open: boolean): void => {
+      runtime.upsertWorktree({ worktreeId: branch, managed: true, branch, path: `/repo/${branch}`, createdAt });
+      if (open) runtime.setSessionState(branch, { exists: true, sessionName: "wm-project", paneCount: 1 });
     };
-    const openSession = (worktreeId: string): void => {
-      runtime.setSessionState(worktreeId, { exists: true, sessionName: `wm-${worktreeId}`, paneCount: 1 });
-    };
-    const addPr = (worktreeId: string, state: PrEntry["state"]): void => {
-      runtime.setPrs(worktreeId, [
-        {
-          repo: "org/repo",
-          number: 1,
-          state,
-          isDraft: false,
-          reviewDecision: "none",
-          url: "https://github.com/org/repo/pull/1",
-          updatedAt: "2026-03-06T10:02:00.000Z",
-          ciStatus: "none",
-          ciChecks: [],
-          comments: [],
-        },
-      ]);
-    };
-
-    addWorktree("wt_open_zulu", "feature/open-zulu");
-    openSession("wt_open_zulu");
-    addWorktree("wt_open_alpha", "feature/open-alpha");
-    openSession("wt_open_alpha");
-    addWorktree("wt_closed_no_pr", "feature/closed-no-pr");
-    addWorktree("wt_closed_merged_pr", "feature/closed-merged-pr");
-    addPr("wt_closed_merged_pr", "merged");
-    addWorktree("wt_closed_closed_pr", "feature/closed-closed-pr");
-    addPr("wt_closed_closed_pr", "closed");
-    addWorktree("wt_closed_open_pr", "feature/closed-open-pr");
-    addPr("wt_closed_open_pr", "open");
+    addWorktree("a-closed-old", "2026-03-01T00:00:00.000Z", false);
+    addWorktree("b-closed-new", "2026-03-04T00:00:00.000Z", false);
+    addWorktree("c-open-old", "2026-03-02T00:00:00.000Z", true);
+    addWorktree("d-open-new", "2026-03-03T00:00:00.000Z", true);
 
     const snapshot = buildProjectSnapshot({
       projectName: "Project",
@@ -495,12 +463,10 @@ describe("buildProjectSnapshot", () => {
     });
 
     expect(snapshot.worktrees.map((worktree) => worktree.branch)).toEqual([
-      "feature/open-alpha",
-      "feature/open-zulu",
-      "feature/closed-open-pr",
-      "feature/closed-closed-pr",
-      "feature/closed-merged-pr",
-      "feature/closed-no-pr",
+      "d-open-new",
+      "c-open-old",
+      "b-closed-new",
+      "a-closed-old",
     ]);
   });
 

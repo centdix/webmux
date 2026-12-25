@@ -290,6 +290,8 @@ export interface ManagedWorktreeRuntimeState {
   agentMode: AgentMode;
   /** The Jira ticket the worktree was created from. */
   jiraIssue: JiraIssueLink | null;
+  /** ISO date, null for a worktree created outside webmux. */
+  createdAt: string | null;
   git: GitWorktreeRuntimeState;
   session: SessionRuntimeState;
   agent: AgentRuntimeState;

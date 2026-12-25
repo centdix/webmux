@@ -338,6 +338,23 @@ export interface ProjectSection extends ProjectHeader {
   showArchived: boolean;
 }
 
+/** Sidebar items moved by hand, each with the siblings it was dropped below.
+ *  Those not in it keep their automatic place. */
+export type ManualOrder = ReadonlyMap<string, readonly string[]>;
+
+/** An item the sidebar reorders, with the rows that move along: itself first,
+ *  then its sub-worktrees. */
+export interface ReorderBlock {
+  key: string;
+  rowKeys: string[];
+}
+
+/** The side of a row where a dragged item would land. */
+export interface DropLine {
+  rowKey: string;
+  edge: "top" | "bottom";
+}
+
 /** A repo a project header pulls or opens in the IDE: the project's own
  *  (`repo: null`) or one of its linked repos (`repo` = alias). */
 export interface ProjectRepo {

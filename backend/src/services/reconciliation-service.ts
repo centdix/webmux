@@ -74,6 +74,7 @@ interface ReconciledWorktreeState {
   activeTabId: string | null;
   agentMode: AgentMode;
   jiraIssue: JiraIssueLink | null;
+  createdAt: string | null;
   git: {
     dirty: boolean;
     aheadCount: number;
@@ -175,6 +176,7 @@ export class ReconciliationService {
         activeTabId: meta?.activeTabId ?? null,
         agentMode: meta?.agentMode ?? "terminal",
         jiraIssue: meta?.jiraIssue ?? null,
+        createdAt: meta?.createdAt ?? null,
         git: {
           dirty: gitStatus.dirty,
           aheadCount: gitStatus.aheadCount,
@@ -214,6 +216,7 @@ export class ReconciliationService {
         activeTabId: state.activeTabId,
         agentMode: state.agentMode,
         jiraIssue: state.jiraIssue,
+        createdAt: state.createdAt,
       });
 
       this.deps.runtime.setGitState(state.worktreeId, {

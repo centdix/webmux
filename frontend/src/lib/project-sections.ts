@@ -1,4 +1,5 @@
-import type { ProjectHeader, ProjectSection, ProjectWorktreeList, WorktreeListRow } from "./types";
+import { applyManualOrder } from "./reorder";
+import type { ManualOrder, ProjectHeader, ProjectSection, ProjectWorktreeList, WorktreeListRow } from "./types";
 import { buildProjectListRows, overflowStatusOf, worktreeRowsOf } from "./worktree-list";
 import { worktreeKey } from "./worktree-ref";
 import { attentionOf } from "./worktree-status";
@@ -93,9 +94,14 @@ export interface ProjectSectionsOptions {
   collapsed: ReadonlySet<string>;
   unmanagedShown: ReadonlySet<string>;
   archivedShown: ReadonlySet<string>;
+  /** By project prefix. */
+  movedProjects: ManualOrder;
+  /** By `worktreeKey`. */
+  movedWorktrees: ManualOrder;
 }
 
-/** The sidebar: every project in the given (registered) order, with its rows.
+/** The sidebar: every project in the given (registered) order, but for those
+ *  moved by hand, with its rows. Moving one keeps every project's tint and initials.
  *  A search opens every project and leaves out those without a match, unless
  *  their load failed. */
 export function buildProjectSections(
@@ -104,18 +110,17 @@ export function buildProjectSections(
 ): ProjectSection[] {
   const searching = options.query.trim() !== "";
   const headers = buildProjectHeaders(projects, options.notified);
-  return projects
-    .map((project, index) => ({
-      ...headers[index],
-      rows: buildProjectListRows(project.worktrees, project.pendingCreations, options),
-      open: searching || !options.collapsed.has(project.prefix),
-      showUnmanaged: options.unmanagedShown.has(project.prefix),
-      showArchived: options.archivedShown.has(project.prefix),
-    }))
-    .filter(
-      ({ rows, error }) =>
-        !searching || error !== null || rows.active.length + rows.unmanaged.length + rows.archived.length > 0,
-    );
+  const sections = projects.map((project, index) => ({
+    ...headers[index],
+    rows: buildProjectListRows(project.worktrees, project.pendingCreations, options),
+    open: searching || !options.collapsed.has(project.prefix),
+    showUnmanaged: options.unmanagedShown.has(project.prefix),
+    showArchived: options.archivedShown.has(project.prefix),
+  }));
+  return applyManualOrder(sections, (section) => section.prefix, options.movedProjects).filter(
+    ({ rows, error }) =>
+      !searching || error !== null || rows.active.length + rows.unmanaged.length + rows.archived.length > 0,
+  );
 }
 
 /** A section's worktree rows outside its folded groups, top to bottom, were the project open. */
