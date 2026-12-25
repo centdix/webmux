@@ -29,6 +29,7 @@ function makeDefaultState(input: {
   activeTabId?: string | null;
   agentMode?: AgentMode;
   jiraIssue?: JiraIssueLink | null;
+  createdAt?: string | null;
 }): ManagedWorktreeRuntimeState {
   return {
     worktreeId: input.worktreeId,
@@ -44,6 +45,7 @@ function makeDefaultState(input: {
     agentTerminalStale: input.agentTerminalStale === true,
     agentMode: input.agentMode ?? "terminal",
     jiraIssue: input.jiraIssue ?? null,
+    createdAt: input.createdAt ?? null,
     git: {
       exists: true,
       branch: input.branch,
@@ -96,6 +98,7 @@ export class ProjectRuntime {
     activeTabId?: string | null;
     agentMode?: AgentMode;
     jiraIssue?: JiraIssueLink | null;
+    createdAt?: string | null;
   }): ManagedWorktreeRuntimeState {
     const existing = this.worktrees.get(input.worktreeId);
     if (existing) {
@@ -113,6 +116,7 @@ export class ProjectRuntime {
       if (input.activeTabId !== undefined) existing.activeTabId = input.activeTabId;
       if (input.agentMode !== undefined) existing.agentMode = input.agentMode;
       if (input.jiraIssue !== undefined) existing.jiraIssue = input.jiraIssue;
+      if (input.createdAt !== undefined) existing.createdAt = input.createdAt;
       existing.git.exists = true;
       existing.git.branch = input.branch;
       existing.session.windowName = buildWorktreeWindowName(input.branch);

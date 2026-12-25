@@ -122,13 +122,13 @@ function mapCreatingWorktreeSnapshot(
   };
 }
 
-function orderFieldsOf(worktree: WorktreeSnapshot): WorktreeOrderFields {
+function orderFieldsOf(worktree: WorktreeSnapshot, createdAt: string | null): WorktreeOrderFields {
   return {
     branch: worktree.branch,
     creating: worktree.creation !== null,
     // A chat worktree is open without a window.
     open: worktree.mux || worktree.agentMode === "chat",
-    prStates: worktree.prs.map((pr) => pr.state),
+    createdAt,
   };
 }
 
@@ -188,7 +188,10 @@ export function buildWorktreeSnapshots(input: BuildWorktreeSnapshotsInput): Work
     }
   }
 
-  worktrees.sort((left, right) => compareWorktreeOrder(orderFieldsOf(left), orderFieldsOf(right)));
+  const createdAtByPath = new Map(runtimeWorktrees.map((state) => [state.path, state.createdAt]));
+  const orderFields = (worktree: WorktreeSnapshot): WorktreeOrderFields =>
+    orderFieldsOf(worktree, createdAtByPath.get(worktree.path) ?? null);
+  worktrees.sort((left, right) => compareWorktreeOrder(orderFields(left), orderFields(right)));
 
   return worktrees;
 }

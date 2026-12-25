@@ -73,54 +73,32 @@ describe("deriveProjectPrefix", () => {
 });
 
 describe("compareWorktreeOrder", () => {
-  const worktree = (branch: string, fields: Partial<WorktreeOrderFields> = {}): WorktreeOrderFields => ({
-    branch,
-    creating: false,
-    open: false,
-    prStates: [],
-    ...fields,
-  });
-
-  it("ranks worktrees being created above open ones, whatever their name", () => {
-    const rows = [worktree("alpha", { open: true }), worktree("zulu", { creating: true, open: true })];
-
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["zulu", "alpha"]);
-  });
-
-  it("ranks open worktrees above every closed one", () => {
-    const rows = [worktree("closed-open-pr", { prStates: ["open"] }), worktree("open-no-pr", { open: true })];
-
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["open-no-pr", "closed-open-pr"]);
-  });
-
-  it("ranks closed worktrees by pr state, then no pr at all", () => {
+  it("lists worktrees being created, open then closed, each newest first and undated ones last by branch", () => {
+    const worktree = (branch: string, fields: Partial<WorktreeOrderFields>): WorktreeOrderFields => ({
+      branch,
+      creating: false,
+      open: false,
+      createdAt: null,
+      ...fields,
+    });
     const rows = [
-      worktree("no-pr"),
-      worktree("merged-pr", { prStates: ["merged"] }),
-      worktree("open-pr", { prStates: ["open"] }),
-      worktree("closed-pr", { prStates: ["closed"] }),
+      worktree("closed-undated-b", {}),
+      worktree("closed-undated-a", {}),
+      worktree("closed-old", { createdAt: "2026-03-01T00:00:00.000Z" }),
+      worktree("closed-new", { createdAt: "2026-03-09T00:00:00.000Z" }),
+      worktree("open-old", { open: true, createdAt: "2026-02-01T00:00:00.000Z" }),
+      worktree("open-new", { open: true, createdAt: "2026-02-02T00:00:00.000Z" }),
+      worktree("creating", { creating: true }),
     ];
 
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual([
-      "open-pr",
-      "closed-pr",
-      "merged-pr",
-      "no-pr",
+    expect(rows.sort(compareWorktreeOrder).map((row) => row.branch)).toEqual([
+      "creating",
+      "open-new",
+      "open-old",
+      "closed-new",
+      "closed-old",
+      "closed-undated-a",
+      "closed-undated-b",
     ]);
-  });
-
-  it("promotes a worktree whose repos disagree on pr state if any pr is open", () => {
-    const rows = [
-      worktree("all-merged", { prStates: ["merged", "merged"] }),
-      worktree("one-open", { prStates: ["merged", "open"] }),
-    ];
-
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["one-open", "all-merged"]);
-  });
-
-  it("falls back to branch name within the same rank", () => {
-    const rows = [worktree("zulu", { open: true }), worktree("alpha", { open: true })];
-
-    expect([...rows].sort(compareWorktreeOrder).map((row) => row.branch)).toEqual(["alpha", "zulu"]);
   });
 });

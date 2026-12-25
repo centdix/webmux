@@ -322,6 +322,7 @@ describe("ReconciliationService", () => {
     expect(state).not.toBeNull();
     expect(state?.branch).toBe("feature/search");
     expect(state?.baseBranch).toBe("main");
+    expect(state?.createdAt).toBe("2026-03-06T00:00:00.000Z");
     expect(state?.profile).toBe("default");
     expect(state?.git.dirty).toBe(true);
     expect(state?.git.aheadCount).toBe(2);
