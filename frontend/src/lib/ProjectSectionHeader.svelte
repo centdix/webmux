@@ -9,6 +9,7 @@
     current,
     bodyId,
     reorderable,
+    nativeDrag,
     ontoggle,
     children,
   }: {
@@ -20,6 +21,8 @@
     bodyId: string;
     /** The header can be dragged to move its project. */
     reorderable: boolean;
+    /** It is dragged with a mouse, not from a long press. */
+    nativeDrag: boolean;
     ontoggle: () => void;
     /** The project's actions, after its name. */
     children: Snippet;
@@ -34,8 +37,8 @@
 >
   <button
     type="button"
-    draggable={reorderable}
-    data-reorder-project
+    draggable={reorderable && nativeDrag}
+    data-reorder-project={reorderable ? "" : undefined}
     class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-[13px] font-semibold text-primary pointer-coarse:h-11 {current
       ? 'bg-active'
       : 'hover:bg-hover'}"

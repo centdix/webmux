@@ -45,7 +45,7 @@
     archiving,
     notified,
     favorites,
-    canReorder,
+    nativeDrag,
     onselect,
     ontoggleproject,
     ontoggleunmanaged,
@@ -76,8 +76,8 @@
     archiving: ReadonlySet<string>;
     notified: ReadonlySet<string>;
     favorites: ReadonlySet<string>;
-    /** Projects and worktrees can be dragged, unless a search hides some. */
-    canReorder: boolean;
+    /** Projects and worktrees are dragged with a mouse, not from a long press. */
+    nativeDrag: boolean;
     onselect: (ref: WorktreeRef) => void;
     /** The toggles and `oncreate` take the project's prefix. */
     ontoggleproject: (project: string) => void;
@@ -106,7 +106,8 @@
   let rows = $derived(shownRows(sections));
   let selectedShown = $derived(rows.some((row) => worktreeKey(row.worktree) === selectedKey));
 
-  let reorderable = $derived(canReorder && !query);
+  /** A search hides some of the items to reorder. */
+  let reorderable = $derived(!query);
   const projectDrag = new ReorderDrag({
     source: "[data-reorder-project]",
     keyAttribute: "data-project-section",
@@ -114,7 +115,7 @@
     onmove: (order, prefix) => onmoveproject(order, prefix),
   });
   const worktreeDrag = new ReorderDrag({
-    source: "[data-worktree-key]",
+    source: "[data-reorder-worktree]",
     keyAttribute: "data-worktree-key",
     blocksOf: (key) =>
       sections
@@ -132,9 +133,10 @@
 
   /** Right-click opens at the pointer; the ⋯ button and the keyboard
    *  (Shift+F10, the ContextMenu key) under the button or row. A second click
-   *  on ⋯ closes it. */
+   *  on ⋯ closes it. A long press opens nothing: it starts a drag. */
   function openMenu(event: MouseEvent, key: string): void {
     event.preventDefault();
+    if (event.type === "contextmenu" && event instanceof PointerEvent && event.pointerType === "touch") return;
     if (!(event.currentTarget instanceof HTMLElement)) return;
     const trigger = event.currentTarget;
     if (event.type === "click" && menu?.trigger === trigger) {
@@ -332,7 +334,7 @@
 <div class="relative flex min-h-0 flex-1 flex-col">
   <div
     bind:this={listEl}
-    class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
+    class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pointer-coarse:select-none"
     {@attach projectDrag.listen}
     {@attach worktreeDrag.listen}
   >
@@ -354,6 +356,7 @@
           current={prefix === current && !selectedShown}
           {bodyId}
           {reorderable}
+          {nativeDrag}
           ontoggle={() => ontoggleproject(prefix)}
         >
           {@render projectActions(section)}
@@ -489,7 +492,8 @@
   {@const isActive = target !== null && target.key === selectedKey}
   <li
     data-worktree-key={target?.key}
-    draggable={reorderable && target !== null}
+    draggable={reorderable && nativeDrag && target !== null}
+    data-reorder-worktree={reorderable && target ? "" : undefined}
     class="group relative scroll-mt-10 rounded-md pointer-coarse:scroll-mt-12 {isActive
       ? 'bg-active shadow-[inset_2px_0_0_var(--color-accent)]'
       : target
@@ -541,8 +545,11 @@
 {/snippet}
 
 {#snippet statusBar(counts: Record<OverflowStatusBarStatus, number>, direction: "above" | "below")}
+  <!-- Lets a drag reach the rows behind it. -->
   <div
-    class="pointer-events-auto flex items-center gap-1 rounded-full border border-edge bg-surface/90 px-1.5 py-1 shadow-lg backdrop-blur"
+    class="{worktreeDrag.dragged === null
+      ? 'pointer-events-auto'
+      : ''} flex items-center gap-1 rounded-full border border-edge bg-surface/90 px-1.5 py-1 shadow-lg backdrop-blur"
   >
     {#each OVERFLOW_STATUS_BAR_STATUSES as status (status)}
       {#if counts[status] > 0}
