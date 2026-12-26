@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { createRawSnippet, type ComponentProps } from "svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WorktreeList from "./WorktreeList.svelte";
 import type {
   PendingCreationInfo,
@@ -135,7 +135,7 @@ function listProps({ rows, error, open, showUnmanaged, showArchived, ...override
     archiving: new Set<string>(),
     notified: new Set<string>(),
     favorites: new Set<string>(),
-    canReorder: true,
+    nativeDrag: true,
     onselect: vi.fn(),
     ontoggleproject: vi.fn(),
     ontoggleunmanaged: vi.fn(),
@@ -220,6 +220,34 @@ describe("WorktreeList", () => {
     await fireEvent.drop(row("b"));
     expect(onmoveproject.mock.calls).toEqual([[["docs", "webmux"], "docs"]]);
     expect(onmoveworktree).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a row dragged from a long press, but not one swiped to scroll", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const onmoveworktree = vi.fn();
+    renderList({
+      rows: rowsOf([createWorktree("a"), createWorktree("b"), createWorktree("c")]),
+      nativeDrag: false,
+      onmoveworktree,
+    });
+    // The test DOM has no layout.
+    document.elementFromPoint = () => row("b");
+    onTestFinished(() => void Reflect.deleteProperty(document, "elementFromPoint"));
+    const at = (clientY: number) => ({ touches: [{ clientX: 50, clientY }] });
+
+    await fireEvent.touchStart(row("a"), at(100));
+    expect(await fireEvent.touchMove(row("a"), at(140))).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    await fireEvent.touchEnd(row("a"));
+    expect(onmoveworktree).not.toHaveBeenCalled();
+
+    await fireEvent.touchStart(row("a"), at(100));
+    await vi.advanceTimersByTimeAsync(1000);
+    // Prevented, or the browser would scroll, then click the row.
+    expect(await fireEvent.touchMove(row("a"), at(140))).toBe(false);
+    expect(await fireEvent.touchEnd(row("a"))).toBe(false);
+    expect(onmoveworktree.mock.calls).toEqual([[["webmux:wt-b", "webmux:wt-a", "webmux:wt-c"], "webmux:wt-a"]]);
   });
 
   it("removes from the ⋯ menu without selecting the row", async () => {

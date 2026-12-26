@@ -192,8 +192,7 @@
   let collapsedProjects = $state.raw<ReadonlySet<string>>(loadCollapsedProjects());
   let movedProjects = $state.raw(loadManualOrder(MOVED_PROJECTS_STORAGE_KEY));
   let movedWorktrees = $state.raw(loadManualOrder(MOVED_WORKTREES_STORAGE_KEY));
-  /** A long press opens a row's menu on touch screens, where it would also start a drag. */
-  const canReorder = window.matchMedia("(pointer: fine)").matches;
+  const nativeDrag = window.matchMedia("(pointer: fine)").matches;
 
   function worktreeSupportsChat(worktree: WorktreeInfo | undefined): boolean {
     return supportsWorktreeChat(config.agents, worktree);
@@ -1036,7 +1035,7 @@
           archiving={store.archiving.keys}
           notified={notifications.unreadWorktrees}
           favorites={favoriteKeys}
-          {canReorder}
+          {nativeDrag}
           onselect={selectWorktree}
           ontoggleproject={handleProjectHeaderClick}
           ontoggleunmanaged={(prefix) => (unmanagedShown = toggled(unmanagedShown, prefix))}
