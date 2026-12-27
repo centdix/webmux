@@ -115,15 +115,26 @@ describe("checkAcpAdapterReady", () => {
 });
 
 describe("resolveAcpCommand", () => {
-  it("runs a package adapter's entry with the server's runtime, marked by the entry path", () => {
+  it("runs a package adapter's entry with the server's runtime, without the worktree's .env", async () => {
     const spec = AGENT_ADAPTERS.claude.acp;
     if (spec?.launch.kind !== "package") throw new Error("claude has no ACP package");
     const entry = resolveAdapterEntry(spec.launch);
     if (!entry.ok) throw new Error(entry.error);
-    expect(resolveAcpCommand(spec, "/bin/claude")).toEqual({
-      ok: true,
-      data: { argv: [process.execPath, entry.data], marker: entry.data },
-    });
+    const command = resolveAcpCommand(spec, "/bin/claude");
+    if (!command.ok) throw new Error(command.error);
+    expect(command.data.marker).toBe(entry.data);
+    expect(command.data.argv.at(-1)).toBe(entry.data);
+
+    const worktree = await mkdtemp(join(tmpdir(), "webmux-adapter-env-"));
+    try {
+      await writeFile(join(worktree, ".env"), "WEBMUX_TEST_PROJECT_KEY=from-dotenv\n");
+      const script = join(worktree, "print-key.js");
+      await writeFile(script, 'console.log(process.env.WEBMUX_TEST_PROJECT_KEY ?? "unset");');
+      const proc = Bun.spawnSync([...command.data.argv.slice(0, -1), script], { cwd: worktree });
+      expect(proc.stdout.toString().trim()).toBe("unset");
+    } finally {
+      await rm(worktree, { recursive: true, force: true });
+    }
   });
 
   it("runs an agent that serves ACP itself as its CLI, marked by the whole command", () => {
