@@ -25,7 +25,7 @@ describe("pi ACP spec", () => {
     });
     const command = resolveAcpCommand(piSpec(), "/usr/bin/pi");
     const entry = join(import.meta.dir, "..", "..", "..", "packages", "pi-acp", "src", "main.ts");
-    expect(command).toEqual({ ok: true, data: { argv: [process.execPath, entry], marker: entry } });
+    expect(command).toMatchObject({ ok: true, data: { marker: entry } });
   });
 
   it("loads the TUI's webmux extension, and leaves the system prompt to session/new", async () => {

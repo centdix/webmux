@@ -180,7 +180,9 @@ export function resolveAcpCommand(spec: AgentAcpSpec, cliPath: string): AcpResul
     return { ok: true, data: { argv, marker: argv.join(" ") } };
   }
   const entry = resolveAdapterEntry(spec.launch);
-  return entry.ok ? { ok: true, data: { argv: [process.execPath, entry.data], marker: entry.data } } : entry;
+  if (!entry.ok) return entry;
+  // Bun would load the worktree's `.env`, and an API key in it would replace the user's agent login.
+  return { ok: true, data: { argv: [process.execPath, "--no-env-file", entry.data], marker: entry.data } };
 }
 
 /** The env the adapter runs with on top of the server's: the worktree env, the CLI path a package adapter reads,
