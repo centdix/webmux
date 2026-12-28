@@ -44,6 +44,8 @@ export interface ReconciliationServiceDependencies {
   runtime: ProjectRuntime;
   /** Agent-registered ports (`webmux port`); only the running ones are surfaced. */
   portRegistrations: { list(projectDir: string, worktreeId: string): RegisteredPort[] };
+  /** Called after each forced pass, once the runtime holds what its caller changed. */
+  onChanged?: () => void;
 }
 
 export interface ReconciliationServiceOptions {
@@ -131,6 +133,7 @@ export class ReconciliationService {
     const normalizedRepoRoot = resolve(repoRoot);
     const reconcilePromise = this.runReconcile(normalizedRepoRoot).then(() => {
       this.lastReconciledAt = this.now();
+      if (options.force) this.deps.onChanged?.();
     });
     this.inFlight = reconcilePromise.finally(() => {
       this.inFlight = null;

@@ -1,4 +1,4 @@
-import type { NotificationDismissal } from "@webmux/api-contract";
+import type { NotificationDismissal, WorktreesChanged } from "@webmux/api-contract";
 import type { RuntimeEvent } from "../domain/events";
 
 export interface RuntimeNotification {
@@ -13,7 +13,9 @@ export interface RuntimeNotification {
 }
 
 export type NotificationEvent =
-  { event: "notification"; data: RuntimeNotification } | { event: "dismiss"; data: NotificationDismissal };
+  | { event: "notification"; data: RuntimeNotification }
+  | { event: "dismiss"; data: NotificationDismissal }
+  | { event: "worktrees_changed"; data: WorktreesChanged };
 
 export type NotificationListener = (event: NotificationEvent) => void;
 
@@ -86,6 +88,11 @@ export class NotificationService {
     const input = eventToNotificationInput(event, branch);
     if (!input) return null;
     return this.notify(input);
+  }
+
+  /** Tell open dashboards to refetch the worktrees now instead of on their next poll. */
+  worktreesChanged(): void {
+    this.emit({ event: "worktrees_changed", data: { project: this.project } });
   }
 
   private emit(event: NotificationEvent): void {

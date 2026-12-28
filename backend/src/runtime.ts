@@ -87,6 +87,7 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     portProbe,
     runtime: projectRuntime,
     portRegistrations,
+    onChanged: () => runtimeNotifications.worktreesChanged(),
   });
   const lifecycleService = new LifecycleService({
     projectRoot: projectDir,
@@ -115,9 +116,11 @@ export function createWebmuxRuntime(options: WebmuxRuntimeOptions): WebmuxRuntim
     terminatePaneJob,
     onCreateProgress: (progress) => {
       worktreeCreationTracker.set(progress);
+      runtimeNotifications.worktreesChanged();
     },
     onCreateFinished: (worktreeId) => {
       worktreeCreationTracker.clear(worktreeId);
+      runtimeNotifications.worktreesChanged();
     },
   });
 

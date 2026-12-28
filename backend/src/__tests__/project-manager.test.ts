@@ -219,7 +219,7 @@ describe("ProjectManager", () => {
     expect(events.map(({ event }) => event)).toEqual(["initial"]);
 
     manager.remove("alpha");
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([
+    expect(events.map(({ event, data }) => [event, data.project, "id" in data ? data.id : null])).toEqual([
       ["initial", "alpha", 1],
       ["dismiss", "alpha", 1],
     ]);

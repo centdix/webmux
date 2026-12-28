@@ -968,18 +968,18 @@ async function attachReviewComments(entries: PrEntry[], state: PrSyncState, deps
 
 /** Sync PR status into the webmux storage of every worktree: its branch's PRs and those opened from it.
  *  `state` holds this project's caches and backoff and must not be shared with
- *  another project. */
+ *  another project. Resolves to whether any stored PR changed. */
 export async function syncPrStatus(
   getWorktreeGitDirs: () => Promise<Map<string, string>>,
   linkedRepos: LinkedRepoConfig[],
   projectDir: string | undefined,
   state: PrSyncState,
   deps: PrSyncDeps = DEFAULT_PR_SYNC_DEPS,
-): Promise<void> {
+): Promise<boolean> {
   log.debug(`[pr] starting sync (${1 + linkedRepos.length} repo(s))`);
   const worktreeGitDirs = await getWorktreeGitDirs();
   const anyGitDir = worktreeGitDirs.values().next().value;
-  if (anyGitDir === undefined) return;
+  if (anyGitDir === undefined) return false;
   const activeBranches = new Set(worktreeGitDirs.keys());
   const stored = new Map(
     await Promise.all(
@@ -1039,7 +1039,7 @@ export async function syncPrStatus(
   await attachReviewComments(shownPrs, state, deps);
   const prStacks = listedRepos.has(PROJECT_REPO.label) ? await readPrStacks(branchPrs, stacks, state, deps) : null;
 
-  await Promise.all(
+  const updates = await Promise.all(
     [...worktreeGitDirs].map(([branch, gitDir]) =>
       updateWorktreePrs(gitDir, (current) =>
         mergeStoredPrs(current, branchPrs.get(branch) ?? [], storedPrs, prStacks, labelOf),
@@ -1055,12 +1055,13 @@ export async function syncPrStatus(
   for (const [key, cached] of state.reviewComments) {
     if (readRepos.has(cached.repo) && !openKeys.has(key)) state.reviewComments.delete(key);
   }
+  return updates.includes(true);
 }
 
 /** Start periodic PR status sync. Returns a cleanup function that stops the monitor.
  *  When `isActive` is provided, a tick is skipped whenever it returns false; the
  *  server passes `dashboardActivity.prSyncGate(prefix)`, which paces each
- *  project's sync by dashboard focus. */
+ *  project's sync by dashboard focus. `onChanged` runs after a sync that changed a stored PR. */
 export function startPrMonitor(
   getWorktreeGitDirs: () => Promise<Map<string, string>>,
   linkedRepos: LinkedRepoConfig[],
@@ -1068,15 +1069,18 @@ export function startPrMonitor(
   state: PrSyncState,
   intervalMs: number = 10_000,
   isActive?: () => boolean,
+  onChanged?: () => Promise<void>,
 ): () => void {
   const run = async (): Promise<void> => {
     if (isActive && !isActive()) {
       log.debug("[pr] skipping PR sync: no active clients");
       return;
     }
-    await syncPrStatus(getWorktreeGitDirs, linkedRepos, projectDir, state).catch((err: unknown) => {
+    try {
+      if (await syncPrStatus(getWorktreeGitDirs, linkedRepos, projectDir, state)) await onChanged?.();
+    } catch (err: unknown) {
       log.error(`[pr] sync error: ${err}`);
-    });
+    }
   };
 
   return startSerializedInterval(run, intervalMs);

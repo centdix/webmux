@@ -397,6 +397,11 @@ export const NotificationDismissalSchema = z.object({
   id: z.number(),
 });
 
+/** Payload of a `worktrees_changed` event on the hub notification stream: the worktree listing is out of date. */
+export const WorktreesChangedSchema = z.object({
+  project: z.string(),
+});
+
 export const WorktreeTabSchema = z.object({
   tabId: z.string(),
   kind: z.enum(["root", "fork"]),
@@ -775,6 +780,7 @@ export type JiraIssuesResponse = z.infer<typeof JiraIssuesResponseSchema>;
 export type WorktreeCreationState = z.infer<typeof WorktreeCreationStateSchema>;
 export type AppNotification = z.infer<typeof AppNotificationSchema>;
 export type NotificationDismissal = z.infer<typeof NotificationDismissalSchema>;
+export type WorktreesChanged = z.infer<typeof WorktreesChangedSchema>;
 export type ProjectWorktreeSnapshot = z.infer<typeof ProjectWorktreeSnapshotSchema>;
 export type WorktreeTab = z.infer<typeof WorktreeTabSchema>;
 export type WorktreeTabParams = z.infer<typeof WorktreeTabParamsSchema>;

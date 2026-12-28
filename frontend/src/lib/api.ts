@@ -441,11 +441,13 @@ export async function resolveInitialProject(): Promise<InitialProject> {
 }
 
 /** Subscribe to the hub's merged notification stream: every project's
- *  notifications and dismissals, each naming its project. */
+ *  notifications and dismissals, each naming its project, and the signal that
+ *  some project's worktrees changed. */
 export function subscribeNotifications(
   onNotification: (n: AppNotification) => void,
   onDismiss: (dismissal: NotificationDismissal) => void,
   onInitial?: (n: AppNotification) => void,
+  onWorktreesChanged?: () => void,
 ): () => void {
   const es = new EventSource(hubApiPaths.streamNotifications);
 
@@ -472,6 +474,8 @@ export function subscribeNotifications(
       /* ignore malformed SSE data */
     }
   });
+
+  es.addEventListener("worktrees_changed", () => onWorktreesChanged?.());
 
   return () => es.close();
 }

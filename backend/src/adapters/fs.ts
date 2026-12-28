@@ -440,14 +440,16 @@ export async function readWorktreePrs(gitDir: string): Promise<PrEntry[]> {
 const serializePrUpdate = createKeyedSerializer();
 
 /** Change the stored PRs, one update at a time per worktree. `update` gets the latest list and is
- *  synchronous, so no change can be lost to one made meanwhile; returning that same list writes nothing. */
-export async function updateWorktreePrs(gitDir: string, update: (current: PrEntry[]) => PrEntry[]): Promise<void> {
-  await serializePrUpdate(gitDir, async () => {
+ *  synchronous, so no change can be lost to one made meanwhile; returning an equal list writes nothing.
+ *  Resolves to whether the list changed. */
+export async function updateWorktreePrs(gitDir: string, update: (current: PrEntry[]) => PrEntry[]): Promise<boolean> {
+  return await serializePrUpdate(gitDir, async () => {
     const current = await readWorktreePrs(gitDir);
     const next = update(current);
-    if (next === current) return;
+    if (Bun.deepEquals(next, current)) return false;
     const { prsPath } = await ensureWorktreeStorageDirs(gitDir);
     await writeFileAtomic(prsPath, JSON.stringify(next, null, 2) + "\n");
+    return true;
   });
 }
 

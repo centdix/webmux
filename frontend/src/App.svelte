@@ -947,6 +947,7 @@
       handleNotification,
       (dismissal) => notifications.removeDismissed(dismissal),
       (n) => notifications.receiveInitial(n),
+      () => void store.refreshOnChange(),
     );
     // Request notification permission (no-op if already granted/denied)
     void notifications.requestPermission();

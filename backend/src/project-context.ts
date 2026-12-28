@@ -195,7 +195,7 @@ export function runtimeEventPublisher(ctx: ProjectContext): RuntimeEventPublishe
   return {
     projectDir: ctx.projectDir,
     projectRuntime: ctx.projectRuntime,
-    reconcile: () => ctx.reconciliationService.reconcile(ctx.projectDir),
+    reconcile: (options) => ctx.reconciliationService.reconcile(ctx.projectDir, options),
     resolveWorktreeGitDir: (path) => ctx.git.resolveWorktreeGitDir(path),
     linkedRepos: ctx.config.integrations.github.linkedRepos,
     prSyncState: ctx.prSyncState,
