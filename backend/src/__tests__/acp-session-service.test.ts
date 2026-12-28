@@ -235,6 +235,31 @@ describe("AcpSessionService", () => {
     ).toEqual(["running", "idle", "running", "agent_stopped"]);
   });
 
+  it("reports one wait for permissions asked in parallel, and resumes once all are answered", async () => {
+    const { service, agent, runtimeEvents } = setup();
+    agent.onPrompt = async (context) => {
+      const ask = (toolCallId: string): Promise<unknown> =>
+        context.client.request("session/request_permission", {
+          sessionId: context.sessionId,
+          toolCall: { toolCallId, title: toolCallId, kind: "execute", rawInput: {} },
+          options: [{ optionId: "allow", name: "Yes", kind: "allow_once" }],
+        });
+      await Promise.all([ask("call-1"), ask("call-2")]);
+      return "end_turn";
+    };
+    await service.send(WORKTREE, "touch both");
+    await until(() => service.snapshot(WORKTREE)?.pending.length === 2);
+
+    for (const request of service.snapshot(WORKTREE)?.pending ?? []) {
+      service.answerPermission(WORKTREE, request.id, "allow");
+    }
+    await until(() => service.snapshot(WORKTREE)?.session.running === false);
+
+    expect(
+      runtimeEvents.map((event) => (event.type === "agent_status_changed" ? event.lifecycle : event.type)),
+    ).toEqual(["running", "idle", "running", "agent_stopped"]);
+  });
+
   it("cancels a turn with a pending permission: session/cancel, then the request answers cancelled", async () => {
     const { service, agent } = setup();
     let outcome: unknown = null;

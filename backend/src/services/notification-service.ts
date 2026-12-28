@@ -6,7 +6,7 @@ export interface RuntimeNotification {
   project: string;
   worktreeId: string;
   branch: string;
-  type: "agent_stopped" | "pr_opened" | "runtime_error" | "worktree_auto_removed" | "artifact_added";
+  type: "agent_stopped" | "agent_waiting" | "pr_opened" | "runtime_error" | "worktree_auto_removed" | "artifact_added";
   message: string;
   url?: string;
   timestamp: number;
@@ -26,6 +26,11 @@ function eventToNotificationInput(event: RuntimeEvent, branch: string): Notifica
   switch (event.type) {
     case "agent_stopped":
       return { worktreeId, branch, type: "agent_stopped", message: `Agent stopped on ${branch}` };
+    // Agents only report `idle` when they ask for a permission or an answer.
+    case "agent_status_changed":
+      return event.lifecycle === "idle"
+        ? { worktreeId, branch, type: "agent_waiting", message: `Agent waiting for input on ${branch}` }
+        : null;
     case "runtime_error":
       return { worktreeId, branch, type: "runtime_error", message: `Runtime error on ${branch}: ${event.message}` };
     default:

@@ -363,7 +363,7 @@ export interface ProjectRepo {
   ideUrl: string | null;
 }
 
-export type ToastTone = "info" | "success" | "error";
+export type ToastTone = "info" | "success" | "waiting" | "error";
 
 export interface ToastInput {
   tone: ToastTone;

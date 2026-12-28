@@ -14,12 +14,14 @@
   function iconForTone(tone: ToastTone): string {
     if (tone === "success") return "\u2713";
     if (tone === "error") return "\u2717";
+    if (tone === "waiting") return "?";
     return "\u2611";
   }
 
   function toneClass(tone: ToastTone): string {
     if (tone === "success") return "text-success";
     if (tone === "error") return "text-danger";
+    if (tone === "waiting") return "text-warning";
     return "text-accent";
   }
 </script>
