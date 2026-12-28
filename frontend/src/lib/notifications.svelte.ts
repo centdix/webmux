@@ -17,6 +17,7 @@ const MAX_HISTORY = 10;
 
 function notificationTone(notification: AppNotification): ToastTone {
   if (notification.type === "runtime_error") return "error";
+  if (notification.type === "agent_waiting") return "waiting";
   if (notification.type === "agent_stopped" || notification.type === "worktree_auto_removed") return "success";
   return "info";
 }

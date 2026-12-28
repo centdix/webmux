@@ -9,11 +9,16 @@ describe("NotificationService", () => {
       { worktreeId: "wt_search", type: "agent_status_changed", lifecycle: "running" },
       "feature/search",
     );
+    const waiting = notifications.recordEvent(
+      { worktreeId: "wt_search", type: "agent_status_changed", lifecycle: "idle" },
+      "feature/search",
+    );
     const stopped = notifications.recordEvent({ worktreeId: "wt_search", type: "agent_stopped" }, "feature/search");
 
     expect(started).toBeNull();
+    expect(waiting?.type).toBe("agent_waiting");
     expect(stopped?.type).toBe("agent_stopped");
-    expect(notifications.list()).toHaveLength(1);
+    expect(notifications.list()).toHaveLength(2);
   });
 
   it("stores runtime_error notifications with details, and nothing for printed PR urls", () => {

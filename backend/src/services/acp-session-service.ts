@@ -1073,7 +1073,8 @@ export class AcpSessionService {
   private afterRequestOpened(session: AcpWorktreeSession): void {
     this.clearIdleTimer(session);
     this.publishSession(session);
-    this.emit(session, { type: "agent_status_changed", lifecycle: "idle" });
+    // Requests opened while another one is pending are the same wait.
+    if (session.pending.size === 1) this.emit(session, { type: "agent_status_changed", lifecycle: "idle" });
   }
 
   private afterRequestSettled(session: AcpWorktreeSession): void {
