@@ -981,6 +981,7 @@ export class LifecycleService {
         await this.closeWorktreeWindows(resolved);
       }
       await this.updateWorktreeArchivedState(resolved.entry.path, archived);
+      await this.deps.reconciliation.reconcile(this.deps.projectRoot, { force: true });
     } catch (error) {
       throw this.wrapOperationError(error);
     }

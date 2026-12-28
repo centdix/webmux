@@ -142,6 +142,7 @@ export function createProjectBackgroundService(deps: ProjectBackgroundDeps): Pro
         prSyncState,
         FOCUSED_PR_SYNC_INTERVAL_MS,
         deps.dashboardActivity.prSyncGate(deps.prefix),
+        () => reconciliationService.reconcile(projectDir, { force: true }),
       ),
     ];
     autoRemove.resume();

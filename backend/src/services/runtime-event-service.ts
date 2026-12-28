@@ -7,6 +7,7 @@ import { log } from "../lib/log";
 import type { NotificationService, RuntimeNotification } from "./notification-service";
 import { linkOpenedPrs, syncPrStatus, type PrSyncDeps, type PrSyncState } from "./pr-service";
 import type { ProjectRuntime } from "./project-runtime";
+import type { ReconcileOptions } from "./reconciliation-service";
 
 /** Apply a runtime event to its worktree. An id missing from the runtime may
  *  belong to a worktree created since the last reconcile, so reconcile once
@@ -27,12 +28,12 @@ export async function applyRuntimeEvent(
 export interface RuntimeEventPublisherDeps {
   projectDir: string;
   projectRuntime: Pick<ProjectRuntime, "getWorktree" | "applyEvent">;
-  reconcile: () => Promise<void>;
+  reconcile: (options?: ReconcileOptions) => Promise<void>;
   resolveWorktreeGitDir: (path: string) => Promise<string>;
   linkedRepos: LinkedRepoConfig[];
   prSyncState: PrSyncState;
   listWorktreeGitDirs: () => Promise<Map<string, string>>;
-  runtimeNotifications: Pick<NotificationService, "recordEvent" | "notify">;
+  runtimeNotifications: Pick<NotificationService, "recordEvent" | "notify" | "worktreesChanged">;
 }
 
 /** Everything a runtime event does, whoever reports it (agent hooks or the ACP session):
@@ -41,9 +42,11 @@ export async function publishRuntimeEvent(
   deps: RuntimeEventPublisherDeps,
   event: RuntimeEvent,
 ): Promise<RouteStep<RuntimeNotification | null>> {
+  const lifecycleBefore = deps.projectRuntime.getWorktree(event.worktreeId)?.agent.lifecycle;
   const applied = await applyRuntimeEvent(deps, event);
   if (!applied.ok) return applied;
   const worktree = applied.data;
+  if (worktree.agent.lifecycle !== lifecycleBefore) deps.runtimeNotifications.worktreesChanged();
 
   if (event.type === "pr_urls_printed") {
     // Not awaited: it asks GitHub, and the hooks give up after 2 s.
@@ -76,5 +79,9 @@ export async function reportOpenedPrs(
       url: pr.url,
     });
   }
-  await syncPrStatus(deps.listWorktreeGitDirs, linkedRepos, projectDir, state, prDeps);
+  // The new PR shows right away, then again once its status is known.
+  await deps.reconcile({ force: true });
+  if (await syncPrStatus(deps.listWorktreeGitDirs, linkedRepos, projectDir, state, prDeps)) {
+    await deps.reconcile({ force: true });
+  }
 }

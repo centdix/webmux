@@ -808,12 +808,14 @@ describe("ReconciliationService", () => {
       }
     }
     const runtime = new ProjectRuntime();
+    const signals: boolean[] = [];
     const service = new ReconciliationService({
       git: new FakeGitGateway(worktrees, new Map([[createdPath, createdGitDir]]), new Map()),
       tmux: new SlowFirstPassTmux([]),
       portProbe: new FakePortProbe(),
       runtime,
       portRegistrations: { list: () => [] },
+      onChanged: () => signals.push(runtime.getWorktree("wt_created") !== null),
     });
 
     const poll = service.reconcile(repoRoot);
@@ -838,6 +840,8 @@ describe("ReconciliationService", () => {
     expect(runtime.getWorktree("wt_created")?.agentMode).toBe("chat");
     // The two forced calls waited for the poll and then shared one pass.
     expect(passes).toBe(2);
+    // Only the forced pass signals, once the runtime holds the change.
+    expect(signals).toEqual([true]);
   });
 
   it("honors a per-call freshness override", async () => {

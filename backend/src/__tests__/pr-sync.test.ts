@@ -289,7 +289,7 @@ function storedOpenPr(slug: string, repo: string, number: number): PrEntry {
   };
 }
 
-function sync(project: TestProject, deps: PrSyncDeps, linked: TestProject[] = []): Promise<void> {
+function sync(project: TestProject, deps: PrSyncDeps, linked: TestProject[] = []): Promise<boolean> {
   const linkedRepos = linked.map((l) => ({ repo: l.slug, alias: l.slug.split("/")[1] }));
   return syncPrStatus(project.getWorktreeGitDirs, linkedRepos, project.dir, project.state, deps);
 }
@@ -368,6 +368,17 @@ describe("syncPrStatus — open PRs of the worktrees", () => {
       { repo: "lib", number: 3 },
     ]);
     expect(await readWorktreePrs(a.gitDirs.get("no-pr") ?? "")).toEqual([]);
+  });
+
+  it("reports a change only when a stored PR changed", async () => {
+    const gh = new FakeGh();
+    const deps = makeDeps(gh);
+    const a = await makeProject(gh, "a", [{ number: 12, branch: "feat", updatedAt: "t1" }]);
+
+    expect(await sync(a, deps)).toBe(true);
+    expect(await sync(a, deps)).toBe(false);
+    gh.setUpdatedAt(a.slug, 12, "t2");
+    expect(await sync(a, deps)).toBe(true);
   });
 
   it("calls GitHub for nothing without a worktree", async () => {
@@ -728,8 +739,9 @@ describe("linkOpenedPrs", () => {
 });
 
 describe("syncPrStatus — PRs opened from a worktree", () => {
-  const add = (gitDir: string, slug: string, number: number): Promise<void> =>
-    updateWorktreePrs(gitDir, (current) => [storedOpenPr(slug, slug, number), ...current]);
+  const add = async (gitDir: string, slug: string, number: number): Promise<void> => {
+    await updateWorktreePrs(gitDir, (current) => [storedOpenPr(slug, slug, number), ...current]);
+  };
 
   it("keeps a PR linked while the stored ones are being refreshed", async () => {
     const gh = new FakeGh();

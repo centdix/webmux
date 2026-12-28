@@ -266,6 +266,27 @@ describe("WorktreesStore", () => {
     error.mockRestore();
   });
 
+  it("refreshes on a server signal while idle, and once more for all signals received meanwhile", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchAllProjectWorktrees).mockResolvedValue([]);
+    const store = new WorktreesStore();
+    const stop = store.startPolling();
+    await vi.advanceTimersByTimeAsync(120_000);
+    vi.mocked(fetchAllProjectWorktrees).mockClear();
+    let finish!: (lists: ProjectWorktreeList[]) => void;
+    vi.mocked(fetchAllProjectWorktrees).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+    const refreshed = store.refreshOnChange();
+    void store.refreshOnChange();
+    void store.refreshOnChange();
+    expect(fetchAllProjectWorktrees).toHaveBeenCalledTimes(1);
+    finish([]);
+    await refreshed;
+
+    expect(fetchAllProjectWorktrees).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it("polls on the configured interval and stops on teardown", async () => {
     vi.useFakeTimers();
     vi.mocked(fetchAllProjectWorktrees).mockResolvedValue([]);

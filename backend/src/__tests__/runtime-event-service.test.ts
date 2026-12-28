@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readWorktreePrs } from "../adapters/fs";
-import { NotificationService } from "../services/notification-service";
+import { NotificationService, type NotificationEvent } from "../services/notification-service";
 import { createPrSyncState, type GhRunner } from "../services/pr-service";
 import { ProjectRuntime } from "../services/project-runtime";
-import { applyRuntimeEvent, reportOpenedPrs } from "../services/runtime-event-service";
+import { applyRuntimeEvent, publishRuntimeEvent, reportOpenedPrs } from "../services/runtime-event-service";
 
 describe("applyRuntimeEvent", () => {
   it("applies the event to a known worktree without reconciling", async () => {
@@ -51,6 +51,33 @@ describe("applyRuntimeEvent", () => {
     if (result.ok) throw new Error("expected the event to be rejected");
     expect(result.response.status).toBe(404);
     expect(await result.response.json()).toEqual({ error: "Unknown worktree id: wt-gone" });
+  });
+});
+
+describe("publishRuntimeEvent", () => {
+  it("signals the dashboards when the agent's status changes, not on every event", async () => {
+    const projectRuntime = new ProjectRuntime();
+    projectRuntime.upsertWorktree({ worktreeId: "wt-1", managed: true, branch: "feat", path: "/tmp/wt" });
+    const runtimeNotifications = new NotificationService("p");
+    const events: Array<NotificationEvent["event"]> = [];
+    runtimeNotifications.subscribe(({ event }) => events.push(event));
+    const deps = {
+      projectDir: "/projects/a",
+      projectRuntime,
+      reconcile: async () => {},
+      resolveWorktreeGitDir: async () => "/tmp/wt/.git",
+      linkedRepos: [],
+      prSyncState: createPrSyncState(),
+      listWorktreeGitDirs: async () => new Map<string, string>(),
+      runtimeNotifications,
+    };
+    const running = { worktreeId: "wt-1", type: "agent_status_changed", lifecycle: "running" } as const;
+
+    await publishRuntimeEvent(deps, running);
+    await publishRuntimeEvent(deps, running);
+    await publishRuntimeEvent(deps, { worktreeId: "wt-1", type: "agent_stopped" });
+
+    expect(events).toEqual(["worktrees_changed", "worktrees_changed", "notification"]);
   });
 });
 

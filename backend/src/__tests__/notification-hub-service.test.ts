@@ -6,6 +6,10 @@ function agentStopped(service: NotificationService, branch: string): void {
   service.recordEvent({ worktreeId: `wt_${branch}`, type: "agent_stopped" }, branch);
 }
 
+function summarize({ event, data }: NotificationHubEvent): unknown[] {
+  return "id" in data ? [event, data.project, data.id] : [event, data.project];
+}
+
 async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
   const chunk = await reader.read();
   expect(chunk.done).toBe(false);
@@ -25,11 +29,13 @@ describe("NotificationHub", () => {
     hub.subscribe((event) => events.push(event));
     agentStopped(images, "feature/a");
     images.dismiss(1);
+    images.worktreesChanged();
 
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([
+    expect(events.map(summarize)).toEqual([
       ["initial", "webmux", 1],
       ["notification", "images", 1],
       ["dismiss", "images", 1],
+      ["worktrees_changed", "images"],
     ]);
   });
 
@@ -43,7 +49,7 @@ describe("NotificationHub", () => {
     hub.addSource(late);
     agentStopped(late, "feature/b");
 
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([
+    expect(events.map(summarize)).toEqual([
       ["initial", "late", 1],
       ["notification", "late", 2],
     ]);
@@ -60,7 +66,7 @@ describe("NotificationHub", () => {
     hub.removeSource("webmux");
     agentStopped(webmux, "feature/a");
 
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([
+    expect(events.map(summarize)).toEqual([
       ["initial", "webmux", 1],
       ["dismiss", "webmux", 1],
     ]);
@@ -81,7 +87,7 @@ describe("NotificationHub", () => {
     agentStopped(previous, "main");
     agentStopped(replacement, "main");
 
-    expect(events.map(({ event, data }) => [event, data.project, data.id])).toEqual([["notification", "webmux", 1]]);
+    expect(events.map(summarize)).toEqual([["notification", "webmux", 1]]);
   });
 
   it("streams merged events as SSE and releases the client on cancel", async () => {

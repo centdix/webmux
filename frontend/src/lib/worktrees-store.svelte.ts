@@ -66,6 +66,8 @@ export class WorktreesStore {
   #restartInterval: (() => void) | null = null;
   #lastRequest = 0;
   #lastApplied = 0;
+  #refreshingOnChange = false;
+  #changedMeanwhile = false;
 
   /** `onRefreshed` runs after every refresh, polled or explicit. `focus` is
    *  the project being shown, reported with every poll. */
@@ -118,6 +120,20 @@ export class WorktreesStore {
       console.error("Failed to refresh:", err);
     }
     this.#onRefreshed();
+  }
+
+  /** The server signalled a change: refresh now, even while polling is paused for idleness. Signals received
+   *  during that refresh share a single one after it. A hidden tab refreshes when it is shown again. */
+  async refreshOnChange(): Promise<void> {
+    if (document.hidden) return;
+    this.#changedMeanwhile = true;
+    if (this.#refreshingOnChange) return;
+    this.#refreshingOnChange = true;
+    while (this.#changedMeanwhile) {
+      this.#changedMeanwhile = false;
+      await this.refresh();
+    }
+    this.#refreshingOnChange = false;
   }
 
   /** Forget a removed project now instead of on the next poll. */
