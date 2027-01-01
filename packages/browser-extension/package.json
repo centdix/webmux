@@ -1,0 +1,18 @@
+{
+  "name": "@webmux/browser-extension",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "check": "bun check --no-script",
+    "build": "bun build.ts"
+  },
+  "dependencies": {
+    "@webmux/api-contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/chrome": "^0.3.10",
+    "fflate": "^0.8.4"
+  }
+}

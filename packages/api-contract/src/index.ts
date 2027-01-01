@@ -15,3 +15,4 @@ export { DEFAULT_CONFIG_CREATED_NOTICE } from "./project-config";
 export * from "./schemas";
 export * from "./agent-chat";
 export * from "./agent-mode";
+export * from "./browser";
