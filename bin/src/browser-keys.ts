@@ -67,6 +67,7 @@ export function keyEvent(input: string): KeyEvent {
     ...physicalKey(character),
     modifiers,
     text: isShortcut ? undefined : key,
-    commands: isShortcut && key.toLowerCase() === "a" ? ["selectAll"] : undefined,
+    commands:
+      key === "a" && (modifiers === MODIFIERS.Control || modifiers === MODIFIERS.Meta) ? ["selectAll"] : undefined,
   };
 }

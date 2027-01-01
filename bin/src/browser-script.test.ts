@@ -6,6 +6,8 @@ it("opens localhost at the dashboard's address only when the browser is on anoth
   const remote = "https://box.tail1234.ts.net";
   expect(reachableUrl("http://localhost:4100/a?b=1#c", remote)).toBe("https://box.tail1234.ts.net:4100/a?b=1#c");
   expect(reachableUrl("http://127.0.0.1:4100/", "http://10.0.0.5:5111")).toBe("http://10.0.0.5:4100/");
+  expect(reachableUrl("http://localhost/", remote)).toBe("https://box.tail1234.ts.net:80/");
+  expect(reachableUrl("https://localhost:4443/", "http://10.0.0.5:5111")).toBe("https://10.0.0.5:4443/");
   expect(reachableUrl("https://example.com/", remote)).toBe("https://example.com/");
   for (const origin of ["http://localhost:5111", "http://127.0.0.1:5111", "http://[::1]:5111"]) {
     expect(reachableUrl("http://localhost:4100/", origin)).toBe("http://localhost:4100/");

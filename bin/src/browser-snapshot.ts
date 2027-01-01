@@ -96,8 +96,10 @@ const INTERACTIVE_ROLES = new Set([
   "treeitem",
 ]);
 
-/** Named after their own content, which is shown anyway. */
+/** Chrome may name these after their own content, which is shown anyway. */
 const CONTENT_NAMED_ROLES = new Set([
+  "row",
+  "listitem",
   "cell",
   "gridcell",
   "columnheader",
@@ -179,14 +181,15 @@ class Outline {
     if (role === "LineBreak") return [textItem(" ")];
     if (role === "StaticText") {
       const text = String(node.name?.value ?? "");
-      return said.includes(clean(text)) ? [] : [textItem(text)];
+      // A blank one still separates its neighbors.
+      return clean(text) && said.includes(clean(text)) ? [] : [textItem(text)];
     }
-    if (role === "row") return this.row(node);
 
     const properties = new Map((node.properties ?? []).map(({ name, value }) => [name, value.value]));
     const disabled = properties.get("disabled") === true;
     const actionable = !disabled && (INTERACTIVE_ROLES.has(role) || properties.get("focusable") === true);
-    const name = CONTENT_NAMED_ROLES.has(role) ? "" : clean(node.name?.value);
+    const fullName = clean(node.name?.value);
+    const name = CONTENT_NAMED_ROLES.has(role) && this.isContent(fullName, node) ? "" : fullName;
     const value = clean(node.value?.value);
     const named = name !== "" && name !== said;
 
@@ -208,24 +211,35 @@ class Outline {
     head.push(...stateLabels(properties).map((label) => `[${label}]`));
     if (actionable && node.backendDOMNodeId !== undefined) head.push(`[ref=${node.backendDOMNodeId}]`);
 
+    const line = head.join(" ");
+    const isBare = head.length === 1;
+    if (role === "row") return this.row(node, line, isBare);
+
     const ownContent = INTERACTIVE_ROLES.has(role) || role === "heading" || value !== "";
     const children = mergeText(this.children(node, ownContent ? `${name} ${value}`.trim() : ""));
-    const line = head.join(" ");
-    if (children.length === 0) {
-      const inline = actionable || disabled;
-      return role === "listitem" ? [] : [{ line, children, inline }];
-    }
+    if (role === "listitem") return this.listItem(children, line, isBare);
+    if (children.length === 0) return [{ line, children, inline: actionable || disabled }];
     const joined = joinLine(children);
-    if (role === "listitem") {
-      const [first, ...rest] = children;
-      if (joined !== null) return [{ line: `- ${joined}`, children: [], inline: false, standalone: true }];
-      if (!first || first.children.length > 0 || first.standalone) {
-        return [{ line, children, inline: false, standalone: true }];
-      }
-      return [{ line: `- ${first.line}`, children: rest, inline: false, standalone: true }];
-    }
     if (joined !== null) return [{ line: `${line}: ${joined}`, children: [], inline: false }];
     return [{ line, children, inline: false }];
+  }
+
+  /** Whether every word of the name also shows in what the node contains. */
+  private isContent(name: string, node: AxNode): boolean {
+    const names: string[] = [];
+    let text = "";
+    const visit = ({ childIds = [] }: AxNode): void => {
+      for (const id of childIds) {
+        const child = this.nodes.get(id);
+        if (!child || child.role?.value === "InlineTextBox") continue;
+        names.push(clean(child.name?.value), clean(child.value?.value));
+        if (child.role?.value === "StaticText") text += String(child.name?.value ?? "");
+        visit(child);
+      }
+    };
+    visit(node);
+    const content = `${names.join(" ")} ${text}`;
+    return name.split(" ").every((word) => content.includes(word));
   }
 
   private leaf(line: string): Item {
@@ -251,18 +265,29 @@ class Outline {
     return [{ line: joined, children: [], text: items.length === 1 ? items[0]?.text : undefined, inline: false }];
   }
 
+  private listItem(children: Item[], line: string, isBare: boolean): Item[] {
+    const [first, ...rest] = children;
+    const item = { inline: false, standalone: true };
+    if (!first) return isBare ? [] : [{ ...item, line, children }];
+    const start = isBare ? "- " : `${line}: `;
+    const joined = joinLine(children);
+    if (joined !== null) return [{ ...item, line: start + joined, children: [] }];
+    if (first.children.length > 0 || first.standalone) return [{ ...item, line, children }];
+    return [{ ...item, line: start + first.line, children: rest }];
+  }
+
   /** A table row on one line, empty cells included so that the columns line up. */
-  private row(node: AxNode): Item[] {
+  private row(node: AxNode, line: string, isBare: boolean): Item[] {
     const cells = (node.childIds ?? []).flatMap((id) => {
       const cell = this.nodes.get(id);
       return cell ? [mergeText(this.items(cell, ""))] : [];
     });
-    const items = cells.flat();
-    if (items.length === 0) return [];
-    if (items.some((item) => item.children.length > 0))
-      return [{ line: "row", children: items, inline: false, standalone: true }];
-    const line = cells.map((cell) => cell.map((item) => item.line).join(" ")).join(" | ");
-    return [{ line: `row: ${line}`.trimEnd(), children: [], inline: false, standalone: true }];
+    const children = cells.flat();
+    const item = { inline: false, standalone: true };
+    if (children.length === 0) return isBare ? [] : [{ ...item, line, children }];
+    if (children.some((child) => child.children.length > 0)) return [{ ...item, line, children }];
+    const columns = cells.map((cell) => cell.map((child) => child.line).join(" ")).join(" | ");
+    return [{ ...item, line: `${line}: ${columns}`.trimEnd(), children: [] }];
   }
 }
 

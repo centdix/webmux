@@ -58,8 +58,11 @@ export function reachableUrl(url: string, origin: string): string {
   if (!URL.canParse(url) || isLocalHost(dashboard.hostname)) return url;
   const target = new URL(url);
   if (!isLocalHost(target.hostname)) return url;
-  target.protocol = dashboard.protocol;
+  // Its own default port, not the dashboard's.
+  const port = target.port || (target.protocol === "https:" ? "443" : "80");
+  if (target.protocol === "http:") target.protocol = dashboard.protocol;
   target.hostname = dashboard.hostname;
+  target.port = port;
   return target.href;
 }
 
@@ -241,9 +244,15 @@ interface RemoteObject {
   objectId?: string;
 }
 
+interface ThrownObject extends RemoteObject {
+  subtype?: string;
+  className?: string;
+  description?: string;
+}
+
 interface EvaluateResult {
   result: RemoteObject;
-  exceptionDetails?: { text: string; exception?: { description?: string } };
+  exceptionDetails?: { text: string; exception?: ThrownObject };
 }
 
 interface Viewport {
@@ -274,7 +283,12 @@ const CARET_TO_END = `function () {
   getSelection().modify("move", "forward", "documentboundary");
 }`;
 
-const IS_ACTIVE = `function () { return this.getRootNode().activeElement === this; }`;
+/** Runs in the page. Some inputs, such as email ones, have no \`selectionStart\`. */
+const HAS_SELECTED_TEXT = `function () {
+  if (this.getRootNode().activeElement !== this) return false;
+  const { selectionStart, selectionEnd } = this;
+  return typeof selectionStart === "number" ? selectionStart !== selectionEnd : getSelection().toString() !== "";
+}`;
 
 class Tab {
   readonly #connection: BrowserConnection;
@@ -297,10 +311,20 @@ class Tab {
     const params = { expression, returnByValue, awaitPromise: true, userGesture: true };
     const { result, exceptionDetails } = await this.#send<EvaluateResult>("Runtime.evaluate", params);
     if (exceptionDetails) {
-      const description = exceptionDetails.exception?.description ?? exceptionDetails.text;
-      throw new Error(description.replace(/\n\s+at <anonymous>:.*/g, ""));
+      const { text, exception } = exceptionDetails;
+      throw new Error(exception ? await this.#describeThrown(exception) : text);
     }
     return result;
+  }
+
+  /** A page can throw anything, and Chrome only describes errors usefully. */
+  async #describeThrown({ subtype, className, description, value, objectId }: ThrownObject): Promise<string> {
+    if (subtype === "error" || className === "DOMException") {
+      return (description ?? className ?? "Error").replace(/\n\s+at <anonymous>:.*/g, "");
+    }
+    if (!className || !objectId) return `Uncaught ${description ?? JSON.stringify(value)}`;
+    const json = await this.#call<unknown>(objectId, "function () { return JSON.stringify(this); }").catch(() => null);
+    return `Uncaught ${typeof json === "string" ? json : description}`;
   }
 
   async #call<T>(objectId: string, functionDeclaration: string): Promise<T> {
@@ -368,8 +392,8 @@ class Tab {
 
   async type(target: number | string, text: string): Promise<void> {
     const objectId = await this.#find(target);
-    // An element that already has the focus keeps its caret or selection.
-    if (!(await this.#call<boolean>(objectId, IS_ACTIVE))) {
+    // Selected text is meant to be replaced.
+    if (!(await this.#call<boolean>(objectId, HAS_SELECTED_TEXT))) {
       await this.#send("DOM.focus", { objectId });
       await this.#call(objectId, CARET_TO_END);
     }
@@ -408,10 +432,13 @@ class Tab {
     }
     // Chrome stops drawing background tabs after a few seconds, and the capture then hangs. A screencast resumes it.
     await this.#send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 });
-    const { data } = await this.#send<{ data: string }>("Page.captureScreenshot", params);
-    await this.#send("Page.stopScreencast");
-    await mkdir(dirname(file), { recursive: true });
-    await Bun.write(file, Buffer.from(data, "base64"));
+    try {
+      const { data } = await this.#send<{ data: string }>("Page.captureScreenshot", params);
+      await mkdir(dirname(file), { recursive: true });
+      await Bun.write(file, Buffer.from(data, "base64"));
+    } finally {
+      await this.#send("Page.stopScreencast").catch(() => {});
+    }
     return file;
   }
 
@@ -426,7 +453,12 @@ class Tab {
   /** Returns a function that stops listening. */
   on(event: string, fn: (params: unknown, source: { sessionId?: string }) => unknown): () => void {
     // Chrome only reports the events of a tab that got a command.
-    void this.#connection.prepare(this.id);
+    const { stack } = new Error();
+    void this.#connection.prepare(this.id).catch((error: Error) => {
+      // Nothing awaits this: left unhandled, it fails the script.
+      error.stack = stack;
+      throw error;
+    });
     return this.#connection.on(this.id, event, ({ params, sessionId }) => {
       queueMicrotask(() => fn(params, { sessionId }));
     });
@@ -510,7 +542,10 @@ export interface ScriptOptions {
 }
 
 function createTabs(connection: BrowserConnection, { worktreeId, cwd }: ScriptOptions) {
-  const get = (id: number): Tab => traceCalls(new Tab(connection, cwd, id));
+  const get = (id: number | string): Tab => {
+    if (!/^\d+$/.test(String(id))) throw new Error(`Not a tab ID: ${JSON.stringify(id)}`);
+    return traceCalls(new Tab(connection, cwd, Number(id)));
+  };
   return traceCalls({
     get,
     async list(): Promise<ListedTab[]> {

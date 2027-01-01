@@ -53,6 +53,14 @@ describe("formatSnapshot", () => {
           role: "paragraph",
           children: ["Read the ", link("docs"), " for ", { role: "none", ignored: true, children: ["more"] }, " info."],
         },
+        { role: "paragraph", children: ["Total:", " ", "42", " ", "items"] },
+        {
+          role: "list",
+          children: [
+            { role: "listitem", children: ["Plain"] },
+            { role: "listitem", name: "First result", properties: focusable, children: ["Tea"] },
+          ],
+        },
         {
           role: "LabelText",
           children: [
@@ -80,6 +88,8 @@ describe("formatSnapshot", () => {
           children: [
             {
               role: "row",
+              name: "Tea Edit",
+              properties: { ...focusable, selected: true },
               children: [
                 { role: "cell", name: "Tea", children: ["Tea"] },
                 { role: "cell" },
@@ -95,12 +105,15 @@ describe("formatSnapshot", () => {
         'page "Shop" http://x/',
         'h1 "Orders today": link "today" [ref]',
         '"Read the" link "docs" [ref] "for more info."',
+        '"Total: 42 items"',
+        '- "Plain"',
+        '- "First result" [ref]: "Tea"',
         'textbox "Email" value="a@b.c" [invalid] [ref]',
         'checkbox "Agree" [checked] [ref]',
         'button "Pay" [disabled]',
         '"Total"',
         "table",
-        '  row: "Tea" |  | button "Edit" [ref]',
+        '  row [selected] [ref]: "Tea" |  | button "Edit" [ref]',
       ].join("\n"),
     );
   });

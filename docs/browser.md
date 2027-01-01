@@ -20,13 +20,18 @@ The browser reconnects by itself from then on. One browser can be connected at a
 
 ## Example
 
-Just ask an agent for something that needs your browser. It runs scripts like this one, and so can you, from a worktree:
+Just ask an agent for something that needs your browser. It runs scripts like these, and so can you, from a worktree:
 
 ```bash
 webmux browser status
 webmux browser run <<'EOF'
 const tab = await tabs.open("http://localhost:4100/login")
-console.log(await tab.snapshot())      // textbox "Email" [ref=42], button "Sign in" [ref=57] …
+console.log(tab.id, await tab.snapshot())   // 7 page "Sign in" … textbox "Email" [ref=42], button "Sign in" [ref=57]
+EOF
+
+# Then, with the tab ID and refs it printed:
+webmux browser run <<'EOF'
+const tab = tabs.get(7)
 await tab.type(42, "me@example.com")
 const loaded = tab.waitFor("Page.loadEventFired")
 await tab.click(57)
@@ -39,7 +44,7 @@ Tabs open in the background, in a tab group named after the worktree's branch. T
 
 ## Script API
 
-A script is the body of an async function that runs in the CLI process, so in the agent's own folder and sandbox. `import()` and Bun's APIs work. It can also be a file (`webmux browser run check.js`), and stops after 60 seconds unless you pass `--timeout <seconds>`.
+A script is the body of an async function that runs in the CLI process, so in the agent's own folder and sandbox. `import()` and Bun's APIs work. It can also be a file (`webmux browser run check.js`), and stops after 60 seconds unless you pass `--timeout <seconds>`. A loop that never awaits cannot be stopped that way.
 
 | Call                                                   | Does                                                                                                |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
@@ -49,7 +54,7 @@ A script is the body of an async function that runs in the CLI process, so in th
 | `tab.id`, `tab.url()`, `tab.title()`                   | About the tab                                                                                       |
 | `tab.snapshot({ full })`                               | Text outline of the page, with a `ref` for each element to act on; long ones are cut without `full` |
 | `tab.click(target)`                                    | Click an element, given by its ref or a CSS selector                                                |
-| `tab.type(target, text)`                               | Add text at the end of a field                                                                      |
+| `tab.type(target, text)`                               | Add text at the end of a field, or replace what is selected                                         |
 | `tab.press(key)`                                       | Press a key such as `Enter` or `Control+A`                                                          |
 | `tab.eval(js)`                                         | Run a JavaScript expression in the page and return its value                                        |
 | `tab.screenshot(path, { fullPage })`                   | Save a `.png`, `.jpg` or `.webp` image                                                              |
@@ -62,7 +67,12 @@ A script is the body of an async function that runs in the CLI process, so in th
 
 ## When Chrome runs on another machine
 
-`tabs.open("http://localhost:4100")` then opens port 4100 at the address you connected the dashboard from. That port must be reachable too: each one needs its own `tailscale serve` or SSH entry, see [Remote access](remote-access.md).
+What `tabs.open("http://localhost:4100")` opens depends on the address you connected the dashboard from:
+
+- **Tailscale or another address:** port 4100 at that address. Each port needs its own `tailscale serve` entry.
+- **`ssh -L`:** port 4100 of the browser's own machine, because the dashboard is at `localhost` there too. Each port needs its own `-L` entry.
+
+See [Remote access](remote-access.md).
 
 ## Limits
 
