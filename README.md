@@ -47,6 +47,7 @@ To keep webmux running in the background, use `webmux service install`. To updat
 - [Agents](docs/agents.md): chat mode and custom agents
 - [Docker sandbox](docs/docker-sandbox.md)
 - [Dev server ports and artifacts](docs/ports-and-artifacts.md)
+- [Browser control](docs/browser.md): let agents use your Chrome
 - [Integrations](docs/integrations.md): GitHub, Linear, Jira
 - [Remote access](docs/remote-access.md): Tailscale, SSH, allowed hosts
 - [CLI](docs/cli.md): commands, JSON output, exit codes
