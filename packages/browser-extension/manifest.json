@@ -5,6 +5,7 @@
   "version": "1.0.0",
   "minimum_chrome_version": "125",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsHtFfoT42GO90Hb1W7EnG5LwajDr30Vfdjb8Rfc+x7gGaLwI6awKwWMZrhVs+b+b2lQbF8bFjf6m+pJgvT2SPp4cQbggugb2SZqnyTI0rD163FzVa7S8+b4hwo4uulC89G3IQNR98zdDC3GUQ9T/wxtPu4jT7jF0d3wuepZfBwiwaCxoPSg6NAasZIuwX2RS+3gRjaXHceTENT9T4uyzn4BbyXKwh8W7DEQWr27u4YLz/L0+KxKbK2iadngIth+BW6UlVzrMgPkJ2+DiYfLdXZ4X9GQbLMJDxfX/cSF1XfscziAXt8Pw3OYxNw1PJaGU5kl2AC1YfUJPdAS3pJl/vwIDAQAB",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "webmux", "default_popup": "popup.html" }
