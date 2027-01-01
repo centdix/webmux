@@ -21,8 +21,9 @@ import { isRecord } from "../lib/type-guards";
 const DETACH_DELAY_MS = 60_000;
 /** How long a refused extension is reported. It retries well within that while it is still there. */
 const INCOMPATIBLE_TTL_MS = 120_000;
-/** A browser silent for this long is gone: its machine sleeps or lost its network, which closes no socket. */
-const SILENCE_LIMIT_MS = 3 * BROWSER_HEARTBEAT_MS;
+/** A browser silent for this long is gone: its machine sleeps or lost its network, which closes no socket.
+ *  Much longer than a heartbeat, because nothing is heard while a large screenshot or trace uploads. */
+const SILENCE_LIMIT_MS = 9 * BROWSER_HEARTBEAT_MS;
 /** WebSocket "going away". Not one of ours, so the extension connects again by itself. */
 const GOING_AWAY = 1001;
 
@@ -127,6 +128,7 @@ class BrowserSession {
   constructor(
     private readonly socket: RelaySocket,
     readonly browser: BrowserInfo,
+    readonly installId: string,
     private readonly schedule: Schedule,
     private readonly onSilent: () => void,
   ) {
@@ -357,7 +359,10 @@ export class BrowserRelay {
     };
   }
 
-  private acceptBrowser(socket: RelaySocket, { protocol, browser }: Hello): BrowserSession | null {
+  private acceptBrowser(
+    socket: RelaySocket,
+    { protocol, browser, installId, requested }: Hello,
+  ): BrowserSession | null {
     this.incompatible?.cancelExpiry();
     this.incompatible = null;
     if (protocol !== BROWSER_PROTOCOL_VERSION) {
@@ -369,11 +374,17 @@ export class BrowserRelay {
       socket.close(BROWSER_CLOSE_CODES.incompatible, "The extension's version does not match the server's");
       return null;
     }
+    // A browser that was asleep when the user connected this one comes back by itself: it must not take over.
+    if (this.session && this.session.installId !== installId && !requested) {
+      log.info(`[browser] refused ${browser.name}: another browser was connected since`);
+      socket.close(BROWSER_CLOSE_CODES.replaced, "Another browser connected");
+      return null;
+    }
     this.endSession("Another browser connected")?.closeBrowser(
       BROWSER_CLOSE_CODES.replaced,
       "Another browser connected",
     );
-    const session = new BrowserSession(socket, browser, this.schedule, () => {
+    const session = new BrowserSession(socket, browser, installId, this.schedule, () => {
       log.warn(`[browser] dropping ${browser.name}: silent for ${SILENCE_LIMIT_MS / 1000}s`);
       this.endSession("The browser stopped responding")?.closeBrowser(GOING_AWAY, "No heartbeat");
     });

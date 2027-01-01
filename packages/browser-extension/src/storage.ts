@@ -5,6 +5,9 @@ export interface Settings {
   /** Dashboard address. */
   origin?: string;
   enabled?: boolean;
+  /** Set by Connect, until webmux accepts this browser. */
+  requested?: boolean;
+  installId?: string;
 }
 
 /** In `chrome.storage.session`, which Chrome empties when it restarts. */

@@ -122,7 +122,15 @@ export type RelayToExtension = z.infer<typeof RelayToExtensionSchema>;
 
 export const ExtensionToRelaySchema = z.discriminatedUnion("type", [
   /** First message on the socket. Never change its shape: a server must be able to read the version of any extension. */
-  z.object({ type: z.literal("hello"), protocol: z.number().int(), browser: BrowserInfoSchema }),
+  z.object({
+    type: z.literal("hello"),
+    protocol: z.number().int(),
+    browser: BrowserInfoSchema,
+    /** Stays the same for one installed extension. */
+    installId: z.string(),
+    /** The user clicked Connect, as opposed to the extension reconnecting by itself. Only then may it replace another browser. */
+    requested: z.boolean(),
+  }),
   /** Sent every `BROWSER_HEARTBEAT_MS`, answered by `pong`. */
   z.object({ type: z.literal("ping") }),
   ResponseSchema,

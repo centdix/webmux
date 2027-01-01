@@ -9,6 +9,7 @@ import {
   type ExtensionRequest,
   type ExtensionToRelay,
 } from "@webmux/api-contract/browser";
+import { errorText } from "./debugger";
 
 // Typed against the contract rather than imported: its root would bundle the whole REST contract.
 const SOCKET_PATH: (typeof hubApiPaths)["browserExtensionSocket"] = "/api/browser/extension";
@@ -20,8 +21,11 @@ const MAX_SILENT_HEARTBEATS = 3;
 /** `replaced` and `disconnected` are final: only the user connects again. */
 export type ConnectionState = "connecting" | "connected" | "retrying" | "incompatible" | "replaced" | "disconnected";
 
+type Hello = Extract<ExtensionToRelay, { type: "hello" }>;
+
 export interface ConnectionHandlers {
   browser: () => Omit<BrowserInfo, "origin">;
+  identity: () => Pick<Hello, "installId" | "requested">;
   handle: (request: ExtensionRequest) => Promise<unknown>;
   onState: (state: ConnectionState) => void;
 }
@@ -69,7 +73,12 @@ export class Connection {
     const send = (message: ExtensionToRelay) => this.write(socket, message);
 
     socket.onopen = () =>
-      send({ type: "hello", protocol: BROWSER_PROTOCOL_VERSION, browser: { ...this.handlers.browser(), origin } });
+      send({
+        type: "hello",
+        protocol: BROWSER_PROTOCOL_VERSION,
+        browser: { ...this.handlers.browser(), origin },
+        ...this.handlers.identity(),
+      });
 
     socket.onclose = (event) => {
       if (this.socket === socket) this.closed(event.code);
@@ -98,8 +107,7 @@ export class Connection {
         case "request":
           this.handlers.handle(message.request).then(
             (result) => send({ type: "response", id: message.id, result }),
-            (error) =>
-              send({ type: "response", id: message.id, error: error instanceof Error ? error.message : String(error) }),
+            (error) => send({ type: "response", id: message.id, error: errorText(error) }),
           );
       }
     };
@@ -114,6 +122,8 @@ export class Connection {
       if (message.type === "response") {
         const error = `The result is too large: webmux accepts up to ${BROWSER_MAX_MESSAGE_BYTES / 1024 / 1024} MB. Ask for less at a time.`;
         this.write(socket, { type: "response", id: message.id, error, result: null });
+      } else {
+        console.warn(`Dropped a ${message.type} message over the size limit`);
       }
       return;
     }

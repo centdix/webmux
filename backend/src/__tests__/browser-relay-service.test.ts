@@ -69,7 +69,11 @@ interface FakeExtension {
   answer(method: ExtensionRequest["method"], reply?: { result?: unknown; error?: string }): void;
 }
 
-function connectBrowser(name = "Chrome 159", protocol = BROWSER_PROTOCOL_VERSION): FakeExtension {
+/** `name` doubles as the install id. */
+function connectBrowser(
+  name = "Chrome 159",
+  { protocol = BROWSER_PROTOCOL_VERSION, requested = true } = {},
+): FakeExtension {
   const socket = new FakeSocket();
   const connection = relay.connectExtension(socket);
   let read = 0;
@@ -79,7 +83,7 @@ function connectBrowser(name = "Chrome 159", protocol = BROWSER_PROTOCOL_VERSION
     read = socket.sent.length;
     return messages.flatMap((message) => (message.type === "request" ? [message] : []));
   };
-  say({ type: "hello", protocol, browser: browser(name) });
+  say({ type: "hello", protocol, browser: browser(name), installId: name, requested });
   return {
     socket,
     connection,
@@ -159,7 +163,7 @@ describe("BrowserRelay", () => {
     passTime(extension);
     expect(relay.status().state).toBe("connected");
 
-    clock.advance(3 * BROWSER_HEARTBEAT_MS);
+    clock.advance(9 * BROWSER_HEARTBEAT_MS);
 
     expect(relay.status()).toEqual({ state: "disconnected" });
     expect(client.socket.closeCode).toBe(BROWSER_CLOSE_CODES.noBrowser);
@@ -198,15 +202,28 @@ describe("BrowserRelay", () => {
     expect(relay.status()).toEqual({ state: "connected", browser: browser("Chrome 2") });
   });
 
+  it("keeps the browser the user chose last when another one reconnects by itself", () => {
+    connectBrowser("Asleep");
+    const chosen = connectBrowser("Chosen");
+    expect(connectBrowser("Asleep", { requested: false }).socket.closeCode).toBe(BROWSER_CLOSE_CODES.replaced);
+    expect(chosen.socket.closeCode).toBeNull();
+
+    // Its own reconnection takes over from the socket it lost.
+    const back = connectBrowser("Chosen", { requested: false });
+    expect(back.socket.closeCode).toBeNull();
+    chosen.connection.close();
+    expect(relay.status()).toEqual({ state: "connected", browser: browser("Chosen") });
+  });
+
   it("reports an incompatible extension for a while, without displacing a working browser", () => {
-    const outdated = connectBrowser("Chrome 1", BROWSER_PROTOCOL_VERSION + 1);
+    const outdated = connectBrowser("Chrome 1", { protocol: BROWSER_PROTOCOL_VERSION + 1 });
     expect(outdated.socket.closeCode).toBe(BROWSER_CLOSE_CODES.incompatible);
     expect(relay.status()).toEqual({ state: "incompatible", browser: browser("Chrome 1") });
     clock.advance(2 * 60_000);
     expect(relay.status()).toEqual({ state: "disconnected" });
 
     const working = connectBrowser("Chrome 2");
-    connectBrowser("Chrome 1", BROWSER_PROTOCOL_VERSION + 1).connection.close();
+    connectBrowser("Chrome 1", { protocol: BROWSER_PROTOCOL_VERSION + 1 }).connection.close();
     expect(working.socket.closeCode).toBeNull();
     expect(relay.status()).toEqual({ state: "connected", browser: browser("Chrome 2") });
   });

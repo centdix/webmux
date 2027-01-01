@@ -42,6 +42,10 @@ async function handle(request: ExtensionRequest): Promise<unknown> {
 
 function onState(state: ConnectionState): void {
   void chrome.storage.session.set<SessionData>({ state });
+  if (state === "connected" && settings.requested) {
+    settings.requested = false;
+    void chrome.storage.local.set<Settings>({ requested: false });
+  }
   if (state === "replaced" || state === "disconnected") {
     settings.enabled = false;
     void chrome.storage.local.set<Settings>({ enabled: false });
@@ -55,14 +59,16 @@ function onState(state: ConnectionState): void {
 
 const connection = new Connection({
   browser: () => ({ name: browserName(), extensionVersion: chrome.runtime.getManifest().version }),
+  identity: () => ({ installId: settings.installId!, requested: settings.requested ?? false }),
   handle,
   onState,
 });
 
 // Kept in memory so that a wakeup racing with a final close code cannot read the old value and reconnect.
 let settings: Settings = {};
-const loaded = chrome.storage.local.get<Settings>(["origin", "enabled"]).then((stored) => {
-  settings = stored;
+const loaded = chrome.storage.local.get<Settings>().then(async (stored) => {
+  settings = { ...stored, installId: stored.installId ?? crypto.randomUUID() };
+  if (!stored.installId) await chrome.storage.local.set<Settings>({ installId: settings.installId });
 });
 
 async function ensureConnected(): Promise<void> {
@@ -80,6 +86,7 @@ chrome.runtime.onMessage.addListener(() => void ensureConnected());
 chrome.storage.local.onChanged.addListener(async (changes) => {
   await loaded;
   if (changes.origin) settings.origin = changes.origin.newValue as string | undefined;
+  if (changes.requested) settings.requested = changes.requested.newValue as boolean | undefined;
   if (changes.enabled) settings.enabled = changes.enabled.newValue as boolean | undefined;
   await ensureConnected();
 });

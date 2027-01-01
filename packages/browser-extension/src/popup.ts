@@ -75,7 +75,7 @@ async function render(): Promise<void> {
   show({ status: "Not connected", message }, tabOrigin, {
     label: "Connect",
     primary: true,
-    settings: { origin: tabOrigin, enabled: true },
+    settings: { origin: tabOrigin, enabled: true, requested: true },
   });
 }
 

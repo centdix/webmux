@@ -37,7 +37,7 @@ export async function detachAll(): Promise<void> {
   await Promise.allSettled(attached.map((target) => chrome.debugger.detach({ tabId: target.tabId })));
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 

@@ -14,6 +14,7 @@ afterEach(() => {
 function createConnection(onState: (state: ConnectionState) => void = () => {}): Connection {
   connection = new Connection({
     browser: () => ({ name: "Chrome 159", extensionVersion: "1.0.0" }),
+    identity: () => ({ installId: "install", requested: true }),
     handle: async () => null,
     onState,
   });
