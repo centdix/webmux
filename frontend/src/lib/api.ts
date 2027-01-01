@@ -25,6 +25,7 @@ import type {
   AgentResponse,
   AppNotification,
   ArtifactContent,
+  BrowserStatus,
   FileUploadResult,
   GlobalSettings,
   InitialProject,
@@ -407,6 +408,14 @@ export function fetchSettings(): Promise<GlobalSettings> {
 
 export function updateSettings(body: GlobalSettings): Promise<GlobalSettings> {
   return hubApi.updateSettings({ body });
+}
+
+export function fetchBrowser(): Promise<BrowserStatus> {
+  return hubApi.fetchBrowser();
+}
+
+export async function disconnectBrowser(): Promise<void> {
+  await hubApi.disconnectBrowser();
 }
 
 export async function fetchProjects(): Promise<ProjectSummary[]> {

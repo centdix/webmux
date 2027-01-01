@@ -12,6 +12,7 @@ import {
   projectApiPaths,
   type AllProjectWorktreesResponse,
   type AppConfig,
+  type BrowserStatus,
   type JiraIssuesResponse,
   type LinearIssuesResponse,
   type ProjectsResponse,
@@ -108,12 +109,14 @@ const config: AppConfig = {
 };
 const linearIssues: LinearIssuesResponse = { availability: "disabled", issues: [] };
 const jiraIssues: JiraIssuesResponse = { availability: "disabled", issues: [] };
+const browserStatus: BrowserStatus = { state: "disconnected" };
 const artifacts: WorktreeArtifactListResponse = { artifacts: [] };
 
 const projectBase = projectApiBasePath(PROJECT);
 const responses = new Map<string, unknown>([
   [hubApiPaths.fetchProjects, projects],
   [hubApiPaths.fetchAllProjectWorktrees, worktrees],
+  [hubApiPaths.fetchBrowser, browserStatus],
   [projectBase + projectApiPaths.fetchConfig, config],
   [projectBase + projectApiPaths.fetchLinearIssues, linearIssues],
   [projectBase + projectApiPaths.fetchJiraIssues, jiraIssues],

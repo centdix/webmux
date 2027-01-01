@@ -27,6 +27,7 @@ vi.mock("./api", () => {
     validateAgent: vi.fn(),
     fetchSettings: vi.fn(),
     updateSettings: vi.fn(),
+    fetchBrowser: vi.fn().mockResolvedValue({ state: "disconnected" }),
   };
 });
 
