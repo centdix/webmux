@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { BROWSER_EXTENSION_ORIGIN } from "@webmux/api-contract";
 
 /** Interface the server binds unless `WEBMUX_HOST` says otherwise. */
 export const DEFAULT_BIND_HOST = "127.0.0.1";
@@ -28,6 +29,9 @@ export interface AccessHeaders {
   origin: string | null;
   forwardedHost: string | null;
 }
+
+/** Who may call a route from a browser: the dashboard, or only our browser extension. */
+export type AccessCaller = "dashboard" | "browserExtension";
 
 export type AccessDecision = { ok: true } | { ok: false; error: string };
 
@@ -66,17 +70,29 @@ function hostKey(url: URL): string {
   return url.port === "" || url.port === "80" || url.port === "443" ? url.hostname : url.host;
 }
 
+function refuseOrigin(origin: string | null): AccessDecision {
+  return { ok: false, error: `Origin not allowed: ${origin ?? "(none)"}` };
+}
+
 /** Refuse requests other websites make through the user's browser. The Host must be a trusted name, which
  *  stops DNS rebinding, and an Origin (sent with every cross-site write and WebSocket) must be the dashboard's own.
- *  Requests without an Origin, such as the CLI's and the agent hooks', only need the Host. This does not
+ *  Requests without an Origin, such as the CLI's and the agent hooks', only need the Host. A route of the
+ *  browser extension accepts that extension's Origin and nothing else. This does not
  *  authenticate anyone: whoever can reach the port still has full access. */
-export function checkAccess(headers: AccessHeaders, allowedHosts: ReadonlySet<string>): AccessDecision {
+export function checkAccess(
+  headers: AccessHeaders,
+  allowedHosts: ReadonlySet<string>,
+  caller: AccessCaller = "dashboard",
+): AccessDecision {
   const host = parseHost(headers.host ?? "");
   if (!host || !isTrustedHostname(host.hostname, allowedHosts)) {
     return {
       ok: false,
       error: `Host not allowed: ${headers.host ?? "(none)"}. Add it to WEBMUX_ALLOWED_HOSTS to use webmux at this address.`,
     };
+  }
+  if (caller === "browserExtension") {
+    return headers.origin === BROWSER_EXTENSION_ORIGIN ? { ok: true } : refuseOrigin(headers.origin);
   }
   if (headers.origin === null) return { ok: true };
 
@@ -89,5 +105,5 @@ export function checkAccess(headers: AccessHeaders, allowedHosts: ReadonlySet<st
       return { ok: true };
     }
   }
-  return { ok: false, error: `Origin not allowed: ${headers.origin}` };
+  return refuseOrigin(headers.origin);
 }

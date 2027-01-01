@@ -1,5 +1,5 @@
-import type { ServerWebSocket } from "bun";
 import { isRecord, isStringArray } from "../lib/type-guards";
+import type { BrowserClientWorktree, RelayConnection } from "../services/browser-relay-service";
 
 // --- WebSocket protocol data ---
 export interface TerminalSize {
@@ -32,13 +32,18 @@ export interface AgentChatWsData {
   unsubscribe: (() => void) | null;
 }
 
-export type WsData = TerminalWsData | AgentChatWsData;
+/** A socket of one project, which its app handles. */
+export type ProjectWsData = TerminalWsData | AgentChatWsData;
 
-export interface WsHandlers {
-  open(ws: ServerWebSocket<WsData>): void;
-  message(ws: ServerWebSocket<WsData>, message: string | Buffer): void | Promise<void>;
-  close(ws: ServerWebSocket<WsData>, code: number, reason: string): void | Promise<void>;
-}
+/** A browser control socket. It belongs to the server, not to a project. */
+export type BrowserWsData = (
+  { kind: "browserExtension" } | { kind: "browserClient"; worktree: BrowserClientWorktree }
+) & {
+  /** The relay's side of the socket; null until it opens, or when the relay refused it. */
+  connection: RelayConnection | null;
+};
+
+export type WsData = ProjectWsData | BrowserWsData;
 
 type WsInboundMessage =
   | { type: "input"; data: string }
@@ -112,19 +117,21 @@ export interface SocketHandlers<TData> {
   close(data: TData, code: number, reason: string): void | Promise<void>;
 }
 
+/** The handlers of every socket kind of one project. */
+export type WsHandlers = SocketHandlers<ProjectWsData>;
+
 /** Close a socket whose setup failed. 1011 = Internal Error; Bun caps the reason at 123 bytes. */
 export function closeWithInternalError(ws: Pick<WsClient, "close">, message: string): void {
   ws.close(1011, message.slice(0, 123));
 }
 
-/** Dispatch each WebSocket event to the handlers of its `ws.data.kind`. */
+/** Dispatch each WebSocket event to the handlers of its `data.kind`. */
 export function composeWsHandlers(sockets: {
   terminal: SocketHandlers<TerminalWsData>;
   chat: SocketHandlers<AgentChatWsData>;
 }): WsHandlers {
   return {
-    open(ws) {
-      const { data } = ws;
+    open(ws, data) {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.open(ws, data);
@@ -132,8 +139,7 @@ export function composeWsHandlers(sockets: {
           return sockets.chat.open(ws, data);
       }
     },
-    message(ws, message) {
-      const { data } = ws;
+    message(ws, data, message) {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.message(ws, data, message);
@@ -141,8 +147,7 @@ export function composeWsHandlers(sockets: {
           return sockets.chat.message(ws, data, message);
       }
     },
-    close(ws, code, reason) {
-      const { data } = ws;
+    close(data, code, reason) {
       switch (data.kind) {
         case "terminal":
           return sockets.terminal.close(data, code, reason);

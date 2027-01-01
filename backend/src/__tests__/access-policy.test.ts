@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { BROWSER_EXTENSION_ORIGIN, hubApiPaths } from "@webmux/api-contract";
 import { guardRoutes } from "../api-route";
 import {
   checkAccess,
@@ -106,6 +107,32 @@ describe("guardRoutes", () => {
       expect((await fetch(`${url}/api/things`, { method: "POST" })).status).toBe(200);
       expect((await fetch(`${url}/ws/1`, { headers: { Origin: url } })).status).toBe(200);
       expect(calls).toBe(2);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it("keeps the browser extension's socket to the extension, and the extension to its socket", async () => {
+    const ok = (): Response => new Response("ok");
+    const server = Bun.serve({
+      hostname: DEFAULT_BIND_HOST,
+      port: 0,
+      routes: guardRoutes({ [hubApiPaths.browserExtensionSocket]: ok, [hubApiPaths.fetchBrowser]: ok }, new Set()),
+      websocket: { message(): void {} },
+    });
+    try {
+      const url = `http://${DEFAULT_BIND_HOST}:${server.port}`;
+      const status = async (path: string, headers: Record<string, string>): Promise<number> =>
+        (await fetch(`${url}${path}`, { headers })).status;
+      const extension = { Origin: BROWSER_EXTENSION_ORIGIN };
+      const socket = hubApiPaths.browserExtensionSocket;
+
+      expect(await status(socket, extension)).toBe(200);
+      expect(await status(socket, {})).toBe(403);
+      expect(await status(socket, { Origin: url })).toBe(403);
+      expect(await status(socket, { Origin: "chrome-extension://another" })).toBe(403);
+      expect(await status(socket, { ...extension, Host: "evil.example" })).toBe(403);
+      expect(await status(hubApiPaths.fetchBrowser, extension)).toBe(403);
     } finally {
       await server.stop(true);
     }

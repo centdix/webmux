@@ -10,6 +10,9 @@ export const BROWSER_PROTOCOL_VERSION = 1;
 /** Chrome stops an extension's service worker after 30s without WebSocket traffic. */
 export const BROWSER_HEARTBEAT_MS = 20_000;
 
+/** Largest WebSocket message the server accepts: screenshots, response bodies and traces are big. */
+export const BROWSER_MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+
 /** File name of the packed extension, served next to the dashboard. */
 export const BROWSER_EXTENSION_ZIP = "webmux-browser-extension.zip";
 
@@ -118,7 +121,7 @@ export const RelayToExtensionSchema = z.discriminatedUnion("type", [
 export type RelayToExtension = z.infer<typeof RelayToExtensionSchema>;
 
 export const ExtensionToRelaySchema = z.discriminatedUnion("type", [
-  /** First message on the socket. */
+  /** First message on the socket. Never change its shape: a server must be able to read the version of any extension. */
   z.object({ type: z.literal("hello"), protocol: z.number().int(), browser: BrowserInfoSchema }),
   /** Sent every `BROWSER_HEARTBEAT_MS`, answered by `pong`. */
   z.object({ type: z.literal("ping") }),

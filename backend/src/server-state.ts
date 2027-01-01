@@ -1,8 +1,8 @@
-import type { ServerWebSocket } from "bun";
 import { AcliJiraClient } from "./adapters/acli";
 import { BunTmuxGateway } from "./adapters/tmux";
 import type { ProjectApp } from "./project-app";
 import { createPortRegistrationService } from "./runtime";
+import { BrowserRelay } from "./services/browser-relay-service";
 import { DashboardActivityTracker } from "./services/dashboard-activity";
 import { JiraService } from "./services/jira-service";
 import { NotificationHub } from "./services/notification-hub-service";
@@ -11,12 +11,12 @@ import { loadGlobalSettingsStore, type GlobalSettingsStore } from "./services/gl
 import type { PortRegistrationService } from "./services/port-registration-service";
 import type { ProjectManager } from "./services/project-manager";
 import { createSessionSnapshotLoop, type SessionSnapshotLoop } from "./services/session-restore-service";
-import type { WsData } from "./sockets/protocol";
+import type { ProjectWsData, WsClient } from "./sockets/protocol";
 
 // ── Global multi-project server ─────────────────────────────────────────────
 // One process, one port. Every known project gets its own runtime + app; the
 // shared HTTP server mounts each project's routes under `/api/projects/${prefix}` and the
-// shared WebSocket handler dispatches by `ws.data.prefix`. Every project is
+// shared WebSocket handler dispatches project sockets by `ws.data.prefix`. Every project is
 // served in this one process; an unknown prefix just falls through to the SPA.
 export interface ServerState {
   apps: Map<string, ProjectApp>;
@@ -24,7 +24,7 @@ export interface ServerState {
   dashboardActivity: DashboardActivityTracker;
   // Open WebSockets per project, so we can run their cleanup when a project is
   // removed and track whether a project is currently being viewed (`active`).
-  openSockets: Map<string, Set<ServerWebSocket<WsData>>>;
+  openSockets: Map<string, Map<WsClient, ProjectWsData>>;
   // Merged notification stream of every served project (`GET /api/notifications/stream`).
   notificationHub: NotificationHub;
   /** Process-wide: one registry across every served project, so a port handed to
@@ -42,6 +42,8 @@ export interface ServerState {
   jira: JiraService;
   /** Process-wide: one tmux listing per tick saves the open sessions of every project. */
   sessionSnapshots: SessionSnapshotLoop;
+  /** Process-wide: the one connected browser and the scripts that drive it. */
+  browserRelay: BrowserRelay;
 }
 
 export function createServerState(): ServerState {
@@ -58,23 +60,24 @@ export function createServerState(): ServerState {
     linearClaimedIssues: new Map(),
     jira: new JiraService(new AcliJiraClient()),
     sessionSnapshots: createSessionSnapshotLoop({ tmux: new BunTmuxGateway() }),
+    browserRelay: new BrowserRelay(),
   };
 }
 
-export function trackSocket(state: ServerState, manager: ProjectManager, ws: ServerWebSocket<WsData>): void {
-  const prefix = ws.data.prefix;
+export function trackSocket(state: ServerState, manager: ProjectManager, ws: WsClient, data: ProjectWsData): void {
+  const { prefix } = data;
   let sockets = state.openSockets.get(prefix);
   if (!sockets) {
-    sockets = new Set();
+    sockets = new Map();
     state.openSockets.set(prefix, sockets);
   }
-  sockets.add(ws);
+  sockets.set(ws, data);
   // First socket for this project → it's being viewed.
   if (sockets.size === 1) manager.setActive(prefix, true);
 }
 
-export function untrackSocket(state: ServerState, manager: ProjectManager, ws: ServerWebSocket<WsData>): void {
-  const prefix = ws.data.prefix;
+export function untrackSocket(state: ServerState, manager: ProjectManager, ws: WsClient, data: ProjectWsData): void {
+  const { prefix } = data;
   const sockets = state.openSockets.get(prefix);
   if (!sockets) return;
   sockets.delete(ws);
@@ -91,8 +94,8 @@ export function closeProjectSockets(state: Pick<ServerState, "apps" | "openSocke
   const sockets = state.openSockets.get(prefix);
   if (!sockets) return;
   const app = state.apps.get(prefix);
-  for (const ws of sockets) {
-    void app?.wsHandlers.close(ws, 1001, "project removed");
+  for (const [ws, data] of sockets) {
+    void app?.wsHandlers.close(data, 1001, "project removed");
     try {
       ws.close(1001, "project removed");
     } catch {

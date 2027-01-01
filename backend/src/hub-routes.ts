@@ -19,6 +19,7 @@ import { validateCustomAgentInput } from "./services/agent-validation-service";
 import { hubReconcileOptions, listAllProjectWorktrees } from "./services/all-projects-worktrees-service";
 import { writeDefaultProjectConfig } from "./services/project-config-template";
 import type { ManagedProject, ProjectManager, RuntimeLike } from "./services/project-manager";
+import { upgradeBrowserClient, upgradeBrowserExtension } from "./sockets/browser-socket";
 
 /** What the process-wide hub routes need: the shared server state, the project
  *  manager, and a way to republish the route map after a project is added or
@@ -26,7 +27,13 @@ import type { ManagedProject, ProjectManager, RuntimeLike } from "./services/pro
 export interface HubRoutesDeps {
   state: Pick<
     ServerState,
-    "apps" | "openSockets" | "dashboardActivity" | "notificationHub" | "customAgentsStore" | "globalSettingsStore"
+    | "apps"
+    | "openSockets"
+    | "dashboardActivity"
+    | "notificationHub"
+    | "customAgentsStore"
+    | "globalSettingsStore"
+    | "browserRelay"
   >;
   manager: Pick<ProjectManager<RuntimeLike>, "list" | "getByPath" | "add" | "remove">;
   reloadRoutes: () => void;
@@ -140,7 +147,7 @@ async function apiRemoveProject(deps: HubRoutesDeps, prefix: string): Promise<Re
 }
 
 /** The process-wide hub endpoints: projects, every project's worktrees, the
- *  merged notification stream, the custom agents and the global settings. */
+ *  merged notification stream, the custom agents, the global settings and browser control. */
 export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
   return {
     [hubApiPaths.fetchProjects]: {
@@ -168,6 +175,15 @@ export function createHubRoutes(deps: HubRoutesDeps): ProjectRoutes {
       GET: () => jsonResponse(deps.state.globalSettingsStore.get()),
       PUT: route("PUT", hubApiPaths.updateSettings, (req) => apiUpdateSettings(deps, req)),
     },
+    [hubApiPaths.fetchBrowser]: {
+      GET: () => jsonResponse(deps.state.browserRelay.status()),
+      DELETE: () => {
+        deps.state.browserRelay.disconnect();
+        return jsonResponse({ ok: true });
+      },
+    },
+    [hubApiPaths.browserExtensionSocket]: upgradeBrowserExtension,
+    [hubApiPaths.browserClientSocket]: upgradeBrowserClient,
     [hubApiPaths.validateAgent]: {
       POST: route("POST", hubApiPaths.validateAgent, apiValidateAgent),
     },
