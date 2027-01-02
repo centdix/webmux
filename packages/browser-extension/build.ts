@@ -18,9 +18,10 @@ for (const asset of ["manifest.json", "popup.html", "popup.css", "icons"]) {
   await cp(join(root, asset), join(dist, asset), { recursive: true });
 }
 
+// No folder inside: Windows and macOS already extract into one named after the zip, which Chrome then loads.
 const files: Record<string, Uint8Array> = {};
 for await (const path of new Bun.Glob("**/*").scan(dist)) {
-  files[`webmux-browser-extension/${path.replaceAll("\\", "/")}`] = await Bun.file(join(dist, path)).bytes();
+  files[path.replaceAll("\\", "/")] = await Bun.file(join(dist, path)).bytes();
 }
 await mkdir(dashboardDist, { recursive: true });
 await Bun.write(join(dashboardDist, BROWSER_EXTENSION_ZIP), zipSync(files));
