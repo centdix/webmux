@@ -1,0 +1,116 @@
+:root {
+  --background: #ffffff;
+  --text: #1f2328;
+  --muted: #59636e;
+  --edge: #d1d9e0;
+  --field: #f6f8fa;
+  --accent: #0969da;
+  --on-accent: #ffffff;
+  --success: #1a7f37;
+  --warning: #9a6700;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0d1117;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --edge: #30363d;
+    --field: #161b22;
+    --accent: #58a6ff;
+    --on-accent: #0d1117;
+    --success: #3fb950;
+    --warning: #d29922;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 300px;
+  padding: 16px;
+  background: var(--background);
+  color: var(--text);
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h1 {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#status.connected {
+  color: var(--success);
+}
+
+#status.warning {
+  color: var(--warning);
+}
+
+#origin {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--field);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#message {
+  color: var(--muted);
+}
+
+button {
+  padding: 7px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--field);
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.primary:hover {
+  filter: brightness(1.1);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

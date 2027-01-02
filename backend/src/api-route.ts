@@ -1,8 +1,8 @@
 import type { BunRequest, Server } from "bun";
 import type { z } from "zod";
-import { WorktreeIdParamsSchema } from "@webmux/api-contract";
+import { hubApiPaths, WorktreeIdParamsSchema } from "@webmux/api-contract";
 import { parseParams } from "./api-validation";
-import { checkAccess } from "./domain/access-policy";
+import { checkAccess, type AccessCaller } from "./domain/access-policy";
 import { errorResponse } from "./lib/http";
 import { log } from "./lib/log";
 import { LifecycleError } from "./services/lifecycle-service";
@@ -43,7 +43,11 @@ export function mergeRoutes(...tables: ProjectRoutes[]): ProjectRoutes {
 }
 
 /** The 403 for a request `checkAccess` refuses, or null when it may proceed. */
-export function rejectUntrustedRequest(req: Request, allowedHosts: ReadonlySet<string>): Response | null {
+export function rejectUntrustedRequest(
+  req: Request,
+  allowedHosts: ReadonlySet<string>,
+  caller?: AccessCaller,
+): Response | null {
   const decision = checkAccess(
     {
       host: req.headers.get("host"),
@@ -51,6 +55,7 @@ export function rejectUntrustedRequest(req: Request, allowedHosts: ReadonlySet<s
       forwardedHost: req.headers.get("x-forwarded-host"),
     },
     allowedHosts,
+    caller,
   );
   if (decision.ok) return null;
   log.warn(`[access] ${req.method} ${new URL(req.url).pathname}: ${decision.error}`);
@@ -60,16 +65,19 @@ export function rejectUntrustedRequest(req: Request, allowedHosts: ReadonlySet<s
 /** Put `rejectUntrustedRequest` in front of every handler of a route table, WebSocket upgrades included. */
 export function guardRoutes(routes: ProjectRoutes, allowedHosts: ReadonlySet<string>): ProjectRoutes {
   const guard =
-    (handler: RouteHandler): RouteHandler =>
+    (handler: RouteHandler, caller: AccessCaller): RouteHandler =>
     (req, server) =>
-      rejectUntrustedRequest(req, allowedHosts) ?? handler(req, server);
+      rejectUntrustedRequest(req, allowedHosts, caller) ?? handler(req, server);
   return Object.fromEntries(
-    Object.entries(routes).map(([path, entry]) => [
-      path,
-      typeof entry === "function"
-        ? guard(entry)
-        : Object.fromEntries(Object.entries(entry).map(([method, handler]) => [method, guard(handler)])),
-    ]),
+    Object.entries(routes).map(([path, entry]) => {
+      const caller = path === hubApiPaths.browserExtensionSocket ? "browserExtension" : "dashboard";
+      return [
+        path,
+        typeof entry === "function"
+          ? guard(entry, caller)
+          : Object.fromEntries(Object.entries(entry).map(([method, handler]) => [method, guard(handler, caller)])),
+      ];
+    }),
   );
 }
 

@@ -5,6 +5,7 @@ agents-frontend/node_modules/
 backend/dist/
 frontend/dist/
 agents-frontend/dist/
+packages/browser-extension/dist/
 bin/webmux.js
 frontend/.vite/
 agents-frontend/.vite/

@@ -37,6 +37,10 @@ jobs:
       - name: pi ACP adapter type check
         run: bun run check:pi-acp
 
+      - name: Browser extension type check
+        run: bun run check
+        working-directory: packages/browser-extension
+
       - name: Build distribution
         run: bun run build
 

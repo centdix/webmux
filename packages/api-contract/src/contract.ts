@@ -24,6 +24,7 @@ import {
   SetWorktreeAgentModeRequestSchema,
   SetWorktreeAgentModeResponseSchema,
 } from "./agent-mode";
+import { BrowserStatusSchema } from "./browser";
 import {
   AgentIdParamsSchema,
   AgentListResponseSchema,
@@ -107,6 +108,12 @@ export const hubApiPaths = {
   fetchActiveChatTurns: "/api/chat/turns",
   fetchSettings: "/api/settings",
   updateSettings: "/api/settings",
+  fetchBrowser: "/api/browser",
+  disconnectBrowser: "/api/browser",
+  /** WebSocket of the browser extension. */
+  browserExtensionSocket: "/api/browser/extension",
+  /** WebSocket of one `webmux browser run` script. */
+  browserClientSocket: "/api/browser/client",
 } as const;
 
 /** Mount point of one project's routes on the shared server. */
@@ -797,6 +804,23 @@ export const hubContract = c.router(
       responses: {
         200: GlobalSettingsSchema,
         400: ErrorResponseSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    fetchBrowser: {
+      method: "GET",
+      path: hubApiPaths.fetchBrowser,
+      responses: {
+        200: BrowserStatusSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    disconnectBrowser: {
+      method: "DELETE",
+      path: hubApiPaths.disconnectBrowser,
+      body: c.noBody(),
+      responses: {
+        200: OkResponseSchema,
         500: ErrorResponseSchema,
       },
     },

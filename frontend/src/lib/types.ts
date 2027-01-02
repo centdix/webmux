@@ -54,6 +54,7 @@ export type {
   AvailableBranch,
   AvailableBranchesQuery,
   BranchListResponse,
+  BrowserStatus,
   CiCheck,
   CreateWorktreeRequest,
   CreateWorktreeResponse,

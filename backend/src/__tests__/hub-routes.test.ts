@@ -7,6 +7,7 @@ import type { ProjectsRegistry } from "../adapters/projects-registry";
 import type { ProjectEntry } from "../domain/projects";
 import { createHubRoutes, type HubRoutesDeps } from "../hub-routes";
 import type { ProjectApp } from "../project-app";
+import { BrowserRelay } from "../services/browser-relay-service";
 import { CustomAgentsStore } from "../services/custom-agents-store";
 import { loadGlobalSettingsStore } from "../services/global-settings-store";
 import { DashboardActivityTracker } from "../services/dashboard-activity";
@@ -69,6 +70,7 @@ beforeEach(() => {
       write: async () => ({}),
     }),
     globalSettingsStore: loadGlobalSettingsStore(join(tempDir, "config.yaml")),
+    browserRelay: new BrowserRelay(),
   };
   manager = new ProjectManager({
     registry,

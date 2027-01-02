@@ -2,6 +2,7 @@ import type { Server, WebSocketHandler } from "bun";
 import { existsSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { BROWSER_MAX_MESSAGE_BYTES } from "@webmux/api-contract";
 import { projectRoot } from "./adapters/config";
 import { isGitRepo } from "./adapters/git";
 import { AcpAdapterRegistry, acpPidFilePath } from "./adapters/acp-process";
@@ -23,6 +24,7 @@ import { ProjectManager, type ProjectLoopController } from "./services/project-m
 import { createAgentConfigChoices } from "./services/acp-worktree-target";
 import { startSessionSnapshotLoop } from "./services/session-restore-service";
 import { serveUnmatchedRequest } from "./services/static-frontend-service";
+import { createBrowserSocketHandlers } from "./sockets/browser-socket";
 import type { WsData } from "./sockets/protocol";
 
 const PORT = parseInt(Bun.env.PORT || "5111", 10);
@@ -44,21 +46,31 @@ function createFetchHandler(state: ServerState): (req: Request) => Promise<Respo
 
 function createWebsocketHandler(state: ServerState, manager: ProjectManager): WebSocketHandler<WsData> {
   const { apps } = state;
+  const browserSockets = createBrowserSocketHandlers(state.browserRelay);
   return {
     // WebSocket-specific timeout; keepalive pings prevent idle tab disconnects.
     idleTimeout: 255,
     sendPings: true,
+    maxPayloadLength: BROWSER_MAX_MESSAGE_BYTES,
+    // Bun drops what is sent after this much waits for a slow reader, so a large message must fit.
+    backpressureLimit: BROWSER_MAX_MESSAGE_BYTES,
     perMessageDeflate: { compress: "dedicated" },
     open(ws): void {
-      trackSocket(state, manager, ws);
-      apps.get(ws.data.prefix)?.wsHandlers.open(ws);
+      const { data } = ws;
+      if (!("prefix" in data)) return browserSockets.open(ws, data);
+      trackSocket(state, manager, ws, data);
+      apps.get(data.prefix)?.wsHandlers.open(ws, data);
     },
     message(ws, message): void | Promise<void> {
-      return apps.get(ws.data.prefix)?.wsHandlers.message(ws, message);
+      const { data } = ws;
+      if (!("prefix" in data)) return browserSockets.message(data, message);
+      return apps.get(data.prefix)?.wsHandlers.message(ws, data, message);
     },
     close(ws, code, reason): void | Promise<void> {
-      untrackSocket(state, manager, ws);
-      return apps.get(ws.data.prefix)?.wsHandlers.close(ws, code, reason);
+      const { data } = ws;
+      if (!("prefix" in data)) return browserSockets.close(data);
+      untrackSocket(state, manager, ws, data);
+      return apps.get(data.prefix)?.wsHandlers.close(data, code, reason);
     },
   };
 }
