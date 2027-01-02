@@ -290,6 +290,33 @@ const HAS_SELECTED_TEXT = `function () {
   return typeof selectionStart === "number" ? selectionStart !== selectionEnd : getSelection().toString() !== "";
 }`;
 
+/** Runs in the page, which hears about it as if the user had picked the options. Returns what went wrong, or null. */
+const SELECT_OPTIONS = `function (wanted) {
+  if (!(this instanceof this.ownerDocument.defaultView.HTMLSelectElement)) {
+    return "is not a <select>: click it to open its menu, take a new snapshot, then click the option";
+  }
+  if (this.matches(":disabled")) return "is disabled";
+  if (wanted.length > 1 && !this.multiple) return "takes only one option";
+  const clean = (text) => text.replace(/\\s+/g, " ").trim();
+  const options = [...this.options];
+  const picked = [];
+  for (const name of wanted) {
+    const option =
+      options.find((o) => clean(o.label) === clean(name) || clean(o.text) === clean(name)) ??
+      options.find((o) => o.value === name);
+    if (!option) {
+      const names = options.slice(0, 60).map((o) => clean(o.label)).join(", ");
+      const more = options.length > 60 ? ", and " + (options.length - 60) + " more" : "";
+      return "has no option " + JSON.stringify(name) + ". Options: " + names + more;
+    }
+    if (option.matches(":disabled")) return "has its option " + JSON.stringify(name) + " disabled";
+    picked.push(option);
+  }
+  for (const option of options) option.selected = picked.includes(option);
+  for (const type of ["input", "change"]) this.dispatchEvent(new Event(type, { bubbles: true }));
+  return null;
+}`;
+
 class Tab {
   readonly #connection: BrowserConnection;
   readonly #cwd: string;
@@ -327,8 +354,13 @@ class Tab {
     return `Uncaught ${typeof json === "string" ? json : description}`;
   }
 
-  async #call<T>(objectId: string, functionDeclaration: string): Promise<T> {
-    const params = { objectId, functionDeclaration, returnByValue: true };
+  async #call<T>(objectId: string, functionDeclaration: string, ...args: unknown[]): Promise<T> {
+    const params = {
+      objectId,
+      functionDeclaration,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true,
+    };
     return (await this.#send<{ result: { value: T } }>("Runtime.callFunctionOn", params)).result.value;
   }
 
@@ -398,6 +430,13 @@ class Tab {
       await this.#call(objectId, CARET_TO_END);
     }
     await this.#send("Input.insertText", { text });
+  }
+
+  /** Chrome draws the menu of a `<select>` outside the page, so its options cannot be clicked. */
+  async select(target: number | string, option: string | string[]): Promise<void> {
+    const objectId = await this.#find(target);
+    const problem = await this.#call<string | null>(objectId, SELECT_OPTIONS, [option].flat());
+    if (problem) throw new Error(`The element ${JSON.stringify(target)} ${problem}`);
   }
 
   async press(key: string): Promise<void> {

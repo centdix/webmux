@@ -55,6 +55,7 @@ A script is the body of an async function that runs in the CLI process, so in th
 | `tab.snapshot({ full })`                               | Text outline of the page, with a `ref` for each element to act on; long ones are cut without `full` |
 | `tab.click(target)`                                    | Click an element, given by its ref or a CSS selector                                                |
 | `tab.type(target, text)`                               | Add text at the end of a field, or replace what is selected                                         |
+| `tab.select(target, option)`                           | Pick an option of a `<select>` by its text or value; an array for several                           |
 | `tab.press(key)`                                       | Press a key such as `Enter` or `Control+A`                                                          |
 | `tab.eval(js)`                                         | Run a JavaScript expression in the page and return its value                                        |
 | `tab.screenshot(path, { fullPage })`                   | Save a `.png`, `.jpg` or `.webp` image                                                              |
