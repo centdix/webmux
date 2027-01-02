@@ -16,6 +16,7 @@ webmux prune [--dry-run] [--yes]        # remove closed worktrees
 webmux port get|ls|rm                   # see ports-and-artifacts.md
 webmux artifact add|ls|rm               # see ports-and-artifacts.md
 webmux pane add <label> -- <cmd>        # run cmd in a pane of the worktree window; then pane ls|read|rm <label>
+webmux browser run [<file>] | status    # script your own Chrome; see browser.md
 webmux project ls|add|rm|default-agent
 webmux serve | service | update | completion
 ```

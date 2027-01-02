@@ -362,6 +362,11 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     process.exit(exitCode);
   }
 
+  if (parsed.command === "browser") {
+    const { runBrowserCommand } = await import("./browser-commands.ts");
+    process.exit(await runBrowserCommand(parsed.commandArgs, effectivePort, { json }));
+  }
+
   if (isWorktreeCommand(parsed.command)) {
     const { runWorktreeCommand } = await import("./worktree-commands.ts");
     const exitCode = await runWorktreeCommand({

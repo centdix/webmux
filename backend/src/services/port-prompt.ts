@@ -15,6 +15,7 @@ export function buildWebmuxCliSystemPrompt(agentId: AgentId): string {
     agentId === "claude"
       ? `${artifactLine} Use this instead of publishing to claude.ai (Claude artifacts, Claude Docs) unless the user asks for that.`
       : artifactLine,
+    "- When a task needs the user's own browser or a site they are logged into, read `webmux help browser`, then use `webmux browser run`.",
     "- Pass `--no-focus` to `webmux open`.",
   ].join("\n");
 }

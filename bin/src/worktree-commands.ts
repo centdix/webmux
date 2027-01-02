@@ -173,8 +173,8 @@ export function parseAddCommandArgs(args: string[]): ParsedAddCommand | null {
   return { input, focus: parseFocus(parsed, false) };
 }
 
-/** `--worktree <worktree>` wins over the default target; shared by `port` and `artifact`. */
-function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeTarget | null): WorktreeTarget {
+/** `--worktree <worktree>` wins over the default target; shared by `port`, `artifact`, `pane` and `browser`. */
+export function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeTarget | null): WorktreeTarget {
   const target: WorktreeTarget | null = branch !== undefined ? { kind: "branch", name: branch } : defaultTarget;
   if (!target) {
     throw new CommandUsageError("Could not tell which worktree this is; pass --worktree <worktree>");
@@ -185,7 +185,7 @@ function pickWorktreeTarget(branch: string | undefined, defaultTarget: WorktreeT
 }
 
 /** Rejects an option that the chosen subcommand does not take, e.g. `port ls --keep`. */
-function rejectOptions(parsed: ParsedCommandArgs, subcommand: string, names: string[]): void {
+export function rejectOptions(parsed: ParsedCommandArgs, subcommand: string, names: string[]): void {
   const given = names.find((name) => parsed.flag(name));
   if (given) throw new CommandUsageError(`The "${subcommand}" subcommand does not take --${given}`);
 }
@@ -354,7 +354,7 @@ export function findArtifactByIdOrPath<T extends { id: string; path: string }>(
 /** The worktree `webmux port` / `webmux artifact` targets without `--worktree`. An agent pane's
  *  `$WEBMUX_WORKTREE_ID` wins: unlike `$WEBMUX_BRANCH` it stays valid after the
  *  worktree checks out another branch. Elsewhere, the current git branch. */
-function defaultResolveWorktreeTarget(projectDir: string): WorktreeTarget | null {
+export function defaultResolveWorktreeTarget(projectDir: string): WorktreeTarget | null {
   if (Bun.env.WEBMUX_WORKTREE_ID) return { kind: "id", id: Bun.env.WEBMUX_WORKTREE_ID };
   const result = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: projectDir });
   const branch = result.success ? result.stdout.toString().trim() : "";
